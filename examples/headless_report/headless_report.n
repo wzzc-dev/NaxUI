@@ -1,0 +1,13 @@
+mod headless_report
+
+import naxui.core as ui
+import naxui.headless
+
+fn main() {
+    var root = ui.column().pad(20).gap(8).with_children([
+        ui.heading('Headless'),
+        ui.button('ok').on_click(fn() {}),
+    ])
+    print(headless.tree(root))
+    print(headless.boxes(root, 320))
+}

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+
+naxui_require_linux_x86_64() {
+    local host_os host_arch
+    host_os="$(uname -s)"
+    host_arch="$(uname -m)"
+    if [[ "${host_os}" != "Linux" || "${host_arch}" != "x86_64" ]]; then
+        echo "error: NaxUI build scripts currently link and validate only Linux x86_64." >&2
+        echo "       This host reports ${host_os} ${host_arch}; native, GPU, WebView and" >&2
+        echo "       packaging targets have not been validated on other platforms." >&2
+        exit 2
+    fi
+}
+
+naxui_resolve_library() {
+    local name="$1"
+    local override_name="$2"
+    local override="${!override_name:-}"
+    local resolved
+
+    if [[ -n "${override}" ]]; then
+        if [[ ! -e "${override}" ]]; then
+            echo "error: ${override_name}=${override} does not exist" >&2
+            exit 2
+        fi
+        printf '%s\n' "${override}"
+        return 0
+    fi
+
+    resolved="$(gcc -print-file-name="${name}")"
+    if [[ "${resolved}" == "${name}" || ! -e "${resolved}" ]]; then
+        echo "error: runtime library ${name} was not found." >&2
+        echo "       Install the matching runtime package or set ${override_name}." >&2
+        exit 2
+    fi
+    printf '%s\n' "${resolved}"
+}
+
+naxui_init_linux_build() {
+    naxui_require_linux_x86_64
+    if [[ -z "${NAX_ROOT:-}" ]]; then
+        if [[ -x "$ROOT/.toolchain/nax-src/build/nax" ]]; then
+            NAX_ROOT="$ROOT/.toolchain/nax-src"
+        else
+            NAX_ROOT="$ROOT/../nax-src"
+        fi
+    fi
+    NAX_BIN="${NAX_BIN:-$NAX_ROOT/build/nax}"
+    NAX_LD="${NAX_LD:-$(command -v ld)}"
+    NAX_DYNAMIC_LINKER="${NAX_DYNAMIC_LINKER:-$(gcc -print-file-name=ld-linux-x86-64.so.2)}"
+
+    if [[ ! -x "${NAX_BIN}" ]]; then
+        echo "error: nax was not found at ${NAX_BIN}." >&2
+        echo "       Run scripts/bootstrap-nax.sh, or set NAX_ROOT/NAX_BIN." >&2
+        exit 2
+    fi
+    if [[ ! -e "${NAX_DYNAMIC_LINKER}" ]]; then
+        echo "error: ELF interpreter not found at ${NAX_DYNAMIC_LINKER}" >&2
+        echo "       Set NAX_DYNAMIC_LINKER to the host's dynamic linker." >&2
+        exit 2
+    fi
+}

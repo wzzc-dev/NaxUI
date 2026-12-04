@@ -1,6 +1,8 @@
 # Nax build artifacts
 *.o
 *.a
+/.toolchain/
+/repro_tmp/
 
 # Example binaries built from this repository
 /main
@@ -12,6 +14,7 @@
 /webview_demo
 /webview_bridge
 /native_counter_portable
+/headless_report
 
 # Native shim build products
 /native/lib/

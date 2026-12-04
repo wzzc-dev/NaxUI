@@ -1,0 +1,79 @@
+name: linux
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      NAX_BUILD_JOBS: 2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake curl tar patch xvfb \
+            libx11-dev libxcb1-dev libx11-xcb1 \
+            libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
+            libegl1 libegl-mesa0 libgles2 \
+            libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk
+
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
+
+      - name: C shim syntax checks
+        run: |
+          for file in native/shim.c native/gl.c native/portable.c \
+                      native/platform.c native/text.c gpu/shim.c \
+                      webview/shim.c tests/smoke/x11_ctl.c; do
+            echo "checking ${file}"
+            gcc -fsyntax-only -std=c11 "${file}"
+          done
+
+      - name: Nax test suites
+        run: ./scripts/test-nax.sh
+
+      - name: Build Linux targets
+        run: |
+          ./scripts/build-native.sh
+          ./scripts/build-portable.sh
+          ./scripts/build-gpu.sh
+          ./scripts/build-web.sh
+          ./scripts/build-webview.sh
+          ./scripts/build-headless.sh
+
+      - name: Headless snapshot
+        run: |
+          ./headless_report > /tmp/headless-report.txt
+          cat /tmp/headless-report.txt
+          grep -q '^column' /tmp/headless-report.txt
+          grep -q '^0 @ 0,0' /tmp/headless-report.txt
+
+      - name: GPU snapshot
+        run: |
+          ./gpu_snapshot
+          file naxui-gpu.png
+          test -s naxui-gpu.png
+
+      - name: Web HTTP + scroll smoke
+        run: ./tests/smoke/web_smoke.sh
+
+      - name: Native Xvfb smoke (resize and expose)
+        run: ./tests/smoke/native_smoke.sh
+
+      - name: Package native artifact
+        run: |
+          ./scripts/package-native.sh
+          checksum="$(find dist -maxdepth 1 -name '*.tar.gz.sha256' -print -quit)"
+          test -n "${checksum}"
+          (cd dist && sha256sum -c "$(basename "${checksum}")")

@@ -2,8 +2,15 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT/scripts/lib.sh"
+naxui_require_linux_x86_64
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/package.toml")"
-PLATFORM="${NAXUI_PLATFORM:-linux-x86_64}"
+PLATFORM="linux-x86_64"
+if [[ -n "${NAXUI_PLATFORM:-}" && "${NAXUI_PLATFORM}" != "${PLATFORM}" ]]; then
+    echo "error: this packaging path only produces ${PLATFORM} artifacts; got NAXUI_PLATFORM=${NAXUI_PLATFORM}" >&2
+    echo "       cross-platform packaging needs its own build and runtime evidence." >&2
+    exit 2
+fi
 DIST="$ROOT/dist"
 NAME="naxui-native-$VERSION-$PLATFORM"
 STAGE="$DIST/$NAME"
