@@ -5,12 +5,12 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 当前版本 **0.2.6** 提供五种后端/适配器，另带一个不依赖 X11/Cairo 的 portable ABI 脚手架：
 
 - `naxui.web`：把同一棵节点树序列化为 HTML，用 `std/http` 接收事件并重新渲染；适合快速原型、远程预览和浏览器审查。
-- `naxui.native`：默认通过 GTK3 + `GtkGLArea` 打开窗口，X11 和 Wayland 共用同一套 GL 渲染；GTK3 不可用时回退 X11 + EGL/GLES2，再回退 X11 + Cairo。也可以离屏渲染 PNG，便于 CI/无头环境。
+- `naxui.native`：默认通过 GTK3 + `GtkGLArea` 打开窗口，X11 和 Wayland 设计上共用同一套 GL 渲染（本轮只验证 X11/Xvfb）；GTK3 不可用时回退 X11 + EGL/GLES2，再回退 X11 + Cairo。也可以离屏渲染 PNG，便于 CI/无头环境。
 - `naxui.headless`：不创建 DOM、不打开窗口，直接输出节点树和布局盒，供测试、截图流水线或代码代理检查界面。
 - `naxui.gpu`：EGL/GLES2 离屏渲染后端，矩形/线段走 GPU，文字用 Cairo 合成；没有 EGL 时自动回退 Cairo。
 - `naxui.webview`：仓库内的 WebKitGTK 4.1 适配器，把 `web.html` 的页面装进原生窗口；不是另一个仓库。
 
-框架本身是一个 Nax library package（`naxui/package.toml`），示例放在同一个 package 的 `examples/` 下。
+框架本身是一个 Nax library package（checkout 根目录的 `package.toml`），示例放在同一个 package 的 `examples/` 下。
 
 版本线保持在 **0.2.x**；原计划的 0.3.0 已按维护者要求拆入 0.2.5 / 0.2.6，日常迭代只递增 patch 版本。
 
@@ -44,10 +44,10 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 - **输入链路不变**：XIM/IME、剪贴板、选区、a11y 语义树仍由原 `native/shim.c` 处理，GPU 只替换绘制与 present。
 - **文本合成**：第一版窗口 GPU 路径把 Cairo 文字渲染到透明 RGBA 纹理，再叠加到 GPU 图形上；真实字体度量与 glyph atlas 放到后续版本。
 
-0.2.4 把 Native 窗口层切到 GTK3，并同时覆盖 Wayland：
+0.2.4 把 Native 窗口层切到 GTK3，并保留 Wayland 路径：
 
 - **GTK3 + `GtkGLArea` 默认后端**：`native/shim.c` 用 `dlopen` 加载 GTK3/GDK，`native/gl.c` 以外部 GL context 模式接入 `GtkGLArea` 的 render 信号；桌面 GL 与 GLES2 分别加载 `libGL.so.1` / `libGLESv2.so.2`。
-- **Wayland 与 X11 共用窗口路径**：同一份 GTK3 代码在 X11 和 Wayland 上运行，`GtkIMContext` 负责输入法提交；文本 preedit 仍由 Nax 在光标位置绘制。
+- **Wayland 与 X11 共用窗口路径**：同一份 GTK3 代码设计上同时服务 X11 和 Wayland，`GtkIMContext` 负责输入法提交；本轮 Linux bring-up 只复验 X11/Xvfb，Wayland 路径未复验。
 - **后端选择**：默认 `gtk`；`NAXUI_NATIVE=gtk` 强制 GTK，`gl`/`x11` 强制旧的 X11 + EGL 路径，`cairo` 强制 X11 + Cairo，GTK 初始化失败会自动回退 X11。
 - **桌面 GL 兼容**：为 core profile 补齐 VAO、桌面着色器变体和延迟初始化，避免 `GtkGLArea` 下几何不可见。
 
@@ -69,35 +69,42 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 
 ### 依赖
 
-- Nax `v0.7.4` 或更新版本（本仓库使用源码构建的 `nax-src/build/nax`）。
-- Web 后端只依赖 Nax 标准库 `std/http`。
-- Native 默认后端需要 GTK3 运行库：`libgtk-3.so.0`、`libgdk-3.so.0` 和 `libGL.so.1`；Wayland 需要可用的 GDK Wayland backend；推荐安装 `libpango-1.0.so.0` 与 `libpangocairo-1.0.so.0` 以启用真实字体度量。
-- X11/Cairo 回退仍需要 `libX11`、`libcairo`、`libxcb`，推荐安装 `libEGL.so.1` 与 `libGLESv2.so.2`（Mesa）。构建 shim 需要 `gcc` 和 `ar`。
-- Native 的 GTK3、Pango、EGL/GLES2 与 GPU 后端都用 `dlopen` 加载，不需要开发头文件；GTK3 不可用时自动回退 X11，Pango 不可用时回退 Cairo 字体度量。
-- WebView 后端在 Linux 需要 GTK3 与 WebKitGTK 4.1 运行库：`libgtk-3.so.0`、`libwebkit2gtk-4.1.so.0`。
-- 中文字体建议安装 Noto Sans CJK SC（本仓库的快照使用它）。
-- portable 目标只依赖 libc/libm；打包脚本额外需要 `tar` 和 `sha256sum`，只在 Linux 主机上产出 Linux 二进制。
-
-### 构建 Nax
-
-如果还没有 `nax` 可执行文件，可在 Nax 源码目录构建：
+本轮实际验证的是 Linux x86_64。Ubuntu 24.04 上安装：
 
 ```bash
-cd nax-src
-cmake -B build -S . -DCMAKE_BUILD_TYPE=Release \
-  -DNAX_BUILD_NLS=OFF -DNAX_BUILD_NPKG=OFF \
-  -DCMAKE_C_FLAGS="-U_FORTIFY_SOURCE"
-cmake --build build --target nax -j8
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+  build-essential cmake curl tar patch xvfb \
+  libx11-dev libxcb1-dev libx11-xcb1 \
+  libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
+  libegl1 libegl-mesa0 libgles2 \
+  libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk
 ```
 
-> `-U_FORTIFY_SOURCE` 是当前容器里让 Nax 自带链接器正常解析 `__fprintf_chk` 的必要参数；在普通发行版上通常不需要。
+- Web 后端只依赖 Nax 标准库 `std/http`；WebView 运行时另外需要 `libwebkit2gtk-4.1-0`。
+- Native 默认使用 GTK3 + `GtkGLArea`，GTK3 不可用时回退 X11；X11 路径需要 `libX11`、`libxcb`、`libcairo`，GL 快照需要 `libEGL.so.1`、`libGLESv2.so.2`（Mesa）。
+- Native 的 GTK3、Pango、EGL/GLES2 和 GPU 后端用 `dlopen` 加载，不需要开发头文件；构建 shim 需要 `gcc`、`ar`。
+- WebView 后端在 Linux 需要 GTK3 与 WebKitGTK 4.1 运行库；本轮只验证了构建，没有做运行时 smoke。
+- 中文字体建议安装 Noto Sans CJK SC；浏览器 CDP smoke 额外需要 Node 18+ 和 Chromium。
+- portable 目标只依赖 libc/libm；打包脚本额外需要 `tar` 和 `sha256sum`，并且只在 Linux x86_64 上产出二进制。
+
+### 构建固定版本的 Nax
+
+在 checkout 根目录执行：
+
+```bash
+./scripts/bootstrap-nax.sh
+.toolchain/nax-src/build/nax --version
+```
+
+脚本固定使用 Nax tag `weekly.2026.49`、commit `ec02d4607d78cb9099b9c92d40aa69c2ace251dc`，并校验 tarball SHA-256 后才解压和构建。编译器放在 `.toolchain/nax-src/build/nax`，这个目录已加入 `.gitignore`；构建脚本默认使用它，不需要再设置 `../nax-src`。需要换位置时设置 `NAX_TOOLCHAIN_DIR`，需要换已安装的编译器时设置 `NAX_ROOT`/`NAX_BIN`。
+
+`-U_FORTIFY_SOURCE` 等必要的 CMake 参数已写入 bootstrap 脚本，调用者不需要手工复制。
 
 ### 运行 Web 计数器
 
 ```bash
-cd naxui
-NAX_ROOT="$(cd .. && pwd)/nax-src" \
-  ../nax-src/build/nax build examples/web_counter/web_counter.n -o web_counter
+./scripts/build-web.sh
 ./web_counter
 # 打开 http://127.0.0.1:8080
 ```
@@ -105,26 +112,25 @@ NAX_ROOT="$(cd .. && pwd)/nax-src" \
 Todo 示例使用 8081 端口：
 
 ```bash
-cd naxui
-NAX_ROOT="$(cd .. && pwd)/nax-src" \
-  ../nax-src/build/nax build examples/todo/todo.n -o todo
+./scripts/build-web.sh examples/todo/todo.n todo
 ./todo
 # 打开 http://127.0.0.1:8081
 ```
 
+`scripts/build-web.sh` 的默认源文件是 `examples/web_counter/web_counter.n`，也可以传入源文件和输出路径构建其他 Web 示例。
+
 ### 运行 Native 计数器
 
 ```bash
-bash naxui/scripts/build-native.sh
-cd naxui
+./scripts/build-native.sh
 ./native_counter
 ```
 
 脚本会做四件事：
 
-1. 用 `gcc -fPIC` 编译 `naxui/native/shim.c` 和 `naxui/native/gl.c`；
-2. 用 `ar` 打包成 `naxui/native/lib/libnaxui_native.a`；
-3. 用 `--ld /usr/bin/ld` 和显式 `--ldflags` 链接 X11/Cairo 动态库与 `-ldl -lm`；
+1. 用 `gcc -fPIC` 编译 `native/shim.c`、`native/gl.c`、`native/text.c` 和 `native/platform.c`；
+2. 用 `ar` 打包成 `native/lib/libnaxui_native.a`；
+3. 从宿主解析 `ld`、ELF interpreter、`libX11-xcb.so.1` 和 `libcairo.so.2`，再传给 Nax 自带链接器；不写死 `/usr/lib/x86_64-linux-gnu` 或 `/lib64`；
 4. 启动时打印 `native: GTK3 + GtkGLArea window backend`；回退时打印 `native: EGL/GLES2 window backend` 或 `native: Cairo window backend`。
 
 强制后端：
@@ -137,46 +143,63 @@ NAXUI_NATIVE=cairo ./native_counter
 
 Wayland 下不需要额外代码，GTK 会使用当前 `WAYLAND_DISPLAY`；没有 Wayland 时使用 `DISPLAY`。
 
-如果没有 `DISPLAY`，程序仍会先写出 `naxui-native.png`，然后打印无显示器的提示并退出。CI 可以直接把这一步当作截图任务。
+没有显示器时不要用“编译通过”代替窗口验证。smoke 脚本内部用 `xvfb-run -a` 启动真实 X server，并检查窗口 resize、expose 和非空 framebuffer：
+
+```bash
+./tests/smoke/native_smoke.sh
+```
 
 ### 运行 portable 目标
 
 ```bash
-cd naxui
-bash scripts/build-portable.sh
+./scripts/build-portable.sh
 ./native_counter_portable
 # native: portable is a compile-time scaffold; no window backend on this host
 ```
 
 portable 归档只包含 `native/portable.c` 与 `native/platform.c`，不链接 X11、Cairo、GTK 或 EGL。它用于确认 Nax 侧的 `nu_*` ABI 在没有桌面运行库的平台上仍可链接；它不是可用的窗口后端，`native.snapshot()` 也会返回 `false`。
 
-### 打包 Native
+### 运行 headless 快照
 
 ```bash
-cd naxui
-bash scripts/package-native.sh
-ls dist/
-# naxui-native-0.2.6-linux-x86_64.tar.gz
-# naxui-native-0.2.6-linux-x86_64.tar.gz.sha256
-cd dist && sha256sum -c naxui-native-0.2.6-linux-x86_64.tar.gz.sha256
+./scripts/build-headless.sh
+./headless_report
+# column
+# ...
+# 0 @ 0,0 178x134
 ```
 
-归档内的 `naxui-native` 就是 `native_counter`，可直接在带 GTK3/X11/Cairo 运行库的 Linux 上启动；`BUILD_INFO.txt` 记录版本、平台和后端。签名、安装器和自动更新仍未实现。
+headless 不创建 DOM 或窗口，输出节点树和布局盒，适合无显示器 CI 和界面检查。
 
 ### 运行 GPU 快照
 
 ```bash
-cd naxui
-bash scripts/build-gpu.sh
+./scripts/build-gpu.sh
 ./gpu_snapshot
-# 写出 naxui-gpu.png；日志会说明走 EGL 还是 Cairo fallback
+# [NaxUI] EGL/GLES2 available
+# [NaxUI] wrote ./naxui-gpu.png
 ```
+
+GPU 快照使用 EGL/GLES2 pbuffer，文字由 Cairo 合成；没有 EGL 时回退 Cairo。Linux CI 会检查 PNG 非空。
+
+### 打包 Native
+
+```bash
+./scripts/package-native.sh
+find dist -maxdepth 1 -type f -print
+# naxui-native-0.2.6-linux-x86_64.tar.gz
+# naxui-native-0.2.6-linux-x86_64.tar.gz.sha256
+(cd dist && sha256sum -c naxui-native-0.2.6-linux-x86_64.tar.gz.sha256)
+```
+
+归档内的 `naxui-native` 就是 `native_counter`，可直接在带 GTK3/X11/Cairo 运行库的 Linux 上启动；`BUILD_INFO.txt` 记录版本、平台和后端。签名、安装器和自动更新仍未实现。
+
+`package-native.sh` 在非 Linux x86_64 主机上会直接报错退出，不会把 Linux 二进制误标成其他平台。
 
 ### 运行 WebView 示例
 
 ```bash
-cd naxui
-bash scripts/build-webview.sh
+./scripts/build-webview.sh
 ./webview_demo
 # 需要图形会话；CI 可用 xvfb-run
 ```
@@ -184,22 +207,25 @@ bash scripts/build-webview.sh
 双向消息桥示例：
 
 ```bash
-cd naxui
-bash scripts/build-webview.sh examples/webview_bridge/webview_bridge.n ./webview_bridge
+./scripts/build-webview.sh examples/webview_bridge/webview_bridge.n ./webview_bridge
 xvfb-run -a ./webview_bridge
 # [bridge] page -> native: hello from page
 # [bridge] page ack: ack:native -> page
 ```
 
+本轮 Linux bring-up 只构建了 WebView 目标，没有在 WebKitGTK 运行时下重复窗口/消息 smoke；不能把构建成功当成运行时验证。
+
 ### 测试
 
 ```bash
-cd naxui
-NAX_ROOT="$(cd .. && pwd)/nax-src" \
-  ../nax-src/build/nax test tests/tests.n
+./scripts/test-nax.sh
 ```
 
-当前 40 个测试覆盖 signal、颜色、节点树、事件分发、布局、命中测试、canvas 接口、HTML 序列化、输入/复选框、文本换行、注入文本度量、flex 增长/收缩/上限/拉伸、`flex-basis`、wrap、grid、行内文本固有高度、滚动偏移与滚动命中、UTF-8 编辑辅助、光标吸附、可访问性树、可访问性 HTML 标记、多行输入布局/换行辅助/textarea 输出和焦点盒查询。
+脚本依次运行 `tests/tests.n` 和 `tests/alignment/alignment.n`。本轮结果分别是 **40/40** 和 **9/9**，没有把未执行的测试计入。测试拆成两个文件，是因为 pinned Nax 对单个测试闭包有 255 个 SSA 变量上限。
+
+测试覆盖 signal、节点树、事件分发、布局、命中测试、canvas、HTML 序列化、文本换行/度量、flex、grid、滚动、UTF-8 光标、可访问性、多行输入、`pad_xy`、parent/child 对齐、文本对齐、按钮几何、Web scroll listener 和编辑光标 padding。
+
+完整的 Linux 证据、后端矩阵和已知限制见 [`docs/linux-bringup.md`](docs/linux-bringup.md)。
 
 ## 一分钟看懂 API
 
@@ -269,7 +295,7 @@ fn main() {
 
 | 修饰符 | 作用 |
 | --- | --- |
-| `.pad(n)` | 内边距 |
+| `.pad(n)` / `.pad_xy(x, y)` | 统一内边距 / 水平 `x`、垂直 `y` 分别设置 |
 | `.gap(n)` | 子节点间距 |
 | `.w(n)` / `.h(n)` / `.size(w, h)` | 固定尺寸 |
 | `.fill()` | 在父容器内容宽度内撑满 |
@@ -285,7 +311,7 @@ fn main() {
 | `.font(n)` / `.bold()` | 字号/粗体 |
 | `.radius(n)` / `.border(color, width)` | 圆角/边框 |
 | `.rows(n)` | 多行输入的行数（最小 2） |
-| `.align(ui.align_t.CENTER)` / `.center()` | 对齐 |
+| `.align(ui.align_t.CENTER)` / `.center()` | 设置容器交叉轴默认；作为子节点时显式覆盖父默认；文本节点同时对齐行内文字 |
 | `.with_children([...])` / `.add(node)` | 设置/追加子节点 |
 | `.set_checked(bool)` / `.set_disabled(bool)` | 状态 |
 | `.set_text(s)` | 设置输入框/文本节点的内容（配合受控输入） |
@@ -422,7 +448,7 @@ flowchart TD
 目录结构：
 
 ```text
-naxui/
+NaxUI/
   package.toml
   naxui.n                  # 包根模块，版本信息
   core/
@@ -458,12 +484,22 @@ naxui/
     webview_demo/           # WebKitGTK 窗口示例
     webview_bridge/         # JS ↔ native 双向消息
   scripts/
+    bootstrap-nax.sh
+    test-nax.sh
     build-native.sh
+    build-headless.sh
+    build-web.sh
     build-gpu.sh
     build-webview.sh
     build-portable.sh
     package-native.sh
-  tests/tests.n
+    lib.sh
+  tests/
+    tests.n
+    alignment/alignment.n
+    smoke/
+  docs/
+    linux-bringup.md
 ```
 
 ## 与 MyGo 的比较
@@ -487,7 +523,7 @@ NaxUI 借用了 MyGo 最重要的判断：**视图就是状态的函数**。区�
 | 组件 | `func Root(cx *core.Scope) core.Node`，组件只运行一次 | 组件就是返回 `node_t` 的 Nax 函数；默认每次事件重新执行 |
 | 更新 | signal 只更新读取它的部分，保留节点树 | 先做事件驱动的整树重建；signal 订阅为未来细粒度更新留接口 |
 | 样式/布局 | flexbox、grid、CSS/Tailwind、主题、动画 | column/row/grid + grow/shrink/basis/wrap/min/max/stretch、滚动容器、文本换行；Web 端用内联 CSS |
-| 平台 | 各平台原生控件，覆盖桌面/移动/手表/小程序 | 0.2.6 覆盖 Linux GTK3（X11/Wayland）+ GPU + Web + WebView + headless；macOS/Windows 只有 ABI/构建脚手架，尚未在目标机验证 |
+| 平台 | 各平台原生控件，覆盖桌面/移动/手表/小程序 | 0.2.6 在 Linux 提供 GTK3 + GtkGLArea（本轮 X11/Xvfb 验证；Wayland 未复验）+ GPU + Web + WebView + headless；macOS/Windows 只有 ABI/构建脚手架，尚未在目标机验证 |
 | 测试 | `nsgotest` 模拟按键、输入、截图 | headless 树/布局检查 + `nax test` 单元测试 + Native PNG 快照 |
 | 工具链 | `nsgo` CLI 创建、热更新、打包、DevTools | 0.2.6 提供 native/gpu/webview/portable 构建脚本、示例构建命令和 Linux native tar.gz 打包 |
 
@@ -510,6 +546,12 @@ NSGo 的“组件只运行一次 + 细粒度 signal”在超大型界面上更�
 
 1. `measure(node, avail)` 计算自然尺寸：Native/GPU 使用注入的 Pango advance 换行，Web/headless 使用确定性估算；按钮按文本 + 内边距，容器累加子节点和 `gap`；
 2. `arrange(node, path, x, y, w, h)` 生成 `box_t` 树：column 从上到下、row 从左到右；主轴按 `grow`/`shrink` 权重分配剩余空间，再用 `min_*`/`max_*` 夹紧；交叉轴按 `align_t` 定位，`fill()`/`stretch()` 撑满父内容。
+
+对齐的优先级是显式的：容器自己的 `.align()`/`.center()` 决定 `align-items` 默认值；子节点显式设置对齐时，作为 `align-self` 覆盖父默认；Native 的 `arrange_column`/`arrange_row`/wrap/grid 和 Web 的 `align-items`/`align-self`/`justify-items` 使用同一优先级。文本节点还会用显式对齐值决定行内文字位置，Native 绘制和 Web `text-align` 因此保持一致。
+
+`padding` 分成 `padding_x`/`padding_y` 两轴；`.pad(n)` 同时设置两者，`.pad_xy(x, y)` 分别设置。编辑光标、文本绘制、布局和 Web CSS 都读取同一对字段，不再把 `y` 丢掉。
+
+按钮的尺寸契约是 `text_width + padding_x * 2 + border_width * 2` 与 `line_height(font) + padding_y * 2 + border_width * 2`，Web 使用相同 `line-height:1.4`、`padding` 和边框宽度，不再使用半垂直 padding。Native GTK 的 `size-allocate` 会触发重新布局、命中测试和无障碍树发布；GL present 在 resize/expose 时重新设置 viewport 并重绘最后一帧，避免空帧。
 
 0.2.1 在这套两阶段布局上补了 `basis`、row wrap、grid 和滚动容器：`basis` 作为主轴初始尺寸，wrap 按父内容宽度分行，grid 按固定列数计算单元尺寸，滚动容器用 `scroll_y` 偏移子节点并在 paint/hit-test 时裁剪。0.2.5 把 Native/GPU 的文本宽度切换为 Pango 真实 advance；0.2.6 保持 Web/headless 的 ASCII 0.55em、CJK 1em 估算值，因此纯逻辑测试保持确定，桌面端则按实际字体换行。虚拟列表和嵌套滚动仍未实现。
 
@@ -542,47 +584,56 @@ NSGo 的“组件只运行一次 + 细粒度 signal”在超大型界面上更�
 Cairo 和 EGL/GLES2 都通过稳定 C ABI、`dlopen` 或显式函数指针调用，不依赖开发头文件；这样在只装了运行库的容器里也能构建。Nax 自带链接器只接受静态 `.a`/`.o`，所以 native 示例使用：
 
 ```bash
---ld /usr/bin/ld \
+NAX_LD="$(command -v ld)"
+LIBCAIRO="$(gcc -print-file-name=libcairo.so.2)"
+LIBX11_XCB="$(gcc -print-file-name=libX11-xcb.so.1)"
+LINKER="$(gcc -print-file-name=ld-linux-x86-64.so.2)"
+
+--ld "$NAX_LD" \
 --ldflags "-lc -ldl -lm -lX11 -lxcb \
-  /usr/lib/x86_64-linux-gnu/libX11-xcb.so.1 \
-  /usr/lib/x86_64-linux-gnu/libcairo.so.2 \
-  <abs>/naxui/native/lib/libnaxui_native.a \
-  -dynamic-linker /lib64/ld-linux-x86-64.so.2"
+  $LIBX11_XCB $LIBCAIRO \
+  <checkout-root>/native/lib/libnaxui_native.a \
+  -dynamic-linker $LINKER"
 ```
+
+`scripts/build-native.sh` 已经做了这一步；上面的路径解析只用于解释脚本为什么不再写死发行版目录。
 
 `shim.c` 里的 `__dso_handle` 是静态链接 libc 时补齐 `crtbegin` 符号所需的。WebView shim 另外用 `webkit_user_content_manager_register_script_message_handler` 注册 `naxui` 通道，并注入 `window.naxui.post`/`receive` 辅助函数。
 
-## 已验证
+## Linux 验证（2026-12-04）
 
-- `nax test tests/tests.n`：40/40 通过；
-- Web 计数器：`GET /health` 返回 `ok`；点击 `+1` 让计数从 0→1→2，Reset 回到 0；逐键输入 `张三` 后服务端重渲染，输入值、焦点路径、光标和选区都保持正确；
-- Todo：初始 3 项、2 项未完成；添加后变为 4 项、3 项未完成；切换首项完成状态后为 4 项、4 项未完成；删除后回到 3 项、3 项未完成；
-- Native：Xvfb 下窗口循环运行无崩溃；受控输入支持 IME UTF-8、preedit 状态、Tab 聚焦、方向键/Home/End、Shift 选区、Ctrl+A、Backspace/Delete、多行 Enter/上下行和鼠标定位；C 测试程序验证同进程及跨进程 UTF-8 剪贴板复制/粘贴；无头快照写出 480×620 PNG；
-- Native GTK3 窗口：Xvfb + Mesa llvmpipe 下 `native: GTK3 + GtkGLArea window backend (:91)` 正常启动并持续渲染；480×620 截图与 Cairo 路径逐像素比较平均误差约 0.401/255，白卡片、主色按钮、文本和进度条均存在；
-- Native 文本度量：Pango 实测 `Hello`/`你好`/`A` 在 16px 下分别为 41/32/10px；Native 无头 PNG 与 GL 字符串纹理缓存路径均正常出图，GTK 窗口截图仍包含完整文本；
-- 后端描述符：Linux 二进制 `native.backend_name()` 返回 `linux-gtk3`、`native.backend_verified()` 为 `true`；portable 二进制返回 `portable-stub`、验证状态为 `false`，与文档一致；
-- portable 构建：`scripts/build-portable.sh` 不链接 X11/Cairo/GTK/EGL，示例二进制启动后打印 scaffold 提示并以 `0` 退出，确认全部 `nu_*` 符号可链接；
-- Native 打包：`scripts/package-native.sh` 产出 `dist/naxui-native-0.2.6-linux-x86_64.tar.gz` 与 SHA-256，归档内二进制、README、DESIGN、`package.toml`、`BUILD_INFO.txt` 齐全，解包后的 `naxui-native` 可启动；
-- Native 回退：`NAXUI_NATIVE=gl` 打印 `native: EGL/GLES2 window backend`，`NAXUI_NATIVE=cairo` 打印 `native: Cairo window backend`，两者都在 Xvfb 下持续运行；
-- Wayland：Weston headless backend 下设置 `GDK_BACKEND=wayland`，打印 `native: GTK3 + GtkGLArea window backend (wayland-naxui)` 并持续运行；
-- Showcase：680×1040 PNG，包含 grid、wrap、滚动和语义树示例，内容未溢出画布；
-- GPU：EGL/GLES2 可用时写出 520×380 `naxui-gpu.png`；圆角矩形/描边走 GPU 几何，缺角像素与圆角边界已抽样验证；缺少 EGL 时自动回退 Cairo；
-- WebView：Xvfb 下 GTK3/WebKitGTK 4.1 窗口循环运行，静态 HTML、`eval`、页面→native→页面双向消息桥均已验证。
+下表只列本轮实际执行的检查。环境、命令和完整输出见 [`docs/linux-bringup.md`](docs/linux-bringup.md)。
+
+| 检查 | 环境 | 结果 |
+| --- | --- | --- |
+| `./scripts/bootstrap-nax.sh` | Linux x86_64，从已校验 tarball 完整重建 | `nax v0.7.4` 构建成功 |
+| `./scripts/test-nax.sh` | 无显示，pinned Nax | `tests/tests.n` 40/40；`tests/alignment/alignment.n` 9/9 |
+| `./scripts/build-native.sh` | Linux x86_64 | GTK3/Cairo/X11 shim 编译链接成功 |
+| `./scripts/build-portable.sh` + `./native_counter_portable` | 无窗口后端 | 构建成功；启动打印 `portable-stub` 并退出 0 |
+| `./scripts/build-headless.sh` + `./headless_report` | 无显示 | 输出 `column` 树和 `0 @ 0,0 178x134` 布局盒 |
+| `./scripts/build-gpu.sh` + `./gpu_snapshot` | 无显示 | 输出 `EGL/GLES2 available`，写出 520×380 `naxui-gpu.png` |
+| `./scripts/build-web.sh` + `./tests/smoke/web_smoke.sh` | HTTP/curl | 单一 `text/html; charset=utf-8`；`scroll-total 0→40→50`；scroll listener 存在 |
+| `./tests/smoke/web_browser_smoke.sh` | Chromium headless + CDP | 滚动触发 `scroll-total 40`，重渲染后 `scrollTop=40`（本地额外验证，不在 CI） |
+| `./scripts/build-webview.sh` | Linux x86_64 | 构建成功；运行时未做 smoke |
+| `./scripts/package-native.sh` | Linux x86_64 | 生成 tar.gz 与 SHA-256，`sha256sum -c` 通过 |
+| `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe | GTK3 + GtkGLArea，GL 4.5 Core/GLSL 4.50；480×620 → 560×360；resize 和 expose 后 framebuffer 非空 |
+
+本轮没有复验：Wayland、`NAXUI_NATIVE=gl`/`cairo` 回退、WebView 运行时与双向消息、Todo 交互、IME/剪贴板、macOS 和 Windows。编译成功只说明目标可构建，不说明运行时可用。
 
 ## 限制与路线图
 
 当前明确不做/未完成：
 
-- Native 输入框已支持 IME 提交文本、preedit 叠加层、剪贴板、多行输入、选区、鼠标光标、Home/End、Delete 和滚轮；
+- Native 输入框已有 IME 提交、preedit、剪贴板、多行输入、选区、鼠标光标和键盘编辑实现；本轮 Linux bring-up 没有重新执行这些输入路径的运行时 smoke；
 - 布局已支持 `flex-basis`、wrap、grid 和滚动容器，但还没有虚拟列表、嵌套滚动和完整 CSS flex/grid 语义；
 - Native 无障碍已发布 role/label/hint 语义树 JSON 到 `_NAXUI_A11Y`，但 AT-SPI/D-Bus 屏幕阅读器桥接尚未完成；
 - Native 窗口 GPU 路径是矩形/线段批处理 + Cairo 文字纹理合成，圆角用三角扇/折线弧段近似，还没有 glyph atlas、动画和图片管线；
-- WebView 只覆盖 Linux GTK3 + WebKitGTK 4.1，已打通 `postMessage` 双向消息，但仍没有 macOS/Windows 后端；
+- WebView 只覆盖 Linux GTK3 + WebKitGTK 4.1；本轮只验证构建，运行时和双向消息未复验，仍没有 macOS/Windows 后端；
 - 没有动画、主题系统、SVG/图标、图片、富文本和 glyph atlas；
 - macOS/Metal 与 Windows/D3D11 目前只有编译期描述符和 ABI 脚手架，没有真实窗口/GPU 实现，也没有在目标机验证；
 - 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器、签名和自动更新；Linux native tar.gz 打包已可用；
 - Web 后端是整树重建，不支持并发用户隔离（状态在进程内全局）；
-- 原生后端只验证 Linux GTK3（X11/Wayland）及其 EGL/Cairo 回退；macOS/Windows 需要各自的窗口和 GPU shim。
+- 本轮原生后端只在 Linux x86_64 + Xvfb/X11 验证 GTK3 + GtkGLArea；Wayland 和 EGL/Cairo 回退未复验，macOS/Windows 需要各自的窗口和 GPU shim。
 
 路线图优先级：
 
