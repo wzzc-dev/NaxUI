@@ -27,6 +27,13 @@
 # Local Windows build output
 /build-win/
 
+# Local macOS build output
+/build-macos/
+
+# Python bytecode
+__pycache__/
+*.pyc
+
 # Local logs
 *.log
 

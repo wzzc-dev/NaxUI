@@ -1,0 +1,105 @@
+// Minimal Cocoa/CoreGraphics helper for the macOS native smoke test.
+// It finds the real on-screen NSWindow backing the running app and reports its
+// CGWindow bounds, independently of the window ID printed by the backend.
+
+#import <AppKit/AppKit.h>
+#import <CoreGraphics/CoreGraphics.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static NSArray *window_list(CGWindowListOption options) {
+    CFArrayRef list = CGWindowListCopyWindowInfo(options, kCGNullWindowID);
+    return CFBridgingRelease(list);
+}
+
+static void print_window(NSDictionary *info) {
+    NSNumber *number = info[(id) kCGWindowNumber];
+    NSNumber *owner_pid = info[(id) kCGWindowOwnerPID];
+    NSNumber *onscreen = info[(id) kCGWindowIsOnscreen];
+    NSString *owner = info[(id) kCGWindowOwnerName];
+    NSString *name = info[(id) kCGWindowName];
+    CGRect bounds = CGRectZero;
+
+    NSDictionary *bounds_info = info[(id) kCGWindowBounds];
+    if (bounds_info) {
+        CGRectMakeWithDictionaryRepresentation(
+            (__bridge CFDictionaryRef) bounds_info, &bounds);
+    }
+    printf("window=%lld onscreen=%d pid=%d bounds=%.0f,%.0f,%.0f,%.0f "
+           "owner=%s title=%s\n",
+           (long long) [number longLongValue],
+           onscreen ? [onscreen boolValue] : 0,
+           owner_pid ? [owner_pid intValue] : 0,
+           bounds.origin.x, bounds.origin.y, bounds.size.width,
+           bounds.size.height,
+           owner ? owner.UTF8String : "",
+           name ? name.UTF8String : "");
+}
+
+int main(int argc, char **argv) {
+    @autoreleasepool {
+        if (argc < 3) {
+            fprintf(stderr,
+                    "usage: %s <find|info|activate> <pid|window-id> "
+                    "[title-needle]\n",
+                    argv[0]);
+            return 2;
+        }
+        if (strcmp(argv[1], "find") == 0) {
+            int pid = atoi(argv[2]);
+            const char *needle = argc >= 4 ? argv[3] : NULL;
+            for (NSDictionary *info in window_list(
+                     kCGWindowListOptionOnScreenOnly |
+                     kCGWindowListExcludeDesktopElements)) {
+                NSNumber *owner_pid = info[(id) kCGWindowOwnerPID];
+                NSString *name = info[(id) kCGWindowName];
+                if (!owner_pid || [owner_pid intValue] != pid) continue;
+                if (needle && needle[0] &&
+                    (!name ||
+                     strstr(name.UTF8String, needle) == NULL)) {
+                    continue;
+                }
+                print_window(info);
+                return 0;
+            }
+            fprintf(stderr, "macos_window_ctl: no on-screen window for pid %d\n",
+                    pid);
+            return 3;
+        }
+        if (strcmp(argv[1], "info") == 0) {
+            long long wanted = atoll(argv[2]);
+            for (NSDictionary *info in window_list(kCGWindowListOptionAll)) {
+                NSNumber *number = info[(id) kCGWindowNumber];
+                if (number && [number longLongValue] == wanted) {
+                    print_window(info);
+                    return 0;
+                }
+            }
+            fprintf(stderr, "macos_window_ctl: no window %lld\n", wanted);
+            return 3;
+        }
+        if (strcmp(argv[1], "activate") == 0) {
+            int pid = atoi(argv[2]);
+            NSRunningApplication *application =
+                [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+            if (!application) {
+                fprintf(stderr,
+                        "macos_window_ctl: no running application for pid %d\n",
+                        pid);
+                return 3;
+            }
+            if (![application activateWithOptions:0]) {
+                fprintf(stderr,
+                        "macos_window_ctl: could not activate pid %d\n", pid);
+                return 3;
+            }
+            printf("activated pid=%d name=%s\n", pid,
+                   application.localizedName.UTF8String);
+            return 0;
+        }
+        fprintf(stderr, "macos_window_ctl: unknown command %s\n", argv[1]);
+        return 2;
+    }
+}

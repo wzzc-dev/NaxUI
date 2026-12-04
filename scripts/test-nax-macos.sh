@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT/scripts/lib.sh"
+naxui_init_macos_build
+
+cd "$ROOT"
+echo "== tests/tests.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/tests.n
+echo "== tests/alignment/alignment.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/alignment/alignment.n

@@ -12,6 +12,18 @@ naxui_require_linux_x86_64() {
     fi
 }
 
+naxui_require_macos_arm64() {
+    local host_os host_arch
+    host_os="$(uname -s)"
+    host_arch="$(uname -m)"
+    if [[ "${host_os}" != "Darwin" || "${host_arch}" != "arm64" ]]; then
+        echo "error: the macOS backend currently targets Apple Silicon (Darwin arm64)." >&2
+        echo "       This host reports ${host_os} ${host_arch}; the pinned Nax internal" >&2
+        echo "       Darwin linker rejects non-arm64 output." >&2
+        exit 2
+    fi
+}
+
 naxui_resolve_library() {
     local name="$1"
     local override_name="$2"
@@ -59,4 +71,34 @@ naxui_init_linux_build() {
         echo "       Set NAX_DYNAMIC_LINKER to the host's dynamic linker." >&2
         exit 2
     fi
+}
+
+naxui_init_macos_build() {
+    naxui_require_macos_arm64
+    if [[ -z "${NAX_ROOT:-}" ]]; then
+        if [[ -x "$ROOT/.toolchain/nax-src/build/nax" ]]; then
+            NAX_ROOT="$ROOT/.toolchain/nax-src"
+        else
+            NAX_ROOT="$ROOT/../nax-src"
+        fi
+    fi
+    NAX_BIN="${NAX_BIN:-$NAX_ROOT/build/nax}"
+    NAX_RUNTIME="${NAX_RUNTIME:-$NAX_ROOT/lib/darwin_arm64/libruntime.a}"
+
+    if [[ ! -x "${NAX_BIN}" ]]; then
+        echo "error: nax was not found at ${NAX_BIN}." >&2
+        echo "       Run scripts/bootstrap-nax.sh, or set NAX_ROOT/NAX_BIN." >&2
+        exit 2
+    fi
+    if [[ ! -e "${NAX_RUNTIME}" ]]; then
+        echo "error: the Darwin arm64 Nax runtime was not found at ${NAX_RUNTIME}." >&2
+        echo "       Run scripts/bootstrap-nax.sh, or set NAX_ROOT/NAX_RUNTIME." >&2
+        exit 2
+    fi
+    for tool in xcrun clang cmake; do
+        if ! command -v "${tool}" >/dev/null 2>&1; then
+            echo "error: ${tool} is required for the macOS build." >&2
+            exit 2
+        fi
+    done
 }
