@@ -18,7 +18,10 @@ fn form_value(string body, string key):string {
 }
 
 fn content_html(ref<http.response_t> res, string body) {
-    res.headers['Content-Type'] = 'text/html; charset=utf-8'
+    // Nax's server serializes content_type separately from headers. Setting a
+    // manual Content-Type header here emits it twice, and browsers honor the
+    // later text/plain default, rendering the document as source text.
+    res.content_type = 'text/html'
     res.send(body)
 }
 
@@ -30,7 +33,7 @@ pub fn serve(fn():ui.node_t view, int port, string title):void! {
     })
 
     app.get('/health', fn(http.request_t req, ref<http.response_t> res):void! {
-        res.headers['Content-Type'] = 'text/plain; charset=utf-8'
+        res.content_type = 'text/plain'
         res.send('ok')
     })
 

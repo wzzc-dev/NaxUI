@@ -206,8 +206,9 @@ fn grid_size(node_t self, int avail):size_t {
 }
 
 fn node_t.measure(self, int avail):size_t {
-    var pad = self.style.padding
-    var inner_avail = avail - pad * 2
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var inner_avail = avail - pad_x * 2
     if inner_avail < 1 { inner_avail = 1 }
 
     var cw = 0
@@ -216,24 +217,24 @@ fn node_t.measure(self, int avail):size_t {
 
     match self.kind {
         kind_t.TEXT -> {
-            cw = text_width(self.text, font)
+            cw = text_width_weighted(self.text, font, self.style.bold)
             var text_avail = inner_avail
             if self.style.width >= 0 {
-                text_avail = self.style.width - pad * 2
+                text_avail = self.style.width - pad_x * 2
             }
-            var lines = wrap_text(self.text, font, text_avail)
+            var lines = wrap_text_weighted(self.text, font, text_avail, self.style.bold)
             if cw > text_avail && text_avail > 0 {
                 cw = text_avail
             }
             ch = line_height(font) * lines.len()
         }
         kind_t.BUTTON -> {
-            cw = text_width(self.text, font)
-            ch = line_height(font) + 2
+            cw = text_width_weighted(self.text, font, self.style.bold) + self.style.border_width * 2
+            ch = line_height(font) + self.style.border_width * 2
         }
         kind_t.PRIMARY_BUTTON -> {
-            cw = text_width(self.text, font)
-            ch = line_height(font) + 2
+            cw = text_width_weighted(self.text, font, self.style.bold) + self.style.border_width * 2
+            ch = line_height(font) + self.style.border_width * 2
         }
         kind_t.INPUT -> {
             cw = self.style.width
@@ -243,7 +244,7 @@ fn node_t.measure(self, int avail):size_t {
             ch = line_height(font) * rows + 2
         }
         kind_t.CHECKBOX -> {
-            cw = 18 + 8 + text_width(self.text, font)
+            cw = 18 + 8 + text_width_weighted(self.text, font, self.style.bold)
             ch = max_int(18, line_height(font))
         }
         kind_t.DIVIDER -> {
@@ -321,8 +322,8 @@ fn node_t.measure(self, int avail):size_t {
         }
     }
 
-    var outer_w = cw + pad * 2
-    var outer_h = ch + pad * 2
+    var outer_w = cw + pad_x * 2
+    var outer_h = ch + pad_y * 2
 
     if self.style.width >= 0 {
         outer_w = self.style.width
@@ -358,13 +359,24 @@ fn align_y(align_t a, int y, int avail, int h):int {
     return y
 }
 
+// A child's explicit align overrides the parent's cross-axis default. This is
+// the same precedence CSS uses for align-self vs align-items; when the child
+// has no explicit align, the container's align applies to every child.
+fn child_align(align_t parent_align, bool set, align_t value):align_t {
+    if set {
+        return value
+    }
+    return parent_align
+}
+
 fn node_t.arrange_column(self, string path, int x, int y, int w, int h):box_t {
     var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
-    var pad = self.style.padding
-    var cx = x + pad
-    var cy = y + pad
-    var cw = w - pad * 2
-    var ch = h - pad * 2
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var cx = x + pad_x
+    var cy = y + pad_y
+    var cw = w - pad_x * 2
+    var ch = h - pad_y * 2
     if cw < 0 { cw = 0 }
     if ch < 0 { ch = 0 }
     var gap = self.style.gap
@@ -409,10 +421,10 @@ fn node_t.arrange_column(self, string path, int x, int y, int w, int h):box_t {
     var idx = 0
     for c in children {
         var child_w = widths[idx]
-        var child_x = align_x(c.style.align, cx, cw, child_w)
+        var child_x = align_x(child_align(self.style.align, c.style.align_set, c.style.align), cx, cw, child_w)
         if c.style.fill_width || c.style.stretch {
             child_w = clamp_dim(cw, c.style.min_width, c.style.max_width)
-            child_x = align_x(c.style.align, cx, cw, child_w)
+            child_x = align_x(child_align(self.style.align, c.style.align_set, c.style.align), cx, cw, child_w)
             if c.style.stretch { child_x = cx }
         }
         var child_path = path + '.' + fmt.sprintf('%d', idx)
@@ -426,11 +438,12 @@ fn node_t.arrange_column(self, string path, int x, int y, int w, int h):box_t {
 
 fn node_t.arrange_row(self, string path, int x, int y, int w, int h):box_t {
     var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
-    var pad = self.style.padding
-    var cx = x + pad
-    var cy = y + pad
-    var cw = w - pad * 2
-    var ch = h - pad * 2
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var cx = x + pad_x
+    var cy = y + pad_y
+    var cw = w - pad_x * 2
+    var ch = h - pad_y * 2
     if cw < 0 { cw = 0 }
     if ch < 0 { ch = 0 }
     var gap = self.style.gap
@@ -468,10 +481,10 @@ fn node_t.arrange_row(self, string path, int x, int y, int w, int h):box_t {
     var idx = 0
     for c in children {
         var child_h = heights[idx]
-        var child_y = align_y(c.style.align, cy, ch, child_h)
+        var child_y = align_y(child_align(self.style.align, c.style.align_set, c.style.align), cy, ch, child_h)
         if c.style.stretch {
             child_h = clamp_dim(ch, c.style.min_height, c.style.max_height)
-            child_y = align_y(c.style.align, cy, ch, child_h)
+            child_y = align_y(child_align(self.style.align, c.style.align_set, c.style.align), cy, ch, child_h)
             if child_h == ch { child_y = cy }
         }
         var child_path = path + '.' + fmt.sprintf('%d', idx)
@@ -485,11 +498,12 @@ fn node_t.arrange_row(self, string path, int x, int y, int w, int h):box_t {
 
 fn node_t.arrange_row_wrap(self, string path, int x, int y, int w, int h):box_t {
     var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
-    var pad = self.style.padding
-    var cx = x + pad
-    var cy = y + pad
-    var cw = w - pad * 2
-    var ch = h - pad * 2
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var cx = x + pad_x
+    var cy = y + pad_y
+    var cw = w - pad_x * 2
+    var ch = h - pad_y * 2
     if cw < 0 { cw = 0 }
     if ch < 0 { ch = 0 }
     var gap = self.style.gap
@@ -560,7 +574,7 @@ fn node_t.arrange_row_wrap(self, string path, int x, int y, int w, int h):box_t 
             if c.style.stretch {
                 child_h = clamp_dim(line_height_value, c.style.min_height, c.style.max_height)
             }
-            var child_y = cy + line_y + align_y(c.style.align, 0, line_height_value, child_h)
+            var child_y = cy + line_y + align_y(child_align(self.style.align, c.style.align_set, c.style.align), 0, line_height_value, child_h)
             var child_path = path + '.' + fmt.sprintf('%d', child_idx)
             kids.push(c.arrange(child_path, cx + offset, child_y, widths[i], child_h))
             offset += widths[i] + gap
@@ -575,11 +589,12 @@ fn node_t.arrange_row_wrap(self, string path, int x, int y, int w, int h):box_t 
 
 fn node_t.arrange_grid(self, string path, int x, int y, int w, int h):box_t {
     var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
-    var pad = self.style.padding
-    var cx = x + pad
-    var cy = y + pad
-    var cw = w - pad * 2
-    var ch = h - pad * 2
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var cx = x + pad_x
+    var cy = y + pad_y
+    var cw = w - pad_x * 2
+    var ch = h - pad_y * 2
     if cw < 0 { cw = 0 }
     if ch < 0 { ch = 0 }
     var cols = grid_columns(self)
@@ -627,18 +642,23 @@ fn node_t.arrange_grid(self, string path, int x, int y, int w, int h):box_t {
             cell_y -= self.style.scroll_y
         }
         var child_w = clamp_dim(measures[idx].w, c.style.min_width, c.style.max_width)
-        var child_x = align_x(c.style.align, cell_x, share, child_w)
+        var child_x = align_x(child_align(self.style.align, c.style.align_set, c.style.align), cell_x, share, child_w)
         var child_h = clamp_dim(measures[idx].h, c.style.min_height, c.style.max_height)
         if c.style.fill_width || c.style.stretch {
             child_w = clamp_dim(share, c.style.min_width, c.style.max_width)
-            child_x = align_x(c.style.align, cell_x, share, child_w)
+            child_x = align_x(child_align(self.style.align, c.style.align_set, c.style.align), cell_x, share, child_w)
             if c.style.stretch { child_x = cell_x }
         }
         if c.style.stretch {
             child_h = clamp_dim(row_heights[row], c.style.min_height, c.style.max_height)
         }
+        var child_y = cell_y
+        if !c.style.stretch {
+            child_y = align_y(child_align(align_t.START, c.style.align_set, c.style.align),
+                              cell_y, row_heights[row], child_h)
+        }
         var child_path = path + '.' + fmt.sprintf('%d', idx)
-        kids.push(c.arrange(child_path, child_x, cell_y, child_w, child_h))
+        kids.push(c.arrange(child_path, child_x, child_y, child_w, child_h))
         idx += 1
     }
     b.children = kids

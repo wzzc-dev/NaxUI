@@ -1,0 +1,169 @@
+mod alignment
+
+import naxui.core as ui
+import naxui.web.html
+import testing
+
+// Keep the suite split: the pinned Nax compiler has a 255-SSA-variable
+// ceiling per generated test closure. Each test file is run independently.
+type fake_canvas_t:ui.canvas_t = struct {
+    int rects
+    int lines
+    int last_text_x
+    int last_text_y
+    int last_rect_y
+}
+
+fn fake_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
+}
+
+fn fake_canvas_t.rect(&self, int x, int y, int w, int h, int radius, ui.color_t c) {
+    self.rects += 1
+    self.last_rect_y = y
+}
+
+fn fake_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int width, ui.color_t c) {
+}
+
+fn fake_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c) {
+    self.lines += 1
+}
+
+fn fake_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+    self.last_text_x = x
+    self.last_text_y = y
+}
+
+fn fake_canvas_t.push_clip(&self, int x, int y, int w, int h) {
+}
+
+fn fake_canvas_t.pop_clip(&self) {
+}
+
+test 'pad_xy preserves both axes in layout and paint' {
+    var root = ui.column().with_children([
+        ui.text('x').font(10).pad_xy(10, 20),
+    ])
+    var b = ui.layout(root, 0, 0, 200)
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+    ui.paint_root(root, b, canvas, 200, 200)
+    testing.assert(b.children[0].w == ui.text_width('x', 10) + 20)
+    testing.assert(b.children[0].h == ui.line_height(10) + 40)
+    testing.assert(fake.last_text_x == 10)
+    testing.assert(fake.last_text_y == 20)
+}
+
+test 'row center and end alignment agree across native layout and web' {
+    var centered = ui.row().h(100).center().with_children([
+        ui.button('A').h(20),
+        ui.button('B').h(30),
+    ])
+    var cb = ui.layout(centered, 0, 0, 300)
+    testing.assert(cb.children[0].y == 40)
+    testing.assert(cb.children[1].y == 35)
+    testing.assert(html.render_root(centered).contains('align-items:center'))
+
+    var ended = ui.row().h(100).align(ui.align_t.END).with_children([
+        ui.button('A').h(20),
+        ui.button('B').h(30),
+    ])
+    var eb = ui.layout(ended, 0, 0, 300)
+    testing.assert(eb.children[0].y == 80)
+    testing.assert(eb.children[1].y == 70)
+    testing.assert(html.render_root(ended).contains('align-items:flex-end'))
+}
+
+test 'explicit child alignment overrides the container default' {
+    var root = ui.row().h(100).center().with_children([
+        ui.button('A').h(20),
+        ui.button('B').h(20).align(ui.align_t.END),
+        ui.button('C').h(20).align(ui.align_t.START),
+    ])
+    var b = ui.layout(root, 0, 0, 300)
+    testing.assert(b.children[0].y == 40)
+    testing.assert(b.children[1].y == 80)
+    testing.assert(b.children[2].y == 0)
+    var out = html.render_root(root)
+    testing.assert(out.contains('align-self:flex-end'))
+    testing.assert(out.contains('align-self:flex-start'))
+}
+
+test 'grid children honor explicit alignment like web align-self and justify-self' {
+    var root = ui.grid(3).w(300).with_children([
+        ui.button('A').h(40),
+        ui.button('B').h(20).center(),
+        ui.button('C').h(20).align(ui.align_t.END),
+    ])
+    var b = ui.layout(root, 0, 0, 300)
+    testing.assert(b.children[1].y == 10)
+    testing.assert(b.children[2].y == 20)
+    testing.assert(b.children[0].x == 0)
+    testing.assert(b.children[1].x == 100 + (100 - b.children[1].w) / 2)
+    testing.assert(b.children[2].x == 200 + 100 - b.children[2].w)
+    var out = html.render_root(root)
+    testing.assert(out.contains('align-self:center'))
+    testing.assert(out.contains('align-self:flex-end'))
+    testing.assert(out.contains('justify-items:flex-start;'))
+}
+
+test 'text center and end emit matching CSS and native paint offsets' {
+    var root = ui.column().w(200).with_children([
+        ui.text('hi').font(10).w(100).center(),
+        ui.text('hi').font(10).w(100).align(ui.align_t.END),
+    ])
+    var b = ui.layout(root, 0, 0, 200)
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+    ui.paint_root(root, b, canvas, 200, 200)
+    var width = ui.text_width('hi', 10)
+    var out = html.render_root(root)
+    testing.assert(out.contains('text-align:center'))
+    testing.assert(out.contains('text-align:right'))
+    testing.assert(out.contains('align-self:center'))
+    testing.assert(out.contains('align-self:flex-end'))
+    testing.assert(b.children[0].x == 50)
+    testing.assert(b.children[1].x == 100)
+    testing.assert(fake.last_text_x == 100 + 100 - width)
+}
+
+test 'button geometry matches the documented native and web contract' {
+    var button = ui.button('OK').font(16).pad_xy(10, 6)
+    var b = ui.layout(button, 0, 0, 300)
+    testing.assert(b.w == ui.text_width_weighted('OK', 16, false) + 22)
+    testing.assert(b.h == ui.line_height(16) + 14)
+    var out = html.render_root(button)
+    testing.assert(out.contains('padding:6px 10px;'))
+    testing.assert(out.contains('line-height:1.4;'))
+    testing.assert(out.contains('border:1px solid'))
+    testing.assert(out.contains('align-items:center;justify-content:center;'))
+}
+
+test 'html wires scroll events back to on_scroll' {
+    var root = ui.column().scroll().on_scroll(fn(int delta) {})
+    var full = html.page('Scroll', root)
+    testing.assert(full.contains('addEventListener("scroll"'))
+    testing.assert(full.contains(',"scroll",String(delta))'))
+    testing.assert(full.contains('restoreScrolling(scrolls)'))
+}
+
+test 'editing overlay uses vertical padding independently from horizontal' {
+    var root = ui.column().with_children([
+        ui.input_multiline('notes', 'ab\ncd', 3).pad_xy(10, 22),
+    ])
+    var b = ui.layout(root, 0, 0, 320)
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+    ui.paint_editing_rows(b, canvas, '0.0', 'ab\ncd', 16, 10, 22, 1, 2, 3, false)
+    testing.assert(fake.last_rect_y == b.children[0].y + 22)
+}
+
+test 'fallback bold metrics stay deterministic' {
+    var regular = ui.text_width('Hello', 16)
+    var bold = ui.text_width_weighted('Hello', 16, true)
+    testing.assert(bold > regular)
+    testing.assert(ui.text_width('Hello', 16) == regular)
+}
+
+fn main() {
+}

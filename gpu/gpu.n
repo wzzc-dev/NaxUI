@@ -86,14 +86,20 @@ pub fn snapshot(ui.node_t node, int w, int h, string path):bool {
     if mode == 0 {
         return false
     }
-    ui.set_text_measure(fn(string s, int size):int {
-        return nu_measure_text(s.to_cstr(), size, 0)
+    ui.set_text_measure(fn(string s, int size, bool bold):int {
+        var weight = 0
+        if bold {
+            weight = 1
+        }
+        return nu_measure_text(s.to_cstr(), size, weight)
     })
     var box = ui.layout(node, 24, 24, w - 48)
     var surface = new surface_t()
     ui.canvas_t canvas = surface
     ui.paint_root(node, box, canvas, w, h)
-    return nu_gpu_end(path.to_cstr()) == 0
+    var status = nu_gpu_end(path.to_cstr())
+    ui.clear_text_measure()
+    return status == 0
 }
 
 pub fn snapshot_view(fn():ui.node_t view, int w, int h, string path):bool {

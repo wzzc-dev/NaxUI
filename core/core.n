@@ -94,7 +94,8 @@ pub type align_t = enum {
 }
 
 pub type style_t = struct {
-    int padding
+    int padding_x
+    int padding_y
     int gap
     int width
     int height
@@ -116,6 +117,7 @@ pub type style_t = struct {
     bool stretch
     bool wrap
     bool scroll
+    bool align_set
     align_t align
     color_t bg
     color_t fg
@@ -124,7 +126,8 @@ pub type style_t = struct {
 
 fn base_style():style_t {
     return style_t{
-        padding: 0,
+        padding_x: 0,
+        padding_y: 0,
         gap: 0,
         width: -1,
         height: -1,
@@ -146,6 +149,7 @@ fn base_style():style_t {
         stretch: false,
         wrap: false,
         scroll: false,
+        align_set: false,
         align: align_t.START,
         bg: rgba(0, 0, 0, 0),
         fg: ink(),
@@ -232,7 +236,8 @@ pub fn grid(int columns):node_t {
 
 pub fn card():node_t {
     var n = new_node(kind_t.CARD)
-    n.style.padding = 20
+    n.style.padding_x = 20
+    n.style.padding_y = 20
     n.style.gap = 12
     n.style.bg = card_color()
     n.style.radius = 14
@@ -264,7 +269,8 @@ pub fn muted_text(string content):node_t {
 pub fn button(string label):node_t {
     var n = new_node(kind_t.BUTTON)
     n.text = label
-    n.style.padding = 10
+    n.style.padding_x = 10
+    n.style.padding_y = 10
     n.style.radius = 8
     n.style.bg = white()
     n.style.fg = ink()
@@ -285,7 +291,8 @@ pub fn primary_button(string label):node_t {
 pub fn input(string placeholder):node_t {
     var n = new_node(kind_t.INPUT)
     n.placeholder = placeholder
-    n.style.padding = 10
+    n.style.padding_x = 10
+    n.style.padding_y = 10
     n.style.width = 260
     n.style.radius = 8
     n.style.bg = white()
@@ -313,7 +320,8 @@ pub fn checkbox(string label, bool checked):node_t {
     var n = new_node(kind_t.CHECKBOX)
     n.text = label
     n.checked = checked
-    n.style.padding = 4
+    n.style.padding_x = 4
+    n.style.padding_y = 4
     n.style.font_size = 15
     return n
 }
@@ -347,12 +355,14 @@ pub fn progress(int percent):node_t {
 // ---------------------------------------------------------------------------
 
 pub fn node_t.pad(self, int p):node_t {
-    self.style.padding = p
+    self.style.padding_x = p
+    self.style.padding_y = p
     return self
 }
 
 pub fn node_t.pad_xy(self, int x, int y):node_t {
-    self.style.padding = x
+    self.style.padding_x = x
+    self.style.padding_y = y
     return self
 }
 
@@ -488,11 +498,13 @@ pub fn node_t.border(self, color_t c, int w):node_t {
 
 pub fn node_t.align(self, align_t a):node_t {
     self.style.align = a
+    self.style.align_set = true
     return self
 }
 
 pub fn node_t.center(self):node_t {
     self.style.align = align_t.CENTER
+    self.style.align_set = true
     return self
 }
 
@@ -937,10 +949,10 @@ pub fn a11y_json(node_t root):string {
 // Web/headless keep the deterministic estimate when none is installed.
 // ---------------------------------------------------------------------------
 
-pub type text_measure_fn_t = fn(string, int):int
+pub type text_measure_fn_t = fn(string, int, bool):int
 text_measure_fn_t? g_text_measure = null
 
-pub fn set_text_measure(fn(string, int):int measure) {
+pub fn set_text_measure(fn(string, int, bool):int measure) {
     g_text_measure = measure as text_measure_fn_t
 }
 
@@ -949,10 +961,32 @@ pub fn clear_text_measure() {
 }
 
 pub fn text_width(string s, int font_size):int {
+    return text_width_weighted(s, font_size, false)
+}
+
+pub fn text_width_weighted(string s, int font_size, bool bold):int {
     if g_text_measure is null {
-        return estimated_text_width(s, font_size)
+        var width = estimated_text_width(s, font_size)
+        if bold {
+            width += text_weight_bonus(s, font_size)
+        }
+        return width
     }
-    return (g_text_measure as text_measure_fn_t)(s, font_size)
+    return (g_text_measure as text_measure_fn_t)(s, font_size, bold)
+}
+
+// Deterministic fallback for bold text when no backend metrics are installed.
+// Real backends replace this with measured advances.
+fn text_weight_bonus(string s, int font_size):int {
+    var count = char_count(s)
+    if count == 0 {
+        return 0
+    }
+    var bonus = count * font_size / 40
+    if bonus < 1 {
+        bonus = 1
+    }
+    return bonus
 }
 
 fn estimated_text_width(string s, int font_size):int {
@@ -995,6 +1029,10 @@ fn char_bytes(int b):int {
 // Greedy UTF-8 wrapping by character. CJK works naturally; long Latin
 // words are split at the character boundary instead of overflowing.
 pub fn wrap_text(string s, int font_size, int avail):[string] {
+    return wrap_text_weighted(s, font_size, avail, false)
+}
+
+pub fn wrap_text_weighted(string s, int font_size, int avail, bool bold):[string] {
     var out = vec<string>.cap_of(4)
     if s.len() == 0 {
         out.push('')
@@ -1011,7 +1049,7 @@ pub fn wrap_text(string s, int font_size, int avail):[string] {
         var n = char_bytes(b)
         var ch = s.slice(i, i + n)
         var candidate = line + ch
-        if line.len() > 0 && text_width(candidate, font_size) > avail {
+        if line.len() > 0 && text_width_weighted(candidate, font_size, bold) > avail {
             out.push(line)
             line = ch
         } else {
@@ -1107,13 +1145,17 @@ pub fn remove_range(string s, int start, int end):string {
 // Approximate caret placement for mouse clicks. Returns a byte offset on a
 // UTF-8 boundary, which is what Native selection and input events consume.
 pub fn caret_for_x(string s, int px, int font_size):int {
+    return caret_for_x_weighted(s, px, font_size, false)
+}
+
+pub fn caret_for_x_weighted(string s, int px, int font_size, bool bold):int {
     if px <= 0 { return 0 }
     var i = 0
     for i < s.len() {
         var next = utf8_next_index(s, i)
-        var w = text_width(s.slice(0, next), font_size)
+        var w = text_width_weighted(s.slice(0, next), font_size, bold)
         if px < w {
-            var prev_w = text_width(s.slice(0, i), font_size)
+            var prev_w = text_width_weighted(s.slice(0, i), font_size, bold)
             if px - prev_w < w - px {
                 return i
             }
@@ -1125,10 +1167,14 @@ pub fn caret_for_x(string s, int px, int font_size):int {
 }
 
 pub fn x_for_caret(string s, int caret, int font_size):int {
+    return x_for_caret_weighted(s, caret, font_size, false)
+}
+
+pub fn x_for_caret_weighted(string s, int caret, int font_size, bool bold):int {
     var at = caret
     if at < 0 { at = 0 }
     if at > s.len() { at = s.len() }
-    return text_width(s.slice(0, at), font_size)
+    return text_width_weighted(s.slice(0, at), font_size, bold)
 }
 
 // Split a controlled input value on '\n'. Always returns at least one line so

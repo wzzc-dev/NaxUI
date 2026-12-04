@@ -30,6 +30,13 @@ fn px(int v):string {
     return fmt.sprintf('%dpx', v)
 }
 
+fn padding_css(int x, int y):string {
+    if x == y {
+        return 'padding:' + px(x) + ';'
+    }
+    return 'padding:' + px(y) + ' ' + px(x) + ';'
+}
+
 fn align_css(ui.align_t a):string {
     return match a {
         ui.align_t.START -> 'flex-start'
@@ -45,8 +52,8 @@ fn color_css(ui.color_t c):string {
 fn box_css(ui.node_t n):string {
     var s = n.style
     var out = ''
-    if s.padding > 0 {
-        out += fmt.sprintf('padding:%dpx;', s.padding)
+    if s.padding_x > 0 || s.padding_y > 0 {
+        out += padding_css(s.padding_x, s.padding_y)
     }
     if s.width >= 0 {
         out += 'width:' + px(s.width) + ';'
@@ -103,6 +110,11 @@ fn flex_css(ui.node_t n):string {
     }
     if s.stretch {
         out += 'align-self:stretch;'
+    } else if s.align_set {
+        out += 'align-self:' + align_css(s.align) + ';'
+    }
+    if s.align_set {
+        out += 'justify-self:' + align_css(s.align) + ';'
     }
     return out
 }
@@ -111,6 +123,7 @@ fn grid_css(ui.node_t n):string {
     var cols = n.style.grid_columns
     if cols < 1 { cols = 1 }
     var out = 'display:grid;grid-template-columns:repeat(' + fmt.sprintf('%d', cols) + ',minmax(0,1fr));box-sizing:border-box;'
+    out += 'justify-items:' + align_css(n.style.align) + ';align-items:start;'
     out += box_css(n)
     return out
 }
@@ -193,11 +206,20 @@ fn a11y_attrs(ui.node_t n):string {
 
 fn text_css(ui.node_t n):string {
     var s = n.style
-    var out = fmt.sprintf('font-size:%dpx;color:%s;', s.font_size, color_css(s.fg))
+    var out = fmt.sprintf('font-size:%dpx;color:%s;box-sizing:border-box;', s.font_size, color_css(s.fg))
+    if s.padding_x > 0 || s.padding_y > 0 {
+        out += padding_css(s.padding_x, s.padding_y)
+    }
     if s.bold {
         out += 'font-weight:700;'
     }
     out += 'line-height:1.4;white-space:pre-wrap;'
+    if s.align_set {
+        var align = 'left'
+        if s.align == ui.align_t.CENTER { align = 'center' }
+        if s.align == ui.align_t.END { align = 'right' }
+        out += 'text-align:' + align + ';'
+    }
     if s.width >= 0 {
         out += 'width:' + px(s.width) + ';'
     }
@@ -213,7 +235,8 @@ fn button_css(ui.node_t n):string {
     if s.bold {
         out += 'font-weight:700;'
     }
-    out += fmt.sprintf('padding:%dpx %dpx;', s.padding / 2, s.padding)
+    out += padding_css(s.padding_x, s.padding_y)
+    out += 'line-height:1.4;'
     if s.width >= 0 {
         out += 'width:' + px(s.width) + ';'
     }
@@ -265,7 +288,8 @@ fn render(ui.node_t n, string path):string {
         }
         var s = n.style
         var style = 'box-sizing:border-box;font-family:inherit;font-size:' + px(s.font_size)
-        style += ';padding:' + px(s.padding) + ';border-radius:' + px(s.radius) + ';'
+        style += ';' + padding_css(s.padding_x, s.padding_y)
+        style += 'border-radius:' + px(s.radius) + ';'
         style += 'color:' + color_css(s.fg) + ';'
         style += 'background:' + color_css(s.bg) + ';'
         style += 'border:' + px(s.border_width) + ' solid ' + color_css(s.border_color) + ';'
@@ -287,7 +311,7 @@ fn render(ui.node_t n, string path):string {
         }
         var style = 'display:flex;align-items:center;gap:8px;box-sizing:border-box;'
         style += 'font-size:' + px(n.style.font_size) + ';color:' + color_css(n.style.fg) + ';'
-        style += 'padding:' + px(n.style.padding) + ';cursor:pointer;'
+        style += padding_css(n.style.padding_x, n.style.padding_y) + 'cursor:pointer;'
         style += flex_css(n)
         var input_style = 'accent-color:' + color_css(ui.primary_color()) + ';'
         var check_label = n.text
@@ -365,25 +389,38 @@ body{min-height:100vh;padding:32px;}
 
 const BASE_JS = `(function(){
 let seq=0;
+function rememberScrolling(){
+const scrolls={};
+document.querySelectorAll("[data-scroll]").forEach(function(el){
+scrolls[el.getAttribute("data-path")]=el.scrollTop;
+el.setAttribute("data-scroll-top",String(el.scrollTop));
+});
+return scrolls;
+}
+function restoreScrolling(scrolls){
+document.querySelectorAll("[data-scroll]").forEach(function(el){
+const p=el.getAttribute("data-path");
+const y=el.getAttribute("data-scroll-y");
+let target=el.scrollTop;
+if(y!==null){target=parseInt(y,10)||0;}
+else if(scrolls[p]!==undefined){target=scrolls[p];}
+el.setAttribute("data-scroll-top",String(target));
+if(el.scrollTop!==target){el.scrollTop=target;}
+});
+}
 async function send(path,kind,value){
 const active=document.activeElement;
 const focusPath=(active&&active.getAttribute)?active.getAttribute("data-path"):"";
 const caret=(active&&active.matches&&active.matches("[data-input]"))?active.selectionStart:null;
 const caretEnd=(active&&active.matches&&active.matches("[data-input]"))?active.selectionEnd:null;
-const scrolls={};
-document.querySelectorAll("[data-scroll]").forEach(function(el){scrolls[el.getAttribute("data-path")]=el.scrollTop;});
+const scrolls=rememberScrolling();
 const my=++seq;
 const body="path="+encodeURIComponent(path)+"&event="+kind+"&value="+encodeURIComponent(value||"");
 const res=await fetch("/event",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:body});
 if(my!==seq||!res.ok){return;}
 const root=document.getElementById("naxui-root");
 if(root){root.outerHTML=await res.text();}
-document.querySelectorAll("[data-scroll]").forEach(function(el){
-const p=el.getAttribute("data-path");
-const y=el.getAttribute("data-scroll-y");
-if(y!==null){el.scrollTop=parseInt(y,10)||0;}
-else if(scrolls[p]!==undefined){el.scrollTop=scrolls[p];}
-});
+restoreScrolling(scrolls);
 if(focusPath){
 const el=document.querySelector('[data-path="'+focusPath+'"]');
 if(el){
@@ -408,6 +445,15 @@ document.addEventListener("change",function(e){
 const el=e.target;
 if(el.matches("[data-change]")){send(el.getAttribute("data-path"),"change",el.checked?"1":"0");}
 });
+document.addEventListener("scroll",function(e){
+const el=e.target;
+if(!el||!el.matches||!el.matches("[data-scroll]")){return;}
+const prev=parseInt(el.getAttribute("data-scroll-top")||"0",10)||0;
+const delta=Math.round(el.scrollTop-prev);
+el.setAttribute("data-scroll-top",String(el.scrollTop));
+if(delta!==0){send(el.getAttribute("data-path"),"scroll",String(delta));}
+},true);
+restoreScrolling({});
 })();`
 
 pub fn page(string title, ui.node_t root):string {

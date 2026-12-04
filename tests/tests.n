@@ -70,7 +70,7 @@ test 'column layout' {
         ui.button('B'),
     ])
     var b = ui.layout(root, 0, 0, 300)
-    testing.assert(b.w == 48)
+    testing.assert(b.w == 50)
     testing.assert(b.h == 94)
     testing.assert(b.children.len() == 2)
     testing.assert(b.children[0].y == 10)
@@ -96,6 +96,9 @@ type fake_canvas_t:ui.canvas_t = struct {
     int texts
     int lines
     string last_text
+    int last_text_x
+    int last_text_y
+    int last_rect_y
 }
 
 fn fake_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
@@ -103,6 +106,7 @@ fn fake_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
 
 fn fake_canvas_t.rect(&self, int x, int y, int w, int h, int radius, ui.color_t c) {
     self.rects += 1
+    self.last_rect_y = y
 }
 
 fn fake_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int width, ui.color_t c) {
@@ -115,6 +119,8 @@ fn fake_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color
 fn fake_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
     self.texts += 1
     self.last_text = s
+    self.last_text_x = x
+    self.last_text_y = y
 }
 
 fn fake_canvas_t.push_clip(&self, int x, int y, int w, int h) {
@@ -405,18 +411,26 @@ test 'caret snapping uses utf8 boundaries' {
     testing.assert(ui.x_for_caret('ab', 2, 16) == ui.text_width('ab', 16))
 }
 
-test 'injected text measure drives width wrapping and caret' {
-    ui.set_text_measure(fn(string s, int size):int {
-        return ui.char_count(s) * size
+test 'injected text measure carries bold and drives wrapping' {
+    ui.set_text_measure(fn(string s, int size, bool bold):int {
+        var width = ui.char_count(s) * size
+        if bold {
+            width += size
+        }
+        return width
     })
     testing.assert(ui.text_width('ab', 10) == 20)
     testing.assert(ui.text_width('你好', 10) == 20)
+    testing.assert(ui.text_width_weighted('ab', 10, true) == 30)
     var lines = ui.wrap_text('abcd', 10, 25)
     testing.assert(lines.len() == 2)
     testing.assert(lines[0] == 'ab')
     testing.assert(lines[1] == 'cd')
+    var bold_lines = ui.wrap_text_weighted('abcd', 10, 25, true)
+    testing.assert(bold_lines.len() == 4)
     testing.assert(ui.caret_for_x('abcd', 15, 10) == 2)
     testing.assert(ui.x_for_caret('abcd', 2, 10) == 20)
+    testing.assert(ui.x_for_caret_weighted('abcd', 1, 10, true) == 20)
     ui.clear_text_measure()
     testing.assert(ui.text_width('ab', 10) == 11)
 }
@@ -524,7 +538,7 @@ test 'paint multiline editing through canvas' {
     var b = ui.layout(root, 0, 0, 320)
     var fake = new fake_canvas_t()
     ui.canvas_t canvas = fake
-    ui.paint_editing_rows(b, canvas, '0.0', 'ab\ncd', 16, 10, 1, 4, 3)
+    ui.paint_editing_rows(b, canvas, '0.0', 'ab\ncd', 16, 10, 10, 1, 4, 3, false)
     testing.assert(fake.rects >= 1)
     testing.assert(fake.lines == 1)
 }

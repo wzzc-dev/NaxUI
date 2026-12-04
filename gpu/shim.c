@@ -2,6 +2,8 @@
 // text is composited with Pango after the GPU readback. EGL/GLES are loaded
 // dynamically so the package builds on systems without development headers.
 
+#define _POSIX_C_SOURCE 200809L
+
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -412,9 +414,11 @@ static GLuint compile_shader(GLenum type, const char *source) {
 
 static int init_program(void) {
     static const char *vertex =
+        "#version 100\n"
         "attribute vec2 a_pos; attribute vec4 a_col; varying vec4 v_col;"
         "void main(){v_col=a_col;gl_Position=vec4(a_pos,0.0,1.0);}";
     static const char *fragment =
+        "#version 100\n"
         "precision mediump float; varying vec4 v_col;"
         "void main(){gl_FragColor=v_col;}";
     GLuint vs = compile_shader(GL_VERTEX_SHADER, vertex);

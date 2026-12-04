@@ -1,0 +1,30 @@
+mod web_scroll
+
+import fmt
+import os
+import naxui.core as ui
+import naxui.web
+
+fn main() {
+    var port = 8090
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    var total = ui.signal<int>(0)
+    var view = fn():ui.node_t {
+        var rows = vec<ui.node_t>.cap_of(12)
+        var i = 0
+        for i < 12 {
+            rows.push(ui.muted_text(fmt.sprintf('scroll row %d', i)))
+            i += 1
+        }
+        return ui.column().with_children([
+            ui.text(fmt.sprintf('scroll-total %d', total.get())).bold(),
+            ui.column().h(80).gap(4).scroll().on_scroll(fn(int delta) {
+                total.set(total.get() + delta)
+            }).with_children(rows),
+        ])
+    }
+    web.serve(view, port, 'NaxUI scroll smoke')
+}

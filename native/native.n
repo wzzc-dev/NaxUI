@@ -59,6 +59,15 @@ fn nu_event_text():libc.cstr
 #linkid nu_event_scroll
 fn nu_event_scroll():int
 
+#linkid nu_event_width
+fn nu_event_width():int
+
+#linkid nu_event_height
+fn nu_event_height():int
+
+#linkid nu_resize
+fn nu_resize(int w, int h)
+
 #linkid nu_event_shift
 fn nu_event_shift():int
 
@@ -152,8 +161,12 @@ fn layout_root(ui.node_t node, int w, int h):ui.box_t {
     return ui.layout(node, 24, 24, w - 48)
 }
 
-fn native_measure(string s, int size):int {
-    return nu_measure_text(s.to_cstr(), size, 0)
+fn native_measure(string s, int size, bool bold):int {
+    var weight = 0
+    if bold {
+        weight = 1
+    }
+    return nu_measure_text(s.to_cstr(), size, weight)
 }
 
 fn use_native_metrics() {
@@ -170,7 +183,7 @@ fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret)
         if caret >= 0 {
             var style = ui.style_at(node, focus)
             var value = ui.node_text_at(node, focus)
-            ui.paint_editing_rows(box, canvas, focus, value, style.font_size, style.padding, anchor, caret, style.rows)
+            ui.paint_editing_rows(box, canvas, focus, value, style.font_size, style.padding_x, style.padding_y, anchor, caret, style.rows, style.bold)
         }
     }
     if focus.len() > 0 && caret >= 0 && nu_preedit_active() == 1 {
@@ -190,8 +203,8 @@ fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret)
                         line_start += lines[i].len() + 1
                     }
                 }
-                var px = bb.x + style.padding + ui.x_for_caret(line_text, caret - line_start, style.font_size)
-                var py = bb.y + style.padding + row * line_h
+                var px = bb.x + style.padding_x + ui.x_for_caret_weighted(line_text, caret - line_start, style.font_size, style.bold)
+                var py = bb.y + style.padding_y + row * line_h
                 if style.rows <= 1 {
                     py = bb.y + (bb.h - line_h) / 2
                 }
@@ -226,6 +239,7 @@ pub fn snapshot(ui.node_t node, int w, int h, string path):bool {
     use_native_metrics()
     draw_plain(node, w, h, '')
     var status = nu_snapshot_end(path.to_cstr())
+    ui.clear_text_measure()
     return status == 0
 }
 
@@ -292,16 +306,16 @@ fn caret_position(ui.node_t root, ui.box_t box, string path, int px, int py):int
     var value = ui.node_text_at(root, path)
     match ui.box_at_path(box, path) {
         is ui.box_t bb -> {
-            var local = px - bb.x - style.padding
+            var local = px - bb.x - style.padding_x
             if style.rows > 1 {
                 var lines = ui.split_lines(value)
-                var row = (py - bb.y - style.padding) / ui.line_height(style.font_size)
+                var row = (py - bb.y - style.padding_y) / ui.line_height(style.font_size)
                 if row < 0 { row = 0 }
                 if row >= lines.len() { row = lines.len() - 1 }
                 var start = line_offset(value, row)
-                return start + ui.caret_for_x(lines[row], local, style.font_size)
+                return start + ui.caret_for_x_weighted(lines[row], local, style.font_size, style.bold)
             }
-            return ui.caret_for_x(value, local, style.font_size)
+            return ui.caret_for_x_weighted(value, local, style.font_size, style.bold)
         }
         is null -> {
             return value.len()
@@ -318,17 +332,19 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
     use_native_metrics()
     var running = true
     var dirty = true
+    var win_w = w
+    var win_h = h
     var focus = ''
     var anchor = 0
     var caret = 0
     var root = view()
-    var box = layout_root(root, w, h)
+    var box = layout_root(root, win_w, win_h)
     var hits = ui.hit_test(root, box)
     publish_a11y(root)
 
     for running {
         if dirty {
-            draw_state(root, w, h, focus, anchor, caret)
+            draw_state(root, win_w, win_h, focus, anchor, caret)
             nu_present()
             dirty = false
         }
@@ -341,6 +357,20 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             running = false
             continue
         }
+        if ev == 7 {
+            var next_w = nu_event_width()
+            var next_h = nu_event_height()
+            if next_w > 0 && next_h > 0 && (next_w != win_w || next_h != win_h) {
+                win_w = next_w
+                win_h = next_h
+                nu_resize(win_w, win_h)
+                box = layout_root(root, win_w, win_h)
+                hits = ui.hit_test(root, box)
+                publish_a11y(root)
+                dirty = true
+            }
+            continue
+        }
         if ev == 5 {
             var px = nu_event_x()
             var py = nu_event_y()
@@ -348,7 +378,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             if target.len() > 0 {
                 ui.dispatch(root, ui.scroll(target, nu_event_scroll()))
                 root = view()
-                box = layout_root(root, w, h)
+                box = layout_root(root, win_w, win_h)
                 hits = ui.hit_test(root, box)
                 publish_a11y(root)
                 dirty = true
@@ -376,7 +406,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                         focus = ''
                         ui.tap(root, hit.path)
                         root = view()
-                        box = layout_root(root, w, h)
+                        box = layout_root(root, win_w, win_h)
                         hits = ui.hit_test(root, box)
                         publish_a11y(root)
                         dirty = true
@@ -407,7 +437,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             var next_caret = start + committed.len()
             ui.dispatch(root, ui.input_event(focus, next))
             root = view()
-            box = layout_root(root, w, h)
+            box = layout_root(root, win_w, win_h)
             hits = ui.hit_test(root, box)
             publish_a11y(root)
             var refreshed = ui.node_text_at(root, focus)
@@ -434,7 +464,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             var next_caret = start + pasted.len()
             ui.dispatch(root, ui.input_event(focus, next))
             root = view()
-            box = layout_root(root, w, h)
+            box = layout_root(root, win_w, win_h)
             hits = ui.hit_test(root, box)
             publish_a11y(root)
             var refreshed = ui.node_text_at(root, focus)
@@ -487,7 +517,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                         var next = ui.remove_range(current, start, end)
                         ui.dispatch(root, ui.input_event(focus, next))
                         root = view()
-                        box = layout_root(root, w, h)
+                        box = layout_root(root, win_w, win_h)
                         hits = ui.hit_test(root, box)
                         publish_a11y(root)
                         var refreshed = ui.node_text_at(root, focus)
@@ -528,7 +558,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                     var lines = ui.split_lines(current)
                     var line = ui.line_index_at(current, caret)
                     var start = line_offset(current, line)
-                    var column = ui.x_for_caret(lines[line], caret - start, style.font_size)
+                    var column = ui.x_for_caret_weighted(lines[line], caret - start, style.font_size, style.bold)
                     var target = line
                     if key == 1005 && line > 0 {
                         target = line - 1
@@ -537,7 +567,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                         target = line + 1
                     }
                     var target_start = line_offset(current, target)
-                    caret = target_start + ui.caret_for_x(lines[target], column, style.font_size)
+                    caret = target_start + ui.caret_for_x_weighted(lines[target], column, style.font_size, style.bold)
                     if !shift { anchor = caret }
                     dirty = true
                 }
@@ -585,7 +615,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             if edited {
                 ui.dispatch(root, ui.input_event(focus, next))
                 root = view()
-                box = layout_root(root, w, h)
+                box = layout_root(root, win_w, win_h)
                 hits = ui.hit_test(root, box)
                 publish_a11y(root)
                 var refreshed = ui.node_text_at(root, focus)
@@ -597,5 +627,6 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
         }
     }
     nu_close()
+    ui.clear_text_measure()
     return true
 }

@@ -2,6 +2,8 @@
 // Cairo is used through its stable C ABI; this file intentionally avoids
 // requiring cairo headers so it can build on minimal Linux containers.
 
+#define _POSIX_C_SOURCE 200809L
+
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -62,6 +64,7 @@ void ng_rect(int x, int y, int w, int h, int rgb, int alpha, int radius);
 void ng_stroke(int x, int y, int w, int h, int rgb, int alpha, int radius, int width);
 void ng_line(int x1, int y1, int x2, int y2, int rgb, int alpha, int width);
 void ng_text(int x, int y, const char *text, int size, int bold, int rgb, int alpha);
+void ng_resize(int w, int h);
 void ng_push_clip(int x, int y, int w, int h);
 void ng_pop_clip(void);
 void ng_present(void);
@@ -77,6 +80,8 @@ static int g_use_gtk = 0;
 static int g_event = 0;
 static int g_event_x = 0;
 static int g_event_y = 0;
+static int g_event_width = 0;
+static int g_event_height = 0;
 static int g_event_key = 0;
 static int g_event_scroll = 0;
 static char g_event_text[65536];
@@ -454,6 +459,18 @@ static void gtk_destroy_cb(void *widget, void *data) {
     g_event = 2;
 }
 
+static void gtk_size_allocate_cb(void *widget, GdkRectangle *alloc, void *data) {
+    (void) widget;
+    (void) data;
+    if (!alloc || alloc->width < 1 || alloc->height < 1) return;
+    if (alloc->width == g_width && alloc->height == g_height) return;
+    g_width = alloc->width;
+    g_height = alloc->height;
+    g_event_width = alloc->width;
+    g_event_height = alloc->height;
+    g_event = 7;
+}
+
 static gboolean gtk_focus_in_cb(void *widget, void *event, void *data) {
     (void) widget;
     (void) event;
@@ -491,6 +508,7 @@ static int gtk_open(int w, int h, const char *title) {
     g_signal_connect_data(g_gtk_area, "key-press-event", (void *) gtk_key_cb, NULL, NULL, 0);
     g_signal_connect_data(g_gtk_area, "button-press-event", (void *) gtk_button_cb, NULL, NULL, 0);
     g_signal_connect_data(g_gtk_area, "scroll-event", (void *) gtk_scroll_cb, NULL, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "size-allocate", (void *) gtk_size_allocate_cb, NULL, NULL, 0);
     g_signal_connect_data(g_gtk_area, "focus-in-event", (void *) gtk_focus_in_cb, NULL, NULL, 0);
     g_signal_connect_data(g_gtk_area, "focus-out-event", (void *) gtk_focus_out_cb, NULL, NULL, 0);
     g_signal_connect_data(g_gtk_window, "destroy", (void *) gtk_destroy_cb, NULL, NULL, 0);
@@ -1101,13 +1119,22 @@ void nu_present(void) {
 
 int nu_poll(void) {
     if (g_use_gtk) {
+        if (g_event != 0) {
+            int pending = g_event;
+            g_event = 0;
+            return pending;
+        }
         g_event = 0;
         int guard = 0;
         while (gtk_events_pending && gtk_main_iteration_do &&
                gtk_events_pending() && guard < 64) {
             gtk_main_iteration_do(0);
             guard += 1;
-            if (g_event != 0) return g_event;
+            if (g_event != 0) {
+                int pending = g_event;
+                g_event = 0;
+                return pending;
+            }
         }
         return 0;
     }
@@ -1227,12 +1254,23 @@ int nu_poll(void) {
 
 int nu_event_x(void) { return g_event_x; }
 int nu_event_y(void) { return g_event_y; }
+int nu_event_width(void) { return g_event_width; }
+int nu_event_height(void) { return g_event_height; }
 int nu_event_key(void) { return g_event_key; }
 int nu_event_scroll(void) { return g_event_scroll; }
 int nu_event_shift(void) { return g_event_shift; }
 int nu_event_ctrl(void) { return g_event_ctrl; }
 int nu_event_alt(void) { return g_event_alt; }
 const char *nu_event_text(void) { return g_event_text; }
+
+void nu_resize(int w, int h) {
+    if (w < 1 || h < 1) return;
+    g_width = w;
+    g_height = h;
+    if (g_use_gl && !g_is_snapshot) {
+        ng_resize(w, h);
+    }
+}
 
 void nu_push_clip(int x, int y, int w, int h) {
     if (g_use_gl && !g_is_snapshot) {

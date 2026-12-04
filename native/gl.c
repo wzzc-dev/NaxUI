@@ -5,6 +5,8 @@
 // rendered by Pango into cached per-string textures. GL is loaded with dlopen,
 // so building needs no development headers.
 
+#define _POSIX_C_SOURCE 200809L
+
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -116,6 +118,9 @@ typedef void (*PFN_glGenVertexArrays)(int, GLuint *);
 typedef void (*PFN_glBindVertexArray)(GLuint);
 typedef void (*PFN_glDeleteVertexArrays)(int, const GLuint *);
 typedef GLenum (*PFN_glGetError)(void);
+typedef void (*PFN_glGetShaderInfoLog)(GLuint, int, int *, char *);
+typedef void (*PFN_glGetProgramInfoLog)(GLuint, int, int *, char *);
+typedef const unsigned char *(*PFN_glGetString)(GLenum);
 
 int ntx_render_text(const char *text, int size, int bold, int rgb, int alpha,
                     unsigned char **pixels, int *out_w, int *out_h);
@@ -206,6 +211,9 @@ static PFN_glGenVertexArrays gl_gen_vertex_arrays;
 static PFN_glBindVertexArray gl_bind_vertex_array;
 static PFN_glDeleteVertexArrays gl_delete_vertex_arrays;
 static PFN_glGetError gl_get_error;
+static PFN_glGetShaderInfoLog gl_get_shader_info_log;
+static PFN_glGetProgramInfoLog gl_get_program_info_log;
+static PFN_glGetString gl_get_string;
 
 static int g_active = 0;
 static int g_external = 0;
@@ -320,6 +328,9 @@ static int load_gles(void) {
     LOAD(gl_delete_buffers, "glDeleteBuffers");
     LOAD(gl_delete_program, "glDeleteProgram");
     LOAD(gl_get_error, "glGetError");
+    LOAD(gl_get_shader_info_log, "glGetShaderInfoLog");
+    LOAD(gl_get_program_info_log, "glGetProgramInfoLog");
+    LOAD(gl_get_string, "glGetString");
     if (g_desktop_gl) {
         LOAD(gl_gen_vertex_arrays, "glGenVertexArrays");
         LOAD(gl_bind_vertex_array, "glBindVertexArray");
@@ -335,28 +346,82 @@ static int load_gles(void) {
            gl_bind_texture && gl_tex_image_2d && gl_tex_parameteri;
 }
 
-static GLuint compile_shader(GLenum type, const char *source) {
+static void log_shader_error(GLuint shader, const char *stage) {
+    if (!gl_get_shader_info_log) {
+        fprintf(stderr, "native: %s shader compilation failed\n", stage);
+        return;
+    }
+    char log[2048];
+    int written = 0;
+    log[0] = 0;
+    gl_get_shader_info_log(shader, (int) sizeof(log) - 1, &written, log);
+    log[sizeof(log) - 1] = 0;
+    fprintf(stderr, "native: %s shader compilation failed: %s\n",
+            stage, log[0] ? log : "(no info log)");
+}
+
+static GLuint compile_shader(GLenum type, const char *source, const char *stage) {
     GLuint shader = gl_create_shader(type);
     if (!shader) return 0;
     gl_shader_source(shader, 1, &source, NULL);
     gl_compile_shader(shader);
     int ok = 0;
     if (gl_get_shaderiv) gl_get_shaderiv(shader, 0x8B81, &ok);
-    return ok ? shader : 0;
+    if (!ok) {
+        log_shader_error(shader, stage);
+        return 0;
+    }
+    return shader;
+}
+
+static void log_program_error(GLuint program) {
+    if (!gl_get_program_info_log) {
+        fprintf(stderr, "native: shader program link failed\n");
+        return;
+    }
+    char log[2048];
+    int written = 0;
+    log[0] = 0;
+    gl_get_program_info_log(program, (int) sizeof(log) - 1, &written, log);
+    log[sizeof(log) - 1] = 0;
+    fprintf(stderr, "native: shader program link failed: %s\n",
+            log[0] ? log : "(no info log)");
 }
 
 static int init_solid_program(void) {
-    static const char *vertex =
+    static const char *vertex_es =
+        "#version 100\n"
         "attribute vec2 a_pos; attribute vec4 a_col; varying vec4 v_col;"
         "void main(){v_col=a_col;gl_Position=vec4(a_pos,0.0,1.0);}";
     static const char *fragment_es =
+        "#version 100\n"
         "precision mediump float; varying vec4 v_col;"
         "void main(){gl_FragColor=v_col;}";
+    static const char *vertex_gl =
+        "#version 150\n"
+        "in vec2 a_pos; in vec4 a_col; out vec4 v_col;"
+        "void main(){v_col=a_col;gl_Position=vec4(a_pos,0.0,1.0);}";
     static const char *fragment_gl =
+        "#version 150\n"
+        "in vec4 v_col; out vec4 frag_color;"
+        "void main(){frag_color=v_col;}";
+    static const char *vertex_gl_legacy =
+        "attribute vec2 a_pos; attribute vec4 a_col; varying vec4 v_col;"
+        "void main(){v_col=a_col;gl_Position=vec4(a_pos,0.0,1.0);}";
+    static const char *fragment_gl_legacy =
         "varying vec4 v_col; void main(){gl_FragColor=v_col;}";
-    GLuint vs = compile_shader(GL_VERTEX_SHADER, vertex);
+    GLuint vs = compile_shader(GL_VERTEX_SHADER,
+                               g_desktop_gl ? vertex_gl : vertex_es,
+                               g_desktop_gl ? "desktop vertex" : "GLES vertex");
     GLuint fs = compile_shader(GL_FRAGMENT_SHADER,
-                               g_desktop_gl ? fragment_gl : fragment_es);
+                               g_desktop_gl ? fragment_gl : fragment_es,
+                               g_desktop_gl ? "desktop fragment" : "GLES fragment");
+    if (g_desktop_gl && (!vs || !fs)) {
+        fprintf(stderr, "native: retrying solid shaders with GLSL 1.20 compatibility\n");
+        vs = compile_shader(GL_VERTEX_SHADER, vertex_gl_legacy, "desktop vertex legacy");
+        fs = compile_shader(GL_FRAGMENT_SHADER, fragment_gl_legacy,
+                            "desktop fragment legacy");
+    }
     if (!vs || !fs) return 0;
     g_solid_program = gl_create_program();
     gl_attach_shader(g_solid_program, vs);
@@ -364,7 +429,10 @@ static int init_solid_program(void) {
     gl_link_program(g_solid_program);
     int ok = 0;
     if (gl_get_programiv) gl_get_programiv(g_solid_program, 0x8B82, &ok);
-    if (!ok) return 0;
+    if (!ok) {
+        log_program_error(g_solid_program);
+        return 0;
+    }
     gl_use_program(g_solid_program);
     if (g_desktop_gl && gl_bind_vertex_array && g_solid_vao) {
         gl_bind_vertex_array(g_solid_vao);
@@ -385,18 +453,41 @@ static int init_solid_program(void) {
 }
 
 static int init_text_program(void) {
-    static const char *vertex =
+    static const char *vertex_es =
+        "#version 100\n"
         "attribute vec2 a_pos; attribute vec2 a_uv; varying vec2 v_uv;"
         "void main(){v_uv=a_uv;gl_Position=vec4(a_pos,0.0,1.0);}";
     static const char *fragment_es =
+        "#version 100\n"
         "precision mediump float; varying vec2 v_uv; uniform sampler2D u_tex;"
         "void main(){gl_FragColor=texture2D(u_tex,v_uv);}";
+    static const char *vertex_gl =
+        "#version 150\n"
+        "in vec2 a_pos; in vec2 a_uv; out vec2 v_uv;"
+        "void main(){v_uv=a_uv;gl_Position=vec4(a_pos,0.0,1.0);}";
     static const char *fragment_gl =
+        "#version 150\n"
+        "in vec2 v_uv; out vec4 frag_color; uniform sampler2D u_tex;"
+        "void main(){frag_color=texture(u_tex,v_uv);}";
+    static const char *vertex_gl_legacy =
+        "attribute vec2 a_pos; attribute vec2 a_uv; varying vec2 v_uv;"
+        "void main(){v_uv=a_uv;gl_Position=vec4(a_pos,0.0,1.0);}";
+    static const char *fragment_gl_legacy =
         "varying vec2 v_uv; uniform sampler2D u_tex;"
         "void main(){gl_FragColor=texture2D(u_tex,v_uv);}";
-    GLuint vs = compile_shader(GL_VERTEX_SHADER, vertex);
+    GLuint vs = compile_shader(GL_VERTEX_SHADER,
+                               g_desktop_gl ? vertex_gl : vertex_es,
+                               g_desktop_gl ? "desktop text vertex" : "GLES text vertex");
     GLuint fs = compile_shader(GL_FRAGMENT_SHADER,
-                               g_desktop_gl ? fragment_gl : fragment_es);
+                               g_desktop_gl ? fragment_gl : fragment_es,
+                               g_desktop_gl ? "desktop text fragment" : "GLES text fragment");
+    if (g_desktop_gl && (!vs || !fs)) {
+        fprintf(stderr, "native: retrying text shaders with GLSL 1.20 compatibility\n");
+        vs = compile_shader(GL_VERTEX_SHADER, vertex_gl_legacy,
+                            "desktop text vertex legacy");
+        fs = compile_shader(GL_FRAGMENT_SHADER, fragment_gl_legacy,
+                            "desktop text fragment legacy");
+    }
     if (!vs || !fs) return 0;
     g_text_program = gl_create_program();
     gl_attach_shader(g_text_program, vs);
@@ -404,7 +495,10 @@ static int init_text_program(void) {
     gl_link_program(g_text_program);
     int ok = 0;
     if (gl_get_programiv) gl_get_programiv(g_text_program, 0x8B82, &ok);
-    if (!ok) return 0;
+    if (!ok) {
+        log_program_error(g_text_program);
+        return 0;
+    }
     gl_use_program(g_text_program);
     if (g_desktop_gl && gl_bind_vertex_array && g_text_vao) {
         gl_bind_vertex_array(g_text_vao);
@@ -549,8 +643,21 @@ int ng_open_external(int w, int h, int desktop_gl) {
     return 1;
 }
 
+void ng_resize(int w, int h) {
+    if (w < 1 || h < 1) return;
+    g_width = w;
+    g_height = h;
+}
+
 static int init_external_gl(void) {
     if (g_gl_ready) return 1;
+    if (getenv("NAXUI_GL_DEBUG")) {
+        const unsigned char *version = gl_get_string ? gl_get_string(0x1F02) : NULL;
+        const unsigned char *sl = gl_get_string ? gl_get_string(0x8B8C) : NULL;
+        fprintf(stderr, "native: GL_VERSION=%s GLSL=%s\n",
+                version ? (const char *) version : "?",
+                sl ? (const char *) sl : "?");
+    }
     gl_viewport(0, 0, g_width, g_height);
     gl_enable(GL_BLEND);
     gl_blend_func(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -806,6 +913,13 @@ static void draw_text_overlay(void) {
 
 void ng_clear(int rgb) {
     if (!g_active) return;
+    for (int i = 0; i < g_text_count; ++i) {
+        free(g_texts[i].text);
+        g_texts[i].text = NULL;
+    }
+    g_shape_count = 0;
+    g_text_count = 0;
+    g_clip_count = 0;
     if (g_external) {
         g_clear_pending = 1;
         g_clear_rgb = rgb;
@@ -947,23 +1061,21 @@ void ng_present(void) {
         g_clip_count = 0;
         return;
     }
+    if (g_external) {
+        // gtk_draw_cb makes the GtkGLArea context current before calling
+        // ng_present; syncing the viewport here keeps resize and expose
+        // rendering aligned even if nu_resize ran outside a GL callback.
+        gl_viewport(0, 0, g_width, g_height);
+    }
     if (g_external && g_clear_pending) {
         gl_clear_color(((g_clear_rgb >> 16) & 255) / 255.0f,
                        ((g_clear_rgb >> 8) & 255) / 255.0f,
                        (g_clear_rgb & 255) / 255.0f, 1.0f);
         gl_clear(GL_COLOR_BUFFER_BIT);
-        g_clear_pending = 0;
     }
     flush_shapes();
     draw_text_overlay();
     if (!g_external) egl_swap_buffers(g_display, g_surface);
-    for (int i = 0; i < g_text_count; ++i) {
-        free(g_texts[i].text);
-        g_texts[i].text = NULL;
-    }
-    g_shape_count = 0;
-    g_text_count = 0;
-    g_clip_count = 0;
 }
 
 void ng_close(void) {

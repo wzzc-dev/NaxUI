@@ -84,12 +84,15 @@ int nu_poll(void) { return 2; }
 
 int nu_event_x(void) { return 0; }
 int nu_event_y(void) { return 0; }
+int nu_event_width(void) { return 0; }
+int nu_event_height(void) { return 0; }
 int nu_event_key(void) { return 0; }
 const char *nu_event_text(void) { return ""; }
 int nu_event_scroll(void) { return 0; }
 int nu_event_shift(void) { return 0; }
 int nu_event_ctrl(void) { return 0; }
 int nu_event_alt(void) { return 0; }
+void nu_resize(int w, int h) { (void) w; (void) h; }
 
 void nu_set_a11y_json(const char *json) { (void) json; }
 void nu_set_clipboard(const char *text) { (void) text; }

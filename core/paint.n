@@ -14,8 +14,8 @@ pub type canvas_t = interface {
     fn pop_clip()
 }
 
-fn center_text_x(string s, int font, int x, int w):int {
-    return x + (w - text_width(s, font)) / 2
+fn center_text_x(string s, int font, int x, int w, bool bold):int {
+    return x + (w - text_width_weighted(s, font, bold)) / 2
 }
 
 fn center_text_y(int font, int y, int h):int {
@@ -24,7 +24,7 @@ fn center_text_y(int font, int y, int h):int {
 
 fn paint_checkbox(node_t n, box_t b, canvas_t c) {
     var s = 18
-    var bx = b.x + n.style.padding
+    var bx = b.x + n.style.padding_x
     var by = b.y + (b.h - s) / 2
     if n.checked {
         c.rect(bx, by, s, s, 4, primary_color())
@@ -40,11 +40,12 @@ fn paint_checkbox(node_t n, box_t b, canvas_t c) {
 }
 
 fn paint_progress(node_t n, box_t b, canvas_t c) {
-    var pad = n.style.padding
-    var x = b.x + pad
-    var y = b.y + pad
-    var w = b.w - pad * 2
-    var h = b.h - pad * 2
+    var pad_x = n.style.padding_x
+    var pad_y = n.style.padding_y
+    var x = b.x + pad_x
+    var y = b.y + pad_y
+    var w = b.w - pad_x * 2
+    var h = b.h - pad_y * 2
     if h < 2 { h = 2 }
     var pct = n.value
     if pct < 0 { pct = 0 }
@@ -64,23 +65,28 @@ pub fn paint(node_t n, box_t b, canvas_t c) {
         c.stroke(b.x, b.y, b.w, b.h, n.style.radius, n.style.border_width, n.style.border_color)
     }
 
-    var pad = n.style.padding
+    var pad_x = n.style.padding_x
+    var pad_y = n.style.padding_y
     match n.kind {
         kind_t.TEXT -> {
-            var lines = wrap_text(n.text, n.style.font_size, b.w - pad * 2)
-            var ty = b.y + pad
+            var inner_w = b.w - pad_x * 2
+            if inner_w < 0 { inner_w = 0 }
+            var lines = wrap_text_weighted(n.text, n.style.font_size, inner_w, n.style.bold)
+            var ty = b.y + pad_y
             for line in lines {
-                c.text(b.x + pad, ty, line, n.style.font_size, n.style.bold, n.style.fg)
+                var line_w = text_width_weighted(line, n.style.font_size, n.style.bold)
+                var tx = align_x(n.style.align, b.x + pad_x, inner_w, line_w)
+                c.text(tx, ty, line, n.style.font_size, n.style.bold, n.style.fg)
                 ty += line_height(n.style.font_size)
             }
         }
         kind_t.BUTTON -> {
-            var tx = center_text_x(n.text, n.style.font_size, b.x, b.w)
+            var tx = center_text_x(n.text, n.style.font_size, b.x, b.w, n.style.bold)
             var ty = center_text_y(n.style.font_size, b.y, b.h)
             c.text(tx, ty, n.text, n.style.font_size, n.style.bold, n.style.fg)
         }
         kind_t.PRIMARY_BUTTON -> {
-            var tx = center_text_x(n.text, n.style.font_size, b.x, b.w)
+            var tx = center_text_x(n.text, n.style.font_size, b.x, b.w, n.style.bold)
             var ty = center_text_y(n.style.font_size, b.y, b.h)
             c.text(tx, ty, n.text, n.style.font_size, n.style.bold, n.style.fg)
         }
@@ -93,13 +99,13 @@ pub fn paint(node_t n, box_t b, canvas_t c) {
             }
             if n.style.rows > 1 {
                 var lines = split_lines(label)
-                var ty = b.y + pad
+                var ty = b.y + pad_y
                 for line in lines {
-                    c.text(b.x + pad, ty, line, n.style.font_size, false, col)
+                    c.text(b.x + pad_x, ty, line, n.style.font_size, false, col)
                     ty += line_height(n.style.font_size)
                 }
             } else {
-                c.text(b.x + pad, b.y + (b.h - line_height(n.style.font_size)) / 2, label, n.style.font_size, false, col)
+                c.text(b.x + pad_x, b.y + (b.h - line_height(n.style.font_size)) / 2, label, n.style.font_size, false, col)
             }
         }
         kind_t.CHECKBOX -> {
@@ -153,11 +159,11 @@ pub fn paint_focus(box_t b, canvas_t c, string path) {
     }
 }
 
-pub fn paint_editing(box_t b, canvas_t c, string path, string text, int font, int pad, int anchor, int caret) {
-    paint_editing_rows(b, c, path, text, font, pad, anchor, caret, 1)
+pub fn paint_editing(box_t b, canvas_t c, string path, string text, int font, int pad_x, int pad_y, int anchor, int caret, bool bold) {
+    paint_editing_rows(b, c, path, text, font, pad_x, pad_y, anchor, caret, 1, bold)
 }
 
-pub fn paint_editing_rows(box_t b, canvas_t c, string path, string text, int font, int pad, int anchor, int caret, int rows) {
+pub fn paint_editing_rows(box_t b, canvas_t c, string path, string text, int font, int pad_x, int pad_y, int anchor, int caret, int rows, bool bold) {
     match box_at_path(b, path) {
         is box_t bb -> {
             var start = anchor
@@ -173,13 +179,13 @@ pub fn paint_editing_rows(box_t b, canvas_t c, string path, string text, int fon
             if rows <= 1 {
                 var ty = bb.y + (bb.h - line_h) / 2
                 if start < end {
-                    var sx = bb.x + pad + x_for_caret(text, start, font)
-                    var ex = bb.x + pad + x_for_caret(text, end, font)
+                    var sx = bb.x + pad_x + x_for_caret_weighted(text, start, font, bold)
+                    var ex = bb.x + pad_x + x_for_caret_weighted(text, end, font, bold)
                     var sw = ex - sx
                     if sw < 2 { sw = 2 }
                     c.rect(sx, ty, sw, line_h, 2, rgba(53, 99, 233, 72))
                 }
-                var cx = bb.x + pad + x_for_caret(text, caret, font)
+                var cx = bb.x + pad_x + x_for_caret_weighted(text, caret, font, bold)
                 c.line(cx, ty + 2, cx, ty + line_h - 2, 2, primary_color())
                 return
             }
@@ -194,7 +200,7 @@ pub fn paint_editing_rows(box_t b, canvas_t c, string path, string text, int fon
             var last_line = line_index_at(text, end)
             var row = 0
             for line in lines {
-                var row_y = bb.y + pad + row * line_h
+                var row_y = bb.y + pad_y + row * line_h
                 if row >= first_line && row <= last_line {
                     var line_start = line_starts[row]
                     var line_end = line_start + line.len()
@@ -207,8 +213,8 @@ pub fn paint_editing_rows(box_t b, canvas_t c, string path, string text, int fon
                     if seg_start < line_start { seg_start = line_start }
                     if seg_end > line_end { seg_end = line_end }
                     if seg_start < seg_end {
-                        var sx = bb.x + pad + x_for_caret(line, seg_start - line_start, font)
-                        var ex = bb.x + pad + x_for_caret(line, seg_end - line_start, font)
+                        var sx = bb.x + pad_x + x_for_caret_weighted(line, seg_start - line_start, font, bold)
+                        var ex = bb.x + pad_x + x_for_caret_weighted(line, seg_end - line_start, font, bold)
                         var sw = ex - sx
                         if sw < 2 { sw = 2 }
                         c.rect(sx, row_y, sw, line_h, 2, rgba(53, 99, 233, 72))
@@ -222,8 +228,8 @@ pub fn paint_editing_rows(box_t b, canvas_t c, string path, string text, int fon
             var caret_in_line = caret
             if caret_in_line < caret_start { caret_in_line = caret_start }
             if caret_in_line > caret_end { caret_in_line = caret_end }
-            var cx = bb.x + pad + x_for_caret(lines[caret_line], caret_in_line - caret_start, font)
-            var cy = bb.y + pad + caret_line * line_h
+            var cx = bb.x + pad_x + x_for_caret_weighted(lines[caret_line], caret_in_line - caret_start, font, bold)
+            var cy = bb.y + pad_y + caret_line * line_h
             c.line(cx, cy + 2, cx, cy + line_h - 2, 2, primary_color())
         }
         is null -> {
