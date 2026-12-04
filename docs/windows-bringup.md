@@ -209,7 +209,7 @@ CI 是服务会话，不跑 `-Interactive`，因此 CI 的绿勾只代表构建�
 | portable ABI | 可构建 | 不是窗口后端 | `portable-stub` |
 | `naxui.gpu`（EGL/GLES2） | Linux 基线 | Linux 历史验证 | Windows 未接 GPU |
 | `naxui.web` / `naxui.webview` | Linux 基线 | 不受本文影响 | Windows 未验证 Web/WebView |
-| macOS Metal scaffold | 否 | 否 | 目标机未编译、未验证 |
+| macOS（独立验证） | 见 `docs/macos-bringup.md` | 已在 macOS 26.3 arm64 验证 Cocoa + CoreGraphics 窗口、截图、点击/键盘和 resize | 非本轮 Windows 结果 |
 
 ## 9. 已知限制与交接
 
@@ -220,5 +220,6 @@ CI 是服务会话，不跑 `-Interactive`，因此 CI 的绿勾只代表构建�
 - a11y 语义 JSON 会写入进程内缓冲区，但还没有 UI Automation/屏幕阅读器桥接。
 - `windows-latest` CI 只验证构建 + 无桌面 PNG；真实窗口/截图/输入是另一条
   桌面会话验证，不能由 CI 绿勾替代。
-- macOS 仍是 scaffold；Web/WebView 本轮没有 Windows 实现。Windows 的改动没有
-  触碰 Linux C shim、Linux 测试或 `linux.yml`。
+- macOS 已在独立目标机验证 Cocoa + CoreGraphics 窗口，不能从本轮 Windows 结果
+  推断；Web/WebView 本轮没有 Windows 实现。Windows 的改动没有触碰 Linux C shim、
+  Linux 测试或 `linux.yml`。

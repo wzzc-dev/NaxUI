@@ -1,0 +1,87 @@
+name: macos
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-arm64:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      NAX_BUILD_JOBS: 2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Apple Silicon macOS runner
+        run: |
+          test "$(uname -s)" = "Darwin"
+          test "$(uname -m)" = "arm64"
+          xcode-select -p
+          xcrun clang --version
+
+      - name: Install CMake and libuv
+        run: brew install cmake libuv
+
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
+
+      - name: Nax test suites
+        run: ./scripts/test-nax-macos.sh
+
+      - name: Objective-C backend syntax check
+        run: |
+          xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
+            -Wno-unused-parameter native/macos.m
+
+      - name: Build macOS targets
+        run: |
+          ./scripts/build-native-macos.sh
+          ./scripts/build-portable-macos.sh
+          ./scripts/build-headless-macos.sh
+
+      - name: Portable and headless runtime checks
+        run: |
+          portable="$(./build-macos/native_counter_portable 2>&1)"
+          printf '%s\n' "$portable"
+          printf '%s\n' "$portable" | grep -F "portable-stub"
+          ./build-macos/headless_report > /tmp/headless-report.txt
+          cat /tmp/headless-report.txt
+          grep -q '^column' /tmp/headless-report.txt
+          grep -q '^0 @ 0,0 178x134' /tmp/headless-report.txt
+
+      - name: Headless CoreGraphics snapshot
+        run: |
+          mkdir -p build-macos/snapshot-run
+          cd build-macos/snapshot-run
+          ../macos_snapshot
+          file naxui-native-macos.png
+          test -s naxui-native-macos.png
+          test "$(sips -g pixelWidth naxui-native-macos.png | awk '/pixelWidth/{print $2}')" = "480"
+          test "$(sips -g pixelHeight naxui-native-macos.png | awk '/pixelHeight/{print $2}')" = "620"
+          sips -s format bmp naxui-native-macos.png --out naxui-native-macos.bmp >/dev/null
+          python3 ../../tests/smoke/macos_bmp_stats.py naxui-native-macos.bmp \
+            | tee /tmp/snapshot-stats.txt
+          grep -q '^width=480$' /tmp/snapshot-stats.txt
+          grep -q '^height=620$' /tmp/snapshot-stats.txt
+          colors="$(sed -n 's/^colors=//p' /tmp/snapshot-stats.txt)"
+          test -n "$colors"
+          test "$colors" -gt 20
+
+      - name: Verify Mach-O output and backend identity
+        run: |
+          for binary in \
+            build-macos/native_counter \
+            build-macos/native_counter_smoke \
+            build-macos/macos_snapshot; do
+            file "$binary"
+            file "$binary" | grep -F "Mach-O 64-bit executable arm64"
+            strings "$binary" | grep -F "macos-cocoa-coregraphics"
+          done
+          echo "CI covers build, tests, headless rendering, and artifact identity only."
+          echo "Window, screenshot, click, keyboard, resize, and close evidence is documented separately."

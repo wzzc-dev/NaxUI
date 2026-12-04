@@ -137,13 +137,13 @@ native-smoke expose=colors=1943 samples=201600 width=560 height=360 (non-empty f
 | `naxui.web` | 是 | HTTP + Chromium smoke 通过 | 浏览器 smoke 是本地额外验证，未纳入 CI |
 | `naxui.webview` | 是 | 未运行 | 编译通过；WebKitGTK 运行时未在本轮做窗口 smoke |
 | portable ABI | 是 | 启动输出 scaffold | 不是窗口后端 |
-| macOS Metal scaffold | 否 | 未运行 | 目标机未编译、未验证 |
+| macOS（独立验证） | 见 `docs/macos-bringup.md` | 已在 macOS 26.3 arm64 验证 Cocoa + CoreGraphics 窗口、截图、点击/键盘和 resize | 非本轮 Linux 结果 |
 | Windows（独立验证） | 见 `docs/windows-bringup.md` | 已在 Windows 11 主机验证 Win32 + GDI 窗口、截图和输入 | 非本轮 Linux 结果 |
 
 ## 6. 已知限制与交接
 
-- 不声称 macOS、Windows 或 Wayland 已可用；它们需要在目标平台编译、开窗、
-  截图并验证输入法/剪贴板，才能改变状态。
+- Wayland 仍未验证；macOS/Windows 的证据来自各自目标机的独立验证，不能从本机
+  Linux 结果推断。
 - WebView 本轮只验证了构建；Linux WebKitGTK 运行时需要单独 smoke。
 - UI 测试依赖固定 Nax 工具链和无显示路径；浏览器 CDP smoke 需要 Chromium。
 - Nax 编译器对单个测试闭包有 255 个 SSA 变量上限，因此测试拆成

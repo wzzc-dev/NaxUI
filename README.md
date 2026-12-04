@@ -5,7 +5,7 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 当前版本 **0.2.6** 提供五种后端/适配器，另带一个不依赖 X11/Cairo 的 portable ABI 脚手架：
 
 - `naxui.web`：把同一棵节点树序列化为 HTML，用 `std/http` 接收事件并重新渲染；适合快速原型、远程预览和浏览器审查。
-- `naxui.native`：默认通过 GTK3 + `GtkGLArea` 打开窗口，X11 和 Wayland 设计上共用同一套 GL 渲染（本轮只验证 X11/Xvfb）；GTK3 不可用时回退 X11 + EGL/GLES2，再回退 X11 + Cairo。也可以离屏渲染 PNG，便于 CI/无头环境。
+- `naxui.native`：Linux 默认通过 GTK3 + `GtkGLArea` 打开窗口，X11 和 Wayland 设计上共用同一套 GL 渲染（本轮只验证 X11/Xvfb），GTK3 不可用时回退 X11 + EGL/GLES2，再回退 X11 + Cairo；Windows 使用 Win32 + GDI/DIB；macOS 使用 Cocoa + CoreGraphics/CoreText。各平台都可以离屏渲染 PNG，便于 CI/无头环境。
 - `naxui.headless`：不创建 DOM、不打开窗口，直接输出节点树和布局盒，供测试、截图流水线或代码代理检查界面。
 - `naxui.gpu`：EGL/GLES2 离屏渲染后端，矩形/线段走 GPU，文字用 Cairo 合成；没有 EGL 时自动回退 Cairo。
 - `naxui.webview`：仓库内的 WebKitGTK 4.1 适配器，把 `web.html` 的页面装进原生窗口；不是另一个仓库。
@@ -62,7 +62,8 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 
 - **后端描述符**：新增 `native/platform.c`，`native.backend_name()`/`native.backend_verified()` 让宿主在运行时报告编译目标和验证状态；Linux 返回 `linux-gtk3`/已验证，portable 返回 `portable-stub`/未验证。
 - **portable ABI 脚手架**：新增 `native/portable.c`，在非 Linux 或无 X11/Cairo 环境保留全部 `nu_*` 符号，`nu_open`/`nu_snapshot_begin` 干净返回 `0`，不会因缺符号而链接失败；`scripts/build-portable.sh` 可用同一份示例构建出无窗口依赖的二进制。
-- **Windows 后端**：新增 `native/win32.c`（Win32 + GDI/DIB 真实窗口、resize、点击/键盘、PNG 快照），`native/platform.c` 在 Windows 返回 `windows-win32-gdi` 且 `nu_backend_runtime_verified()` 为 1；已在 Windows 11 主机完成窗口/截图/输入验证，详见 `docs/windows-bringup.md`。macOS 仍是 `macos-metal-scaffold`，未在目标机验证。
+- **Windows 后端**：新增 `native/win32.c`（Win32 + GDI/DIB 真实窗口、resize、点击/键盘、PNG 快照），`native/platform.c` 在 Windows 返回 `windows-win32-gdi` 且 `nu_backend_runtime_verified()` 为 1；已在 Windows 11 主机完成窗口/截图/输入验证，详见 `docs/windows-bringup.md`。
+- **macOS 后端**：新增 `native/macos.m`（Cocoa `NSWindow`/`NSView` + CoreGraphics/CoreText 真实窗口、resize、点击/键盘、PNG 快照），`native/platform.c` 在 macOS 返回 `macos-cocoa-coregraphics` 且 `nu_backend_runtime_verified()` 为 1；已在 macOS 26.3 arm64 主机完成窗口、截图、点击/键盘和 resize 验证，详见 `docs/macos-bringup.md`。
 - **Native 打包**：`scripts/package-native.sh` 生成 `dist/naxui-native-0.2.6-linux-x86_64.tar.gz`（内含 `naxui-native`、README、DESIGN、`package.toml` 和构建信息），并在旁边写出 SHA-256 校验文件。
 
 ## 快速开始
@@ -148,6 +149,32 @@ Wayland 下不需要额外代码，GTK 会使用当前 `WAYLAND_DISPLAY`；没�
 ```bash
 ./tests/smoke/native_smoke.sh
 ```
+
+### 运行 macOS 原生计数器
+
+macOS arm64 使用 Xcode、CMake 和 Homebrew libuv：
+
+```bash
+brew install cmake libuv
+./scripts/bootstrap-nax.sh
+./scripts/test-nax-macos.sh
+./scripts/build-native-macos.sh
+./build-macos/run/native_counter
+```
+
+macOS 后端是 Cocoa + CoreGraphics/CoreText，`native.backend_name()` 返回
+`macos-cocoa-coregraphics`。无头快照和真实桌面 smoke：
+
+```bash
+mkdir -p build-macos/snapshot-run
+(cd build-macos/snapshot-run && ../macos_snapshot)
+./tests/smoke/macos_smoke.sh
+```
+
+smoke 需要当前登录用户的 Aqua 会话；它先用 `CGWindowList` 找到真实窗口，再用
+`screencapture -l` 截取该窗口，并验证 resize、点击、键盘和关闭。需要 Screen
+Recording/Automation 权限；不能把无头 PNG 当作窗口截图。完整环境和证据见
+[`docs/macos-bringup.md`](docs/macos-bringup.md)。
 
 ### 运行 portable 目标
 
@@ -464,7 +491,8 @@ NaxUI/
     shim.c                 # GTK3 窗口/输入/IME/剪贴板/a11y + X11/Cairo 回退
     gl.c                   # GtkGLArea/EGL 的 GL 渲染与呈现
     text.c                 # Pango 度量/渲染 + GL 字符串纹理
-    platform.c             # 编译期后端描述符（Linux/Windows 已验证；macOS/portable 为 scaffold）
+    macos.m                # Cocoa 窗口/事件 + CoreGraphics/CoreText 渲染
+    platform.c             # 编译期后端描述符（Linux/Windows/macOS 已验证；portable 为 scaffold）
     platform.h             # nu_backend_name / nu_backend_runtime_verified
     portable.c             # 无窗口 portable ABI 脚手架
   gpu/
@@ -492,14 +520,21 @@ NaxUI/
     build-gpu.sh
     build-webview.sh
     build-portable.sh
+    build-native-macos.sh
+    build-portable-macos.sh
+    build-headless-macos.sh
+    test-nax-macos.sh
     package-native.sh
     lib.sh
   tests/
     tests.n
     alignment/alignment.n
+    macos_snapshot/macos_snapshot.n
     smoke/
   docs/
     linux-bringup.md
+    windows-bringup.md
+    macos-bringup.md
 ```
 
 ## 与 MyGo 的比较
@@ -523,7 +558,7 @@ NaxUI 借用了 MyGo 最重要的判断：**视图就是状态的函数**。区�
 | 组件 | `func Root(cx *core.Scope) core.Node`，组件只运行一次 | 组件就是返回 `node_t` 的 Nax 函数；默认每次事件重新执行 |
 | 更新 | signal 只更新读取它的部分，保留节点树 | 先做事件驱动的整树重建；signal 订阅为未来细粒度更新留接口 |
 | 样式/布局 | flexbox、grid、CSS/Tailwind、主题、动画 | column/row/grid + grow/shrink/basis/wrap/min/max/stretch、滚动容器、文本换行；Web 端用内联 CSS |
-| 平台 | 各平台原生控件，覆盖桌面/移动/手表/小程序 | 0.2.6 在 Linux 提供 GTK3 + GtkGLArea（X11/Xvfb 验证；Wayland 未复验）+ GPU + Web + WebView + headless；Windows 提供 Win32 + GDI 真实窗口后端并在 Windows 11 验证；macOS 仍只有 ABI/构建脚手架 |
+| 平台 | 各平台原生控件，覆盖桌面/移动/手表/小程序 | 0.2.6 在 Linux 提供 GTK3 + GtkGLArea（X11/Xvfb 验证；Wayland 未复验）+ GPU + Web + WebView + headless；Windows 提供 Win32 + GDI 真实窗口后端并在 Windows 11 验证；macOS 提供 Cocoa + CoreGraphics/CoreText 真实窗口后端并在 macOS 26.3 arm64 验证；macOS GPU/WebView 未实现 |
 | 测试 | `nsgotest` 模拟按键、输入、截图 | headless 树/布局检查 + `nax test` 单元测试 + Native PNG 快照 |
 | 工具链 | `nsgo` CLI 创建、热更新、打包、DevTools | 0.2.6 提供 native/gpu/webview/portable 构建脚本、示例构建命令和 Linux native tar.gz 打包 |
 
@@ -618,7 +653,7 @@ LINKER="$(gcc -print-file-name=ld-linux-x86-64.so.2)"
 | `./scripts/package-native.sh` | Linux x86_64 | 生成 tar.gz 与 SHA-256，`sha256sum -c` 通过 |
 | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe | GTK3 + GtkGLArea，GL 4.5 Core/GLSL 4.50；480×620 → 560×360；resize 和 expose 后 framebuffer 非空 |
 
-本轮没有复验：Wayland、`NAXUI_NATIVE=gl`/`cairo` 回退、WebView 运行时与双向消息、Todo 交互、IME/剪贴板、macOS。Windows 已在独立主机验证窗口、截图、点击/键盘和 resize，见 `docs/windows-bringup.md`；编译成功只说明目标可构建，不说明运行时可用。
+本轮没有复验：Wayland、`NAXUI_NATIVE=gl`/`cairo` 回退、WebView 运行时与双向消息、Todo 交互、IME/剪贴板。Windows 已在独立主机验证窗口、截图、点击/键盘和 resize，macOS 也已在独立 arm64 主机验证 Cocoa + CoreGraphics 窗口、截图、点击/键盘和 resize，分别见 `docs/windows-bringup.md` 和 `docs/macos-bringup.md`；编译成功只说明目标可构建，不说明运行时可用。
 
 ## 限制与路线图
 
@@ -630,17 +665,17 @@ LINKER="$(gcc -print-file-name=ld-linux-x86-64.so.2)"
 - Native 窗口 GPU 路径是矩形/线段批处理 + Cairo 文字纹理合成，圆角用三角扇/折线弧段近似，还没有 glyph atlas、动画和图片管线；
 - WebView 只覆盖 Linux GTK3 + WebKitGTK 4.1；本轮只验证构建，运行时和双向消息未复验，仍没有 macOS/Windows WebView 后端；
 - 没有动画、主题系统、SVG/图标、图片、富文本和 glyph atlas；
-- macOS/Metal 目前只有编译期描述符和 ABI 脚手架；Windows 已提供 Win32 + GDI 真实窗口后端（不是 D3D11），已在 Windows 11 目标机验证，见 `docs/windows-bringup.md`；
+- macOS 已提供 Cocoa + CoreGraphics/CoreText 真实窗口后端（不是 Metal/GPU），已在 macOS 26.3 arm64 验证；Windows 已提供 Win32 + GDI 真实窗口后端（不是 D3D11），已在 Windows 11 目标机验证，分别见 `docs/macos-bringup.md` 和 `docs/windows-bringup.md`；
 - 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器、签名和自动更新；Linux native tar.gz 打包已可用；
 - Web 后端是整树重建，不支持并发用户隔离（状态在进程内全局）；
-- 本轮原生后端在 Linux x86_64 + Xvfb/X11 验证 GTK3 + GtkGLArea，并在 Windows 11 验证 Win32 + GDI；Wayland 和 EGL/Cairo 回退未复验，macOS 还需要自己的窗口和 GPU shim，Windows GPU 仍是后续工作。
+- 本轮原生后端在 Linux x86_64 + Xvfb/X11 验证 GTK3 + GtkGLArea，在 Windows 11 验证 Win32 + GDI，并在 macOS 26.3 arm64 验证 Cocoa + CoreGraphics；Wayland 和 EGL/Cairo 回退未复验，macOS GPU/WebView 和 Windows GPU 仍是后续工作。
 
 路线图优先级：
 
 1. AT-SPI/D-Bus 屏幕阅读器桥接；
 2. HarfBuzz shaping + glyph atlas，替换逐字符串纹理；
 3. `node_t.path` + signal 订阅的局部重绘；
-4. Windows 的 GPU/WebView 后端与 macOS 的真实窗口/GPU/WebView 后端、图片/图标、虚拟列表、富文本、动画/主题；
+4. Windows 的 GPU/WebView 后端与 macOS 的 GPU/WebView 后端、图片/图标、虚拟列表、富文本、动画/主题；
 5. 多窗口、菜单/托盘/对话框桌面 API、安装器/签名/自动更新。
 
 ## 许可
