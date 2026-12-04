@@ -1,9 +1,8 @@
 // Compile-time backend descriptor.
 //
-// Linux (GTK3) and Windows (Win32 + GDI) are runtime-verified backends.
-// macOS and portable entries are scaffolds that keep the Nax API/link surface
-// stable; they are explicitly reported as not runtime-verified until a target
-// machine runs them.
+// Linux (GTK3), Windows (Win32 + GDI), and macOS (Cocoa + CoreGraphics) have
+// target-machine runtime evidence. The portable entry is a scaffold that keeps
+// the Nax API/link surface stable and reports itself as not runtime-verified.
 
 #include "platform.h"
 
@@ -30,11 +29,11 @@ int nu_backend_runtime_verified(void) {
 #elif defined(__APPLE__)
 
 const char *nu_backend_name(void) {
-    return "macos-metal-scaffold";
+    return "macos-cocoa-coregraphics";
 }
 
 int nu_backend_runtime_verified(void) {
-    return 0;
+    return 1;
 }
 
 #elif defined(_WIN32)

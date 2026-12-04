@@ -2,8 +2,8 @@
 //
 // This file keeps every nu_* symbol linkable and makes the missing native
 // window/GPU backend explicit at runtime. It is a compile-time scaffold, not a
-// window backend: macOS/Metal work still has to be implemented and verified on
-// that host. Linux uses shim.c + gl.c and Windows uses win32.c.
+// window backend. Linux uses shim.c + gl.c, Windows uses win32.c, and macOS uses
+// macos.m.
 
 #include <stdint.h>
 #include <stdio.h>

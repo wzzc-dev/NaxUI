@@ -114,9 +114,9 @@ fn nu_backend_runtime_verified():int
 // drawing logic stays in Nax and the shim only knows primitives.
 type surface_t:ui.canvas_t = struct {}
 
-// Compile-time backend family for this binary. Linux resolves to linux-gtk3
-// and Windows to windows-win32-gdi; macOS and portable remain explicit
-// scaffolds until they run on a real host.
+// Compile-time backend family for this binary. Linux resolves to linux-gtk3,
+// Windows to windows-win32-gdi, and macOS to macos-cocoa-coregraphics; portable
+// remains an explicit scaffold.
 pub fn backend_name():string {
     return nu_backend_name().to_string()
 }
