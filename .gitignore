@@ -37,6 +37,11 @@ __pycache__/
 # Local logs
 *.log
 
+# Browser E2E output
+/node_modules/
+/test-results/
+/playwright-report/
+
 # Editor and OS metadata
 .DS_Store
 *.swp

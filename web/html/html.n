@@ -286,6 +286,9 @@ fn render(ui.node_t n, string path):string {
         if n.a11y_hint.len() > 0 {
             attrs += ' aria-description="' + escape(n.a11y_hint) + '"'
         }
+        if n.disabled {
+            attrs += ' disabled'
+        }
         var s = n.style
         var style = 'box-sizing:border-box;font-family:inherit;font-size:' + px(s.font_size)
         style += ';' + padding_css(s.padding_x, s.padding_y)
@@ -309,14 +312,25 @@ fn render(ui.node_t n, string path):string {
         if n.checked {
             checked = ' checked'
         }
+        var disabled = ''
+        if n.disabled {
+            disabled = ' disabled'
+        }
         var style = 'display:flex;align-items:center;gap:8px;box-sizing:border-box;'
         style += 'font-size:' + px(n.style.font_size) + ';color:' + color_css(n.style.fg) + ';'
         style += padding_css(n.style.padding_x, n.style.padding_y) + 'cursor:pointer;'
         style += flex_css(n)
+        if n.disabled {
+            style += 'opacity:.45;cursor:not-allowed;'
+        }
         var input_style = 'accent-color:' + color_css(ui.primary_color()) + ';'
         var check_label = n.text
         if n.a11y_label.len() > 0 { check_label = n.a11y_label }
-        return '<label class="nax-checkbox"' + a11y_attrs(n) + ' style="' + style + '"><input type="checkbox"' + attrs + checked + ' aria-label="' + escape(check_label) + '" style="' + input_style + '"><span>' + escape(n.text) + '</span></label>'
+        var check_a11y = ' aria-label="' + escape(check_label) + '"'
+        if n.a11y_hint.len() > 0 {
+            check_a11y += ' aria-description="' + escape(n.a11y_hint) + '"'
+        }
+        return '<label class="nax-checkbox" style="' + style + '"><input type="checkbox"' + attrs + checked + disabled + check_a11y + ' style="' + input_style + '"><span>' + escape(n.text) + '</span></label>'
     }
     if n.kind == ui.kind_t.DIVIDER {
         return '<div class="nax-divider"' + a11y_attrs(n) + ' style="height:1px;width:100%;background:' + color_css(ui.line_color()) + ';"></div>'
@@ -382,13 +396,16 @@ body{min-height:100vh;padding:32px;}
 .nax-button:disabled{opacity:.45;cursor:not-allowed;}
 .nax-input{outline:none;}
 .nax-input:focus,.nax-input:focus-visible{border-color:#3563e9;box-shadow:0 0 0 3px rgba(53,99,233,.18);}
+.nax-input:disabled{opacity:.45;cursor:not-allowed;background:#eef1f6;}
 .nax-button:focus-visible,.nax-checkbox input:focus-visible{outline:2px solid #3563e9;outline-offset:2px;}
+.nax-checkbox input:disabled{cursor:not-allowed;}
 .nax-text{min-width:0;}
 .nax-checkbox{user-select:none;}
 @media (prefers-reduced-motion:reduce){.nax-button{transition:none;}}`
 
 const BASE_JS = `(function(){
 let seq=0;
+let sendQueue=Promise.resolve();
 function rememberScrolling(){
 const scrolls={};
 document.querySelectorAll("[data-scroll]").forEach(function(el){
@@ -406,6 +423,7 @@ if(y!==null){target=parseInt(y,10)||0;}
 else if(scrolls[p]!==undefined){target=scrolls[p];}
 el.setAttribute("data-scroll-top",String(target));
 if(el.scrollTop!==target){el.scrollTop=target;}
+el.setAttribute("data-scroll-top",String(el.scrollTop));
 });
 }
 async function send(path,kind,value){
@@ -416,8 +434,10 @@ const caretEnd=(active&&active.matches&&active.matches("[data-input]"))?active.s
 const scrolls=rememberScrolling();
 const my=++seq;
 const body="path="+encodeURIComponent(path)+"&event="+kind+"&value="+encodeURIComponent(value||"");
+sendQueue=sendQueue.then(async function(){
 const res=await fetch("/event",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:body});
-if(my!==seq||!res.ok){return;}
+if(my!==seq){return;}
+if(!res.ok){console.error("NaxUI event request failed: "+res.status);return;}
 const root=document.getElementById("naxui-root");
 if(root){root.outerHTML=await res.text();}
 restoreScrolling(scrolls);
@@ -432,10 +452,13 @@ el.setSelectionRange(start,end);
 }
 }
 }
+}).catch(function(err){console.error("NaxUI event failed: "+err);});
+return sendQueue;
 }
 document.addEventListener("click",function(e){
 const el=e.target.closest("[data-click]");
-if(el){e.preventDefault();send(el.getAttribute("data-path"),"click","");}
+if(!el||el.matches("[disabled]")){return;}
+e.preventDefault();send(el.getAttribute("data-path"),"click","");
 });
 document.addEventListener("input",function(e){
 const el=e.target;
@@ -449,8 +472,9 @@ document.addEventListener("scroll",function(e){
 const el=e.target;
 if(!el||!el.matches||!el.matches("[data-scroll]")){return;}
 const prev=parseInt(el.getAttribute("data-scroll-top")||"0",10)||0;
-const delta=Math.round(el.scrollTop-prev);
-el.setAttribute("data-scroll-top",String(el.scrollTop));
+const current=Math.round(el.scrollTop);
+el.setAttribute("data-scroll-top",String(current));
+const delta=current-prev;
 if(delta!==0){send(el.getAttribute("data-path"),"scroll",String(delta));}
 },true);
 restoreScrolling({});
@@ -459,6 +483,7 @@ restoreScrolling({});
 pub fn page(string title, ui.node_t root):string {
     var out = '<!doctype html><html lang="zh"><head><meta charset="utf-8">'
     out += '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    out += '<link rel="icon" href="data:,">'
     out += '<title>' + escape(title) + '</title>'
     out += '<style>' + BASE_CSS + '</style></head><body>'
     out += render_root(root)

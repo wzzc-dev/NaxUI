@@ -145,6 +145,8 @@ test 'html wires scroll events back to on_scroll' {
     testing.assert(full.contains('addEventListener("scroll"'))
     testing.assert(full.contains(',"scroll",String(delta))'))
     testing.assert(full.contains('restoreScrolling(scrolls)'))
+    testing.assert(full.contains('sendQueue=sendQueue.then'))
+    testing.assert(full.contains('el.setAttribute("data-scroll-top",String(current))'))
 }
 
 test 'editing overlay uses vertical padding independently from horizontal' {

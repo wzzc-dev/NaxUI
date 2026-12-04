@@ -1,6 +1,7 @@
 mod todo
 
 import fmt
+import os
 import naxui.core as ui
 import naxui.web
 
@@ -98,6 +99,11 @@ fn make_view(ref<state_t> state, ref<ui.signal_t<string>> draft):fn():ui.node_t 
 }
 
 fn main() {
+    var port = 8081
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
     var state = new state_t()
     state.items = vec<todo_t>.cap_of(8)
     state.items.push(todo_t{title: '读完 NaxUI README', done: true})
@@ -105,5 +111,5 @@ fn main() {
     state.items.push(todo_t{title: '把 UI 渲染到浏览器', done: false})
     var draft = ui.signal<string>('')
     var view = make_view(state, draft)
-    web.serve(view, 8081, 'NaxUI Todo')
+    web.serve(view, port, 'NaxUI Todo')
 }

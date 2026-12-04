@@ -70,7 +70,8 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 
 ### 依赖
 
-本轮实际验证的是 Linux x86_64。Ubuntu 24.04 上安装：
+Native/GPU/WebView/packaging 本轮实际验证的是 Linux x86_64；Web 另在
+macOS 26.3 arm64 上完成真实浏览器验证。Ubuntu 24.04 上安装：
 
 ```bash
 sudo apt-get update
@@ -86,7 +87,8 @@ sudo apt-get install -y --no-install-recommends \
 - Native 默认使用 GTK3 + `GtkGLArea`，GTK3 不可用时回退 X11；X11 路径需要 `libX11`、`libxcb`、`libcairo`，GL 快照需要 `libEGL.so.1`、`libGLESv2.so.2`（Mesa）。
 - Native 的 GTK3、Pango、EGL/GLES2 和 GPU 后端用 `dlopen` 加载，不需要开发头文件；构建 shim 需要 `gcc`、`ar`。
 - WebView 后端在 Linux 需要 GTK3 与 WebKitGTK 4.1 运行库；本轮只验证了构建，没有做运行时 smoke。
-- 中文字体建议安装 Noto Sans CJK SC；浏览器 CDP smoke 额外需要 Node 18+ 和 Chromium。
+- 中文字体建议安装 Noto Sans CJK SC；浏览器自动化需要 Node 20+、
+  `npm ci` 和 pinned Playwright 浏览器。
 - portable 目标只依赖 libc/libm；打包脚本额外需要 `tar` 和 `sha256sum`，并且只在 Linux x86_64 上产出二进制。
 
 ### 构建固定版本的 Nax
@@ -110,6 +112,10 @@ sudo apt-get install -y --no-install-recommends \
 # 打开 http://127.0.0.1:8080
 ```
 
+`scripts/build-web.sh` 按宿主选择 pinned Nax 目标：Linux x86_64 使用原有
+ELF 路径，macOS arm64 使用 Darwin runtime 和 `--target darwin_arm64`。
+其他宿主会显式报错，不会假装构建成功。
+
 Todo 示例使用 8081 端口：
 
 ```bash
@@ -118,7 +124,48 @@ Todo 示例使用 8081 端口：
 # 打开 http://127.0.0.1:8081
 ```
 
+两个示例都接受可选端口参数，便于本地并行运行：
+
+```bash
+./web_counter 8082
+./todo 8083
+```
+
 `scripts/build-web.sh` 的默认源文件是 `examples/web_counter/web_counter.n`，也可以传入源文件和输出路径构建其他 Web 示例。
+
+### 浏览器 Web E2E
+
+Playwright 套件会构建并启动真实 Nax HTTP 服务器，不读取静态 HTML：
+
+```bash
+npm ci
+npx playwright install chromium firefox webkit
+./scripts/test-web-e2e.sh
+```
+
+本项目固定使用 `@playwright/test 1.65.2`。CI 在 Ubuntu 上运行
+Chromium、Firefox 和 WebKit 三套项目；测试失败于空白页、控制台错误、
+页面异常、失败请求、HTTP 4xx/5xx 或交互状态不一致。
+
+macOS 本机还可以直接驱动已安装的 Chrome/Edge：
+
+```bash
+NAXUI_REAL_CHROMIUM=1 ./scripts/test-web-e2e.sh \
+  --project=chrome-real --project=edge-real
+```
+
+真实 Firefox 和 Safari 使用 WebDriver smoke：
+
+```bash
+brew install geckodriver
+./scripts/test-web-real-browser.sh firefox
+./scripts/test-web-real-browser.sh safari
+```
+
+Safari 需要当前登录用户的 Aqua 会话，并在 Safari Settings → Developer
+中启用 “Allow Remote Automation”。Playwright WebKit 只能证明 WebKit
+引擎行为，不能替代真实 Safari。完整版本、截图、命令和限制见
+[`docs/web-bringup.md`](docs/web-bringup.md)。
 
 ### 运行 Native 计数器
 
@@ -248,11 +295,12 @@ xvfb-run -a ./webview_bridge
 ./scripts/test-nax.sh
 ```
 
-脚本依次运行 `tests/tests.n` 和 `tests/alignment/alignment.n`。本轮结果分别是 **40/40** 和 **9/9**，没有把未执行的测试计入。测试拆成两个文件，是因为 pinned Nax 对单个测试闭包有 255 个 SSA 变量上限。
+脚本依次运行 `tests/tests.n` 和 `tests/alignment/alignment.n`。本轮结果分别是 **41/41** 和 **9/9**，没有把未执行的测试计入。测试拆成两个文件，是因为 pinned Nax 对单个测试闭包有 255 个 SSA 变量上限。
 
 测试覆盖 signal、节点树、事件分发、布局、命中测试、canvas、HTML 序列化、文本换行/度量、flex、grid、滚动、UTF-8 光标、可访问性、多行输入、`pad_xy`、parent/child 对齐、文本对齐、按钮几何、Web scroll listener 和编辑光标 padding。
 
-完整的 Linux 证据、后端矩阵和已知限制见 [`docs/linux-bringup.md`](docs/linux-bringup.md)。
+完整的 Linux 证据、后端矩阵和已知限制见 [`docs/linux-bringup.md`](docs/linux-bringup.md)；
+真实浏览器矩阵和 Web 交接见 [`docs/web-bringup.md`](docs/web-bringup.md)。
 
 ## 一分钟看懂 API
 
@@ -524,17 +572,22 @@ NaxUI/
     build-portable-macos.sh
     build-headless-macos.sh
     test-nax-macos.sh
+    test-web-e2e.sh
+    test-web-real-browser.sh
     package-native.sh
     lib.sh
   tests/
     tests.n
     alignment/alignment.n
     macos_snapshot/macos_snapshot.n
+    web_e2e/web_e2e.n
+    web/e2e/web.spec.js
     smoke/
   docs/
     linux-bringup.md
     windows-bringup.md
     macos-bringup.md
+    web-bringup.md
 ```
 
 ## 与 MyGo 的比较
@@ -642,18 +695,24 @@ LINKER="$(gcc -print-file-name=ld-linux-x86-64.so.2)"
 | 检查 | 环境 | 结果 |
 | --- | --- | --- |
 | `./scripts/bootstrap-nax.sh` | Linux x86_64，从已校验 tarball 完整重建 | `nax v0.7.4` 构建成功 |
-| `./scripts/test-nax.sh` | 无显示，pinned Nax | `tests/tests.n` 40/40；`tests/alignment/alignment.n` 9/9 |
+| `./scripts/test-nax.sh` | 无显示，pinned Nax | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 |
 | `./scripts/build-native.sh` | Linux x86_64 | GTK3/Cairo/X11 shim 编译链接成功 |
 | `./scripts/build-portable.sh` + `./native_counter_portable` | 无窗口后端 | 构建成功；启动打印 `portable-stub` 并退出 0 |
 | `./scripts/build-headless.sh` + `./headless_report` | 无显示 | 输出 `column` 树和 `0 @ 0,0 178x134` 布局盒 |
 | `./scripts/build-gpu.sh` + `./gpu_snapshot` | 无显示 | 输出 `EGL/GLES2 available`，写出 520×380 `naxui-gpu.png` |
 | `./scripts/build-web.sh` + `./tests/smoke/web_smoke.sh` | HTTP/curl | 单一 `text/html; charset=utf-8`；`scroll-total 0→40→50`；scroll listener 存在 |
-| `./tests/smoke/web_browser_smoke.sh` | Chromium headless + CDP | 滚动触发 `scroll-total 40`，重渲染后 `scrollTop=40`（本地额外验证，不在 CI） |
+| `./tests/smoke/web_browser_smoke.sh` | Chromium headless + CDP | 滚动触发 `scroll-total 40`，重渲染后 `scrollTop=40`（本地额外验证；新的 Playwright CI 见 `.github/workflows/web.yml`） |
 | `./scripts/build-webview.sh` | Linux x86_64 | 构建成功；运行时未做 smoke |
 | `./scripts/package-native.sh` | Linux x86_64 | 生成 tar.gz 与 SHA-256，`sha256sum -c` 通过 |
 | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe | GTK3 + GtkGLArea，GL 4.5 Core/GLSL 4.50；480×620 → 560×360；resize 和 expose 后 framebuffer 非空 |
 
-本轮没有复验：Wayland、`NAXUI_NATIVE=gl`/`cairo` 回退、WebView 运行时与双向消息、Todo 交互、IME/剪贴板。Windows 已在独立主机验证窗口、截图、点击/键盘和 resize，macOS 也已在独立 arm64 主机验证 Cocoa + CoreGraphics 窗口、截图、点击/键盘和 resize，分别见 `docs/windows-bringup.md` 和 `docs/macos-bringup.md`；编译成功只说明目标可构建，不说明运行时可用。
+本轮 Linux 阶段没有复验：Wayland、`NAXUI_NATIVE=gl`/`cairo` 回退、WebView
+运行时与双向消息、Native IME/剪贴板。Web counter/Todo 交互已由
+`docs/web-bringup.md` 的真实浏览器矩阵覆盖。Windows 已在独立主机验证窗口、
+截图、点击/键盘和 resize，macOS 也已在独立 arm64 主机验证 Cocoa +
+CoreGraphics 窗口、截图、点击/键盘和 resize，分别见
+`docs/windows-bringup.md` 和 `docs/macos-bringup.md`；编译成功只说明目标
+可构建，不说明运行时可用。
 
 ## 限制与路线图
 

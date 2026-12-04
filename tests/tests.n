@@ -263,6 +263,19 @@ test 'html checkbox change is on the input' {
     testing.assert(out.contains('aria-valuenow="42"'))
 }
 
+test 'html emits disabled controls, native checkbox semantics, and favicon' {
+    var root = ui.column().with_children([
+        ui.input('disabled').set_disabled(true),
+        ui.checkbox('done', true).set_disabled(true).on_change(fn(bool value) {}),
+    ])
+    var full = html.page('Disabled', root)
+    testing.assert(full.contains('autocomplete="off" disabled value='))
+    testing.assert(full.contains('data-change="1" checked disabled aria-label="done"'))
+    testing.assert(full.contains('<label class="nax-checkbox" style='))
+    testing.assert(full.contains('.nax-input:disabled{'))
+    testing.assert(full.contains('<link rel="icon" href="data:,">'))
+}
+
 test 'html live input restores focus' {
     var root = ui.column().with_children([
         ui.input('name').on_input(fn(string value) {}),

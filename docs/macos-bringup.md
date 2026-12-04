@@ -1,7 +1,8 @@
 # macOS bring-up 记录
 
 本文记录 2026-12-05 在 macOS 26.3 arm64 上实际执行过的 NaxUI 验证。
-Windows、Linux、iOS 和 Web/WebView 的行为不能从本文的 macOS 结果推断。
+Windows、Linux、iOS 和 WebView 的行为不能从本文的 macOS 结果推断；Web
+目标由 [`docs/web-bringup.md`](web-bringup.md) 单独记录。
 
 ## 1. 验证主机与环境
 
@@ -109,7 +110,7 @@ Metal 或 GPU 已可用。
 | --- | --- | --- | --- |
 | `./scripts/bootstrap-nax.sh` | macOS 26.3 arm64 + Xcode 26.3 + CMake 4.2.1 + libuv 1.53.0 | SHA-256 校验通过；构建 `nax v0.7.4` 和 `darwin_arm64/libruntime.a` | 工具链构建 |
 | `NAX_TOOLCHAIN_DIR=.toolchain/repro ./scripts/bootstrap-nax.sh` | 同上，独立空目录 | 复用已校验 tarball 并独立构建 runtime/compiler，不依赖默认 `.toolchain/nax-src` | 工具链构建 |
-| `./scripts/test-nax-macos.sh` | 无窗口，pinned Nax | `tests/tests.n` 40/40；`tests/alignment/alignment.n` 9/9 | 运行（单元测试） |
+| `./scripts/test-nax-macos.sh` | 无窗口，pinned Nax | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 | 运行（单元测试） |
 | `./scripts/build-native-macos.sh` | Apple clang 17 + Nax Darwin linker | 生成 `native_counter` 1,593,408 字节、`native_counter_smoke` 1,595,728 字节、`macos_snapshot` 1,423,920 字节；都是 Mach-O 64-bit arm64，包含 `macos-cocoa-coregraphics` 标记 | 仅构建 |
 | `./scripts/build-portable-macos.sh` + `./build-macos/native_counter_portable` | 无窗口 | 打印 `portable-stub`，退出 0 | 无头运行 |
 | `./scripts/build-headless-macos.sh` + `./build-macos/headless_report` | 无窗口 | 输出 `column` 节点树和 `0 @ 0,0 178x134` 布局盒 | 无头运行 |
@@ -160,10 +161,13 @@ SUMMARY PASS
 - 安装 Homebrew `cmake`/`libuv`，运行固定版本 bootstrap；
 - 运行两个 Nax 测试套件；
 - 编译 Objective-C 后端，构建 native/portable/headless 和 headless snapshot；
+- 运行 `./scripts/build-web.sh` 和 `./tests/smoke/web_smoke.sh`，验证 macOS
+  Web 构建和 HTTP smoke；
 - 断言产物是 Mach-O arm64、包含 `macos-cocoa-coregraphics`、PNG 为 480×620
   且非平坦；
-- 不启动 GUI 窗口、不调用 `screencapture`、不注入键盘，因此 CI 绿勾只代表
-  构建、测试和无头渲染，不代表窗口/截图/输入验证。
+- 不启动 GUI 窗口、不调用 `screencapture`、不注入键盘，也不运行 Safari，
+  因此 CI 绿勾只代表构建、测试、无头渲染和 Web HTTP，不代表窗口/截图/输入
+  或真实 Safari 验证。
 
 真实窗口证据只在本文第 4 节的 Aqua 会话结果中成立。后续 PR 的实际 CI
 状态以 GitHub checks 为准。
@@ -178,7 +182,8 @@ SUMMARY PASS
 | portable ABI | 是 | 不是窗口后端 | `portable-stub` |
 | `naxui.headless` | 是 | 通过 | 节点树和布局盒 |
 | `naxui.gpu`（EGL/GLES2） | Linux 基线 | Linux 历史验证 | macOS 未接 GPU |
-| `naxui.web` / `naxui.webview` | Linux 基线 | 不受本文影响 | macOS 未实现 WebView |
+| `naxui.web` | 是 | 通过 | macOS 26.3 arm64 上真实 HTTP + Chrome/Edge/Firefox/Safari；见 `docs/web-bringup.md` |
+| `naxui.webview` | Linux 基线 | 未实现 | macOS WebView 仍未实现 |
 
 ## 7. 已知限制与交接
 
@@ -187,8 +192,8 @@ SUMMARY PASS
 - IME preedit 目前是空实现，`nu_set_spot`/`nu_preedit_draw` 不驱动系统输入法；
   本轮只验证 printable key-down、编辑键和 System Events 的 ASCII 输入。
 - a11y 语义 JSON 只写入进程内缓冲区，没有 `NSAccessibility`/VoiceOver 桥接。
-- 没有 macOS Web/WebView 后端；WebView 仍是 Linux GTK3/WebKitGTK 4.1 专属，
-  Web 成功不能从本机 macOS 结果推断。
+- 没有 macOS WebView 后端；WebView 仍是 Linux GTK3/WebKitGTK 4.1 专属。
+  Web 已在 macOS 上单独验证，不能把 Web 结果推断成 WebView 可用。
 - pinned Nax 的内部 Darwin linker 只接受 arm64，因此 Intel Mac 和 x86_64
   `macos-latest-large` 不在本轮支持范围；需要使用 arm64 runner。
 - System Events 键盘 smoke 需要当前会话授予 Automation/Accessibility；不可用时

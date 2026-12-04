@@ -52,8 +52,9 @@ sudo apt-get install -y --no-install-recommends \
 ```
 
 WebView 后端能在不安装 WebKit 开发头文件的情况下编译；要实际运行还需要
-`libwebkit2gtk-4.1-0`。浏览器 CDP smoke 需要 Node 18+ 和 Chromium，二者
-不在 Linux CI 的必需路径里。
+`libwebkit2gtk-4.1-0`。本地浏览器 CDP smoke 需要 Chromium；CI 的 Playwright
+E2E 需要 Node 22 和 pinned Chromium/Firefox/WebKit，由独立的
+`.github/workflows/web.yml` 安装。
 
 本轮环境：Ubuntu 24.04、GCC 13.3.0、CMake 3.28.3、GTK 3.24.41、Mesa
 25.2.8（llvmpipe）、Node 26.13.0。没有使用 `sudo` 构建仓库；显示相关测试
@@ -86,7 +87,9 @@ WebView 后端能在不安装 WebKit 开发头文件的情况下编译；要实�
 ./tests/smoke/native_smoke.sh
 ```
 
-浏览器 scroll smoke 需要 Chromium，属于额外验证，不是 CI 的 HTTP smoke：
+本轮 Linux 阶段的浏览器 scroll smoke 需要 Chromium，属于本地额外验证；
+当前仓库另有 `.github/workflows/web.yml` 在 Linux CI 上运行 Playwright
+Chromium/Firefox/WebKit。完整矩阵见 [`docs/web-bringup.md`](web-bringup.md)。
 
 ```bash
 ./tests/smoke/web_browser_smoke.sh
@@ -99,7 +102,7 @@ WebView 后端能在不安装 WebKit 开发头文件的情况下编译；要实�
 | 命令 | 环境 | 结果 | 类型 |
 | --- | --- | --- | --- |
 | `bash scripts/bootstrap-nax.sh` | Linux x86_64 | 重复 bootstrap 成功，生成 `nax v0.7.4` | 运行 |
-| `bash scripts/test-nax.sh` | 无显示，pinned Nax | `tests/tests.n` 40/40；`tests/alignment/alignment.n` 9/9 | 运行 |
+| `bash scripts/test-nax.sh` | 无显示，pinned Nax | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 | 运行 |
 | `bash scripts/build-native.sh` | Linux x86_64 | GTK3/Cairo/X11 shim 编译、链接成功 | 仅编译 |
 | `bash scripts/build-portable.sh` | Linux x86_64 | portable ABI 构建成功 | 仅编译 |
 | `./native_counter_portable` | 无窗口后端 | 打印 `portable-stub`，退出码 0 | 运行 |
@@ -134,7 +137,7 @@ native-smoke expose=colors=1943 samples=201600 width=560 height=360 (non-empty f
 | `naxui.native`（GTK3 + GtkGLArea） | 是 | Xvfb/X11 通过 | 已验证窗口 resize 与 expose 重绘；Wayland 未在本轮复验 |
 | `naxui.headless` | 是 | 通过 | 输出节点树和布局盒 |
 | `naxui.gpu` | 是 | 通过 | EGL/GLES2 pbuffer + PNG |
-| `naxui.web` | 是 | HTTP + Chromium smoke 通过 | 浏览器 smoke 是本地额外验证，未纳入 CI |
+| `naxui.web` | 是 | HTTP + Chromium smoke 通过 | 本地 CDP smoke；Playwright 三引擎 E2E 在 `.github/workflows/web.yml` |
 | `naxui.webview` | 是 | 未运行 | 编译通过；WebKitGTK 运行时未在本轮做窗口 smoke |
 | portable ABI | 是 | 启动输出 scaffold | 不是窗口后端 |
 | macOS（独立验证） | 见 `docs/macos-bringup.md` | 已在 macOS 26.3 arm64 验证 Cocoa + CoreGraphics 窗口、截图、点击/键盘和 resize | 非本轮 Linux 结果 |
@@ -145,9 +148,12 @@ native-smoke expose=colors=1943 samples=201600 width=560 height=360 (non-empty f
 - Wayland 仍未验证；macOS/Windows 的证据来自各自目标机的独立验证，不能从本机
   Linux 结果推断。
 - WebView 本轮只验证了构建；Linux WebKitGTK 运行时需要单独 smoke。
-- UI 测试依赖固定 Nax 工具链和无显示路径；浏览器 CDP smoke 需要 Chromium。
+- UI 测试依赖固定 Nax 工具链和无显示路径；本地浏览器 CDP smoke 需要
+  Chromium，CI 使用 pinned Playwright 浏览器。
 - Nax 编译器对单个测试闭包有 255 个 SSA 变量上限，因此测试拆成
   `tests/tests.n` 和 `tests/alignment/alignment.n` 两个文件运行。
 - Linux CI 工作流定义在 `.github/workflows/linux.yml`，覆盖 pinned bootstrap、
   C shim 语法检查、测试、所有 Linux 构建、headless/GPU/Web HTTP smoke、
-  Xvfb native smoke 和打包校验；PR 上的实际运行状态以 PR check 为准。
+  Xvfb native smoke 和打包校验；Playwright Chromium/Firefox/WebKit 浏览器
+  E2E 由独立的 `.github/workflows/web.yml` 运行。PR 上的实际运行状态以
+  PR check 为准。

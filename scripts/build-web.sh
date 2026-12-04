@@ -3,9 +3,25 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/lib.sh"
-naxui_init_linux_build
+
+NAX_TARGET_ARGS=()
+case "$(uname -s):$(uname -m)" in
+    Linux:x86_64)
+        naxui_init_linux_build
+        ;;
+    Darwin:arm64)
+        naxui_init_macos_build
+        NAX_TARGET_ARGS=(--target darwin_arm64)
+        ;;
+    *)
+        echo "error: the Web target is validated only on Linux x86_64 and macOS arm64." >&2
+        echo "       This host reports $(uname -s) $(uname -m)" >&2
+        exit 2
+        ;;
+esac
+
 SOURCE="${1:-$ROOT/examples/web_counter/web_counter.n}"
 OUTPUT="${2:-$ROOT/web_counter}"
 
 cd "$ROOT"
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" build "$SOURCE" -o "$OUTPUT"
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" build "${NAX_TARGET_ARGS[@]}" "$SOURCE" -o "$OUTPUT"

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BIN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/naxui-web-e2e.XXXXXX")"
+
+cleanup() {
+    rm -rf "${BIN_DIR}"
+}
+trap cleanup EXIT
+
+cd "$ROOT"
+bash scripts/build-web.sh examples/web_counter/web_counter.n "${BIN_DIR}/web_counter"
+bash scripts/build-web.sh examples/todo/todo.n "${BIN_DIR}/todo"
+bash scripts/build-web.sh tests/web_scroll/web_scroll.n "${BIN_DIR}/web_scroll"
+bash scripts/build-web.sh tests/web_e2e/web_e2e.n "${BIN_DIR}/web_e2e"
+
+if [[ ! -x "${ROOT}/node_modules/.bin/playwright" ]]; then
+    echo "error: Playwright is not installed; run 'npm ci' first." >&2
+    exit 2
+fi
+
+NAXUI_WEB_BIN_DIR="${BIN_DIR}" "${ROOT}/node_modules/.bin/playwright" test "$@"

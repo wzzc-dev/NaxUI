@@ -1,0 +1,16 @@
+{
+  "name": "naxui-web-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Real-server browser E2E tests for the NaxUI Web target",
+  "scripts": {
+    "test:web": "playwright test",
+    "test:web:real-chromium": "NAXUI_REAL_CHROMIUM=1 playwright test --project=chrome-real --project=edge-real"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

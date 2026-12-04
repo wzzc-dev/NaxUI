@@ -44,6 +44,7 @@ jobs:
           ./scripts/build-native-macos.sh
           ./scripts/build-portable-macos.sh
           ./scripts/build-headless-macos.sh
+          ./scripts/build-web.sh
 
       - name: Portable and headless runtime checks
         run: |
@@ -72,6 +73,9 @@ jobs:
           colors="$(sed -n 's/^colors=//p' /tmp/snapshot-stats.txt)"
           test -n "$colors"
           test "$colors" -gt 20
+
+      - name: Web HTTP smoke on macOS
+        run: ./tests/smoke/web_smoke.sh
 
       - name: Verify Mach-O output and backend identity
         run: |

@@ -1,6 +1,7 @@
 mod web_counter
 
 import fmt
+import os
 import naxui.core as ui
 import naxui.web
 
@@ -43,8 +44,13 @@ fn make_view(ref<ui.signal_t<int>> count, ref<ui.signal_t<string>> name):fn():ui
 }
 
 fn main() {
+    var port = 8080
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
     var count = ui.signal<int>(0)
     var name = ui.signal<string>('')
     var view = make_view(count, name)
-    web.serve(view, 8080, 'NaxUI Web Counter')
+    web.serve(view, port, 'NaxUI Web Counter')
 }

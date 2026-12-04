@@ -1,0 +1,176 @@
+# Web bring-up 记录
+
+本文记录 2026-12-05 在 macOS 26.3 arm64 上对 `naxui.web` 的实际验证。
+Linux/Windows 原生后端、WebView 和移动浏览器不能从本文结果推断。Playwright
+WebKit 是 WebKit 引擎测试，不等同于真实 Safari 验证；两者在本文中分开记录。
+
+## 1. 环境与版本
+
+| 项 | 值 |
+| --- | --- |
+| 主机 | Apple Mac mini `Mac16,10`，Apple M4，16 GB 内存 |
+| 系统 | macOS `26.3`，build `25D125`，Darwin `25.3.0` arm64 |
+| 仓库 | `wzzc-dev/NaxUI`，基线 `9165fcb705e801faaa182044f3d42c788cb6954d` |
+| Nax tag | `weekly.2026.49` |
+| Nax 编译器 | `.toolchain/nax-src/build/nax`，`nax v0.7.4` |
+| Node / npm | `v24.22.3` / `11.19.1` |
+| Playwright | `@playwright/test 1.65.2` |
+| Playwright Chromium | `159.0.8154.6` |
+| Playwright Firefox | `159.0` |
+| Playwright WebKit | `27.2` |
+| 已安装 Google Chrome | `157.0.8103.38` |
+| 已安装 Microsoft Edge | `158.0.4370.45` |
+| 已安装 Firefox | `151.0.4` |
+| 真实 Safari / safaridriver | Safari `26.3 (21623.2.7.11.6)` |
+
+Firefox 在本轮首次启动时由 Updater 从 `143.0.1` 自动升级到 `151.0.4`。升级
+中断了第一次 WebDriver 会话；清理该测试 profile 后，最终两次连续验证都在
+`151.0.4` 上完成。
+
+## 2. 实现与测试改动
+
+Web 仍使用同一棵 `node_t` 节点树和共享布局结果，没有在 JavaScript 里复制
+布局逻辑。本轮改动集中在宿主构建、HTML 序列化和真实浏览器测试：
+
+- `scripts/build-web.sh` 按宿主分派：Linux x86_64 使用原路径，Darwin arm64
+  使用 `naxui_init_macos_build` 和 `--target darwin_arm64`；其他宿主显式报错。
+- `web_counter` 和 `todo` 接受可选端口参数，默认仍分别为 `8080`/`8081`，
+  使真实服务器测试可以使用临时端口。
+- HTML 增加 data favicon，消除浏览器自动请求 `/favicon.ico` 造成的 404。
+- 禁用按钮和禁用输入输出原生 `disabled`；复选框的 `aria-label`/
+  `aria-description` 落在原生 `<input type="checkbox">` 上。
+- 页面事件 POST 通过单一 promise 队列串行化，避免快速输入时响应乱序覆盖
+  新状态；重渲染后继续按 `data-path` 恢复焦点、选区和滚动位置。
+- 滚动监听把当前 `scrollTop` 四舍五入写入 `data-scroll-top`，只向服务器发送
+  增量；移除基于时间的“正在恢复”保护后，合法的新滚动不会被误丢弃。
+- 新增真实 Nax HTTP 服务器 fixture `tests/web_e2e/web_e2e.n`，覆盖禁用状态、
+  受控输入、多行输入、复选框、滚动、a11y 属性和居中几何。
+- 新增 Playwright 三引擎套件和本机 WebDriver smoke；两者都失败于空白页、
+  控制台错误、页面异常、失败请求、HTTP 4xx/5xx 或交互状态不一致。
+
+## 3. 实际证据
+
+“服务器/HTTP”表示进程真实监听端口并返回内容；“真实浏览器”表示浏览器真的
+加载页面并执行 DOM 事件；“截图”表示该次浏览器会话写出的 PNG；“CI”只代表
+工作流定义或 GitHub 上的运行结果，不把本地结果冒充 CI。
+
+| 命令 | 浏览器 / 系统 | 实际结果 | 验证类型 |
+| --- | --- | --- | --- |
+| `./scripts/build-web.sh` | macOS 26.3 arm64 | `web_counter` 构建成功；E2E 脚本另外构建了 `todo`、`web_scroll`、`web_e2e`，共四个真实服务器二进制 | 仅构建 |
+| `./tests/smoke/web_smoke.sh`（默认端口被本机旧进程占用时用 `NAXUI_WEB_SMOKE_PORT=8190`） | macOS + curl | `200`；唯一 `Content-Type: text/html; charset=utf-8`；`scroll-total 0→40→50`；scroll listener 存在 | 服务器 / HTTP |
+| 新建 counter/todo 服务器后 `curl -si GET /` 与 `POST /event` | macOS + curl | counter、todo 都是 `200` 且唯一 HTML Content-Type；counter 点击后 `0→1`；todo 复选框 change 后 `3 项 · 2 项未完成→3 项 · 1 项未完成` | 服务器 / HTTP + 事件往返 |
+| `./scripts/test-web-e2e.sh` | Playwright Chromium `159.0.8154.6`、Firefox `159.0`、WebKit `27.2`，macOS | 9/9 通过：三引擎 × counter/todo/fixture | 真实服务器浏览器自动化 |
+| `NAXUI_REAL_CHROMIUM=1 ./scripts/test-web-e2e.sh --project=chrome-real --project=edge-real` | 已安装 Chrome `157.0.8103.38`、Edge `158.0.4370.45`，macOS | 6/6 通过：两引擎 × 三个场景 | 已安装真实浏览器自动化 |
+| `./scripts/test-web-real-browser.sh firefox`，连续两次 | 已安装 Firefox `151.0.4` + geckodriver `0.37.1`，macOS | 两次都通过 counter/todo/fixture；控制台/页面异常列表为空 | 真实浏览器 WebDriver |
+| `./scripts/test-web-real-browser.sh safari`，连续三次 | 真实 Safari `26.3` + safaridriver，macOS | 三次都通过 counter/todo/fixture；复选框、输入、滚动、a11y 和居中均保持 | 真实 Safari WebDriver |
+| `./scripts/test-nax-macos.sh` | macOS，pinned Nax | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 | 运行（单元/布局测试） |
+| `.github/workflows/web.yml` | Ubuntu 24.04 CI | 新增 pinned Nax + Playwright Chromium/Firefox/WebKit + HTTP smoke 作业；实际 CI 结果以 PR checks 为准 | CI |
+| `.github/workflows/macos.yml` | `macos-latest` arm64 CI | 新增 `build-web.sh` 和 `web_smoke.sh`；不运行 Safari GUI 自动化 | CI |
+
+Playwright 每个场景都在 `page.goto(..., { waitUntil: "networkidle" })` 后检查：
+
+- 页面标题正确，`#naxui-root` 恰好一个，正文长度大于 80，避免空白页假通过；
+- `console.error`、`pageerror`、非 data 请求失败和所有 HTTP >= 400 响应必须为空；
+- counter 点击 `+1`/`Reset`，受控输入得到 `NaxUI`，在光标索引 2 插入 `X`
+  后值为 `NaXxUI`，焦点仍在输入框且 `selectionStart=selectionEnd=3`；
+- todo 第二个复选框从未选变为选中且重渲染后保持 checked，添加和删除后计数
+  与列表文本一致；
+- fixture 的禁用按钮点击后 `disabled-clicks 0`，禁用输入保持 disabled；
+  多行输入 `ab\ncd` 长度为 5；复选框状态、`role=group`、`aria-valuenow=42`、
+  `role=separator`、`aria-label`/`aria-description` 均保持；
+- 滚动容器从 `scrollTop=40` 到 `80` 后，每次只产生一个 40 像素增量的 POST，
+  重渲染后位置分别恢复到 40 和 80；页面显示 `scroll-total 40`/`80`；
+- counter 数字、fixture 居中文本和居中按钮的中心偏差不超过 1.5 px，
+  fixture 文本宽 400、按钮行宽 300；没有针对单一引擎硬编码 CSS。
+
+### 截图
+
+Playwright 证据写到 `test-results/screenshots/`，真实 WebDriver 证据写到
+`test-results/real-browser/`。仓库内保留本次实际截图：
+
+- `docs/screenshots/web/playwright-{chromium,firefox,webkit}-{counter,todo,fixture}.png`
+- `docs/screenshots/web/{chrome-real,edge-real}-counter.png`
+- `docs/screenshots/web/{safari-real,firefox-real}-{counter,todo,fixture}.png`
+
+![Chromium fixture](screenshots/web/playwright-chromium-fixture.png)
+
+![Safari fixture](screenshots/web/safari-real-fixture.png)
+
+![Firefox todo](screenshots/web/firefox-real-todo.png)
+
+## 4. 根因修复与浏览器差异
+
+- **favicon 404**：默认页面没有声明 icon，浏览器自动请求 `/favicon.ico`，
+  服务器只注册 `/` 和 `/health`。加入内联 data favicon 后请求和对应控制台
+  错误消失；不是靠忽略 404 测试绕过。
+- **禁用控件语义**：Web 之前只在视觉上弱化禁用按钮，输入也没有原生
+  disabled。现在按钮/输入输出原生 `disabled`，浏览器和辅助技术都能识别；
+  fixture 主动调用 `el.click()` 仍验证不会触发服务端处理器。
+- **复选框可访问性**：标签移到内部原生 input，避免 `aria-*` 挂在 label 外层
+  导致 `getByRole("checkbox", { name })` 和读屏标签不一致。
+- **快速输入乱序**：逐键 `input` 会并发 POST；单一 `sendQueue` 串行发送并
+  只应用最新响应，防止旧响应覆盖新的受控值，同时仍恢复焦点和光标。
+- **滚动重复累计**：`data-scroll-top` 使用浏览器当前取整值，发送
+  `current-prev`；重渲染恢复后不会因为浮点/取整差异再次累计。测试同时断言
+  请求数量和最终 `scrollTop`，不是只看页面文本。
+- **Safari 点击投递**：safaridriver 在输入后对部分元素的 element-click
+  不可靠，因此真实 Safari harness 用 W3C pointer down/up 执行鼠标点击，
+  并在“添加/删除”按钮上使用已聚焦元素的 Enter 激活。该 workaround 只存在
+  于本机 WebDriver smoke；Playwright 的 Safari 引擎路径仍执行正常 click。
+- **测试 harness 的 Firefox 误报**：真实 Firefox smoke 为统计事件 POST
+  临时包装 `window.fetch`；包装器最初用错误 receiver 调用原生 fetch，
+  Firefox 151 拒绝该调用。改为 `originalFetch.call(window, ...)` 后请求正常，
+  产品页面本身没有这个问题。Firefox 的普通点击使用 W3C element click。
+
+没有发现需要按引擎分支的产品 CSS。Chromium、Firefox、WebKit 和 Safari
+共享同一套 HTML/CSS；差异集中在测试驱动的输入投递方式。
+
+## 5. 浏览器与 CI 矩阵
+
+| 环境 | Chromium/Chrome | Firefox | WebKit/Safari | 覆盖方式 |
+| --- | --- | --- | --- | --- |
+| 本机 macOS | Chromium `159.0.8154.6`、Chrome `157.0.8103.38`、Edge `158.0.4370.45` | Playwright `159.0`、真实 Firefox `151.0.4` | Playwright WebKit `27.2`、真实 Safari `26.3` | 全部三种场景 + 截图 |
+| Linux CI（`.github/workflows/web.yml`） | Playwright Chromium | Playwright Firefox | Playwright WebKit | 全部三种场景 + 截图 artifact |
+| macOS CI（`.github/workflows/macos.yml`） | 不启动浏览器 | 不启动浏览器 | 不启动浏览器 | Web 构建 + HTTP smoke |
+| Windows CI | 未覆盖 | 未覆盖 | 未覆盖 | Web 不在本轮 Windows 验证范围 |
+
+Linux CI 的浏览器依赖由 `package-lock.json` 固定 Playwright `1.65.2`，浏览器
+revision 来自该版本，安装命令为 `npx playwright install --with-deps chromium
+firefox webkit`。CI 不上传真实 Safari 结果，因为 GitHub macOS runner 不能
+可靠打开 Safari GUI 并启用远程自动化。
+
+真实 Safari 的本机前置条件：
+
+1. Safari → Settings → Developer → 勾选 “Allow Remote Automation”；
+2. `safaridriver` 位于 `/System/Cryptexes/App/usr/bin/safaridriver`；
+3. 需要当前登录用户的 Aqua 会话；首次运行可能还需要系统授权。
+
+本机 safaridriver 已在 `127.0.0.1:7055` 上运行；脚本也支持用
+`SAFARIDRIVER_URL` 指定已有 driver。CI 无法复现这个 GUI 设置，因此不能把
+Playwright WebKit 当作 Safari 证据，也不能声称 macOS CI 覆盖了 Safari。
+
+## 6. 已知限制
+
+- 真实 Safari 只在当前 macOS 主机和当前 GUI 会话验证；没有 iOS Safari、
+  macOS 多版本或远程 Safari 设备矩阵。
+- Playwright WebKit `27.2` 证明 WebKit 引擎行为，不证明 Safari 应用、原生
+  输入法、系统辅助技术或 safaridriver 行为。
+- 真实 Chrome/Edge 项目是本机可选验证，不在 CI 中下载签名安装包。
+- 只验证 1000×900 桌面视口；没有移动端触控、响应式断点、横竖屏或缩放测试。
+- a11y 只验证 DOM 属性和角色；没有 VoiceOver/NVDA 实机读屏审计。
+- 没有验证 IME 组合输入、剪贴板、嵌套滚动、并发用户会话或 WebView。
+- Windows Web 构建/运行仍未验证；不能从 Linux/macOS 结果推断。
+- 页面状态在单个服务器进程内；该 Web 后端不是多用户隔离的会话服务器。
+
+## 7. 跨平台交接
+
+- Linux 的 HTTP smoke 和 pinned Nax 构建仍然保留；浏览器 E2E 现在由新的
+  `web.yml` 在 Linux 上执行 Chromium/Firefox/WebKit，不替代 native/GPU/
+  WebView 工作流。
+- macOS 工作流只增加 Web 构建和 HTTP smoke；真实 Safari/Firefox smoke 是
+  本机有 GUI 时的补充验证，不能被 CI 绿勾替代。
+- Windows 继续只保证现有 Win32/GDI 原生后端；Web 目标需要在 Windows 上
+  单独建立构建和浏览器验证后再更新矩阵。
+- 后续接手时先运行 `npm ci`、`npx playwright install chromium firefox webkit`
+  和 `./scripts/test-web-e2e.sh`；只有需要声明 Safari 支持时才运行
+  `./scripts/test-web-real-browser.sh safari` 并保留上述 GUI 前置条件。

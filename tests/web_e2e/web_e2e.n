@@ -1,0 +1,100 @@
+mod web_e2e
+
+import fmt
+import os
+import naxui.core as ui
+import naxui.web
+
+fn checked_text(bool value):string {
+    if value {
+        return 'checkbox on'
+    }
+    return 'checkbox off'
+}
+
+fn name_text(string value):string {
+    if value.len() == 0 {
+        return 'name empty'
+    }
+    return fmt.sprintf('name %s', value)
+}
+
+fn notes_text(string value):string {
+    return fmt.sprintf('notes length %d', value.len())
+}
+
+fn main() {
+    var port = 8095
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+
+    var count = ui.signal<int>(0)
+    var disabled_clicks = ui.signal<int>(0)
+    var name = ui.signal<string>('')
+    var notes = ui.signal<string>('')
+    var checked = ui.signal<bool>(false)
+    var total = ui.signal<int>(0)
+
+    var view = fn():ui.node_t {
+        var rows = vec<ui.node_t>.cap_of(12)
+        var i = 0
+        for i < 12 {
+            rows.push(ui.muted_text(fmt.sprintf('scroll row %d', i)))
+            i += 1
+        }
+        return ui.column().pad(28).gap(16).fill().with_children([
+            ui.heading('NaxUI · Web E2E'),
+            ui.muted_text('Real Nax HTTP server fixture for cross-browser interaction checks.'),
+            ui.card().named('counter-card').with_children([
+                ui.text(fmt.sprintf('count %d', count.get())).font(56).bold().center(),
+                ui.row().gap(10).center().with_children([
+                    ui.primary_button('+1').on_click(fn() {
+                        count.set(count.get() + 1)
+                    }),
+                    ui.button('Reset').on_click(fn() {
+                        count.set(0)
+                    }),
+                    ui.button('Disabled action').set_disabled(true).on_click(fn() {
+                        disabled_clicks.set(disabled_clicks.get() + 1)
+                    }),
+                ]),
+                ui.text(fmt.sprintf('disabled-clicks %d', disabled_clicks.get())),
+            ]),
+            ui.card().named('form-card').with_children([
+                ui.input_value('name value', name.get()).label('Name field').hint('type a name').on_input(fn(string value) {
+                    name.set(value)
+                }),
+                ui.text(name_text(name.get())),
+                ui.input_multiline('notes value', notes.get(), 3).label('Notes field').hint('multi-line notes').on_input(fn(string value) {
+                    notes.set(value)
+                }),
+                ui.text(notes_text(notes.get())),
+                ui.input_value('disabled value', '').label('Disabled input').set_disabled(true),
+            ]),
+            ui.card().named('state-card').role('group').label('Controls').hint('state controls').with_children([
+                ui.checkbox('检查状态', checked.get()).label('Done checkbox').hint('toggle done').on_change(fn(bool value) {
+                    checked.set(value)
+                }),
+                ui.text(checked_text(checked.get())),
+                ui.progress(42).label('Progress').hint('forty two percent'),
+                ui.divider().label('Divider'),
+            ]),
+            ui.card().named('scroll-card').with_children([
+                ui.text(fmt.sprintf('scroll-total %d', total.get())).bold(),
+                ui.column().h(80).gap(4).scroll().on_scroll(fn(int delta) {
+                    total.set(total.get() + delta)
+                }).with_children(rows),
+            ]),
+            ui.column().named('alignment-card').w(600).bg(ui.white()).radius(12).border(ui.line_color(), 1).with_children([
+                ui.text('centered text').w(400).center(),
+                ui.row().w(300).h(60).center().with_children([
+                    ui.button('Centered button'),
+                ]),
+            ]),
+        ])
+    }
+
+    web.serve(view, port, 'NaxUI Web E2E')
+}
