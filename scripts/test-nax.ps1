@@ -1,0 +1,34 @@
+<#
+.SYNOPSIS
+    Run the pinned Nax test suites on Windows.
+
+.DESCRIPTION
+    `nax test` compiles and runs each suite natively on the Windows host. The
+    two files stay separate because the pinned compiler's per-closure SSA
+    ceiling is 255 variables, the same reason scripts/test-nax.sh splits them.
+#>
+param(
+    [string]$NaxSrc
+)
+
+$ErrorActionPreference = 'Stop'
+$Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+Set-Location $Root
+if (-not $NaxSrc) {
+    $NaxSrc = if ($env:NAX_SRC) { $env:NAX_SRC } else { Join-Path $Root '.toolchain\nax-src' }
+}
+
+$gcc = Get-Command gcc -ErrorAction SilentlyContinue
+$msys = if ($gcc) { Split-Path $gcc.Source } elseif (Test-Path 'C:\msys64\ucrt64\bin') { 'C:\msys64\ucrt64\bin' } else { $null }
+if (-not $msys) { throw 'MSYS2 UCRT64 is required for nax.exe; install it with: winget install MSYS2.MSYS2' }
+$env:PATH = "$msys;$env:PATH"
+$env:NAX_ROOT = (Resolve-Path $NaxSrc).Path
+$nax = Join-Path $env:NAX_ROOT 'build-release\nax.exe'
+if (-not (Test-Path $nax)) { throw "missing $nax; run scripts/bootstrap-nax.ps1 first" }
+
+foreach ($suite in @('tests/tests.n', 'tests/alignment/alignment.n')) {
+    Write-Host "== $suite =="
+    & $nax test $suite
+    if ($LASTEXITCODE -ne 0) { throw "nax test failed for $suite" }
+}
+Write-Host 'all Nax suites passed'

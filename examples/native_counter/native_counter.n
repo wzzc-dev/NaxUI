@@ -15,7 +15,7 @@ fn make_view(ref<ui.signal_t<int>> count, ref<ui.signal_t<bool>> done, ref<ui.si
     return fn():ui.node_t {
         return ui.column().pad(28).gap(16).fill().with_children([
             ui.heading('NaxUI · Native'),
-            ui.muted_text('GTK3 + GtkGLArea 原生窗口（X11/Wayland），支持 IME、选区与鼠标光标。'),
+            ui.muted_text(fmt.sprintf('%s 原生窗口，支持 IME、选区与鼠标光标。', native.backend_name())),
             ui.card().with_children([
                 ui.text(fmt.sprintf('%d', count.get())).font(64).bold().center(),
                 ui.row().gap(12).center().with_children([

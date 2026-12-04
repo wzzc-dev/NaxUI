@@ -1,8 +1,9 @@
 // Compile-time backend descriptor.
 //
-// Linux is the only backend verified on this host. macOS and Windows entries
-// are scaffolds that keep the Nax API/link surface stable; they are explicitly
-// reported as not runtime-verified until a target machine runs them.
+// Linux (GTK3) and Windows (Win32 + GDI) are runtime-verified backends.
+// macOS and portable entries are scaffolds that keep the Nax API/link surface
+// stable; they are explicitly reported as not runtime-verified until a target
+// machine runs them.
 
 #include "platform.h"
 
@@ -39,11 +40,11 @@ int nu_backend_runtime_verified(void) {
 #elif defined(_WIN32)
 
 const char *nu_backend_name(void) {
-    return "windows-d3d11-scaffold";
+    return "windows-win32-gdi";
 }
 
 int nu_backend_runtime_verified(void) {
-    return 0;
+    return 1;
 }
 
 #else

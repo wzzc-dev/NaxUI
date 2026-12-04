@@ -1,0 +1,71 @@
+name: windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x86_64:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      MSYSTEM: UCRT64
+      NAX_BUILD_JOBS: 2
+
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSYS2 UCRT64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          update: false
+          install: >-
+            git
+            tar
+            curl
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-ninja
+
+      - name: Setup Zig 0.14.1
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
+
+      - name: Bootstrap pinned Nax
+        run: pwsh -NoProfile -File scripts/bootstrap-nax.ps1
+
+      - name: Nax test suites
+        run: pwsh -NoProfile -File scripts/test-nax.ps1
+
+      - name: Build native Windows target
+        run: pwsh -NoProfile -File scripts/build-native.ps1
+
+      - name: Windows headless snapshot smoke
+        run: pwsh -NoProfile -File tests/smoke/native_smoke.ps1
+
+      - name: Verify PE output and backend identity
+        shell: pwsh
+        run: |
+          $exe = 'build-win/native_counter.exe'
+          if (-not (Test-Path $exe)) { throw "missing $exe" }
+          $bytes = [System.IO.File]::ReadAllBytes($exe)
+          if ($bytes.Length -lt 2 -or $bytes[0] -ne 0x4d -or $bytes[1] -ne 0x5a) {
+            throw 'native_counter.exe is not an MZ/PE image'
+          }
+          $text = [System.Text.Encoding]::ASCII.GetString($bytes)
+          if (-not $text.Contains('windows-win32-gdi')) {
+            throw 'windows-win32-gdi backend marker is missing'
+          }
+          Write-Host "PE $($bytes.Length) bytes with windows-win32-gdi marker"

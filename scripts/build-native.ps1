@@ -1,0 +1,115 @@
+<#
+.SYNOPSIS
+    Build the NaxUI native Windows backend and the native_counter example.
+
+.DESCRIPTION
+    Compiles the Win32 backend C sources with Zig's clang driver (GNU ABI
+    objects, which the pinned Nax internal COFF linker ingests directly),
+    locates a GDI import library, then links the shared Nax node tree
+    example into a real x86_64 Windows executable.
+
+    This script assumes scripts/bootstrap-nax.ps1 has already built the
+    pinned Nax compiler and Windows runtime.
+#>
+param(
+    [string]$NaxSrc,
+    [string]$OutDir = 'build-win',
+    [string]$Configuration = 'Release'
+)
+
+$ErrorActionPreference = 'Stop'
+$Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+Set-Location $Root
+if (-not $NaxSrc) {
+    $NaxSrc = if ($env:NAX_SRC) { $env:NAX_SRC } else { Join-Path $Root '.toolchain\nax-src' }
+}
+
+function Resolve-Zig {
+    if ($env:ZIG -and (Test-Path $env:ZIG)) { return (Resolve-Path $env:ZIG).Path }
+    $candidates = @(
+        (Join-Path $Root '.toolchain\zigwheel\ziglang\zig.exe'),
+        (Join-Path $Root '.toolchain\zig\zig.exe')
+    )
+    foreach ($candidate in $candidates) {
+        if (Test-Path $candidate) { return (Resolve-Path $candidate).Path }
+    }
+    $zigRoot = Join-Path $Root '.toolchain\zig'
+    if (Test-Path $zigRoot) {
+        $found = Get-ChildItem -Path $zigRoot -Recurse -Filter zig.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($found) { return $found.FullName }
+    }
+    $command = Get-Command zig -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    throw 'Zig was not found. Run scripts/bootstrap-nax.ps1 or set ZIG to zig.exe.'
+}
+
+function Find-Gdi32Lib {
+    $roots = @()
+    if ($env:ProgramFiles) { $roots += Join-Path $env:ProgramFiles 'Windows Kits\10\Lib' }
+    $x86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+    if ($x86) { $roots += Join-Path $x86 'Windows Kits\10\Lib' }
+    $found = @()
+    foreach ($root in $roots) {
+        if (Test-Path $root) {
+            $found += Get-ChildItem -Path $root -Directory |
+                ForEach-Object { Join-Path $_.FullName 'um\x64\Gdi32.Lib' } |
+                Where-Object { Test-Path $_ }
+        }
+    }
+    if ($found.Count -eq 0) { throw 'Gdi32.Lib was not found in the installed Windows SDK.' }
+    # Newest SDK version first.
+    return ($found | Sort-Object -Descending | Select-Object -First 1)
+}
+
+$nax = Join-Path $NaxSrc 'build-release\nax.exe'
+if (-not (Test-Path $nax)) {
+    throw "Nax compiler not found at $nax. Run scripts/bootstrap-nax.ps1 first."
+}
+$runtime = Join-Path $NaxSrc 'lib\windows_amd64\libruntime.a'
+if (-not (Test-Path $runtime)) {
+    throw "Nax Windows runtime not found at $runtime. Run scripts/bootstrap-nax.ps1 first."
+}
+
+$zig = Resolve-Zig
+$env:NAX_ROOT = (Resolve-Path $NaxSrc).Path
+$msys = 'C:\msys64\ucrt64\bin'
+if (Test-Path $msys) {
+    $env:PATH = "$msys;$env:PATH"
+}
+$env:PATH = "$(Split-Path $zig);$env:PATH"
+
+$objDir = Join-Path $Root 'native\lib\win32\gnu'
+New-Item -ItemType Directory -Force -Path $objDir | Out-Null
+$sdkDir = Join-Path $Root '.toolchain\sdk'
+New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
+$gdi = Join-Path $sdkDir 'gdi32.lib'
+Copy-Item -LiteralPath (Find-Gdi32Lib) -Destination $gdi -Force
+
+$flags = @('-target', 'x86_64-windows-gnu', '-O2', '-c')
+if ($Configuration -eq 'Debug') { $flags = @('-target', 'x86_64-windows-gnu', '-O0', '-g', '-c') }
+
+Write-Host "== zig =="
+& $zig version
+foreach ($source in @('native\win32.c', 'native\platform.c')) {
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($source)
+    $obj = Join-Path $objDir "$name.obj"
+    Write-Host "== compile $source =="
+    & $zig cc @flags $source -o $obj
+    if ($LASTEXITCODE -ne 0) { throw "zig failed to compile $source" }
+}
+
+New-Item -ItemType Directory -Force -Path (Join-Path $Root $OutDir) | Out-Null
+$runDir = Join-Path $Root (Join-Path $OutDir 'run')
+New-Item -ItemType Directory -Force -Path $runDir | Out-Null
+$exe = Join-Path (Join-Path $Root $OutDir) 'native_counter.exe'
+
+$ldflags = 'native/lib/win32/gnu/win32.obj native/lib/win32/gnu/platform.obj .toolchain/sdk/gdi32.lib'
+Write-Host "== link native_counter =="
+& $nax build --target windows_amd64 -o $exe --verbose --ldflags $ldflags `
+    examples/native_counter/native_counter.n
+if ($LASTEXITCODE -ne 0) { throw 'nax build failed for examples/native_counter/native_counter.n' }
+
+Copy-Item -LiteralPath $exe -Destination (Join-Path $runDir 'native_counter.exe') -Force
+$size = (Get-Item $exe).Length
+Write-Host "built $exe ($size bytes)"
+Write-Host "run copy at $(Join-Path $runDir 'native_counter.exe')"

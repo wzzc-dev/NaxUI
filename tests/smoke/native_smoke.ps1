@@ -1,0 +1,252 @@
+<#
+.SYNOPSIS
+    Windows smoke test for the NaxUI native backend.
+
+.DESCRIPTION
+    Without -Interactive this verifies the headless part that also runs on a
+    CI service session: the example renders the shared Nax node tree through
+    the real Win32/GDI backend into a non-empty PNG.
+
+    With -Interactive it additionally drives a real window on the current
+    desktop: it finds the NaxUIWin32 window, captures the client area, types
+    printable characters, clicks the +1 button, resizes, and sends WM_CLOSE.
+    This branch must be launched from an interactive Win32 desktop; a CI
+    service session has no visible desktop, so CI reports the GUI step as
+    skipped rather than claiming a window run.
+#>
+param(
+    [string]$Exe,
+    [string]$OutDir,
+    [switch]$Interactive,
+    [string]$LogFile
+)
+
+$ErrorActionPreference = 'Stop'
+$Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+Set-Location $Root
+$transcribing = $false
+if ($LogFile) {
+    Start-Transcript -Path $LogFile -Force | Out-Null
+    $transcribing = $true
+}
+function Done([int]$code) {
+    if ($transcribing) { try { Stop-Transcript | Out-Null } catch {} }
+    exit $code
+}
+
+if (-not $Exe) { $Exe = Join-Path $Root 'build-win\run\native_counter.exe' }
+if (-not $OutDir) { $OutDir = Join-Path $Root 'build-win\smoke' }
+if (-not (Test-Path $Exe)) { throw "missing $Exe; run scripts/build-native.ps1 first" }
+$Exe = (Resolve-Path $Exe).Path
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+
+$failures = @()
+function Pass([string]$m) { Write-Host "PASS $m" }
+function Fail([string]$m) { Write-Host "FAIL $m"; $script:failures += $m }
+
+# ---- Headless snapshot: real GDI rendering written straight to a PNG. ----
+$snapDir = Join-Path $OutDir 'snapshot'
+New-Item -ItemType Directory -Force -Path $snapDir | Out-Null
+$png = Join-Path $snapDir 'naxui-native.png'
+if (Test-Path $png) { Remove-Item -LiteralPath $png -Force }
+$snap = Start-Process -FilePath $Exe -WorkingDirectory $snapDir -PassThru `
+    -RedirectStandardOutput (Join-Path $snapDir 'stdout.txt') `
+    -RedirectStandardError (Join-Path $snapDir 'stderr.txt')
+$deadline = [DateTime]::UtcNow.AddSeconds(20)
+while (-not (Test-Path $png) -and [DateTime]::UtcNow -lt $deadline) {
+    Start-Sleep -Milliseconds 200
+    if ($snap.HasExited -and -not (Test-Path $png)) { break }
+}
+if (-not $snap.HasExited) { try { $snap.Kill() } catch {} }
+if (-not (Test-Path $png)) {
+    Fail 'snapshot png was not written'
+} else {
+    $bytes = [System.IO.File]::ReadAllBytes($png)
+    $signature = ($bytes.Length -ge 24) -and
+        $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50 -and $bytes[2] -eq 0x4e -and $bytes[3] -eq 0x47 -and
+        $bytes[4] -eq 0x0d -and $bytes[5] -eq 0x0a -and $bytes[6] -eq 0x1a -and $bytes[7] -eq 0x0a
+    if (-not $signature) { Fail 'snapshot is not a PNG' }
+    $w = if ($bytes.Length -ge 20) { ([int]$bytes[16] -shl 24) -bor ([int]$bytes[17] -shl 16) -bor ([int]$bytes[18] -shl 8) -bor [int]$bytes[19] } else { 0 }
+    $h = if ($bytes.Length -ge 24) { ([int]$bytes[20] -shl 24) -bor ([int]$bytes[21] -shl 16) -bor ([int]$bytes[22] -shl 8) -bor [int]$bytes[23] } else { 0 }
+    if ($signature -and $bytes.Length -gt 1000 -and $w -ge 400 -and $h -ge 500) {
+        Pass "snapshot png bytes=$($bytes.Length) size=${w}x${h}"
+    } else {
+        Fail "snapshot png empty or malformed bytes=$($bytes.Length) size=${w}x${h}"
+    }
+}
+
+if (-not $Interactive) {
+    Write-Host 'SKIP gui: pass -Interactive from a real desktop to drive window, screenshot, input and resize'
+    if ($failures.Count -gt 0) { Write-Host "SUMMARY FAIL ($($failures -join '; '))"; Done 1 }
+    Write-Host 'SUMMARY PASS'
+    Done 0
+}
+
+# ---- Interactive desktop: real window, screenshots, click, keyboard, resize. ----
+$guiTmp = Join-Path $OutDir 'gui\tmp'
+New-Item -ItemType Directory -Force -Path $guiTmp | Out-Null
+$env:TEMP = $guiTmp
+$env:TMP = $guiTmp
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class W {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  public struct RECT { public int Left, Top, Right, Bottom; }
+  public struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", SetLastError=true)] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll", SetLastError=true)] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll", SetLastError=true)] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll", SetLastError=true)] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+}
+"@
+try { [void][W]::SetProcessDPIAware() } catch {}
+
+function Find-AppWindow([int]$procId) {
+  $script:found = [IntPtr]::Zero
+  $cb = [W+EnumProc] { param($h, $l)
+    $wpid = 0
+    [void][W]::GetWindowThreadProcessId($h, [ref]$wpid)
+    if ($wpid -eq $procId) {
+      $cn = New-Object System.Text.StringBuilder 256
+      [void][W]::GetClassName($h, $cn, 256)
+      if ($cn.ToString() -eq 'NaxUIWin32') { $script:found = $h; return $false }
+    }
+    return $true
+  }
+  [void][W]::EnumWindows($cb, [IntPtr]::Zero)
+  return $script:found
+}
+
+function Shot([IntPtr]$hwnd, [string]$path) {
+  $r = New-Object W+RECT
+  if (-not [W]::GetWindowRect($hwnd, [ref]$r)) { throw 'GetWindowRect failed' }
+  $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+  $bmp = New-Object System.Drawing.Bitmap $w, $h
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
+  $g.Dispose(); $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+  return @{ W = $w; H = $h }
+}
+
+function Stats([string]$path) {
+  $bmp = [System.Drawing.Bitmap]::FromFile($path)
+  $rect = New-Object System.Drawing.Rectangle 0, 0, $bmp.Width, $bmp.Height
+  $data = $bmp.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::ReadOnly, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+  $bytes = New-Object byte[] ($data.Stride * $bmp.Height)
+  [System.Runtime.InteropServices.Marshal]::Copy($data.Scan0, $bytes, 0, $bytes.Length)
+  $bmp.UnlockBits($data); $w = $bmp.Width; $h = $bmp.Height; $bmp.Dispose()
+  $sha = [System.Security.Cryptography.SHA1]::Create()
+  $hash = -join ($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') })
+  $sha.Dispose()
+  $set = New-Object 'System.Collections.Generic.HashSet[int]'
+  for ($i = 0; $i -lt $bytes.Length; $i += 160) {
+    [void]$set.Add([int]($bytes[$i] -bor ($bytes[$i + 1] -shl 8) -bor ($bytes[$i + 2] -shl 16)))
+  }
+  return @{ Hash = $hash; Unique = $set.Count; W = $w; H = $h }
+}
+
+function ShotClient([IntPtr]$hwnd, [string]$path) {
+  $r = New-Object W+RECT
+  if (-not [W]::GetClientRect($hwnd, [ref]$r)) { throw 'GetClientRect failed' }
+  $p = New-Object W+POINT
+  $p.X = 0; $p.Y = 0
+  if (-not [W]::ClientToScreen($hwnd, [ref]$p)) { throw 'ClientToScreen failed' }
+  $w = $r.Right; $h = $r.Bottom
+  $bmp = New-Object System.Drawing.Bitmap $w, $h
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($p.X, $p.Y, 0, 0, (New-Object System.Drawing.Size $w, $h))
+  $g.Dispose(); $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+  return @{ W = $w; H = $h }
+}
+
+function Click([IntPtr]$hwnd, [int]$x, [int]$y) {
+  $lp = [IntPtr](($y -shl 16) -bor ($x -band 0xFFFF))
+  [void][W]::SendMessageW($hwnd, 0x0201, [IntPtr]1, $lp)
+  [void][W]::SendMessageW($hwnd, 0x0202, [IntPtr]0, $lp)
+}
+
+$guiDir = Join-Path $OutDir 'gui'
+New-Item -ItemType Directory -Force -Path $guiDir | Out-Null
+$p = $null
+try {
+  $p = Start-Process -FilePath $Exe -WorkingDirectory $guiDir -PassThru
+  $hwnd = [IntPtr]::Zero
+  for ($i = 0; $i -lt 60; $i++) {
+    Start-Sleep -Milliseconds 250
+    if ($p.HasExited) { break }
+    $hwnd = Find-AppWindow $p.Id
+    if ($hwnd -ne [IntPtr]::Zero) { break }
+  }
+  if ($hwnd -eq [IntPtr]::Zero) { throw 'NaxUIWin32 window not found' }
+  [void][W]::ShowWindow($hwnd, 5)
+  [void][W]::SetForegroundWindow($hwnd)
+  [void][W]::SetWindowPos($hwnd, [IntPtr]::Zero, 40, 40, 0, 0, 0x0005)
+  Start-Sleep -Milliseconds 700
+
+  $initial = Join-Path $guiDir 'shot_initial.png'
+  $r0 = Shot $hwnd $initial
+  $s0 = Stats $initial
+  $client = Join-Path $guiDir 'shot_initial_client.png'
+  $c0 = ShotClient $hwnd $client
+  if ($s0.Unique -gt 50 -and $r0.W -ge 400 -and $r0.H -ge 500) {
+    Pass "gui render $($r0.W)x$($r0.H) colors=$($s0.Unique) shot=$initial"
+  } else {
+    Fail "gui render weak $($r0.W)x$($r0.H) colors=$($s0.Unique)"
+  }
+  if ($c0.W -eq 480 -and $c0.H -eq 620) {
+    Pass "gui client screenshot $($c0.W)x$($c0.H) shot=$client"
+  } else {
+    Fail "gui client screenshot unexpected size $($c0.W)x$($c0.H)"
+  }
+
+  Click $hwnd 150 425
+  Start-Sleep -Milliseconds 400
+  foreach ($ch in 'NaxUI'.ToCharArray()) { [void][W]::SendMessageW($hwnd, 0x0102, [IntPtr][int]$ch, [IntPtr]1) }
+  Start-Sleep -Milliseconds 700
+  $keyboard = Join-Path $guiDir 'shot_keyboard.png'
+  Shot $hwnd $keyboard | Out-Null
+  $sk = Stats $keyboard
+  if ($sk.Hash -ne $s0.Hash) { Pass "gui keyboard changed framebuffer shot=$keyboard" } else { Fail 'gui keyboard did not change framebuffer' }
+
+  Click $hwnd 143 295
+  Start-Sleep -Milliseconds 700
+  $click = Join-Path $guiDir 'shot_click.png'
+  Shot $hwnd $click | Out-Null
+  $sc = Stats $click
+  if ($sc.Hash -ne $sk.Hash) { Pass "gui click changed framebuffer shot=$click" } else { Fail 'gui click did not change framebuffer' }
+
+  [void][W]::SetWindowPos($hwnd, [IntPtr]::Zero, 40, 40, 620, 420, 0x0004)
+  Start-Sleep -Milliseconds 900
+  $resize = Join-Path $guiDir 'shot_resize.png'
+  $rr = Shot $hwnd $resize
+  $sr = Stats $resize
+  if (($rr.W -ne $r0.W -or $rr.H -ne $r0.H) -and $sr.Hash -ne $sc.Hash) {
+    Pass "gui resize $($rr.W)x$($rr.H) repainted shot=$resize"
+  } else {
+    Fail 'gui resize did not relayout/repaint'
+  }
+
+  [void][W]::SendMessageW($hwnd, 0x0010, [IntPtr]0, [IntPtr]0)
+  $exited = $false
+  for ($i = 0; $i -lt 20; $i++) { Start-Sleep -Milliseconds 250; if ($p.HasExited) { $exited = $true; break } }
+  if ($exited) { Pass 'gui WM_CLOSE exited the event loop' } else { Fail 'gui WM_CLOSE did not exit' }
+} catch {
+  Fail ("gui " + $_.Exception.Message)
+} finally {
+  if ($p -and -not $p.HasExited) { try { $p.Kill() } catch {} }
+}
+
+if ($failures.Count -gt 0) { Write-Host "SUMMARY FAIL ($($failures -join '; '))"; Done 1 }
+Write-Host 'SUMMARY PASS'
+Done 0

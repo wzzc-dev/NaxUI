@@ -62,7 +62,7 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 
 - **后端描述符**：新增 `native/platform.c`，`native.backend_name()`/`native.backend_verified()` 让宿主在运行时报告编译目标和验证状态；Linux 返回 `linux-gtk3`/已验证，portable 返回 `portable-stub`/未验证。
 - **portable ABI 脚手架**：新增 `native/portable.c`，在非 Linux 或无 X11/Cairo 环境保留全部 `nu_*` 符号，`nu_open`/`nu_snapshot_begin` 干净返回 `0`，不会因缺符号而链接失败；`scripts/build-portable.sh` 可用同一份示例构建出无窗口依赖的二进制。
-- **macOS/Windows 脚手架边界**：`native/platform.c` 中的 `macos-metal-scaffold` 与 `windows-d3d11-scaffold` 只是编译期描述符，真正的 Cocoa/Metal、Win32/D3D11 窗口与 GPU 实现仍需在目标机器上完成并验证，本仓库没有把它们声称为可用后端。
+- **Windows 后端**：新增 `native/win32.c`（Win32 + GDI/DIB 真实窗口、resize、点击/键盘、PNG 快照），`native/platform.c` 在 Windows 返回 `windows-win32-gdi` 且 `nu_backend_runtime_verified()` 为 1；已在 Windows 11 主机完成窗口/截图/输入验证，详见 `docs/windows-bringup.md`。macOS 仍是 `macos-metal-scaffold`，未在目标机验证。
 - **Native 打包**：`scripts/package-native.sh` 生成 `dist/naxui-native-0.2.6-linux-x86_64.tar.gz`（内含 `naxui-native`、README、DESIGN、`package.toml` 和构建信息），并在旁边写出 SHA-256 校验文件。
 
 ## 快速开始
@@ -464,7 +464,7 @@ NaxUI/
     shim.c                 # GTK3 窗口/输入/IME/剪贴板/a11y + X11/Cairo 回退
     gl.c                   # GtkGLArea/EGL 的 GL 渲染与呈现
     text.c                 # Pango 度量/渲染 + GL 字符串纹理
-    platform.c             # 编译期后端描述符（Linux 已验证，其他目标为 scaffold）
+    platform.c             # 编译期后端描述符（Linux/Windows 已验证；macOS/portable 为 scaffold）
     platform.h             # nu_backend_name / nu_backend_runtime_verified
     portable.c             # 无窗口 portable ABI 脚手架
   gpu/
@@ -523,7 +523,7 @@ NaxUI 借用了 MyGo 最重要的判断：**视图就是状态的函数**。区�
 | 组件 | `func Root(cx *core.Scope) core.Node`，组件只运行一次 | 组件就是返回 `node_t` 的 Nax 函数；默认每次事件重新执行 |
 | 更新 | signal 只更新读取它的部分，保留节点树 | 先做事件驱动的整树重建；signal 订阅为未来细粒度更新留接口 |
 | 样式/布局 | flexbox、grid、CSS/Tailwind、主题、动画 | column/row/grid + grow/shrink/basis/wrap/min/max/stretch、滚动容器、文本换行；Web 端用内联 CSS |
-| 平台 | 各平台原生控件，覆盖桌面/移动/手表/小程序 | 0.2.6 在 Linux 提供 GTK3 + GtkGLArea（本轮 X11/Xvfb 验证；Wayland 未复验）+ GPU + Web + WebView + headless；macOS/Windows 只有 ABI/构建脚手架，尚未在目标机验证 |
+| 平台 | 各平台原生控件，覆盖桌面/移动/手表/小程序 | 0.2.6 在 Linux 提供 GTK3 + GtkGLArea（X11/Xvfb 验证；Wayland 未复验）+ GPU + Web + WebView + headless；Windows 提供 Win32 + GDI 真实窗口后端并在 Windows 11 验证；macOS 仍只有 ABI/构建脚手架 |
 | 测试 | `nsgotest` 模拟按键、输入、截图 | headless 树/布局检查 + `nax test` 单元测试 + Native PNG 快照 |
 | 工具链 | `nsgo` CLI 创建、热更新、打包、DevTools | 0.2.6 提供 native/gpu/webview/portable 构建脚本、示例构建命令和 Linux native tar.gz 打包 |
 
@@ -618,7 +618,7 @@ LINKER="$(gcc -print-file-name=ld-linux-x86-64.so.2)"
 | `./scripts/package-native.sh` | Linux x86_64 | 生成 tar.gz 与 SHA-256，`sha256sum -c` 通过 |
 | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe | GTK3 + GtkGLArea，GL 4.5 Core/GLSL 4.50；480×620 → 560×360；resize 和 expose 后 framebuffer 非空 |
 
-本轮没有复验：Wayland、`NAXUI_NATIVE=gl`/`cairo` 回退、WebView 运行时与双向消息、Todo 交互、IME/剪贴板、macOS 和 Windows。编译成功只说明目标可构建，不说明运行时可用。
+本轮没有复验：Wayland、`NAXUI_NATIVE=gl`/`cairo` 回退、WebView 运行时与双向消息、Todo 交互、IME/剪贴板、macOS。Windows 已在独立主机验证窗口、截图、点击/键盘和 resize，见 `docs/windows-bringup.md`；编译成功只说明目标可构建，不说明运行时可用。
 
 ## 限制与路线图
 
@@ -628,19 +628,19 @@ LINKER="$(gcc -print-file-name=ld-linux-x86-64.so.2)"
 - 布局已支持 `flex-basis`、wrap、grid 和滚动容器，但还没有虚拟列表、嵌套滚动和完整 CSS flex/grid 语义；
 - Native 无障碍已发布 role/label/hint 语义树 JSON 到 `_NAXUI_A11Y`，但 AT-SPI/D-Bus 屏幕阅读器桥接尚未完成；
 - Native 窗口 GPU 路径是矩形/线段批处理 + Cairo 文字纹理合成，圆角用三角扇/折线弧段近似，还没有 glyph atlas、动画和图片管线；
-- WebView 只覆盖 Linux GTK3 + WebKitGTK 4.1；本轮只验证构建，运行时和双向消息未复验，仍没有 macOS/Windows 后端；
+- WebView 只覆盖 Linux GTK3 + WebKitGTK 4.1；本轮只验证构建，运行时和双向消息未复验，仍没有 macOS/Windows WebView 后端；
 - 没有动画、主题系统、SVG/图标、图片、富文本和 glyph atlas；
-- macOS/Metal 与 Windows/D3D11 目前只有编译期描述符和 ABI 脚手架，没有真实窗口/GPU 实现，也没有在目标机验证；
+- macOS/Metal 目前只有编译期描述符和 ABI 脚手架；Windows 已提供 Win32 + GDI 真实窗口后端（不是 D3D11），已在 Windows 11 目标机验证，见 `docs/windows-bringup.md`；
 - 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器、签名和自动更新；Linux native tar.gz 打包已可用；
 - Web 后端是整树重建，不支持并发用户隔离（状态在进程内全局）；
-- 本轮原生后端只在 Linux x86_64 + Xvfb/X11 验证 GTK3 + GtkGLArea；Wayland 和 EGL/Cairo 回退未复验，macOS/Windows 需要各自的窗口和 GPU shim。
+- 本轮原生后端在 Linux x86_64 + Xvfb/X11 验证 GTK3 + GtkGLArea，并在 Windows 11 验证 Win32 + GDI；Wayland 和 EGL/Cairo 回退未复验，macOS 还需要自己的窗口和 GPU shim，Windows GPU 仍是后续工作。
 
 路线图优先级：
 
 1. AT-SPI/D-Bus 屏幕阅读器桥接；
 2. HarfBuzz shaping + glyph atlas，替换逐字符串纹理；
 3. `node_t.path` + signal 订阅的局部重绘；
-4. macOS/Windows 的真实窗口/GPU/WebView 后端、图片/图标、虚拟列表、富文本、动画/主题；
+4. Windows 的 GPU/WebView 后端与 macOS 的真实窗口/GPU/WebView 后端、图片/图标、虚拟列表、富文本、动画/主题；
 5. 多窗口、菜单/托盘/对话框桌面 API、安装器/签名/自动更新。
 
 ## 许可

@@ -138,7 +138,7 @@ native-smoke expose=colors=1943 samples=201600 width=560 height=360 (non-empty f
 | `naxui.webview` | 是 | 未运行 | 编译通过；WebKitGTK 运行时未在本轮做窗口 smoke |
 | portable ABI | 是 | 启动输出 scaffold | 不是窗口后端 |
 | macOS Metal scaffold | 否 | 未运行 | 目标机未编译、未验证 |
-| Windows D3D11 scaffold | 否 | 未运行 | 目标机未编译、未验证 |
+| Windows（独立验证） | 见 `docs/windows-bringup.md` | 已在 Windows 11 主机验证 Win32 + GDI 窗口、截图和输入 | 非本轮 Linux 结果 |
 
 ## 6. 已知限制与交接
 

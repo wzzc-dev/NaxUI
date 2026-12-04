@@ -24,6 +24,9 @@
 # Packaging output
 /dist/
 
+# Local Windows build output
+/build-win/
+
 # Local logs
 *.log
 
