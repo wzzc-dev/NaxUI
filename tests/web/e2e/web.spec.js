@@ -14,27 +14,29 @@ test.beforeAll(async () => {
     throw new Error("NAXUI_WEB_BIN_DIR must point at built Web server binaries");
   }
   fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
-  servers = [
-    await startServer("web_counter", BIN_DIR),
-    await startServer("todo", BIN_DIR),
-    await startServer("web_scroll", BIN_DIR),
-    await startServer("web_e2e", BIN_DIR),
-  ];
+  servers = {
+    counter: await startServer("web_counter", BIN_DIR),
+    todo: await startServer("todo", BIN_DIR),
+    scroll: await startServer("web_scroll", BIN_DIR),
+    fixture: await startServer("web_e2e", BIN_DIR),
+    expiry: await startServer("web_e2e", BIN_DIR, ["1"]),
+  };
   urls = {
-    counter: servers[0].url,
-    todo: servers[1].url,
-    scroll: servers[2].url,
-    fixture: servers[3].url,
+    counter: servers.counter.url,
+    todo: servers.todo.url,
+    scroll: servers.scroll.url,
+    fixture: servers.fixture.url,
+    expiry: servers.expiry.url,
   };
 });
 
 test.afterAll(async () => {
   if (!servers) return;
-  await Promise.all(servers.map((server) => server.stop()));
+  await Promise.all(Object.values(servers).map((server) => server.stop()));
 });
 
-test.beforeEach(async ({ page }, testInfo) => {
-  const errors = [];
+function trackPageErrors(page, testInfo) {
+  const errors = testInfo._naxuiErrors || [];
   testInfo._naxuiErrors = errors;
   page.on("console", (message) => {
     if (message.type() === "error") {
@@ -56,6 +58,11 @@ test.beforeEach(async ({ page }, testInfo) => {
       errors.push(`HTTP ${response.status()}: ${response.url()}`);
     }
   });
+  return errors;
+}
+
+test.beforeEach(async ({ page }, testInfo) => {
+  trackPageErrors(page, testInfo);
 });
 
 test.afterEach(async ({}, testInfo) => {
@@ -67,6 +74,11 @@ async function capture(page, testInfo, name, fullPage = true) {
     path: path.join(EVIDENCE_DIR, `${testInfo.project.name}-${name}.png`),
     fullPage,
   });
+}
+
+async function sessionCookieFor(context, url) {
+  const cookies = await context.cookies(url);
+  return cookies.find((cookie) => cookie.name === "naxui_session")?.value;
 }
 
 async function expectRendered(page, title) {
@@ -291,4 +303,232 @@ test("fixture: disabled, checkbox, scroll, a11y, multiline, alignment", async ({
   expect(alignment.rowDelta).toBeLessThanOrEqual(1.5);
 
   await capture(page, testInfo, "fixture");
+});
+
+test("session: independent clients, reload persistence, reset, expiry", async ({
+  browser,
+}, testInfo) => {
+  const contextA = await browser.newContext();
+  const contextB = await browser.newContext();
+  const pageA = await contextA.newPage();
+  const pageB = await contextB.newPage();
+  trackPageErrors(pageA, testInfo);
+  trackPageErrors(pageB, testInfo);
+
+  try {
+    await Promise.all([
+      pageA.goto(urls.fixture, { waitUntil: "networkidle" }),
+      pageB.goto(urls.fixture, { waitUntil: "networkidle" }),
+    ]);
+    const counterA = pageA.locator('[data-key="counter-card"]');
+    const counterB = pageB.locator('[data-key="counter-card"]');
+    const plusA = counterA.getByRole("button", { name: "+1" });
+    const plusB = counterB.getByRole("button", { name: "+1" });
+
+    await plusA.click();
+    await expect(counterA.getByText("count 1", { exact: true })).toBeVisible();
+    await plusA.click();
+    await expect(counterA.getByText("count 2", { exact: true })).toBeVisible();
+    await expect(counterB.getByText("count 0", { exact: true })).toBeVisible();
+
+    await plusB.click();
+    await expect(counterB.getByText("count 1", { exact: true })).toBeVisible();
+    await expect(counterA.getByText("count 2", { exact: true })).toBeVisible();
+
+    await pageA.reload({ waitUntil: "networkidle" });
+    await expect(
+      pageA
+        .locator('[data-key="counter-card"]')
+        .getByText("count 2", { exact: true }),
+    ).toBeVisible();
+
+    const scrollA = pageA
+      .locator('[data-key="scroll-card"]')
+      .locator("[data-scroll]");
+    await scrollA.evaluate((el) => {
+      el.scrollTop = 40;
+    });
+    await expect(
+      pageA
+        .locator('[data-key="scroll-card"]')
+        .getByText("scroll-total 40", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      pageB
+        .locator('[data-key="scroll-card"]')
+        .getByText("scroll-total 0", { exact: true }),
+    ).toBeVisible();
+
+    await capture(pageA, testInfo, "session-a");
+    await capture(pageB, testInfo, "session-b");
+
+    const fixtureCookie = (
+      await contextA.cookies(urls.fixture)
+    ).find((cookie) => cookie.name === "naxui_session");
+    expect(fixtureCookie).toBeTruthy();
+    expect(fixtureCookie.httpOnly).toBe(true);
+    expect(fixtureCookie.sameSite).toBe("Lax");
+    const fixtureCookieBeforeReset = fixtureCookie.value;
+    const resetStatus = await pageA.evaluate(async () => {
+      const response = await fetch("/session/reset", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      await response.text();
+      return response.status;
+    });
+    expect(resetStatus).toBe(200);
+    const fixtureCookieAfterReset = await sessionCookieFor(
+      contextA,
+      urls.fixture,
+    );
+    expect(fixtureCookieAfterReset).toBeTruthy();
+    expect(fixtureCookieAfterReset).not.toBe(fixtureCookieBeforeReset);
+    const oldResetResponse = await fetch(urls.fixture, {
+      headers: { Cookie: `naxui_session=${fixtureCookieBeforeReset}` },
+    });
+    const oldResetSetCookie = oldResetResponse.headers.get("set-cookie") || "";
+    const oldResetBody = await oldResetResponse.text();
+    expect(oldResetSetCookie).toContain("naxui_session=");
+    expect(oldResetSetCookie).not.toContain(fixtureCookieBeforeReset);
+    expect(oldResetBody).toContain("count 0");
+    await pageA.reload({ waitUntil: "networkidle" });
+    await expect(
+      pageA
+        .locator('[data-key="counter-card"]')
+        .getByText("count 0", { exact: true }),
+    ).toBeVisible();
+    await pageB.reload({ waitUntil: "networkidle" });
+    await expect(
+      pageB
+        .locator('[data-key="counter-card"]')
+        .getByText("count 1", { exact: true }),
+    ).toBeVisible();
+
+    await Promise.all([
+      pageA.goto(urls.todo, { waitUntil: "networkidle" }),
+      pageB.goto(urls.todo, { waitUntil: "networkidle" }),
+    ]);
+    await pageA.getByRole("checkbox", { name: "写一个计数器" }).click();
+    await expect(pageA.locator("body")).toContainText("3 项 · 1 项未完成");
+    await expect(pageB.locator("body")).toContainText("3 项 · 2 项未完成");
+
+    const expiryContext = await browser.newContext();
+    const expiryPage = await expiryContext.newPage();
+    trackPageErrors(expiryPage, testInfo);
+    try {
+      await expiryPage.goto(urls.expiry, { waitUntil: "networkidle" });
+      const expiryCookieBefore = await sessionCookieFor(
+        expiryContext,
+        urls.expiry,
+      );
+      expect(expiryCookieBefore).toBeTruthy();
+      const expiryCounter = expiryPage.locator('[data-key="counter-card"]');
+      await expiryCounter.getByRole("button", { name: "+1" }).click();
+      await expect(
+        expiryCounter.getByText("count 1", { exact: true }),
+      ).toBeVisible();
+      await expiryPage.waitForTimeout(1_300);
+      const expiredResponse = await fetch(urls.expiry, {
+        headers: { Cookie: `naxui_session=${expiryCookieBefore}` },
+      });
+      const expiredSetCookie = expiredResponse.headers.get("set-cookie") || "";
+      const expiredBody = await expiredResponse.text();
+      expect(expiredSetCookie).toContain("naxui_session=");
+      expect(expiredSetCookie).not.toContain(expiryCookieBefore);
+      expect(expiredBody).toContain("count 0");
+      await expiryPage.reload({ waitUntil: "networkidle" });
+      await expect(
+        expiryCounter.getByText("count 0", { exact: true }),
+      ).toBeVisible();
+      const expiryCookieAfter = await sessionCookieFor(
+        expiryContext,
+        urls.expiry,
+      );
+      expect(expiryCookieAfter).toBeTruthy();
+      expect(expiryCookieAfter).not.toBe(expiryCookieBefore);
+    } finally {
+      await expiryContext.close();
+    }
+  } finally {
+    await contextA.close();
+    await contextB.close();
+  }
+});
+
+test.describe("mobile viewport 390x844", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("fixture: narrow layout, input, scroll, accessibility", async ({
+    page,
+  }, testInfo) => {
+    await page.goto(urls.fixture, { waitUntil: "networkidle" });
+    await expectRendered(page, "NaxUI Web E2E");
+    expect(page.viewportSize()).toEqual({ width: 390, height: 844 });
+
+    const layout = await page.evaluate(() => {
+      const root = document.querySelector("#naxui-root");
+      const rootRect = root.getBoundingClientRect();
+      return {
+        viewportWidth: window.innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        padding: getComputedStyle(document.body).paddingLeft,
+        rootLeft: rootRect.left,
+        rootRight: rootRect.right,
+      };
+    });
+    expect(layout.documentWidth).toBeLessThanOrEqual(
+      layout.viewportWidth + 1,
+    );
+    expect(layout.padding).toBe("16px");
+    expect(layout.rootLeft).toBeGreaterThanOrEqual(0);
+    expect(layout.rootRight).toBeLessThanOrEqual(layout.viewportWidth + 1);
+
+    const form = page.locator('[data-key="form-card"]');
+    const name = form.getByRole("textbox", { name: "Name field" });
+    const inputBox = await name.boundingBox();
+    expect(inputBox).not.toBeNull();
+    expect(inputBox.x).toBeGreaterThanOrEqual(0);
+    expect(inputBox.width).toBeLessThanOrEqual(390);
+    await name.fill("Narrow");
+    await expect(form.getByText("name Narrow", { exact: true })).toBeVisible();
+    await expect
+      .poll(() => name.evaluate((el) => document.activeElement === el))
+      .toBe(true);
+
+    const scrollCard = page.locator('[data-key="scroll-card"]');
+    const scroll = scrollCard.locator("[data-scroll]");
+    await scroll.evaluate((el) => {
+      el.scrollTop = 40;
+    });
+    await expect(
+      scrollCard.getByText("scroll-total 40", { exact: true }),
+    ).toBeVisible();
+    await expect
+      .poll(() => scroll.evaluate((el) => el.scrollTop))
+      .toBe(40);
+
+    const state = page.locator('[data-key="state-card"]');
+    await expect(state).toHaveAttribute("role", "group");
+    await expect(state).toHaveAttribute("aria-label", "Controls");
+    await expect(
+      state.getByRole("checkbox", { name: "Done checkbox" }),
+    ).toHaveAttribute("aria-description", "toggle done");
+    await expect(
+      state.getByRole("progressbar", { name: "Progress" }),
+    ).toHaveAttribute("aria-valuenow", "42");
+    await expect(state.getByRole("separator")).toHaveAttribute(
+      "aria-label",
+      "Divider",
+    );
+
+    const finalLayout = await page.evaluate(() => ({
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    }));
+    expect(finalLayout.documentWidth).toBeLessThanOrEqual(
+      finalLayout.viewportWidth + 1,
+    );
+    await capture(page, testInfo, "mobile");
+  });
 });

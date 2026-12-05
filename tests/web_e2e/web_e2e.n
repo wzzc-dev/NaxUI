@@ -23,13 +23,7 @@ fn notes_text(string value):string {
     return fmt.sprintf('notes length %d', value.len())
 }
 
-fn main() {
-    var port = 8095
-    var args = os.args()
-    if args.len() > 1 {
-        port = ui.int_value(args[1])
-    }
-
+fn make_session():fn():ui.node_t {
     var count = ui.signal<int>(0)
     var disabled_clicks = ui.signal<int>(0)
     var name = ui.signal<string>('')
@@ -37,7 +31,7 @@ fn main() {
     var checked = ui.signal<bool>(false)
     var total = ui.signal<int>(0)
 
-    var view = fn():ui.node_t {
+    return fn():ui.node_t {
         var rows = vec<ui.node_t>.cap_of(12)
         var i = 0
         for i < 12 {
@@ -95,6 +89,17 @@ fn main() {
             ]),
         ])
     }
+}
 
-    web.serve(view, port, 'NaxUI Web E2E')
+fn main() {
+    var port = 8095
+    var ttl = web.DEFAULT_SESSION_TTL_SECS
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    if args.len() > 2 {
+        ttl = ui.int_value(args[2])
+    }
+    web.serve_sessions_with_ttl(make_session, port, 'NaxUI Web E2E', ttl)
 }

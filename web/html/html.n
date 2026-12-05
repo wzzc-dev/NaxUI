@@ -401,6 +401,13 @@ body{min-height:100vh;padding:32px;}
 .nax-checkbox input:disabled{cursor:not-allowed;}
 .nax-text{min-width:0;}
 .nax-checkbox{user-select:none;}
+@media (max-width:480px){
+body{padding:16px;}
+#naxui-root{max-width:100%;}
+.nax-row{flex-wrap:wrap;}
+.nax-column,.nax-row,.nax-grid,.nax-text,.nax-checkbox,.nax-button{max-width:100%;}
+.nax-input{max-width:100%;}
+}
 @media (prefers-reduced-motion:reduce){.nax-button{transition:none;}}`
 
 const BASE_JS = `(function(){
@@ -435,7 +442,7 @@ const scrolls=rememberScrolling();
 const my=++seq;
 const body="path="+encodeURIComponent(path)+"&event="+kind+"&value="+encodeURIComponent(value||"");
 sendQueue=sendQueue.then(async function(){
-const res=await fetch("/event",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:body});
+const res=await fetch("/event",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:body});
 if(my!==seq){return;}
 if(!res.ok){console.error("NaxUI event request failed: "+res.status);return;}
 const root=document.getElementById("naxui-root");

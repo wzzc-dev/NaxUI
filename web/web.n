@@ -1,10 +1,29 @@
 mod web
 
+import co.mutex as m
+import crypto.utils
 import fmt
 import http
+import libc
 import net.url
 import naxui.core as ui
 import naxui.web.html
+
+pub const DEFAULT_SESSION_TTL_SECS = 1800
+pub const MAX_SESSIONS = 512
+const SESSION_COOKIE = 'naxui_session'
+const SESSION_TOKEN_BYTES = 32
+
+type session_t = struct {
+    fn():ui.node_t view
+    u64 last_seen
+}
+
+type session_result_t = struct {
+    string token
+    fn():ui.node_t view
+    bool fresh
+}
 
 fn form_value(string body, string key):string {
     var parts = body.split('&')
@@ -25,11 +44,149 @@ fn content_html(ref<http.response_t> res, string body) {
     res.send(body)
 }
 
-pub fn serve(fn():ui.node_t view, int port, string title):void! {
+fn header_value(http.request_t req, string name):string {
+    var lower = name.to_lower()
+    for key, value in req.headers {
+        if key.to_lower() == lower {
+            return value
+        }
+    }
+    return ''
+}
+
+fn cookie_value(http.request_t req, string name):string {
+    var raw = header_value(req, 'Cookie')
+    for part in raw.split(';') {
+        var pair = part.trim([' ', '\t'])
+        var kv = pair.split('=')
+        if kv.len() == 2 && kv[0] == name {
+            return kv[1]
+        }
+    }
+    return ''
+}
+
+fn valid_session_token(string token):bool {
+    if token.len() != SESSION_TOKEN_BYTES * 2 {
+        return false
+    }
+    var i = 0
+    for i < token.len() {
+        var ch = token[i]
+        var digit = ch >= 48 && ch <= 57
+        var lower_hex = ch >= 97 && ch <= 102
+        if !digit && !lower_hex {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+fn random_session_token():string {
+    var bytes = vec<u8>.new(0, SESSION_TOKEN_BYTES)
+    var rc = libc.getentropy(bytes.ref(), SESSION_TOKEN_BYTES as u64)
+    if rc != 0 {
+        panic('getentropy failed for Web session token')
+    }
+    return utils.to_hex(bytes)
+}
+
+fn now_seconds():u64 {
+    return libc.uv_hrtime() / 1000000000
+}
+
+fn session_cookie(string token, int ttl_secs):string {
+    var out = SESSION_COOKIE + '=' + token
+    out += '; Path=/; HttpOnly; SameSite=Lax'
+    out += '; Max-Age=' + fmt.sprintf('%d', ttl_secs)
+    return out
+}
+
+fn no_store_headers(ref<http.response_t> res) {
+    res.headers['Cache-Control'] = 'no-store'
+    res.headers['Vary'] = 'Cookie'
+    res.headers['X-Content-Type-Options'] = 'nosniff'
+}
+
+pub fn serve_sessions(fn():fn():ui.node_t make_view, int port, string title):void! {
+    serve_sessions_with_ttl(make_view, port, title, DEFAULT_SESSION_TTL_SECS)
+}
+
+pub fn serve_sessions_with_ttl(fn():fn():ui.node_t make_view, int port, string title, int ttl_secs):void! {
     var app = http.server()
+    {string:session_t} sessions = {}
+    var lock = m.mutex_t.new()
+    var idle_ttl = ttl_secs
+    if idle_ttl <= 0 {
+        idle_ttl = DEFAULT_SESSION_TTL_SECS
+    }
+
+    var purge_expired = fn(u64 now) {
+        var expired = vec<string>.cap_of(sessions.len())
+        for key, state in sessions {
+            if now > state.last_seen && now - state.last_seen >= idle_ttl as u64 {
+                expired.push(key)
+            }
+        }
+        for key in expired {
+            sessions.del(key)
+        }
+    }
+
+    var create_session = fn():session_result_t {
+        var now = now_seconds()
+        purge_expired(now)
+        if sessions.len() >= MAX_SESSIONS {
+            var oldest_key = ''
+            var oldest_seen = now
+            for key, state in sessions {
+                if state.last_seen <= oldest_seen {
+                    oldest_seen = state.last_seen
+                    oldest_key = key
+                }
+            }
+            if oldest_key.len() > 0 {
+                sessions.del(oldest_key)
+            }
+        }
+        var token = random_session_token()
+        for true {
+            if !sessions.contains(token) {
+                break
+            }
+            token = random_session_token()
+        }
+        var state = session_t{view: make_view(), last_seen: now}
+        sessions[token] = state
+        return session_result_t{token: token, view: state.view, fresh: true}
+    }
+
+    var acquire_session = fn(http.request_t req):session_result_t {
+        var now = now_seconds()
+        purge_expired(now)
+
+        var token = cookie_value(req, SESSION_COOKIE)
+        if valid_session_token(token) && sessions.contains(token) {
+            var state = sessions[token]
+            state.last_seen = now
+            sessions[token] = state
+            return session_result_t{token: token, view: state.view, fresh: false}
+        }
+
+        return create_session()
+    }
 
     app.get('/', fn(http.request_t req, ref<http.response_t> res):void! {
-        content_html(res, html.page(title, view()))
+        lock.lock()
+        var session = acquire_session(req)
+        if session.fresh {
+            res.headers['Set-Cookie'] = session_cookie(session.token, idle_ttl)
+        }
+        no_store_headers(res)
+        var body = html.page(title, session.view())
+        lock.unlock()
+        content_html(res, body)
     })
 
     app.get('/health', fn(http.request_t req, ref<http.response_t> res):void! {
@@ -46,7 +203,13 @@ pub fn serve(fn():ui.node_t view, int port, string title):void! {
             res.send('missing path')
             return
         }
-        var root = view()
+
+        lock.lock()
+        var session = acquire_session(req)
+        if session.fresh {
+            res.headers['Set-Cookie'] = session_cookie(session.token, idle_ttl)
+        }
+        var root = session.view()
         if kind == 'click' {
             ui.dispatch(root, ui.click(path, 0, 0))
         } else if kind == 'input' {
@@ -56,9 +219,34 @@ pub fn serve(fn():ui.node_t view, int port, string title):void! {
         } else if kind == 'scroll' {
             ui.dispatch(root, ui.scroll(path, ui.int_value(value)))
         }
-        content_html(res, html.render_root(view()))
+        var body = html.render_root(session.view())
+        lock.unlock()
+        no_store_headers(res)
+        content_html(res, body)
+    })
+
+    app.post('/session/reset', fn(http.request_t req, ref<http.response_t> res):void! {
+        lock.lock()
+        var old_token = cookie_value(req, SESSION_COOKIE)
+        if old_token.len() > 0 {
+            sessions.del(old_token)
+        }
+        var session = create_session()
+        var body = html.render_root(session.view())
+        lock.unlock()
+
+        res.headers['Set-Cookie'] = session_cookie(session.token, idle_ttl)
+        no_store_headers(res)
+        content_html(res, body)
     })
 
     println(fmt.sprintf('[NaxUI] web backend listening on http://127.0.0.1:%d', port))
     app.listen(port)
+}
+
+pub fn serve(fn():ui.node_t view, int port, string title):void! {
+    var factory = fn():fn():ui.node_t {
+        return view
+    }
+    serve_sessions(factory, port, title)
 }

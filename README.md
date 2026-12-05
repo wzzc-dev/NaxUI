@@ -131,6 +131,10 @@ Todo 示例使用 8081 端口：
 ./todo 8083
 ```
 
+每个浏览器首次访问会收到 `naxui_session` Cookie，示例通过
+`web.serve_sessions` 为该会话创建独立的 counter/todo/输入/滚动状态。
+旧入口 `web.serve(view, ...)` 仍保留，但所有客户端共享同一视图。
+
 `scripts/build-web.sh` 的默认源文件是 `examples/web_counter/web_counter.n`，也可以传入源文件和输出路径构建其他 Web 示例。
 
 ### 浏览器 Web E2E
@@ -145,7 +149,9 @@ npx playwright install chromium firefox webkit
 
 本项目固定使用 `@playwright/test 1.65.2`。CI 在 Ubuntu 上运行
 Chromium、Firefox 和 WebKit 三套项目；测试失败于空白页、控制台错误、
-页面异常、失败请求、HTTP 4xx/5xx 或交互状态不一致。
+页面异常、失败请求、HTTP 4xx/5xx 或交互状态不一致。三引擎各跑五个场景：
+counter、todo、fixture、两个独立 Cookie 的会话隔离/重置/过期，以及
+390×844 窄视口的布局、输入、滚动和 a11y 检查。
 
 macOS 本机还可以直接驱动已安装的 Chrome/Edge：
 
@@ -332,12 +338,18 @@ fn make_view(ref<ui.signal_t<int>> count):fn():ui.node_t {
     }
 }
 
-fn main() {
+fn make_session():fn():ui.node_t {
     var count = ui.signal<int>(0)
-    var view = make_view(count)
-    web.serve(view, 8080, 'NaxUI Counter')
+    return make_view(count)
+}
+
+fn main() {
+    web.serve_sessions(make_session, 8080, 'NaxUI Counter')
 }
 ```
+
+`make_session()` 返回一个绑定了本会话 signal 的 view 闭包；上面的示例
+完整工厂见 `examples/web_counter/web_counter.n`。
 
 几个刻意贴合 Nax 的点：
 
@@ -442,7 +454,8 @@ var field = ui.input_value('你的名字', name.get()).on_input(fn(string value)
 
 ```nax
 import naxui.web
-web.serve(view, 8080, 'Title')
+web.serve_sessions(make_session, 8080, 'Title')
+web.serve(view, 8080, 'Single shared view')  // 兼容旧代码
 ```
 
 ```nax
@@ -650,6 +663,7 @@ NSGo 的“组件只运行一次 + 细粒度 signal”在超大型界面上更�
 - 页面脚本用事件委托监听点击、逐键 `input`、复选框 `change`，`fetch POST /event` 发送 `path`、`event`、`value`；
 - 滚动容器输出 `data-scroll`，滚轮增量通过同一 `POST /event` 发送 `scroll` 事件；
 - 服务端解析表单（`net.url.decode`）、重新执行视图函数、`ui.dispatch` 触发闭包，再返回 `#naxui-root` 片段；
+- 首次请求设置 `naxui_session` Cookie（`HttpOnly; SameSite=Lax`，默认 30 分钟空闲过期），后续请求按 Cookie 选择独立会话；`POST /session/reset` 删除旧会话并轮换 Cookie；
 - 前端用 `outerHTML` 替换根节点，事件监听器挂在 `document` 上，因此不需要重新绑定；重渲染后按 `data-path` 恢复输入焦点、光标和选区。
 - 可访问性输出包括 `aria-label`、`aria-description`/`role`、`aria-valuenow` 和 `:focus-visible` 焦点环；Native 侧生成同源的语义树。
 
@@ -726,7 +740,7 @@ CoreGraphics 窗口、截图、点击/键盘和 resize，分别见
 - 没有动画、主题系统、SVG/图标、图片、富文本和 glyph atlas；
 - macOS 已提供 Cocoa + CoreGraphics/CoreText 真实窗口后端（不是 Metal/GPU），已在 macOS 26.3 arm64 验证；Windows 已提供 Win32 + GDI 真实窗口后端（不是 D3D11），已在 Windows 11 目标机验证，分别见 `docs/macos-bringup.md` 和 `docs/windows-bringup.md`；
 - 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器、签名和自动更新；Linux native tar.gz 打包已可用；
-- Web 后端是整树重建，不支持并发用户隔离（状态在进程内全局）；
+- Web 后端使用单进程内存会话表（默认 30 分钟空闲过期、最多 512 个），支持多个独立浏览器 Cookie，但没有持久化、跨进程共享、TLS、身份认证或 CSRF 防护；
 - 本轮原生后端在 Linux x86_64 + Xvfb/X11 验证 GTK3 + GtkGLArea，在 Windows 11 验证 Win32 + GDI，并在 macOS 26.3 arm64 验证 Cocoa + CoreGraphics；Wayland 和 EGL/Cairo 回退未复验，macOS GPU/WebView 和 Windows GPU 仍是后续工作。
 
 路线图优先级：

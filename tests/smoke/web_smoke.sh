@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PORT="${NAXUI_WEB_SMOKE_PORT:-8090}"
 TMPDIR_SMOKE="$(mktemp -d "${TMPDIR:-/tmp}/naxui-web-smoke.XXXXXX")"
+COOKIE_JAR="${TMPDIR_SMOKE}/cookies.txt"
 
 cleanup() {
     if [[ -n "${SERVER_PID:-}" ]]; then
@@ -33,15 +34,19 @@ if ! curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null; then
     exit 1
 fi
 
-headers="$(curl -si "http://127.0.0.1:${PORT}/")"
+headers="$(curl -si -c "${COOKIE_JAR}" "http://127.0.0.1:${PORT}/")"
 content_type_count="$(printf '%s\n' "${headers}" | awk 'BEGIN{IGNORECASE=1} /^Content-Type:/{n++} END{print n+0}')"
 content_type_value="$(printf '%s\n' "${headers}" | awk 'BEGIN{IGNORECASE=1} /^Content-Type:/{sub(/^[^:]*:[ ]*/, ""); gsub(/\r/, ""); print; exit}')"
 if [[ "${content_type_count}" != "1" || "${content_type_value}" != "text/html; charset=utf-8" ]]; then
     echo "error: expected one text/html Content-Type, got count=${content_type_count} value=${content_type_value}" >&2
     exit 1
 fi
+if ! printf '%s\n' "${headers}" | grep -qi '^Set-Cookie: naxui_session=[0-9a-f]\{64\};.*HttpOnly.*SameSite=Lax'; then
+    echo "error: expected an HttpOnly SameSite session cookie" >&2
+    exit 1
+fi
 
-page="$(curl -sf "http://127.0.0.1:${PORT}/")"
+page="$(curl -sf -b "${COOKIE_JAR}" "http://127.0.0.1:${PORT}/")"
 if ! grep -q 'data-scroll="1"' <<<"${page}"; then
     echo "error: scroll container was not rendered" >&2
     exit 1
@@ -55,13 +60,13 @@ if ! grep -q 'scroll-total 0' <<<"${page}"; then
     exit 1
 fi
 
-after_scroll="$(curl -sf -X POST --data 'path=0.1&event=scroll&value=40' \
+after_scroll="$(curl -sf -b "${COOKIE_JAR}" -c "${COOKIE_JAR}" -X POST --data 'path=0.1&event=scroll&value=40' \
     "http://127.0.0.1:${PORT}/event")"
 if ! grep -q 'scroll-total 40' <<<"${after_scroll}"; then
     echo "error: scroll event did not reach on_scroll" >&2
     exit 1
 fi
-after_negative="$(curl -sf -X POST --data 'path=0.1&event=scroll&value=-10' \
+after_negative="$(curl -sf -b "${COOKIE_JAR}" -c "${COOKIE_JAR}" -X POST --data 'path=0.1&event=scroll&value=-10' \
     "http://127.0.0.1:${PORT}/event")"
 if ! grep -q 'scroll-total 50' <<<"${after_negative}"; then
     echo "error: negative scroll delta did not reach on_scroll" >&2

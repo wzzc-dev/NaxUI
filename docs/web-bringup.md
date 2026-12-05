@@ -10,7 +10,7 @@ WebKit 是 WebKit 引擎测试，不等同于真实 Safari 验证；两者在本
 | --- | --- |
 | 主机 | Apple Mac mini `Mac16,10`，Apple M4，16 GB 内存 |
 | 系统 | macOS `26.3`，build `25D125`，Darwin `25.3.0` arm64 |
-| 仓库 | `wzzc-dev/NaxUI`，基线 `9165fcb705e801faaa182044f3d42c788cb6954d` |
+| 仓库 | `wzzc-dev/NaxUI`，P1 基线 `011a822c1daa68215de4d145ab1f79dd770881e1` |
 | Nax tag | `weekly.2026.49` |
 | Nax 编译器 | `.toolchain/nax-src/build/nax`，`nax v0.7.4` |
 | Node / npm | `v24.22.3` / `11.19.1` |
@@ -30,7 +30,8 @@ Firefox 在本轮首次启动时由 Updater 从 `143.0.1` 自动升级到 `151.0
 ## 2. 实现与测试改动
 
 Web 仍使用同一棵 `node_t` 节点树和共享布局结果，没有在 JavaScript 里复制
-布局逻辑。本轮改动集中在宿主构建、HTML 序列化和真实浏览器测试：
+布局逻辑。P1 在原有 bring-up 之上加入每会话视图、Cookie 生命周期和窄视口
+证据；本轮改动集中在宿主构建、HTML 序列化和真实浏览器测试：
 
 - `scripts/build-web.sh` 按宿主分派：Linux x86_64 使用原路径，Darwin arm64
   使用 `naxui_init_macos_build` 和 `--target darwin_arm64`；其他宿主显式报错。
@@ -47,6 +48,53 @@ Web 仍使用同一棵 `node_t` 节点树和共享布局结果，没有在 JavaS
   受控输入、多行输入、复选框、滚动、a11y 属性和居中几何。
 - 新增 Playwright 三引擎套件和本机 WebDriver smoke；两者都失败于空白页、
   控制台错误、页面异常、失败请求、HTTP 4xx/5xx 或交互状态不一致。
+- `web.serve_sessions(make_view, port, title)` 为每个新会话调用一次
+  `make_view()`，因此 counter、todo、输入和滚动 signal 不再跨浏览器共享；
+  `web.serve(view, ...)` 保留为共享视图的兼容入口，只适合单客户端示例。
+- 服务端生成 32 字节（64 个十六进制字符）随机会话 ID，放在
+  `naxui_session` Cookie 中；Cookie 带 `HttpOnly; SameSite=Lax; Path=/`
+  和 `Max-Age`。会话查找、淘汰、重置和事件分发由 `co.mutex` 串行化。
+- 会话默认空闲 30 分钟后过期，进程内最多保留 512 个会话并淘汰最久未使用者；
+  `POST /session/reset` 删除旧会话、轮换 Cookie 并返回新会话根节点。状态只在
+  内存中，进程重启即丢失。
+- 窄视口 CSS 在 `max-width:480px` 时把根节点和固定宽度卡片夹到内容宽度，
+  并允许 row 换行；Playwright 用 390×844 视口检查横向溢出、输入、滚动和
+  a11y 属性，不把该证据扩展成移动触控或 IME 支持。
+
+### 会话模型
+
+```nax
+fn make_session():fn():ui.node_t {
+    var count = ui.signal<int>(0)
+    return fn():ui.node_t {
+        return ui.column().with_children([
+            ui.text(fmt.sprintf('%d', count.get())),
+            ui.primary_button('+1').on_click(fn() {
+                count.set(count.get() + 1)
+            }),
+        ])
+    }
+}
+
+web.serve_sessions(make_session, 8080, 'Counter')
+```
+
+- 首次 `GET /` 或带无效/过期 Cookie 的请求会创建会话，并返回
+  `Set-Cookie: naxui_session=<64 hex>; Path=/; HttpOnly; SameSite=Lax;
+  Max-Age=<idle ttl>`。ID 来自 `libc.getentropy`，不是可猜测的递增编号；
+  Cookie 值本身不携带状态，服务端只把已存在的 ID 映射到闭包。
+- `serve_sessions_with_ttl(make_session, port, title, seconds)` 用于需要短 TTL
+  的测试；正式示例使用 `serve_sessions` 的 1800 秒空闲过期。会话表有
+  `MAX_SESSIONS=512` 上限，达到上限时淘汰最久未使用会话。
+- `POST /session/reset` 只影响请求携带的旧 Cookie：删除旧会话、生成新 ID、
+  返回新根节点并设置新 Cookie。另一个 Cookie 的 counter/todo/scroll 保持
+  独立，自动化测试用两个浏览器 context 验证这一点。
+- 所有会话表读写和 `ui.dispatch` 都在 `co.mutex` 内完成；同一进程内不会因为
+  HTTP 协程交错而把两个会话的视图混在一起。这里没有跨进程锁或持久化存储。
+- `serve(view, ...)` 仍把同一个 view 闭包交给所有请求，保持旧代码和
+  “单客户端共享状态”示例可用；需要多客户端隔离时应使用
+  `serve_sessions`。本机只测 HTTP，不把 Cookie 属性当作 TLS、身份认证或
+  CSRF 防护的替代品。
 
 ## 3. 实际证据
 
@@ -57,15 +105,26 @@ Web 仍使用同一棵 `node_t` 节点树和共享布局结果，没有在 JavaS
 | 命令 | 浏览器 / 系统 | 实际结果 | 验证类型 |
 | --- | --- | --- | --- |
 | `./scripts/build-web.sh` | macOS 26.3 arm64 | `web_counter` 构建成功；E2E 脚本另外构建了 `todo`、`web_scroll`、`web_e2e`，共四个真实服务器二进制 | 仅构建 |
-| `./tests/smoke/web_smoke.sh`（默认端口被本机旧进程占用时用 `NAXUI_WEB_SMOKE_PORT=8190`） | macOS + curl | `200`；唯一 `Content-Type: text/html; charset=utf-8`；`scroll-total 0→40→50`；scroll listener 存在 | 服务器 / HTTP |
-| 新建 counter/todo 服务器后 `curl -si GET /` 与 `POST /event` | macOS + curl | counter、todo 都是 `200` 且唯一 HTML Content-Type；counter 点击后 `0→1`；todo 复选框 change 后 `3 项 · 2 项未完成→3 项 · 1 项未完成` | 服务器 / HTTP + 事件往返 |
-| `./scripts/test-web-e2e.sh` | Playwright Chromium `159.0.8154.6`、Firefox `159.0`、WebKit `27.2`，macOS | 9/9 通过：三引擎 × counter/todo/fixture | 真实服务器浏览器自动化 |
+| `./tests/smoke/web_smoke.sh`（默认端口被本机旧进程占用时用 `NAXUI_WEB_SMOKE_PORT=8190`） | macOS + curl | `200`；唯一 `Content-Type: text/html; charset=utf-8`；`Set-Cookie` 是 64 位十六进制且带 `HttpOnly`/`SameSite=Lax`；同一 Cookie jar 的 `scroll-total 0→40→50`；scroll listener 存在 | 服务器 / HTTP |
+| `./scripts/test-web-e2e.sh` | Playwright Chromium `159.0.8154.6`、Firefox `159.0`、WebKit `27.2`，macOS | 15/15 通过：三引擎 × counter/todo/fixture/session/mobile | 真实服务器浏览器自动化 |
 | `NAXUI_REAL_CHROMIUM=1 ./scripts/test-web-e2e.sh --project=chrome-real --project=edge-real` | 已安装 Chrome `157.0.8103.38`、Edge `158.0.4370.45`，macOS | 6/6 通过：两引擎 × 三个场景 | 已安装真实浏览器自动化 |
-| `./scripts/test-web-real-browser.sh firefox`，连续两次 | 已安装 Firefox `151.0.4` + geckodriver `0.37.1`，macOS | 两次都通过 counter/todo/fixture；控制台/页面异常列表为空 | 真实浏览器 WebDriver |
-| `./scripts/test-web-real-browser.sh safari`，连续三次 | 真实 Safari `26.3` + safaridriver，macOS | 三次都通过 counter/todo/fixture；复选框、输入、滚动、a11y 和居中均保持 | 真实 Safari WebDriver |
+| `./scripts/test-web-real-browser.sh firefox`（P1 本轮复跑 1 次） | 已安装 Firefox `151.0.4` + geckodriver `0.37.1`，macOS | 通过 counter/todo/fixture；控制台/页面异常列表为空；使用新的会话 Cookie 服务器 | 真实浏览器 WebDriver |
+| `./scripts/test-web-real-browser.sh safari`（P1 本轮复跑 1 次） | 真实 Safari `26.3` + safaridriver，macOS | 通过 counter/todo/fixture；复选框、输入、滚动、a11y 和居中均保持；使用新的会话 Cookie 服务器 | 真实 Safari WebDriver |
 | `./scripts/test-nax-macos.sh` | macOS，pinned Nax | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 | 运行（单元/布局测试） |
 | `.github/workflows/web.yml` | Ubuntu 24.04 CI | 新增 pinned Nax + Playwright Chromium/Firefox/WebKit + HTTP smoke 作业；实际 CI 结果以 PR checks 为准 | CI |
 | `.github/workflows/macos.yml` | `macos-latest` arm64 CI | 新增 `build-web.sh` 和 `web_smoke.sh`；不运行 Safari GUI 自动化 | CI |
+
+本轮使用的命令：
+
+```bash
+./scripts/test-nax-macos.sh
+./tests/smoke/web_smoke.sh
+./scripts/test-web-e2e.sh
+```
+
+`test-web-e2e.sh` 构建并启动真实 Nax HTTP 二进制，Playwright 配置固定
+`workers:1`；CI 的 `web.yml` 执行同一条命令，因此新增的 session/mobile
+场景会随浏览器 E2E 一起进入 CI。
 
 Playwright 每个场景都在 `page.goto(..., { waitUntil: "networkidle" })` 后检查：
 
@@ -82,6 +141,21 @@ Playwright 每个场景都在 `page.goto(..., { waitUntil: "networkidle" })` 后
   重渲染后位置分别恢复到 40 和 80；页面显示 `scroll-total 40`/`80`；
 - counter 数字、fixture 居中文本和居中按钮的中心偏差不超过 1.5 px，
   fixture 文本宽 400、按钮行宽 300；没有针对单一引擎硬编码 CSS。
+- 两个独立 browser context 同时加载 fixture：A 点两次 `+1` 后 counter 为
+  `2`，B 仍为 `0`；B 点一次后为 `1`。A 刷新后仍为 `2`；A 滚动 `40` 时 B 的
+  `scroll-total` 仍为 `0`。A 的 `POST /session/reset` 返回新 `HttpOnly;
+  SameSite=Lax` Cookie，刷新后 A 为 `0`，B 刷新后仍为 `1`；todo 的 A/B
+  未完成数分别为 `1`/`2`。测试还用 A 的旧 token 直接 `GET /`，得到新
+  `Set-Cookie` 和 `count 0`，确认旧会话已删除。
+- 短 TTL fixture 服务器在 `+1` 后等待 1.3 秒，旧 Cookie 被服务端判为过期并
+  轮换新 Cookie；测试还用旧 token 直接 `GET /`，返回 `count 0` 和新
+  `Set-Cookie`，刷新后 counter 回到 `0`，证明 expiry 和 reset 都不是只改
+  页面文本。
+- 390×844 窄视口检查 `document.documentElement.scrollWidth` 不超过
+  `innerWidth + 1`，body padding 为 `16px`，根节点位于视口内；输入可填写并
+  保持焦点，滚动 `scrollTop=40` 后页面显示 `scroll-total 40` 且位置恢复；
+  `role=group`、checkbox `aria-description`、progress `aria-valuenow=42` 和
+  separator label 保持。没有断言触控、软键盘、横竖屏或缩放。
 
 ### 截图
 
@@ -89,6 +163,7 @@ Playwright 证据写到 `test-results/screenshots/`，真实 WebDriver 证据写
 `test-results/real-browser/`。仓库内保留本次实际截图：
 
 - `docs/screenshots/web/playwright-{chromium,firefox,webkit}-{counter,todo,fixture}.png`
+- `docs/screenshots/web/playwright-{chromium,firefox,webkit}-{mobile,session-a,session-b}.png`
 - `docs/screenshots/web/{chrome-real,edge-real}-counter.png`
 - `docs/screenshots/web/{safari-real,firefox-real}-{counter,todo,fixture}.png`
 
@@ -97,6 +172,8 @@ Playwright 证据写到 `test-results/screenshots/`，真实 WebDriver 证据写
 ![Safari fixture](screenshots/web/safari-real-fixture.png)
 
 ![Firefox todo](screenshots/web/firefox-real-todo.png)
+
+![Chromium 390×844 mobile fixture](screenshots/web/playwright-chromium-mobile.png)
 
 ## 4. 根因修复与浏览器差异
 
@@ -129,8 +206,8 @@ Playwright 证据写到 `test-results/screenshots/`，真实 WebDriver 证据写
 
 | 环境 | Chromium/Chrome | Firefox | WebKit/Safari | 覆盖方式 |
 | --- | --- | --- | --- | --- |
-| 本机 macOS | Chromium `159.0.8154.6`、Chrome `157.0.8103.38`、Edge `158.0.4370.45` | Playwright `159.0`、真实 Firefox `151.0.4` | Playwright WebKit `27.2`、真实 Safari `26.3` | 全部三种场景 + 截图 |
-| Linux CI（`.github/workflows/web.yml`） | Playwright Chromium | Playwright Firefox | Playwright WebKit | 全部三种场景 + 截图 artifact |
+| 本机 macOS | Chromium `159.0.8154.6`、Chrome `157.0.8103.38`、Edge `158.0.4370.45` | Playwright `159.0`、真实 Firefox `151.0.4` | Playwright WebKit `27.2`、真实 Safari `26.3` | Playwright 全部五个场景 + 截图；真实浏览器本轮复跑三场景 |
+| Linux CI（`.github/workflows/web.yml`） | Playwright Chromium | Playwright Firefox | Playwright WebKit | 全部五个场景 + 截图 artifact |
 | macOS CI（`.github/workflows/macos.yml`） | 不启动浏览器 | 不启动浏览器 | 不启动浏览器 | Web 构建 + HTTP smoke |
 | Windows CI | 未覆盖 | 未覆盖 | 未覆盖 | Web 不在本轮 Windows 验证范围 |
 
@@ -156,11 +233,16 @@ Playwright WebKit 当作 Safari 证据，也不能声称 macOS CI 覆盖了 Safa
 - Playwright WebKit `27.2` 证明 WebKit 引擎行为，不证明 Safari 应用、原生
   输入法、系统辅助技术或 safaridriver 行为。
 - 真实 Chrome/Edge 项目是本机可选验证，不在 CI 中下载签名安装包。
-- 只验证 1000×900 桌面视口；没有移动端触控、响应式断点、横竖屏或缩放测试。
+- Playwright 已验证 1000×900 桌面和 390×844 窄视口；没有真实移动设备、
+  触控手势、软键盘、IME、横竖屏切换、缩放或平板视口矩阵。
 - a11y 只验证 DOM 属性和角色；没有 VoiceOver/NVDA 实机读屏审计。
-- 没有验证 IME 组合输入、剪贴板、嵌套滚动、并发用户会话或 WebView。
+- 没有验证 IME 组合输入、剪贴板、嵌套滚动或 WebView。
 - Windows Web 构建/运行仍未验证；不能从 Linux/macOS 结果推断。
-- 页面状态在单个服务器进程内；该 Web 后端不是多用户隔离的会话服务器。
+- 会话是单进程内存表：默认 30 分钟空闲过期、最多 512 个，进程重启、崩溃或
+  多进程部署都不会共享状态。Cookie 没有 `Secure`，因为当前只验证本机 HTTP；
+  也没有身份认证、CSRF token、TLS、持久化或分布式会话协调。
+- `web.serve(view, ...)` 仍是共享视图兼容入口；需要隔离的示例必须使用
+  `serve_sessions`。
 
 ## 7. 跨平台交接
 

@@ -98,18 +98,21 @@ fn make_view(ref<state_t> state, ref<ui.signal_t<string>> draft):fn():ui.node_t 
     }
 }
 
-fn main() {
-    var port = 8081
-    var args = os.args()
-    if args.len() > 1 {
-        port = ui.int_value(args[1])
-    }
+fn make_session():fn():ui.node_t {
     var state = new state_t()
     state.items = vec<todo_t>.cap_of(8)
     state.items.push(todo_t{title: '读完 NaxUI README', done: true})
     state.items.push(todo_t{title: '写一个计数器', done: false})
     state.items.push(todo_t{title: '把 UI 渲染到浏览器', done: false})
     var draft = ui.signal<string>('')
-    var view = make_view(state, draft)
-    web.serve(view, port, 'NaxUI Todo')
+    return make_view(state, draft)
+}
+
+fn main() {
+    var port = 8081
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    web.serve_sessions(make_session, port, 'NaxUI Todo')
 }

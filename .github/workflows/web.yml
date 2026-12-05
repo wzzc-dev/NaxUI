@@ -42,7 +42,7 @@ jobs:
       - name: Web HTTP smoke
         run: ./tests/smoke/web_smoke.sh
 
-      - name: Browser E2E (Chromium, Firefox, WebKit)
+      - name: Browser E2E (Chromium, Firefox, WebKit; session + mobile)
         run: ./scripts/test-web-e2e.sh
 
       - name: Upload browser evidence
