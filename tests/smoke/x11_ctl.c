@@ -78,7 +78,7 @@ static int count_colors(Display *dpy, Window window) {
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        fprintf(stderr, "usage: %s <find|resize|geometry|colors|cycle> <title|0xid> [w h]\n",
+        fprintf(stderr, "usage: %s <find|resize|geometry|colors|cycle|a11y> <title|0xid> [w h]\n",
                 argv[0]);
         return 2;
     }
@@ -111,6 +111,23 @@ int main(int argc, char **argv) {
         struct timespec pause = {0, 200000000L};
         nanosleep(&pause, NULL);
         XMapWindow(dpy, window);
+    } else if (strcmp(argv[1], "a11y") == 0) {
+        Atom prop = XInternAtom(dpy, "_NAXUI_A11Y", False);
+        Atom type = 0;
+        int format = 0;
+        unsigned long nitems = 0;
+        unsigned long after = 0;
+        unsigned char *data = NULL;
+        if (XGetWindowProperty(dpy, window, prop, 0, 65536, False, AnyPropertyType,
+                               &type, &format, &nitems, &after, &data) != Success ||
+            !data || nitems == 0) {
+            if (data) XFree(data);
+            fprintf(stderr, "x11_ctl: _NAXUI_A11Y is not set\n");
+            status = 5;
+        } else {
+            printf("%.*s\n", (int) nitems, data);
+            XFree(data);
+        }
     } else {
         fprintf(stderr, "x11_ctl: unknown command %s\n", argv[1]);
         status = 2;

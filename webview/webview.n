@@ -5,7 +5,7 @@ import libc
 // In-repo WebView backend. On Linux it embeds WebKitGTK 4.1 in a GTK3 window;
 // the shim loads both libraries with dlopen, so no dev headers are required.
 
-type handle_t = anyptr
+pub type handle_t = anyptr
 
 #linkid webview_available
 fn webview_available():int

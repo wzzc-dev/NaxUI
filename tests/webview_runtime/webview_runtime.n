@@ -1,0 +1,87 @@
+mod webview_runtime
+
+import fmt
+import co
+import libc
+import naxui.webview as webview
+
+fn smoke_page():string {
+    return '<!doctype html><html><head><meta charset="utf-8">' +
+        '<title>NaxUI WebView Runtime Smoke</title><style>' +
+        'body{background:#0f766e;color:#f8fafc;font:18px sans-serif;padding:32px}' +
+        'h1{font-size:28px;margin:0 0 18px}code{background:#134e4a;padding:4px 8px;' +
+        'border-radius:6px}#status{font-size:22px}</style></head><body>' +
+        '<h1>WebView runtime smoke</h1><p id="status">boot</p>' +
+        '<p>page -&gt; native -&gt; page</p><script>' +
+        'window.__naxuiSmoke={listener:false,detail:null};' +
+        'window.addEventListener("naxui-message",function(ev){' +
+        'window.__naxuiSmoke.listener=true;window.__naxuiSmoke.detail=ev.detail;' +
+        'document.getElementById("status").textContent="native:"+ev.detail;' +
+        'window.naxui.post("ack:"+ev.detail);});' +
+        'window.addEventListener("load",function(){' +
+        'document.getElementById("status").textContent="page-ready";' +
+        'window.naxui.post("page-ready");});</script></body></html>'
+}
+
+fn wait_exact(webview.handle_t view, string want, int attempts):bool {
+    var i = 0
+    for i < attempts {
+        webview.pump(view)
+        var next = webview.poll(view)
+        if next.len() > 0 {
+            println(fmt.sprintf('[webview-smoke] message=%s', next))
+            if next == want {
+                return true
+            }
+        }
+        co.sleep(10)
+        i += 1
+    }
+    return false
+}
+
+fn fail(string marker) {
+    println(fmt.sprintf('[webview-smoke] fail: %s', marker))
+    libc.exit(1)
+}
+
+fn main() {
+    if !webview.available() {
+        fail('WebKitGTK 4.1 runtime unavailable')
+    }
+    var view = webview.create('NaxUI WebView Runtime Smoke', 560, 480)
+    if view == null {
+        fail('no GTK/WebKitGTK window (display or runtime library missing)')
+    }
+    webview.set_html(view, smoke_page())
+    if !wait_exact(view, 'page-ready', 800) {
+        fail('page never posted page-ready')
+    }
+    println('[webview-smoke] page->native=page-ready')
+
+    webview.eval(view, 'window.naxui.post("eval:" + (6 * 7));')
+    if !wait_exact(view, 'eval:42', 800) {
+        fail('evaluate_javascript result did not round-trip')
+    }
+    println('[webview-smoke] eval=eval:42')
+
+    webview.post(view, 'native->page')
+    if !wait_exact(view, 'ack:native->page', 800) {
+        fail('naxui-message listener did not acknowledge native->page')
+    }
+    println('[webview-smoke] native->page=ack:native->page')
+    println('[webview-smoke] listener=naxui-message detail=native->page')
+    println('[webview-smoke] ready')
+
+    var exit_path = libc.getenv('NAXUI_WEBVIEW_EXIT_FILE'.to_cstr())
+    var held = 0
+    for held < 300 {
+        webview.pump(view)
+        co.sleep(50)
+        held += 1
+        if exit_path != null && libc.access(exit_path, 0) == 0 {
+            held = 300
+        }
+    }
+    webview.destroy(view)
+}

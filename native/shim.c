@@ -108,6 +108,11 @@ static int g_preedit_len = 0;
 static int g_preedit_active = 0;
 static int g_preedit_caret = 0;
 static XPoint g_spot = {0, 0};
+#ifdef NAXUI_TEST_HOOKS
+static char g_test_preedit[512];
+static int g_test_preedit_caret = 0;
+static int g_test_preedit_enabled = 0;
+#endif
 
 static int utf8_bytes_at(const char *s, int chars);
 
@@ -122,6 +127,7 @@ typedef int gboolean;
 typedef int gint;
 typedef unsigned int guint;
 typedef unsigned long gulong;
+typedef unsigned long GType;
 typedef void *gpointer;
 typedef void *GdkAtom;
 typedef unsigned int GdkModifierType;
@@ -171,7 +177,14 @@ typedef gboolean (*PFN_gdk_event_get_scroll_direction)(const void *, int *);
 typedef gboolean (*PFN_gdk_event_get_scroll_deltas)(const void *, double *, double *);
 typedef void *(*PFN_gdk_display_get_default)(void);
 typedef const char *(*PFN_gdk_display_get_name)(void *);
+typedef int (*PFN_g_type_check_instance_is_a)(void *, GType);
+typedef GType (*PFN_gdk_x11_display_get_type)(void);
+typedef void *(*PFN_gdk_x11_display_get_xdisplay)(void *);
+typedef unsigned long (*PFN_gdk_x11_window_get_xid)(void *);
 typedef gulong (*PFN_g_signal_connect_data)(void *, const char *, void *, void *, void *, int);
+#ifdef NAXUI_TEST_HOOKS
+typedef void (*PFN_g_signal_emit_by_name)(void *, const char *, ...);
+#endif
 typedef void (*PFN_g_free)(void *);
 typedef void (*PFN_g_object_unref)(void *);
 
@@ -220,7 +233,14 @@ static PFN_gdk_event_get_scroll_direction gdk_event_get_scroll_direction;
 static PFN_gdk_event_get_scroll_deltas gdk_event_get_scroll_deltas;
 static PFN_gdk_display_get_default gdk_display_get_default;
 static PFN_gdk_display_get_name gdk_display_get_name;
+static PFN_g_type_check_instance_is_a g_type_check_instance_is_a;
+static PFN_gdk_x11_display_get_type gdk_x11_display_get_type;
+static PFN_gdk_x11_display_get_xdisplay gdk_x11_display_get_xdisplay;
+static PFN_gdk_x11_window_get_xid gdk_x11_window_get_xid;
 static PFN_g_signal_connect_data g_signal_connect_data;
+#ifdef NAXUI_TEST_HOOKS
+static PFN_g_signal_emit_by_name g_signal_emit_by_name;
+#endif
 static PFN_g_free g_free;
 static PFN_g_object_unref g_object_unref;
 
@@ -288,6 +308,21 @@ static int gtk_load_libs(void) {
     GTK_SYM(g_gobject_lib, g_object_unref);
     GTK_SYM(g_glib_lib, g_free);
 #undef GTK_SYM
+    // X11-only GDK symbols are optional so Wayland-only GTK builds still load.
+    g_type_check_instance_is_a =
+        (PFN_g_type_check_instance_is_a) dlsym(g_gobject_lib,
+                                               "g_type_check_instance_is_a");
+    gdk_x11_display_get_type =
+        (PFN_gdk_x11_display_get_type) dlsym(g_gdk_lib, "gdk_x11_display_get_type");
+    gdk_x11_display_get_xdisplay =
+        (PFN_gdk_x11_display_get_xdisplay) dlsym(g_gdk_lib,
+                                                 "gdk_x11_display_get_xdisplay");
+    gdk_x11_window_get_xid =
+        (PFN_gdk_x11_window_get_xid) dlsym(g_gdk_lib, "gdk_x11_window_get_xid");
+#ifdef NAXUI_TEST_HOOKS
+    g_signal_emit_by_name =
+        (PFN_g_signal_emit_by_name) dlsym(g_gobject_lib, "g_signal_emit_by_name");
+#endif
     return 1;
 }
 
@@ -325,6 +360,19 @@ static void gtk_commit_cb(void *context, const char *text, void *data) {
 static void gtk_preedit_changed_cb(void *context, void *data) {
     (void) data;
     if (!context || !gtk_im_context_get_preedit_string) return;
+#ifdef NAXUI_TEST_HOOKS
+    if (g_test_preedit_enabled) {
+        int n = (int) strlen(g_test_preedit);
+        if (n > (int) sizeof(g_preedit) - 1) n = (int) sizeof(g_preedit) - 1;
+        memcpy(g_preedit, g_test_preedit, n);
+        g_preedit[n] = 0;
+        g_preedit_len = n;
+        g_preedit_caret = g_test_preedit_caret;
+        if (g_preedit_caret > g_preedit_len) g_preedit_caret = g_preedit_len;
+        g_preedit_active = n > 0 ? 1 : 0;
+        return;
+    }
+#endif
     char *text = NULL;
     int cursor = 0;
     gtk_im_context_get_preedit_string(context, &text, NULL, &cursor);
@@ -531,7 +579,9 @@ static int gtk_open(int w, int h, const char *title) {
 }
 
 // Nax links libc statically; this symbol is normally supplied by crtbegin.
+#ifndef NAXUI_TEST_NO_DSO_HANDLE
 void *__dso_handle = 0;
+#endif
 
 static void set_rgb(int rgb, int alpha) {
     double r = ((rgb >> 16) & 255) / 255.0;
@@ -775,6 +825,42 @@ const char *nu_present_backend_reason(void) {
 }
 
 int nu_metal_available(void) { return 0; }
+
+#ifdef NAXUI_TEST_HOOKS
+// Test-only hooks compiled into a separate probe binary. They exercise the
+// real GtkIMContext signal connections; the marked text is forced because this
+// host has no input-method engine that can generate a candidate composition.
+void naxui_test_ime_force_preedit(const char *text, int caret_chars) {
+    if (!text) text = "";
+    int n = (int) strlen(text);
+    if (n > (int) sizeof(g_test_preedit) - 1) n = (int) sizeof(g_test_preedit) - 1;
+    memcpy(g_test_preedit, text, n);
+    g_test_preedit[n] = 0;
+    g_test_preedit_caret = utf8_bytes_at(g_test_preedit, caret_chars);
+    g_test_preedit_enabled = 1;
+}
+
+void naxui_test_ime_emit_preedit_changed(void) {
+    if (g_gtk_im && g_signal_emit_by_name) {
+        g_signal_emit_by_name(g_gtk_im, "preedit-changed");
+    }
+}
+
+void naxui_test_ime_emit_commit(const char *text) {
+    if (g_gtk_im && g_signal_emit_by_name) {
+        g_signal_emit_by_name(g_gtk_im, "commit", text ? text : "");
+    }
+}
+
+void naxui_test_ime_clear_preedit(void) {
+    g_test_preedit_enabled = 0;
+    g_test_preedit[0] = 0;
+    g_test_preedit_caret = 0;
+    if (g_gtk_im && g_signal_emit_by_name) {
+        g_signal_emit_by_name(g_gtk_im, "preedit-changed");
+    }
+}
+#endif
 
 // ---------------------------------------------------------------------------
 // Clipboard: own the CLIPBOARD selection and serve/request UTF-8 text.
@@ -1308,10 +1394,38 @@ void nu_pop_clip(void) {
     cairo_restore(g_cr);
 }
 
+// GTK3 owns the X11 window, so publish the same semantic property on its
+// underlying X11 window when GDK is running on X11. Wayland keeps the JSON in
+// the process buffer; there is no X11 property to write.
+static int gtk_publish_a11y_x11(const char *json) {
+    if (!json || !g_gtk_window || !gtk_widget_get_window || !gdk_display_get_default ||
+        !g_type_check_instance_is_a || !gdk_x11_display_get_type ||
+        !gdk_x11_display_get_xdisplay || !gdk_x11_window_get_xid) {
+        return 0;
+    }
+    void *display = gdk_display_get_default();
+    if (!display || !g_type_check_instance_is_a(display, gdk_x11_display_get_type())) {
+        return 0;
+    }
+    void *gdk_window = gtk_widget_get_window(g_gtk_window);
+    if (!gdk_window) return 0;
+    Display *dpy = (Display *) gdk_x11_display_get_xdisplay(display);
+    Window xid = (Window) gdk_x11_window_get_xid(gdk_window);
+    if (!dpy || !xid) return 0;
+    Atom prop = XInternAtom(dpy, "_NAXUI_A11Y", False);
+    XChangeProperty(dpy, xid, prop, XA_STRING, 8, PropModeReplace,
+                    (const unsigned char *) json, (int) strlen(json));
+    XFlush(dpy);
+    return 1;
+}
+
 void nu_set_a11y_json(const char *json) {
     if (!json) return;
     snprintf(g_a11y_json, sizeof(g_a11y_json), "%s", json);
-    if (g_gtk_active) return;
+    if (g_gtk_active) {
+        gtk_publish_a11y_x11(json);
+        return;
+    }
     if (!g_dpy || !g_win) return;
     Atom prop = XInternAtom(g_dpy, "_NAXUI_A11Y", False);
     XChangeProperty(g_dpy, g_win, prop, XA_STRING, 8, PropModeReplace,
@@ -1325,13 +1439,13 @@ void nu_close(void) {
             gtk_gl_area_make_current(g_gtk_area);
         }
         ng_close();
-        if (g_gtk_im) {
-            if (gtk_im_context_set_client_window) {
-                gtk_im_context_set_client_window(g_gtk_im, NULL);
-            }
-            if (g_object_unref) g_object_unref(g_gtk_im);
+        if (g_gtk_im && gtk_im_context_set_client_window) {
+            gtk_im_context_set_client_window(g_gtk_im, NULL);
         }
         if (g_gtk_window && gtk_widget_destroy) gtk_widget_destroy(g_gtk_window);
+        if (g_gtk_im) {
+            if (g_object_unref) g_object_unref(g_gtk_im);
+        }
         while (gtk_events_pending && gtk_main_iteration_do &&
                gtk_events_pending()) {
             gtk_main_iteration_do(0);
