@@ -136,8 +136,8 @@ MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango�
 - 布局已支持 `basis`、row wrap、grid 和滚动容器，但没有虚拟列表、嵌套滚动和完整 CSS 语义；
 - Native 已生成 role/label/hint 语义树并发布 `_NAXUI_A11Y`，但 AT-SPI/D-Bus 屏幕阅读器桥接未完成；Web 有 `aria-*` 基础；
 - Native 窗口 GPU 路径使用 Pango + 每字符串纹理缓存，离屏 GPU 后端仍是矩形/线段批处理 + Pango 文字合成；圆角用三角扇/折线弧段近似，尚无 glyph atlas、动画/图片管线；
-- WebView 目前只覆盖 Linux GTK3/WebKitGTK 4.1，已有 `postMessage` 双向桥接，但没有 macOS/Windows 实现和打包；
-- macOS 已提供 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）、`NSTextInputClient` IME 和最小 NSAccessibility 桥接，并在 macOS 26.3 arm64 验证；全 GPU 文本、WebView 和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端并在目标机验证，但 GPU/WebView 仍未实现，分别见 `docs/macos-bringup.md` 和 `docs/windows-bringup.md`；
+- WebView 覆盖 Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2 和 macOS arm64 Cocoa/WKWebView，三者共享 `window.naxui.post`/`receive` 双向桥接；macOS WKWebView 已在 matching-host Aqua 会话验证，CI 只做构建/静态检查；
+- macOS 已提供 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）、`NSTextInputClient` IME、最小 NSAccessibility 桥接和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 文本和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端、WebView2 载体并在目标机验证，GPU 文本仍未实现，分别见 `docs/macos-bringup.md` 和 `docs/windows-bringup.md`；
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；
 - 没有并发渲染锁；Native 单窗口单线程，Web 由 `std/http` 协程调度；
 - `signal_t<T>` 的订阅是同步调用，没有批处理/去重。

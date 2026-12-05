@@ -2,8 +2,9 @@ mod webview
 
 import libc
 
-// In-repo WebView backend. On Linux it embeds WebKitGTK 4.1 in a GTK3 window;
-// the shim loads both libraries with dlopen, so no dev headers are required.
+// In-repo native WebView backend: Linux GTK3 + WebKitGTK 4.1, Windows Win32 +
+// WebView2, and macOS Cocoa + WKWebView. The C ABI below is shared by all
+// three carriers.
 
 pub type handle_t = anyptr
 
@@ -46,12 +47,14 @@ fn webview_poll_message(handle_t w):libc.cstr
 #linkid webview_post
 fn webview_post(handle_t w, libc.cstr text)
 
-// Windows: 1 once the WebView2 controller is ready; Linux GTK creates the view
-// synchronously and always reports ready.
+// 1 once the carrier is ready. Linux GTK creates the view synchronously;
+// Windows waits for the WebView2 controller; macOS requires an on-screen
+// NSWindow with a live WKWebView.
 #linkid webview_ready
 fn webview_ready(handle_t w):int
 
-// Windows: last JSON value returned by ExecuteScript; Linux returns ''.
+// Last JSON fragment returned by JavaScript: Windows ExecuteScript and macOS
+// evaluateJavaScript record it; Linux returns ''.
 #linkid webview_last_eval
 fn webview_last_eval(handle_t w):libc.cstr
 
@@ -59,11 +62,12 @@ fn webview_last_eval(handle_t w):libc.cstr
 #linkid webview_diagnostic
 fn webview_diagnostic():libc.cstr
 
-// Windows: real top-level window visibility; Linux returns 1.
+// Real top-level window visibility on Windows and macOS; Linux returns 1.
 #linkid webview_window_visible
 fn webview_window_visible(handle_t w):int
 
-// True when GTK3 and WebKitGTK 4.1 runtime libraries are present.
+// True when the host WebView runtime is usable: GTK3/WebKitGTK on Linux or
+// WKWebView in an active Aqua session on macOS.
 pub fn available():bool {
     return webview_available() == 1
 }
@@ -74,8 +78,8 @@ pub fn diagnostic():string {
     return text.to_string()
 }
 
-// Open a native window with a WebKit view. Returns null when no display or
-// runtime library is available.
+// Open a native NSWindow/HWND/GTK window with its system WebView. Returns null
+// when no display or runtime is available.
 pub fn create(string title, int w, int h):handle_t {
     var handle = webview_create(0, null)
     if handle == null {
@@ -101,7 +105,7 @@ pub fn eval(handle_t w, string js) {
     webview_eval(w, js.to_cstr())
 }
 
-// Pump GTK/WebKit events once without blocking the whole thread.
+// Pump native WebView events once without blocking the whole thread.
 pub fn pump(handle_t w) {
     if w == null { return }
     webview_pump(w)
@@ -159,7 +163,7 @@ pub fn destroy(handle_t w) {
     webview_destroy(w)
 }
 
-// Convenience: open, load HTML, run the GTK loop, then clean up.
+// Convenience: open, load HTML, run the native event loop, then clean up.
 pub fn run_html(string title, string html, int w, int h):bool {
     var view = create(title, w, h)
     if view == null {

@@ -365,8 +365,9 @@ CI 是服务会话，不跑 `-Interactive`，因此 CI 的绿勾只代表构建�
   优先 flip-model。远程/间接显示驱动的行为可能随主机不同，需以实际
   `windows-d3d11` 标题和截图确认。
 - macOS 已在独立目标机验证 Cocoa + CoreGraphics 窗口，不能从本轮 Windows 结果
-  推断；Windows Web 与 WebView2 已在本轮验证，macOS WebView 仍未实现。Windows
-  的改动没有触碰 Linux C shim、Linux 测试或 `linux.yml`。
+  推断；Windows Web 与 WebView2 已在本轮验证，macOS 的 WKWebView 载体另在
+  macOS 26.3 arm64 验证，见 `docs/macos-bringup.md` 第 8 节。Windows 的改动
+  没有触碰 Linux C shim、Linux 测试或 `linux.yml`。
 
 ## 11. Windows Web backend evidence (2026-12-05)
 

@@ -1,8 +1,9 @@
 # macOS bring-up 记录
 
 本文记录 2026-12-05 在 macOS 26.3 arm64 上实际执行过的 NaxUI macOS P1
-验证。Windows、Linux、iOS 和 WebView 的行为不能从本文的 macOS 结果推断；
-Web 目标由 [`docs/web-bringup.md`](web-bringup.md) 单独记录。
+验证，以及 P2 的 WKWebView 载体验证。Windows、Linux 和 iOS 的行为不能从
+本文结果推断；Web 目标由 [`docs/web-bringup.md`](web-bringup.md) 单独记录。
+P2 的 macOS WebView 证据单列第 8 节，不能从 P1 的 native/Web 结果推断。
 
 ## 1. 验证主机与环境
 
@@ -55,7 +56,11 @@ xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
   -Wno-unused-parameter native/macos.m
 xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
   -Wno-unused-parameter -DNAXUI_MACOS_TEST_CONTROL native/macos.m
+xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
+  -Wno-unused-parameter webview/macos.m
 ./scripts/build-native-macos.sh
+./scripts/build-webview.sh tests/webview_runtime/webview_runtime.n \
+  build-macos/webview_runtime_smoke
 ./scripts/build-portable-macos.sh
 ./scripts/build-headless-macos.sh
 ./scripts/build-web.sh
@@ -65,7 +70,9 @@ xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
 编译一份启用 `NAXUI_MACOS_TEST_CONTROL` 的 smoke 二进制；两者都链接
 `Cocoa`、`CoreText`、`ImageIO`、`Metal` 和 `QuartzCore`。headless 快照也由
 同一份 Cocoa + CoreGraphics 后端生成，只是调用
-`nu_snapshot_begin`/`nu_snapshot_end`，不创建窗口。
+`nu_snapshot_begin`/`nu_snapshot_end`，不创建窗口。P2 的
+`build-webview.sh` 在 Darwin arm64 上编译 `webview/macos.m`，并通过 pinned
+Nax 链接 `Cocoa`、`Foundation`、`WebKit`、`CoreGraphics` 和 `-lobjc`。
 
 无 GUI 的确定性协议检查：
 
@@ -349,19 +356,25 @@ SMOKE a11y-native child7 role=AXProgressIndicator label=progressbar ...
   bootstrap；
 - 运行两个 Nax 测试套件；
 - 编译普通和 `NAXUI_MACOS_TEST_CONTROL` 两份 Objective-C 后端；
-- 构建 native/portable/headless/protocol targets 和 headless snapshot；
+- 编译 `webview/macos.m`，并检查 `tests/smoke/webview_smoke_macos.sh` 的
+  shell 语法；
+- 构建 native/portable/headless/protocol targets、headless snapshot 和
+  `webview_runtime_smoke` WebView target；
 - 运行 `macos_protocols`，断言 IME=1、A11Y=1；Metal device 可用时断言
   offscreen Metal=1、128×128 四色 PNG；不可用时接受并明确输出
   `metal=0 metal-available=0`；
 - 运行 `./scripts/build-web.sh` 和 `./tests/smoke/web_smoke.sh`；
 - 断言四份 Mach-O 产物是 arm64、包含
   `macos-cocoa-metal-coregraphics`；
+- 断言 WebView 产物是 arm64 Mach-O、`otool -L` 含 WebKit framework、包含
+  `webview-macos-wkwebview` marker；
 - 不启动 GUI 窗口、不调用 `screencapture`、不注入键盘，也不运行 VoiceOver。
 
 因此 CI 绿勾只代表构建、core/alignment 测试、确定性 IME/a11y/Metal 探针、
-无头渲染和 Web HTTP，不代表真实窗口截图、System Events 输入、Metal
-drawable resize、VoiceOver 或完整输入法矩阵。真实窗口证据只在本文第 4 节的
-Aqua 会话结果中成立。
+无头渲染、Web HTTP 和 WebView 构建/静态检查，不代表真实 WKWebView 窗口、
+JS eval、双向消息、窗口截图、System Events 输入、Metal drawable resize、
+VoiceOver 或完整输入法矩阵。真实窗口证据只在本文第 4 节和第 8 节的 Aqua
+会话结果中成立。
 
 ## 6. 后端状态
 
@@ -375,7 +388,7 @@ Aqua 会话结果中成立。
 | `naxui.headless` | 是 | 通过 | 节点树和布局盒 |
 | `naxui.gpu`（EGL/GLES2） | Linux 基线 | Linux 历史验证 | macOS 的 GPU 路径只做帧缓冲 present，不复用 EGL |
 | `naxui.web` | 是 | 通过 | macOS HTTP smoke；真实浏览器矩阵见 `docs/web-bringup.md` |
-| `naxui.webview` | Linux 基线 | 未实现 | macOS WebView 仍未实现 |
+| `naxui.webview`（macOS Cocoa + WKWebView） | 是 | 是 | 真实窗口、HTML 首屏、`evaluateJavaScript`/`last_eval=42`、双向消息、窗口截图和干净退出；本机目标验证，CI 只做构建/静态检查 |
 
 ## 7. 已知限制与交接
 
@@ -394,11 +407,138 @@ Aqua 会话结果中成立。
 - System Events 键盘 smoke 需要 Automation/Accessibility 权限；不可用时
   只有显式 `NAXUI_MACOS_ALLOW_SYNTHETIC_KEYS=1` 才使用进程内事件回退，并
   标注为 synthetic。
-- 没有 macOS WebView 后端；Web 已在 macOS 上单独验证，不能把 Web 结果推断
-  成 WebView 可用。
+- macOS WKWebView 载体已在 matching-host Aqua 会话验证，但 CI 不运行
+  WKWebView GUI、JS eval、双向消息或截图；WebView 只是系统 WKWebView，
+  不是 Safari 或多浏览器矩阵，也没有 WebView 内 IME/点击自动化证据。
 - pinned Nax 的内部 Darwin linker 只接受 arm64，因此 Intel Mac 和 x86_64
   `macos-latest-large` 不在本轮支持范围；需要使用 arm64 runner。
 - 打包脚本支持可选 `codesign`（配置 `NAXUI_MACOS_SIGNING_IDENTITY` 时），但
   没有 notarization、Hardened Runtime/entitlements、安装器、菜单栏应用打包、
   多窗口或崩溃恢复；未配置签名时产物记录 `signing: skipped`。本轮提交的是
   源码、测试和本机证据。
+
+## 8. macOS WebView P2 addendum (2026-12-05)
+
+本节只记录 WKWebView 载体本身。它复用现有 `naxui.webview` C ABI，不修改
+Linux WebKitGTK、Windows WebView2 或 Cocoa native renderer 的公开 ABI。
+分支为 `naxui-macos-webview-p2`，基线
+`1f5e3f3dd7599c0244c127f9979a6f44c716444e`；主机、OS、Xcode、Apple clang
+和 pinned Nax 与第 1 节相同（macOS `26.3` build `25D125`、Xcode `26.3`
+build `17C529`、arm64、Nax `v0.7.4`）。
+
+### 8.1 实现边界
+
+- `webview/macos.m` 用 ARC Objective-C 创建真实
+  `NSApplication`/`NSWindow` 和 `WKWebView`；窗口、标题、内容尺寸、关闭和
+  destroy 都在主线程处理。
+- `set_html` 调用 `loadHTMLString:baseURL:nil`；`navigate` 解析真实
+  `NSURL` 后调用 `loadRequest`；`eval` 用
+  `evaluateJavaScript:completionHandler:`，把返回值的 JSON fragment 写入
+  `last_eval`（本次 `42`）。JavaScript 异常会写入 `diagnostic` 并清空
+  `last_eval`。
+- `WKUserContentController` 注册 `naxui` message handler，并在 document
+  start 注入 `window.naxui.post` 和 `window.naxui.receive`。page→native
+  使用与 Linux/Windows 相同的 32 槽、每槽 4096 字节 FIFO。
+- native→page 在导航完成前保留在 64 项 outbound 队列；页面 ready 后按
+  FIFO 顺序用 `evaluateJavaScript` 调用
+  `window.naxui.receive(<JSON string>)`，投递成功后才移出队列。
+- `ready` 要求 live `WKWebView` 和可见 `NSWindow`；
+  `window_visible` 查询真实 `NSWindow.isVisible` 和 window number。缺
+  WKWebView、无 active display、主线程不符或窗口未上屏时 `create` 返回
+  null，`diagnostic` 给出可复现前置条件，不会伪装 ready。
+- 这是系统 WKWebView 载体，不是 Metal/GPU 文本渲染，也不是 Safari 或多
+  浏览器矩阵；没有 WebView 内 IME、点击、剪贴板或 DevTools 自动化证据。
+
+### 8.2 精确构建命令与产物
+
+```bash
+./scripts/build-webview.sh \
+  tests/webview_runtime/webview_runtime.n \
+  build-macos/webview_runtime_smoke
+```
+
+脚本按宿主分派：Darwin arm64 用
+`xcrun clang -fobjc-arc -fblocks -O2 -Wall -Wextra -Wno-unused-parameter`
+编译 `webview/macos.m`，再通过 pinned Nax
+`--target darwin_arm64` 链接
+`-framework Cocoa -framework Foundation -framework WebKit
+-framework CoreGraphics -lobjc`。Linux 路径保持原样。
+
+本次产物：
+
+```text
+build-macos/webview_runtime_smoke: Mach-O 64-bit executable arm64
+built webview_runtime_smoke (712256 bytes)
+```
+
+`otool -L` 包含
+`/System/Library/Frameworks/WebKit.framework/Versions/A/WebKit`；`strings`
+包含 marker `webview-macos-wkwebview`。
+
+### 8.3 真实窗口 smoke
+
+```bash
+./tests/smoke/webview_smoke_macos.sh -Require
+```
+
+smoke 构建并启动真实 WKWebView，等待 `pump` 驱动到 ready，用
+`CGWindowList` 找到 on-screen window，再用 `screencapture -l` 抓真实窗口。
+`-Require` 在无 GUI、无 active display 或无 Screen Recording 权限时失败；
+不加 `-Require` 时才显式 `SKIP`。本次关键输出：
+
+```text
+PASS window id=7363 onscreen=1 window=7363 onscreen=1 pid=49373 \
+bounds=560,119,560,512 owner=webview_runtime_smoke \
+title=NaxUI WebView Runtime Smoke
+PASS screenshot bytes=64414 width=1120 height=1024 colors=330 \
+pixel-sha256=c67268f5077b28a93fbd341b1ed12f9a739f0fd7dc28792c611fb716603485f7 \
+png-sha256=6ac1a5a4908e85320e2cd944a1310cb18ad5e4895a05ce5199d0b0744435fd38 \
+path=build-macos/smoke/webview/webview-runtime.png
+webview: webview-macos-wkwebview macOS Version 26.3 (Build 25D125) \
+window id=7363 content=800x600 ready=1
+[webview-smoke] diagnostic: WKWebView available on macOS Version 26.3 \
+(Build 25D125) with 1 active display(s); creating a window also requires \
+main-thread AppKit and a logged-in Aqua session.
+[webview-smoke] runtime=ready visible=1
+[webview-smoke] window-visible=1
+[webview-smoke] message=page-ready
+[webview-smoke] page->native=page-ready
+[webview-smoke] message=eval:42
+[webview-smoke] eval=eval:42
+[webview-smoke] last-eval=42
+[webview-smoke] message=ack:native->page
+[webview-smoke] native->page=ack:native->page
+[webview-smoke] listener=naxui-message detail=native->page
+[webview-smoke] message=ack:native->page-2
+[webview-smoke] native->page-2=ack:native->page-2
+[webview-smoke] ready
+[webview-smoke] clean-exit
+SUMMARY PASS: real WKWebView window, eval=42, page->native, native->page, \
+window-visible=1, screenshot validated, clean-exit
+```
+
+`content=800x600` 是创建时默认尺寸日志；Nax 随后调用
+`webview.set_size(560, 480)`，所以 CGWindow 内容区是 560×480，整窗
+bounds 512 高（32 px 标题栏）。Retina scale=2 使截图为 1120×1024，其中
+内容区 1120×960、标题栏 64 px。截图不是无头 PNG，也不是纯 WKWebView
+snapshot。
+
+仓库内附本次真实窗口截图：
+
+![macOS WKWebView runtime smoke](macos-webview-bringup-window.png)
+
+### 8.4 回归与 CI 边界
+
+| 检查 | 结果 |
+| --- | --- |
+| `./scripts/test-nax-macos.sh` | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 |
+| `./scripts/build-native-macos.sh` | `native_counter`、`native_counter_smoke`、`macos_snapshot`、`macos_protocols` 均为 Mach-O arm64 |
+| `(cd build-macos/protocol-run && ../macos_protocols)` | `IME selftest ok=1`、`A11Y selftest ok=1`、`METAL offscreen ok=1`、`metal-available=1` |
+| `./tests/smoke/macos_smoke.sh` | Metal first-frame、点击、IME、键盘、resize、forced CoreGraphics fallback 和关闭均 `PASS` |
+
+`.github/workflows/macos.yml` 新增 `webview/macos.m` 语法检查、
+`webview_smoke_macos.sh` shell 语法检查、WebView target 构建，以及
+Mach-O arm64、WebKit framework 链接和 `webview-macos-wkwebview` marker
+检查。GitHub Actions 不运行真实 WKWebView GUI、JS eval、双向消息或
+`screencapture`；这些是 matching-host local-only 证据，不写成 CI runtime
+claim。

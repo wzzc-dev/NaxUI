@@ -236,7 +236,8 @@ Playwright WebKit 当作 Safari 证据，也不能声称 macOS CI 覆盖了 Safa
 - Playwright 已验证 1000×900 桌面和 390×844 窄视口；没有真实移动设备、
   触控手势、软键盘、IME、横竖屏切换、缩放或平板视口矩阵。
 - a11y 只验证 DOM 属性和角色；没有 VoiceOver/NVDA 实机读屏审计。
-- 没有验证 IME 组合输入、剪贴板、嵌套滚动或 WebView。
+- 本文的 Web HTTP/浏览器证据不覆盖 WebView、WebView 内 IME、剪贴板或嵌套
+  滚动；macOS WKWebView 载体单列第 9 节，不能从本文的 Web 结果推断。
 - Windows Web 已在 Windows 主机验证，见第 8 节；仍只有已安装 Edge 的真实浏览器证据，
   Firefox/WebKit 仍由 Linux CI 覆盖。
 - 会话是单进程内存表：默认 30 分钟空闲过期、最多 512 个，进程重启、崩溃或
@@ -252,6 +253,9 @@ Playwright WebKit 当作 Safari 证据，也不能声称 macOS CI 覆盖了 Safa
   WebView 工作流。
 - macOS 工作流只增加 Web 构建和 HTTP smoke；真实 Safari/Firefox smoke 是
   本机有 GUI 时的补充验证，不能被 CI 绿勾替代。
+- macOS WKWebView 载体已在同一台 macOS 26.3 arm64 主机完成真实窗口、JS
+  eval、双向消息和截图验证；它是 WebView，不是 Safari，也没有把本文的 Web
+  浏览器矩阵扩展成 WebView 矩阵。证据见 `docs/macos-bringup.md` 第 8 节。
 - Windows Web 已用 `scripts/build-web.ps1` 构建，并通过本机 HTTP smoke 和
   已安装 Edge 的 Playwright E2E；WebView2 载体也已验证，见第 8 节与
   `docs/windows-bringup.md` 第 11、12 节。
@@ -295,3 +299,19 @@ remain Linux CI coverage.  a11y is DOM/ARIA evidence, not a screen-reader
 session.  The Windows WebView2 carrier is covered separately in
 `docs/windows-bringup.md`; its real window/JS/message evidence required a
 Session 1 console launch, not the CI service session.
+
+## 9. macOS WebView addendum (2026-12-05)
+
+macOS now has a separate Cocoa + WKWebView carrier behind the existing
+`naxui.webview` C ABI.  It is not part of the Web HTTP/browser matrix above:
+the Web evidence exercises HTTP servers in Chromium/Firefox/WebKit/Safari,
+while the WebView evidence exercises a native `NSWindow` with a system
+`WKWebView`.
+
+On the same macOS 26.3 arm64 host, the P2 branch
+`naxui-macos-webview-p2` built a Mach-O arm64 WebView target linked against
+`WebKit.framework` and passed a real Aqua smoke: visible window,
+`last_eval=42`, page→native, two native→page acknowledgements, a
+`screencapture -l` window PNG, and clean exit.  Exact commands, screenshot
+dimensions/colors/hashes, and the CI-versus-local boundary are in
+`docs/macos-bringup.md` section 8.

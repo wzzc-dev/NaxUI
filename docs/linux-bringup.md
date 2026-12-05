@@ -272,15 +272,16 @@ AT-SPI/D-Bus 屏幕阅读器桥接。
 | Native IME commit/preedit | 是 | GTK signal 路径通过 | forced preedit；真实 IBus/Fcitx engine 未验证 |
 | Native a11y property | 是 | X11 property 通过 | 真实 Nax 语义 JSON；AT-SPI 未实现/未验证 |
 | portable ABI | 是 | 启动输出 scaffold | 不是窗口后端 |
-| macOS（独立验证） | 见 `docs/macos-bringup.md` | 已在 macOS 26.3 arm64 验证 Cocoa + CoreGraphics 窗口、截图、点击/键盘和 resize | 非本轮 Linux 结果 |
+| macOS（独立验证） | 见 `docs/macos-bringup.md` | 已在 macOS 26.3 arm64 验证 Cocoa + CoreGraphics 窗口、截图、点击/键盘、resize 和 WKWebView 载体 | 非本轮 Linux 结果 |
 | Windows（独立验证） | 见 `docs/windows-bringup.md` | 已在 Windows 11 主机验证 Win32 + GDI 窗口、截图和输入 | 非本轮 Linux 结果 |
 
 ## 6. 已知限制与交接
 
 - Wayland 只验证了 Weston 13 的嵌套 X11 backend + pixman 软件渲染；没有真实
   桌面 Wayland session、DRM/GPU compositor 或多显示器/输入设备验证。
-- WebView 运行时只验证 Linux GTK3 + WebKitGTK 4.1；没有 macOS/Windows
-  WebView 运行时证据。
+- 本文只验证 Linux GTK3 + WebKitGTK 4.1 的 WebView 运行时；Windows
+  WebView2 见 `docs/windows-bringup.md`，macOS WKWebView 见
+  `docs/macos-bringup.md` 第 8 节。
 - GTK IME 验证的是真实 `GtkIMContext` 信号和 Nax 事件处理，marked text 由
   test hook 强制；没有 IBus/Fcitx 候选词、真实按键到输入法的端到端证据。
 - `_NAXUI_A11Y` 是 X11 property 上的语义 JSON；没有 AT-SPI/D-Bus 屏幕

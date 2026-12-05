@@ -40,6 +40,9 @@ jobs:
             -Wno-unused-parameter native/macos.m
           xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
             -Wno-unused-parameter -DNAXUI_MACOS_TEST_CONTROL native/macos.m
+          xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
+            -Wno-unused-parameter webview/macos.m
+          bash -n tests/smoke/webview_smoke_macos.sh
 
       - name: Build macOS targets
         run: |
@@ -47,6 +50,20 @@ jobs:
           ./scripts/build-portable-macos.sh
           ./scripts/build-headless-macos.sh
           ./scripts/build-web.sh
+          ./scripts/build-webview.sh \
+            tests/webview_runtime/webview_runtime.n \
+            build-macos/webview_runtime_smoke
+
+      - name: Verify WKWebView Mach-O output and backend identity
+        run: |
+          binary=build-macos/webview_runtime_smoke
+          file "$binary"
+          file "$binary" | grep -F "Mach-O 64-bit executable arm64"
+          otool -L "$binary" \
+            | grep -F "/System/Library/Frameworks/WebKit.framework/"
+          strings "$binary" | grep -F "webview-macos-wkwebview" >/dev/null
+          echo "CI covers the WKWebView Objective-C build, linked WebKit framework, arm64 Mach-O output, and backend marker."
+          echo "Real Aqua window, JS eval, bidirectional messages, and screenshot evidence are matching-host local-only; CI makes no runtime WKWebView claim."
 
       - name: Portable and headless runtime checks
         run: |
