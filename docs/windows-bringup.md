@@ -209,14 +209,14 @@ core 的文本输入路径已经能接收 event 4 的 UTF-8 文本，输入框�
 
 `WM_GETOBJECT` + `OBJID_CLIENT` 现在返回真实的 `IAccessible`：
 
-- `native.n` 在每次布局后调用 `publish_a11y`，把 `ui.a11y_json(node)` 传给
-  `nu_set_a11y_json`；
+- `native.n` 在每次布局后调用 `publish_a11y`，把
+  `ui.a11y_json_with_bounds(node, box)` 传给 `nu_set_a11y_json`；
 - `native/win32.c` 解析该 JSON 成 `nu_a11y_node_t` 树，用自定义
   `IAccessible` vtable 暴露 child count、child、role、name、value、description、
   state、default action 和 location；
 - `WM_GETOBJECT` 用 `LresultFromObject(IID_IAccessible, ...)` 把 root provider
   交给 `oleacc`；`native/win32.c` 通过 `oleacc.dll` 动态取该 API。
-- `IAccessible` 的 `accLocation` 目前返回窗口矩形；逐节点 bounds 仍是后续工作。
+- `IAccessible` 的 `accLocation` 仍返回窗口矩形；UIA 侧已有逐节点 bounds（见 6.1）。
 
 `core/core.n` 的 a11y JSON 现在为 `INPUT` 节点填 `value: self.text`，因此输入框
 的 MSAA `accValue` 会反映 IME 提交后的文本。角色映射包括：
@@ -233,9 +233,75 @@ PASS msaa root children=8 textbox(42)=2 progressbar(48)=1
 PASS msaa value after ime commit=<NaxUI你好>
 ```
 
-这仍是 **MSAA** bridge，不是完整 UI Automation provider。没有实现
-`UIAutomationCore` 的 `ITextProvider`/`IInvokeProvider`、UIA 事件、细粒度
-节点 bounds 或屏幕阅读器端到端验证；这些列为后续工作，不能从本文推断已完成。
+上述 MSAA `OBJID_CLIENT` 路径继续保留；同一棵 a11y 树现在另有一个真实的
+`UIAutomationCore` provider（见 6.1）。它不是“完整 UIA 覆盖”：没有
+`ITextPattern`、Selection/Toggle/RangeValue 等其余 pattern，也没有屏幕阅读器
+端到端验证；这些仍列为后续工作，不能从本文推断已完成。
+
+### 6.1 真实 UI AutomationCore provider
+
+`native/win32.c` 动态加载 `UIAutomationCore.dll`，手写 COM vtable，没有给
+MinGW/Zig 链接行增加 `UIAutomationCore.lib`；构建仍只链接
+`native/lib/win32/gnu/win32.obj`、`platform.obj` 和 `.toolchain/sdk/gdi32.lib`。
+`native.n` 在每次布局后把带逐节点 bounds 的 `a11y_json_with_bounds` 传给
+`nu_set_a11y_json`。
+
+- `WM_GETOBJECT` 对 `OBJID_CLIENT` 仍走 `IAccessible` +
+  `LresultFromObject(IID_IAccessible, ...)`，MSAA 不回归；对
+  `UiaRootObjectId`（`-25`）走 `UiaReturnRawElementProvider`，返回 root
+  fragment provider。
+- provider 实现 `IRawElementProviderSimple`、`IRawElementProviderFragment`、
+  `IRawElementProviderFragmentRoot`、`IInvokeProvider` 和 `IValueProvider`。
+- root + child 暴露 ControlType、Name、Value（适用控件）、BoundingRectangle、
+  IsEnabled、IsKeyboardFocusable、IsControlElement/IsContentElement、
+  AutomationId(=path)、ClassName(`NaxUIWin32`)、FrameworkId(`NaxUI`)、
+  ProcessId、NativeWindowHandle（仅 root）以及 parent/next/previous/first/last
+  child 导航；runtime id 由 `UiaAppendRuntimeId` + path 哈希组成。
+- 可点击 `button` 实现 InvokePattern：`Invoke` 在节点中心 post
+  `WM_LBUTTONDOWN`/`WM_LBUTTONUP`，复用真实点击链路；`textbox/input/
+  progressbar` 实现只读 ValuePattern（`SetValue` 返回 `E_ACCESSDENIED`）。
+  不能诚实实现的 pattern 由 `GetPatternProvider` 返回 NULL。
+- 逐节点 bounds 来自 `box_at_path` 布局矩形，再用 `ClientToScreen` 转屏幕坐标；
+  root bounds 是客户区。MSAA 的 `accLocation` 仍返回窗口矩形，UIA 才有逐节点矩形。
+- `nu_set_a11y_json` 解析新树后调用 `UiaRaiseStructureChangedEvent`
+  (`StructureChangeType_ChildrenInvalidated`)；已接入事件调用，但没有屏幕阅读器
+  端到端验证。
+
+真实 UIA 客户端 probe 是 `tests/smoke/native_uia_probe.ps1`，使用系统内置
+`UIAutomationClient`/`UIAutomationTypes`（不是 MSAA/oleacc）。`-RequireUIA`
+时缺少 UIA 客户端/窗口/root 直接失败；默认 interactive 路径只在 precondition
+不可用时显式 SKIP，真实断言失败仍然失败。
+
+### 6.2 Session 1 真实 UIA probe 输出
+
+在同一台 Windows 11 Console Session 1 上运行
+`native_uia_probe.ps1 -DriveInput -RequireUIA`（probe 自己启动
+`native_counter.exe`，点击输入框、输入 `NaxUI`、经 `NAXUI_TEST_HOOKS`
+提交 `你好`，再读 ValuePattern 并 Invoke `+1`）：
+
+```text
+uia root framework=<NaxUI> class=<NaxUIWin32> name=<NaxUI Native Counter [windows-d3d11]> controlType=<ControlType.Window>
+uia root children=8
+PASS uia root children=8 (>=8)
+  [0] type=<ControlType.Text> name=<NaxUI · Native> ...
+  [2] type=<ControlType.Group> ...
+  [3] type=<ControlType.Edit> ...
+  [7] type=<ControlType.ProgressBar> ...
+PASS uia textbox Edit present count=2
+PASS uia ProgressBar present count=1
+PASS uia +1 button present rect=...
+PASS uia textbox ValuePattern=<NaxUI你好> codepoints=004E00610078005500494F60597D
+uia counter before=<12>
+PASS uia +1 InvokePattern.Invoke returned
+PASS uia InvokePattern counter 12 -> 13
+```
+
+probe 退出码为 0（`SUMMARY PASS` 在 transcript 停止后打印，不在上面日志里）；
+`native_smoke.ps1 -Interactive -RequireUIA` 汇总输出为 `SUMMARY PASS`。
+
+限制：没有 TextPattern/TextRange、Selection/Toggle/RangeValue pattern；Invoke 是
+合成鼠标消息而不是 AutomationPeer；ValuePattern 只读；structure-changed 事件
+已发出但没有屏幕阅读器 E2E；逐节点 bounds 是布局矩形而非文本行/字形精确 bounds。
 
 ## 7. 实际证据
 
@@ -246,13 +312,14 @@ PASS msaa value after ime commit=<NaxUI你好>
 | 命令 | Windows 环境 | 实际结果 | 验证类型 |
 | --- | --- | --- | --- |
 | `powershell.exe -File scripts\test-nax.ps1` | Win11 原生进程 | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 | 运行 |
-| `powershell.exe -File scripts\build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成 1,577,472 字节 x64 PE；含 D3D11/GDI marker 和 fail-closed 诊断 | 构建 |
+| `powershell.exe -File scripts\build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成 1,606,656 字节 x64 PE；含 D3D11/GDI marker、UIA provider marker 和 fail-closed 诊断 | 构建 |
 | `native_counter.exe`（无桌面） | Win11 | 写出 `naxui-native.png`，PNG 480×620、1,191,178 字节 | 运行 + 截图 |
-| `powershell.exe -File tests\smoke\native_smoke.ps1` | Win11，无桌面分支 | PASS，含 marker 和注入式 fail-closed 检查；GUI/IME/MSAA 明确 SKIP | 运行 |
-| `powershell.exe -File tests\smoke\native_smoke.ps1 -Interactive -RequireD3D` | Win11 Console Session 1 真实桌面 | D3D11 首帧、resize、点击、键盘、IME preedit/commit、MSAA、WM_CLOSE 全部 PASS | 窗口运行 + 截图 + 输入 + a11y |
+| `powershell.exe -File tests\smoke\native_smoke.ps1` | Win11，无桌面分支 | PASS，含 D3D11/GDI/UIA marker 和注入式 fail-closed 检查；GUI/IME/MSAA/真实 UIA tree 明确 SKIP | 运行 |
+| `powershell.exe -File tests\smoke\native_smoke.ps1 -Interactive -RequireD3D -RequireUIA` | Win11 Console Session 1 真实桌面 | D3D11 首帧、resize、点击、键盘、IME preedit/commit、MSAA、真实 UIA tree/ValuePattern/InvokePattern、WM_CLOSE 全部 PASS | 窗口运行 + 截图 + 输入 + MSAA + UIA |
+| `powershell.exe -File tests\smoke\native_uia_probe.ps1 -DriveInput -RequireUIA` | Win11 Console Session 1 真实桌面 | 8 children、Edit/ProgressBar/Button、ValuePattern `NaxUI你好`、Invoke `12 -> 13` 全部 PASS | 真实 UIA 客户端 |
 | `.github/workflows/windows.yml` | `windows-latest` | 本机未运行 GitHub Actions；推送后的 CI 状态以 PR checks 为准 | CI |
 
-Session 1 的实际输出（`native_smoke.ps1 -Interactive -RequireD3D`）：
+Session 1 的实际输出（`native_smoke.ps1 -Interactive -RequireD3D -RequireUIA`）：
 
 ```text
 PASS snapshot png bytes=1191178 size=480x620
@@ -261,15 +328,20 @@ PASS backend marker present: windows-d3d11-warp
 PASS backend marker present: windows-win32-gdi
 PASS backend marker present: NAXUI_WINDOWS_BACKEND
 PASS backend marker present: flip-model
+PASS backend marker present: windows-uia
+PASS backend marker present: UiaReturnRawElementProvider
+PASS backend marker present: UIAutomationCore.dll
+PASS uia loader marker present (UTF-16): UIAutomationCore.dll
 PASS fail-closed diagnostic present: no GDI fallback
 PASS fail-closed: NAXUI_WINDOWS_BACKEND=d3d11 refused the GDI fallback
 PASS backend marker NaxUI Native Counter [windows-d3d11]
-PASS gui render 502x676 colors=187 shot=...\build-win\smoke\gui\shot_initial.png
+PASS gui render 502x676 colors=171 shot=...\build-win\smoke\gui\shot_initial.png
 PASS gui client screenshot 480x620 shot=...\build-win\smoke\gui\shot_initial_client.png
 PASS gui keyboard changed framebuffer shot=...\build-win\smoke\gui\shot_keyboard.png
-PASS gui click changed framebuffer shot=...\build-win\smoke\gui\shot_click.png
 PASS ime preedit rendered marked text shot=...\build-win\smoke\gui\shot_preedit.png
 PASS ime commit rendered text shot=...\build-win\smoke\gui\shot_commit.png
+PASS uia tree/value/invoke verified log=...\build-win\smoke\gui\uia_probe.log
+PASS gui click changed framebuffer shot=...\build-win\smoke\gui\shot_click.png
 PASS msaa root children=8 textbox(42)=2 progressbar(48)=1
 PASS msaa value after ime commit=<NaxUI你好>
 PASS gui resize 620x420 repainted shot=...\build-win\smoke\gui\shot_resize.png
@@ -277,7 +349,11 @@ PASS gui WM_CLOSE exited the event loop
 SUMMARY PASS
 ```
 
-`colors` 会随窗口背后可见的桌面背景略有波动；smoke 只要求 `unique > 50`。
+这里的 `uia` 行由 `native_uia_probe.ps1` 输出：root FrameworkId=`NaxUI`、8 个
+child、2 个 Edit、1 个 ProgressBar、`+1` button、ValuePattern=`NaxUI你好`、
+InvokePattern `12 -> 13`；完整 probe 输出见 6.2 和
+`build-win/smoke/gui/uia_probe.log`。`colors` 会随窗口背后可见的桌面背景略有
+波动；smoke 只要求 `unique > 50`。
 
 GDI 回退另外在 Session 1 用 `NAXUI_WINDOWS_BACKEND=gdi` 直接启动
 `native_counter.exe` 验证：窗口标题为 `[windows-win32-gdi]`，stderr 为
@@ -290,7 +366,7 @@ GDI 回退另外在 Session 1 用 `NAXUI_WINDOWS_BACKEND=gdi` 直接启动
 - 初始窗口：`build-win/smoke/gui/shot_initial.png`（502×676 含边框，客户区 480×620）
 - 初始客户区：`build-win/smoke/gui/shot_initial_client.png`（480×620，不含桌面）
 - 键盘输入：`build-win/smoke/gui/shot_keyboard.png`（输入框出现 `NaxUI`）
-- 点击后：`build-win/smoke/gui/shot_click.png`（计数器 12→13）
+- 点击后：`build-win/smoke/gui/shot_click.png`（UIA Invoke 先 12→13，随后原始点击 13→14）
 - IME preedit：`build-win/smoke/gui/shot_preedit.png`（marked text `你好`）
 - IME 提交：`build-win/smoke/gui/shot_commit.png`（`NaxUI你好`）
 - resize 后：`build-win/smoke/gui/shot_resize.png`（620×420，重新布局）
@@ -344,11 +420,15 @@ All 9 tests passed.
 - 运行 `tests/smoke/native_smoke.ps1` 的无桌面快照分支；
 - 断言输出是非空 PE，含 `windows-d3d11`、`windows-d3d11-warp`、
   `windows-win32-gdi`、`NAXUI_WINDOWS_BACKEND`、`flip-model` 和
-  `no GDI fallback` marker。
+  `no GDI fallback` marker，以及 `windows-uia`、
+  `UiaReturnRawElementProvider`、`UIAutomationCore.dll`（ASCII/UTF-16）
+  静态 provider marker。
 
-CI 是服务会话，不跑 `-Interactive`，因此 CI 的绿勾只代表构建和无桌面渲染，
-不代表 D3D11 present、IME 或 MSAA。窗口/输入/preedit/a11y 证据以本文第 7 节的
-真实桌面结果为准；工作流里也显式打印了这一限制。
+CI 是服务会话，不跑 `-Interactive`，因此 CI 的绿勾只代表构建、无桌面渲染和
+静态 marker，**不代表** D3D11 present、IME、MSAA 或真实 UIA tree。
+`native_uia_probe.ps1` 不在 CI 中运行；真实 UIA 客户端只有在 Console Session 1
+真实桌面上才有意义。窗口/输入/preedit/MSAA/UIA 证据以本文第 6.2、7 节的真实
+桌面结果为准；工作流里也显式打印了这一限制。
 
 ## 10. 已知限制与交接
 
@@ -357,8 +437,10 @@ CI 是服务会话，不跑 `-Interactive`，因此 CI 的绿勾只代表构建�
 - IME 已接 IMM32 composition/result/spot/candidate；确定性钩子能证明 preedit
   和 commit，但真实中文输入法仍建议在交互桌面手工复验。`WM_IME_CHAR` 被消费，
   依赖 `GCS_RESULTSTR` 提供最终文本。
-- a11y 是真实 MSAA `IAccessible` provider，不是完整 UIA provider；没有 UIA
-  text/invoke pattern、事件、逐节点 bounds 或屏幕阅读器端到端验证。
+- Windows a11y 同时提供真实 MSAA `IAccessible` 和真实 `UIAutomationCore`
+  fragment provider（InvokePattern/ValuePattern、逐节点 bounds）；仍没有
+  UIA TextPattern/Selection/Toggle/RangeValue、屏幕阅读器端到端验证；
+  structure-changed 事件已接入但没有 SR E2E。
 - `windows-latest` CI 只验证构建 + 无桌面 PNG + marker；真实窗口/截图/输入是
   另一条桌面会话验证，不能由 CI 绿勾替代。
 - legacy bitblt swap chain 在本机可能持续 `DXGI_STATUS_OCCLUDED`；正式路径已

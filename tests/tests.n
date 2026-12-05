@@ -460,6 +460,19 @@ test 'accessibility tree exposes roles and hints' {
     testing.assert(tree.children[0].role == 'button')
     testing.assert(tree.children[0].actionable == true)
     testing.assert(tree.children[1].role == 'textbox')
+    testing.assert(tree.enabled == true)
+    var extra = ui.column().with_children([
+        ui.button('off').set_disabled(true),
+        ui.progress(42),
+    ])
+    var extra_tree = ui.a11y_tree(extra)
+    testing.assert(extra_tree.children[0].enabled == false)
+    testing.assert(extra_tree.children[1].role == 'progressbar')
+    testing.assert(extra_tree.children[1].value == '42')
+    var bounds_box = ui.layout_width(extra, 320)
+    var bounded = ui.a11y_json_with_bounds(extra, bounds_box)
+    testing.assert(bounded.contains('"x":'))
+    testing.assert(bounded.contains('"enabled":false'))
     var json = ui.a11y_json(root)
     testing.assert(json.contains('"role":"list"'))
     testing.assert(json.contains('"actionable":true'))

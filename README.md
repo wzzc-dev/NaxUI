@@ -62,7 +62,7 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 
 - **后端描述符**：新增 `native/platform.c`，`native.backend_name()`/`native.backend_verified()` 让宿主在运行时报告编译目标和验证状态；Linux 返回 `linux-gtk3`/已验证，macOS 返回 `macos-cocoa-metal-coregraphics`/已验证，portable 返回 `portable-stub`/未验证。
 - **portable ABI 脚手架**：新增 `native/portable.c`，在非 Linux 或无 X11/Cairo 环境保留全部 `nu_*` 符号，`nu_open`/`nu_snapshot_begin` 干净返回 `0`，不会因缺符号而链接失败；`scripts/build-portable.sh` 可用同一份示例构建出无窗口依赖的二进制。
-- **Windows 后端**：新增 `native/win32.c`（Win32 + D3D11/DXGI flip-model 真实窗口，GDI/DIB 回退；resize、点击/键盘、IMM32 preedit、MSAA、PNG 快照），`native/platform.c` 在 Windows 返回当前活动的 `windows-d3d11`/`windows-d3d11-warp`/`windows-win32-gdi` 且 `nu_backend_runtime_verified()` 为 1；已在 Windows 11 主机完成窗口/截图/输入/IME/a11y 验证，详见 `docs/windows-bringup.md`。
+- **Windows 后端**：新增 `native/win32.c`（Win32 + D3D11/DXGI flip-model 真实窗口，GDI/DIB 回退；resize、点击/键盘、IMM32 preedit、MSAA 与真实 UIAutomationCore provider、PNG 快照），`native/platform.c` 在 Windows 返回当前活动的 `windows-d3d11`/`windows-d3d11-warp`/`windows-win32-gdi` 且 `nu_backend_runtime_verified()` 为 1；已在 Windows 11 主机完成窗口/截图/输入/IME/MSAA/UIA 真机验证（Invoke/Value pattern、逐节点 bounds），详见 `docs/windows-bringup.md`。
 - **Windows Web/WebView2**：`scripts/build-web.ps1` 构建四个 Nax HTTP Web 目标，已通过 HTTP smoke 和已安装 Edge 的 Playwright E2E；`webview/win32.c` 使用 Evergreen WebView2 和 `WebView2Loader.dll` 创建 `NaxUIWebView2` 窗口，Session 1 已验证 `ExecuteScript` 和双向消息。CI 服务会话只覆盖构建、HTTP/Edge E2E 和 WebView2 probe。
 - **macOS 后端**：`native/macos.m` 使用 Cocoa `NSWindow`/`NSView` + Metal `CAMetalLayer` present；CoreGraphics/CoreText 继续负责光栅和文本，并作为可强制回退。新增 `NSTextInputClient`/`NSTextInputContext` IME 和 `NSAccessibilityElement` 树桥接；`native/platform.c` 在 macOS 返回 `macos-cocoa-metal-coregraphics`；已在 macOS 26.3 arm64 主机完成 Metal 首帧、resize、IME、点击/键盘、Cocoa a11y、截图和 forced fallback 验证，详见 `docs/macos-bringup.md`。
 - **macOS WebView 载体**：`webview/macos.m` 用 Cocoa `NSWindow` + `WKWebView` 实现共享 `webview_*` C ABI；已在 macOS 26.3 arm64 的真实 Aqua 会话验证真实窗口、`evaluateJavaScript`、page→native、native→page、窗口截图和干净退出。macOS CI 只覆盖 Objective-C 构建、WebKit 链接、arm64 Mach-O 和 marker，不声称 GUI 运行时证据。
@@ -818,7 +818,7 @@ WebKit 链接、arm64 Mach-O 和 marker；真实 Aqua 窗口、JS eval、双向�
 
 - Native 输入框已有 IME 提交、preedit、剪贴板、多行输入、选区、鼠标光标和键盘编辑实现；GTK `GtkIMContext` commit/preedit signal 和 Windows IMM32 preedit/commit 已有 runtime smoke，但 marked text 由 test hook 强制，真实 IBus/Fcitx 输入法引擎和无人值守 IME 引擎矩阵未验证；
 - 布局已支持 `flex-basis`、wrap、grid 和滚动容器，但还没有虚拟列表、嵌套滚动和完整 CSS flex/grid 语义；
-- Native 无障碍在 Linux 发布 role/label/hint 语义树 JSON 到 `_NAXUI_A11Y`，Windows 提供 MSAA `IAccessible`；AT-SPI/D-Bus 屏幕阅读器桥接和完整 UI Automation provider 尚未完成；
+- Native 无障碍在 Linux 发布 role/label/hint 语义树 JSON 到 `_NAXUI_A11Y`；Windows 同时保留 MSAA `IAccessible` 与真实 `UIAutomationCore` fragment provider（ControlType/Name/Value/BoundingRectangle、InvokePattern/ValuePattern）；AT-SPI/D-Bus 屏幕阅读器桥接、UIA TextPattern/selection patterns/UIA 事件的屏幕阅读器端到端验证尚未完成；
 - Native 窗口 GPU 路径是矩形/线段批处理 + Cairo 文字纹理合成，圆角用三角扇/折线弧段近似，还没有 glyph atlas、动画和图片管线；
 - WebView 覆盖 Linux GTK3 + WebKitGTK 4.1、Windows Win32 + WebView2 与 macOS arm64 Cocoa + WKWebView；X11/Xvfb、Weston 嵌套 Wayland、Windows Session 1 和 macOS Aqua 的真实窗口与双向消息均已验证。macOS WebView 的 CI 证据只到构建、WebKit 链接和 marker，不包含 GUI runtime；
 - 没有动画、主题系统、SVG/图标、图片、富文本和 glyph atlas；
@@ -832,7 +832,7 @@ WebKit 链接、arm64 Mach-O 和 marker；真实 Aqua 窗口、JS eval、双向�
 1. AT-SPI/D-Bus 屏幕阅读器桥接；
 2. HarfBuzz shaping + glyph atlas，替换逐字符串纹理；
 3. `node_t.path` + signal 订阅的局部重绘；
-4. Windows 的 GPU 文本/atlas 与完整 UIA、macOS 的全 GPU 文本、图片/图标、虚拟列表、富文本、动画/主题；
+4. Windows 的 GPU 文本/atlas 与 UIA TextPattern/事件/剩余 patterns、macOS 的全 GPU 文本、图片/图标、虚拟列表、富文本、动画/主题；
 5. 多窗口、菜单/托盘/对话框桌面 API、安装器/公证与证书管理/自动更新。
 
 ## 许可

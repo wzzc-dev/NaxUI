@@ -21,6 +21,7 @@
 #include <math.h>
 #include <oleacc.h>
 #include <oleauto.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -103,7 +104,12 @@ typedef struct nu_a11y_node {
     char *label;
     char *hint;
     char *value;
+    int x;
+    int y;
+    int w;
+    int h;
     int actionable;
+    int enabled;
     int child_count;
     struct nu_a11y_node *children;
 } nu_a11y_node_t;
@@ -146,7 +152,7 @@ static HDC g_metrics_dc;
 static HBITMAP g_metrics_bitmap;
 static HGDIOBJ g_metrics_previous;
 
-static char g_a11y_json[8192];
+static char g_a11y_json[32768];
 static nu_a11y_node_t g_a11y_tree;
 static int g_a11y_tree_valid;
 static nu_acc_t g_root_acc;
@@ -176,6 +182,139 @@ static HMODULE g_oleaut32;
 static int g_acc_modules_loaded;
 static LRESULT (WINAPI *g_lresult_from_object)(REFIID, WPARAM, IUnknown *);
 static BSTR (WINAPI *g_sys_alloc_string)(const OLECHAR *);
+
+// UI Automation is loaded dynamically so the MinGW/Zig link line does not
+// gain UIAutomationCore.lib. The provider below is a hand-written COM vtable.
+#define NU_UIA_ROOT_OBJECT_ID (-25)
+#define NU_UIA_APPEND_RUNTIME_ID 3
+#define NU_UIA_STRUCTURE_CHILDREN_INVALIDATED 2
+
+#define NU_UIA_PATTERN_INVOKE 10000
+#define NU_UIA_PATTERN_VALUE 10002
+
+#define NU_UIA_PROP_CONTROL_TYPE 30003
+#define NU_UIA_PROP_NAME 30005
+#define NU_UIA_PROP_HAS_KEYBOARD_FOCUS 30008
+#define NU_UIA_PROP_IS_KEYBOARD_FOCUSABLE 30009
+#define NU_UIA_PROP_IS_ENABLED 30010
+#define NU_UIA_PROP_AUTOMATION_ID 30011
+#define NU_UIA_PROP_CLASS_NAME 30012
+#define NU_UIA_PROP_HELP_TEXT 30013
+#define NU_UIA_PROP_IS_CONTROL_ELEMENT 30016
+#define NU_UIA_PROP_IS_CONTENT_ELEMENT 30017
+#define NU_UIA_PROP_NATIVE_WINDOW_HANDLE 30020
+#define NU_UIA_PROP_IS_OFFSCREEN 30022
+#define NU_UIA_PROP_FRAMEWORK_ID 30024
+#define NU_UIA_PROP_PROCESS_ID 30002
+#define NU_UIA_PROP_VALUE_VALUE 30045
+#define NU_UIA_PROP_VALUE_IS_READ_ONLY 30046
+
+#define NU_UIA_CT_BUTTON 50000
+#define NU_UIA_CT_CHECKBOX 50002
+#define NU_UIA_CT_EDIT 50004
+#define NU_UIA_CT_PROGRESSBAR 50012
+#define NU_UIA_CT_TEXT 50020
+#define NU_UIA_CT_GROUP 50026
+#define NU_UIA_CT_DATAGRID 50028
+#define NU_UIA_CT_WINDOW 50032
+#define NU_UIA_CT_SEPARATOR 50038
+
+typedef struct nu_uia_rect {
+    double left;
+    double top;
+    double width;
+    double height;
+} nu_uia_rect_t;
+
+typedef struct nu_uia_simple_vtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+    ULONG (STDMETHODCALLTYPE *AddRef)(void *);
+    ULONG (STDMETHODCALLTYPE *Release)(void *);
+    HRESULT (STDMETHODCALLTYPE *get_ProviderOptions)(void *, int *);
+    HRESULT (STDMETHODCALLTYPE *GetPatternProvider)(void *, int, void **);
+    HRESULT (STDMETHODCALLTYPE *GetPropertyValue)(void *, int, VARIANT *);
+    HRESULT (STDMETHODCALLTYPE *get_HostRawElementProvider)(void *, void **);
+} nu_uia_simple_vtbl_t;
+
+typedef struct nu_uia_simple {
+    nu_uia_simple_vtbl_t *lpVtbl;
+} nu_uia_simple_t;
+
+typedef struct nu_uia_fragment_vtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+    ULONG (STDMETHODCALLTYPE *AddRef)(void *);
+    ULONG (STDMETHODCALLTYPE *Release)(void *);
+    HRESULT (STDMETHODCALLTYPE *Navigate)(void *, int, void **);
+    HRESULT (STDMETHODCALLTYPE *GetRuntimeId)(void *, SAFEARRAY **);
+    HRESULT (STDMETHODCALLTYPE *get_BoundingRectangle)(void *, nu_uia_rect_t *);
+    HRESULT (STDMETHODCALLTYPE *GetEmbeddedFragmentRoots)(void *, SAFEARRAY **);
+    HRESULT (STDMETHODCALLTYPE *SetFocus)(void *);
+    HRESULT (STDMETHODCALLTYPE *get_FragmentRoot)(void *, void **);
+} nu_uia_fragment_vtbl_t;
+
+typedef struct nu_uia_fragment {
+    nu_uia_fragment_vtbl_t *lpVtbl;
+} nu_uia_fragment_t;
+
+typedef struct nu_uia_fragment_root_vtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+    ULONG (STDMETHODCALLTYPE *AddRef)(void *);
+    ULONG (STDMETHODCALLTYPE *Release)(void *);
+    HRESULT (STDMETHODCALLTYPE *ElementProviderFromPoint)(void *, double, double, void **);
+    HRESULT (STDMETHODCALLTYPE *GetFocus)(void *, void **);
+} nu_uia_fragment_root_vtbl_t;
+
+typedef struct nu_uia_fragment_root {
+    nu_uia_fragment_root_vtbl_t *lpVtbl;
+} nu_uia_fragment_root_t;
+
+typedef struct nu_uia_invoke_vtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+    ULONG (STDMETHODCALLTYPE *AddRef)(void *);
+    ULONG (STDMETHODCALLTYPE *Release)(void *);
+    HRESULT (STDMETHODCALLTYPE *Invoke)(void *);
+} nu_uia_invoke_vtbl_t;
+
+typedef struct nu_uia_invoke {
+    nu_uia_invoke_vtbl_t *lpVtbl;
+} nu_uia_invoke_t;
+
+typedef struct nu_uia_value_vtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+    ULONG (STDMETHODCALLTYPE *AddRef)(void *);
+    ULONG (STDMETHODCALLTYPE *Release)(void *);
+    HRESULT (STDMETHODCALLTYPE *SetValue)(void *, LPCWSTR);
+    HRESULT (STDMETHODCALLTYPE *get_Value)(void *, BSTR *);
+    HRESULT (STDMETHODCALLTYPE *get_IsReadOnly)(void *, BOOL *);
+} nu_uia_value_vtbl_t;
+
+typedef struct nu_uia_value {
+    nu_uia_value_vtbl_t *lpVtbl;
+} nu_uia_value_t;
+
+typedef struct nu_uia {
+    nu_uia_simple_t simple;
+    nu_uia_fragment_t fragment;
+    nu_uia_fragment_root_t fragment_root;
+    nu_uia_invoke_t invoke;
+    nu_uia_value_t value;
+    LONG refs;
+    int is_root;
+    char *path;
+    char *parent_path;
+    int index;
+} nu_uia_t;
+
+static HMODULE g_uia_core;
+static int g_uia_loaded;
+static LRESULT (WINAPI *g_uia_return_raw_element_provider)(HWND, WPARAM, LPARAM, void *);
+static HRESULT (WINAPI *g_uia_host_provider_from_hwnd)(HWND, void **);
+static HRESULT (WINAPI *g_uia_raise_structure_changed)(void *, int, int *, int);
+static SAFEARRAY *(WINAPI *g_safe_array_create_vector)(VARTYPE, LONG, ULONG);
+static HRESULT (WINAPI *g_safe_array_put_element)(SAFEARRAY *, LONG, void *);
+static nu_uia_t g_root_uia;
+static int g_uia_root_initialized;
+static SRWLOCK g_a11y_lock = SRWLOCK_INIT;
 
 static int rect_width(const RECT *r) {
     return (int) (r->right - r->left);
@@ -1201,6 +1340,17 @@ static int json_parse_bool(const char **cursor, int *out) {
     return 0;
 }
 
+static int json_parse_int(const char **cursor, int *out) {
+    char *end = NULL;
+    long value;
+    if (!cursor || !*cursor || !out) return 0;
+    value = strtol(*cursor, &end, 10);
+    if (end == *cursor) return 0;
+    *out = (int) value;
+    *cursor = end;
+    return 1;
+}
+
 static void json_skip_value(const char **cursor) {
     int depth = 0;
     int in_string = 0;
@@ -1309,8 +1459,18 @@ static int json_parse_node(const char **cursor, nu_a11y_node_t *node) {
             node->hint = json_parse_string(cursor);
         } else if (strcmp(key, "value") == 0) {
             node->value = json_parse_string(cursor);
+        } else if (strcmp(key, "x") == 0) {
+            json_parse_int(cursor, &node->x);
+        } else if (strcmp(key, "y") == 0) {
+            json_parse_int(cursor, &node->y);
+        } else if (strcmp(key, "w") == 0) {
+            json_parse_int(cursor, &node->w);
+        } else if (strcmp(key, "h") == 0) {
+            json_parse_int(cursor, &node->h);
         } else if (strcmp(key, "actionable") == 0) {
             json_parse_bool(cursor, &node->actionable);
+        } else if (strcmp(key, "enabled") == 0) {
+            json_parse_bool(cursor, &node->enabled);
         } else if (strcmp(key, "children") == 0) {
             json_parse_children(cursor, node);
         } else {
@@ -1338,7 +1498,12 @@ static int a11y_node_clone(nu_a11y_node_t *dst, const nu_a11y_node_t *src) {
     dst->label = dup_string(src->label);
     dst->hint = dup_string(src->hint);
     dst->value = dup_string(src->value);
+    dst->x = src->x;
+    dst->y = src->y;
+    dst->w = src->w;
+    dst->h = src->h;
     dst->actionable = src->actionable;
+    dst->enabled = src->enabled;
     if (src->child_count > 0) {
         dst->children = (nu_a11y_node_t *) calloc(
             (size_t) src->child_count, sizeof(nu_a11y_node_t));
@@ -1354,6 +1519,7 @@ static int a11y_node_clone(nu_a11y_node_t *dst, const nu_a11y_node_t *src) {
 static void a11y_parse_tree(void) {
     const char *cursor;
     nu_a11y_node_t parsed;
+    AcquireSRWLockExclusive(&g_a11y_lock);
     a11y_node_free(&g_a11y_tree);
     g_a11y_tree_valid = 0;
     memset(&parsed, 0, sizeof(parsed));
@@ -1365,6 +1531,7 @@ static void a11y_parse_tree(void) {
     } else {
         a11y_node_free(&parsed);
     }
+    ReleaseSRWLockExclusive(&g_a11y_lock);
 }
 
 static void acc_load_modules(void) {
@@ -1722,6 +1889,738 @@ static void a11y_ensure_root(void) {
     initialized = 1;
 }
 
+static const GUID NU_IID_IRawElementProviderSimple =
+    {0xd6dd68d1, 0x86fd, 0x4332, {0x86, 0x66, 0x9a, 0xbe, 0xde, 0xa2, 0xd2, 0x4c}};
+static const GUID NU_IID_IRawElementProviderFragment =
+    {0xf7063da8, 0x8359, 0x439c, {0x92, 0x97, 0xbb, 0xc5, 0x29, 0x9a, 0x7d, 0x87}};
+static const GUID NU_IID_IRawElementProviderFragmentRoot =
+    {0x620ce2a5, 0xab8f, 0x40a9, {0x86, 0xcb, 0xde, 0x3c, 0x75, 0x59, 0x9b, 0x58}};
+static const GUID NU_IID_IInvokeProvider =
+    {0x54fcb24b, 0xe18e, 0x47a2, {0xb4, 0xd3, 0xec, 0xcb, 0xe7, 0x75, 0x99, 0xa2}};
+static const GUID NU_IID_IValueProvider =
+    {0xc7935180, 0x6fb3, 0x4201, {0xb1, 0x74, 0x7d, 0xf7, 0x3a, 0xdb, 0xf6, 0x4a}};
+
+static void uia_load_modules(void);
+static void uia_ensure_root(void);
+static void uia_notify_structure_changed(void);
+static nu_uia_t *uia_provider_for_path(const char *path);
+static void uia_release_object(nu_uia_t *object);
+static void uia_set_vtables(nu_uia_t *object, int is_root);
+
+static int uia_role_is(const nu_a11y_node_t *node, const char *role) {
+    return node && node->role && strcmp(node->role, role) == 0;
+}
+
+static int uia_supports_invoke_node(const nu_a11y_node_t *node) {
+    return node && node->actionable && uia_role_is(node, "button");
+}
+
+static int uia_supports_value_node(const nu_a11y_node_t *node) {
+    return node && (uia_role_is(node, "textbox") || uia_role_is(node, "input") ||
+                    uia_role_is(node, "progressbar"));
+}
+
+static int uia_is_focusable_node(const nu_a11y_node_t *node) {
+    return node && (node->actionable || uia_role_is(node, "textbox") ||
+                    uia_role_is(node, "input"));
+}
+
+static int uia_control_type_for(const nu_a11y_node_t *node, int is_root) {
+    if (is_root) return NU_UIA_CT_WINDOW;
+    if (!node || !node->role) return NU_UIA_CT_GROUP;
+    if (strcmp(node->role, "button") == 0) return NU_UIA_CT_BUTTON;
+    if (strcmp(node->role, "checkbox") == 0) return NU_UIA_CT_CHECKBOX;
+    if (strcmp(node->role, "textbox") == 0 || strcmp(node->role, "input") == 0)
+        return NU_UIA_CT_EDIT;
+    if (strcmp(node->role, "progressbar") == 0) return NU_UIA_CT_PROGRESSBAR;
+    if (strcmp(node->role, "text") == 0 || strcmp(node->role, "status") == 0 ||
+        strcmp(node->role, "presentation") == 0)
+        return NU_UIA_CT_TEXT;
+    if (strcmp(node->role, "separator") == 0) return NU_UIA_CT_SEPARATOR;
+    if (strcmp(node->role, "grid") == 0) return NU_UIA_CT_DATAGRID;
+    if (strcmp(node->role, "list") == 0) return 50008;
+    return NU_UIA_CT_GROUP;
+}
+
+static unsigned uia_hash_path(const char *path) {
+    unsigned hash = 2166136261u;
+    if (!path) path = "";
+    while (*path) {
+        hash ^= (unsigned char) *path++;
+        hash *= 16777619u;
+    }
+    return hash ? hash : 1u;
+}
+
+static nu_a11y_node_t *a11y_find_path_locked(const char *path) {
+    nu_a11y_node_t *node = &g_a11y_tree;
+    const char *p;
+    if (!g_a11y_tree_valid || !path || path[0] != '0') return NULL;
+    p = path + 1;
+    while (*p) {
+        int index = 0;
+        if (*p != '.') return NULL;
+        p++;
+        if (*p < '0' || *p > '9') return NULL;
+        while (*p >= '0' && *p <= '9') {
+            index = index * 10 + (*p - '0');
+            p++;
+        }
+        if (index < 0 || index >= node->child_count) return NULL;
+        node = &node->children[index];
+    }
+    return node;
+}
+
+static void uia_child_path(const char *parent, int index, char *out, size_t size) {
+    if (!out || size == 0) return;
+    if (parent && parent[0]) snprintf(out, size, "%s.%d", parent, index);
+    else snprintf(out, size, "0.%d", index);
+}
+
+static void uia_parent_path(const char *path, char *out, size_t size, int *index) {
+    const char *dot;
+    size_t length;
+    if (index) *index = -1;
+    if (!out || size == 0) return;
+    out[0] = 0;
+    if (!path) return;
+    dot = strrchr(path, '.');
+    if (!dot) {
+        snprintf(out, size, "0");
+        return;
+    }
+    length = (size_t) (dot - path);
+    if (length >= size) length = size - 1;
+    memcpy(out, path, length);
+    out[length] = 0;
+    if (index) *index = atoi(dot + 1);
+}
+
+static nu_uia_t *uia_alloc_provider(const char *path) {
+    nu_uia_t *object = (nu_uia_t *) calloc(1, sizeof(nu_uia_t));
+    char parent[256];
+    int parent_index = -1;
+    if (!object) return NULL;
+    object->simple.lpVtbl = NULL;
+    object->refs = 1;
+    object->is_root = 0;
+    object->path = dup_string(path);
+    if (!object->path) {
+        free(object);
+        return NULL;
+    }
+    uia_parent_path(path, parent, sizeof(parent), &parent_index);
+    object->parent_path = dup_string(parent);
+    object->index = parent_index;
+    return object;
+}
+
+static void uia_ensure_root(void) {
+    if (g_uia_root_initialized) return;
+    memset(&g_root_uia, 0, sizeof(g_root_uia));
+    g_root_uia.refs = 1;
+    g_root_uia.is_root = 1;
+    g_root_uia.path = (char *) "0";
+    g_root_uia.parent_path = NULL;
+    g_root_uia.index = -1;
+    uia_set_vtables(&g_root_uia, 1);
+    g_uia_root_initialized = 1;
+}
+
+static void uia_load_modules(void) {
+    HMODULE oleaut32;
+    if (g_uia_loaded) return;
+    g_uia_loaded = 1;
+    g_uia_core = LoadLibraryW(L"UIAutomationCore.dll");
+    if (g_uia_core) {
+        g_uia_return_raw_element_provider =
+            (LRESULT (WINAPI *)(HWND, WPARAM, LPARAM, void *))
+            (void *) GetProcAddress(g_uia_core, "UiaReturnRawElementProvider");
+        g_uia_host_provider_from_hwnd =
+            (HRESULT (WINAPI *)(HWND, void **))
+            (void *) GetProcAddress(g_uia_core, "UiaHostProviderFromHwnd");
+        g_uia_raise_structure_changed =
+            (HRESULT (WINAPI *)(void *, int, int *, int))
+            (void *) GetProcAddress(g_uia_core, "UiaRaiseStructureChangedEvent");
+    }
+    oleaut32 = LoadLibraryW(L"oleaut32.dll");
+    if (oleaut32) {
+        g_safe_array_create_vector =
+            (SAFEARRAY *(WINAPI *)(VARTYPE, LONG, ULONG))
+            (void *) GetProcAddress(oleaut32, "SafeArrayCreateVector");
+        g_safe_array_put_element =
+            (HRESULT (WINAPI *)(SAFEARRAY *, LONG, void *))
+            (void *) GetProcAddress(oleaut32, "SafeArrayPutElement");
+    }
+    if (g_uia_return_raw_element_provider) {
+        fprintf(stderr,
+                "native: windows-uia UIAutomationCore.dll UiaReturnRawElementProvider ready\n");
+    } else {
+        fprintf(stderr, "native: UIAutomationCore.dll unavailable; MSAA remains active\n");
+    }
+}
+
+static void uia_variant_bool(VARIANT *value, int enabled) {
+    memset(value, 0, sizeof(*value));
+    value->vt = VT_BOOL;
+    value->boolVal = enabled ? VARIANT_TRUE : VARIANT_FALSE;
+}
+
+static void uia_variant_i4(VARIANT *value, int number) {
+    memset(value, 0, sizeof(*value));
+    value->vt = VT_I4;
+    value->lVal = number;
+}
+
+static void uia_variant_bstr(VARIANT *value, const char *text) {
+    memset(value, 0, sizeof(*value));
+    if (text && text[0]) {
+        BSTR bstr = utf8_bstr(text);
+        if (bstr) {
+            value->vt = VT_BSTR;
+            value->bstrVal = bstr;
+        }
+    }
+}
+
+static int uia_supports_invoke_path(const char *path) {
+    int supported;
+    AcquireSRWLockShared(&g_a11y_lock);
+    supported = uia_supports_invoke_node(a11y_find_path_locked(path));
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return supported;
+}
+
+static int uia_supports_value_path(const char *path) {
+    int supported;
+    AcquireSRWLockShared(&g_a11y_lock);
+    supported = uia_supports_value_node(a11y_find_path_locked(path));
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return supported;
+}
+
+static HRESULT uia_query_object(nu_uia_t *object, REFIID riid, void **out) {
+    if (!out) return E_POINTER;
+    if (IsEqualGUID(riid, &NU_IID_IUnknown)) {
+        InterlockedIncrement(&object->refs);
+        *out = &object->simple;
+        return S_OK;
+    }
+    if (IsEqualGUID(riid, &NU_IID_IRawElementProviderSimple)) {
+        InterlockedIncrement(&object->refs);
+        *out = &object->simple;
+        return S_OK;
+    }
+    if (IsEqualGUID(riid, &NU_IID_IRawElementProviderFragment)) {
+        InterlockedIncrement(&object->refs);
+        *out = &object->fragment;
+        return S_OK;
+    }
+    if (IsEqualGUID(riid, &NU_IID_IRawElementProviderFragmentRoot) && object->is_root) {
+        InterlockedIncrement(&object->refs);
+        *out = &object->fragment_root;
+        return S_OK;
+    }
+    if (IsEqualGUID(riid, &NU_IID_IInvokeProvider) && uia_supports_invoke_path(object->path)) {
+        InterlockedIncrement(&object->refs);
+        *out = &object->invoke;
+        return S_OK;
+    }
+    if (IsEqualGUID(riid, &NU_IID_IValueProvider) && uia_supports_value_path(object->path)) {
+        InterlockedIncrement(&object->refs);
+        *out = &object->value;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static void uia_release_object(nu_uia_t *object) {
+    if (!object) return;
+    if (InterlockedDecrement(&object->refs) == 0 && !object->is_root) {
+        free(object->path);
+        free(object->parent_path);
+        free(object);
+    }
+}
+
+#define UIA_FROM_THIS(member) ((nu_uia_t *) ((char *) This - offsetof(nu_uia_t, member)))
+
+#define UIA_IUNKNOWN_METHODS(name, member)                                             \
+    static HRESULT STDMETHODCALLTYPE name##_QueryInterface(void *This, REFIID riid,    \
+                                                           void **out) {                \
+        return uia_query_object(UIA_FROM_THIS(member), riid, out);                     \
+    }                                                                                  \
+    static ULONG STDMETHODCALLTYPE name##_AddRef(void *This) {                         \
+        return (ULONG) InterlockedIncrement(&UIA_FROM_THIS(member)->refs);             \
+    }                                                                                  \
+    static ULONG STDMETHODCALLTYPE name##_Release(void *This) {                        \
+        uia_release_object(UIA_FROM_THIS(member));                                     \
+        return 0;                                                                      \
+    }
+
+UIA_IUNKNOWN_METHODS(uia_simple, simple)
+UIA_IUNKNOWN_METHODS(uia_fragment, fragment)
+UIA_IUNKNOWN_METHODS(uia_fragment_root, fragment_root)
+UIA_IUNKNOWN_METHODS(uia_invoke, invoke)
+UIA_IUNKNOWN_METHODS(uia_value, value)
+
+static HRESULT STDMETHODCALLTYPE uia_simple_get_ProviderOptions(void *This, int *options) {
+    (void) This;
+    if (!options) return E_POINTER;
+    // Server-side provider, COM-threaded calls, and this provider sets focus.
+    *options = 0x2 | 0x10 | 0x20;
+    return S_OK;
+}
+
+static int uia_pattern_supported(const char *path, int pattern) {
+    if (pattern == NU_UIA_PATTERN_INVOKE) return uia_supports_invoke_path(path);
+    if (pattern == NU_UIA_PATTERN_VALUE) return uia_supports_value_path(path);
+    return 0;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_simple_GetPatternProvider(
+        void *This, int pattern, void **out) {
+    nu_uia_t *object = UIA_FROM_THIS(simple);
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!uia_pattern_supported(object->path, pattern)) return S_OK;
+    InterlockedIncrement(&object->refs);
+    if (pattern == NU_UIA_PATTERN_INVOKE) *out = &object->invoke;
+    else if (pattern == NU_UIA_PATTERN_VALUE) *out = &object->value;
+    else {
+        InterlockedDecrement(&object->refs);
+        return S_OK;
+    }
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_simple_GetPropertyValue(
+        void *This, int property, VARIANT *value) {
+    nu_uia_t *object = UIA_FROM_THIS(simple);
+    nu_a11y_node_t *node;
+    if (!value) return E_POINTER;
+    memset(value, 0, sizeof(*value));
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(object->path);
+    if (!node && !object->is_root) {
+        ReleaseSRWLockShared(&g_a11y_lock);
+        return S_FALSE;
+    }
+    switch (property) {
+        case NU_UIA_PROP_CONTROL_TYPE:
+            uia_variant_i4(value, uia_control_type_for(node, object->is_root));
+            break;
+        case NU_UIA_PROP_NAME:
+            if (object->is_root) {
+                wchar_t title[512];
+                char utf8[2048];
+                int length;
+                GetWindowTextW(g_hwnd, title, 512);
+                length = WideCharToMultiByte(CP_UTF8, 0, title, -1, utf8, sizeof(utf8), NULL, NULL);
+                if (length > 0) uia_variant_bstr(value, utf8);
+                else uia_variant_bstr(value, node ? (node->label ? node->label : node->role) : "NaxUI");
+            } else {
+                uia_variant_bstr(value, node ? (node->label ? node->label : node->role) : NULL);
+            }
+            break;
+        case NU_UIA_PROP_VALUE_VALUE:
+            uia_variant_bstr(value, node ? node->value : NULL);
+            break;
+        case NU_UIA_PROP_VALUE_IS_READ_ONLY:
+            uia_variant_bool(value, 1);
+            break;
+        case NU_UIA_PROP_IS_ENABLED:
+            uia_variant_bool(value, node ? node->enabled : 1);
+            break;
+        case NU_UIA_PROP_IS_KEYBOARD_FOCUSABLE:
+            uia_variant_bool(value, object->is_root ? 1 : uia_is_focusable_node(node));
+            break;
+        case NU_UIA_PROP_HAS_KEYBOARD_FOCUS:
+            uia_variant_bool(value, 0);
+            break;
+        case NU_UIA_PROP_IS_CONTROL_ELEMENT:
+        case NU_UIA_PROP_IS_CONTENT_ELEMENT:
+            uia_variant_bool(value, 1);
+            break;
+        case NU_UIA_PROP_IS_OFFSCREEN:
+            uia_variant_bool(value, 0);
+            break;
+        case NU_UIA_PROP_AUTOMATION_ID:
+            uia_variant_bstr(value, object->path);
+            break;
+        case NU_UIA_PROP_CLASS_NAME:
+            uia_variant_bstr(value, "NaxUIWin32");
+            break;
+        case NU_UIA_PROP_FRAMEWORK_ID:
+            uia_variant_bstr(value, "NaxUI");
+            break;
+        case NU_UIA_PROP_HELP_TEXT:
+            uia_variant_bstr(value, node ? node->hint : NULL);
+            break;
+        case NU_UIA_PROP_PROCESS_ID:
+            uia_variant_i4(value, (int) GetCurrentProcessId());
+            break;
+        case NU_UIA_PROP_NATIVE_WINDOW_HANDLE:
+            // Only the fragment root maps to the real HWND. Child fragments
+            // must not report the host handle or UIA folds every node into the
+            // same window element.
+            if (object->is_root) uia_variant_i4(value, (int) (INT_PTR) g_hwnd);
+            break;
+        default:
+            break;
+    }
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_simple_get_HostRawElementProvider(
+        void *This, void **out) {
+    nu_uia_t *object = UIA_FROM_THIS(simple);
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!object->is_root || !g_uia_host_provider_from_hwnd || !g_hwnd) return S_OK;
+    return g_uia_host_provider_from_hwnd(g_hwnd, out);
+}
+
+static HRESULT STDMETHODCALLTYPE uia_fragment_Navigate(
+        void *This, int direction, void **out) {
+    nu_uia_t *object = UIA_FROM_THIS(fragment);
+    nu_a11y_node_t *node;
+    nu_uia_t *provider;
+    char path[256];
+    char parent[256];
+    int index = -1;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (direction == 0) {
+        if (object->is_root) return S_FALSE;
+        provider = uia_provider_for_path(object->parent_path);
+        if (!provider) return E_OUTOFMEMORY;
+        *out = &provider->fragment;
+        return S_OK;
+    }
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(object->path);
+    if (!node) {
+        ReleaseSRWLockShared(&g_a11y_lock);
+        return S_FALSE;
+    }
+    if (direction == 1 || direction == 2) {
+        int parent_index = -1;
+        nu_a11y_node_t *parent_node;
+        uia_parent_path(object->path, parent, sizeof(parent), &parent_index);
+        parent_node = a11y_find_path_locked(parent);
+        if (!parent_node || parent_index < 0) {
+            ReleaseSRWLockShared(&g_a11y_lock);
+            return S_FALSE;
+        }
+        index = parent_index + (direction == 1 ? 1 : -1);
+        if (index < 0 || index >= parent_node->child_count) {
+            ReleaseSRWLockShared(&g_a11y_lock);
+            return S_FALSE;
+        }
+        uia_child_path(parent, index, path, sizeof(path));
+    } else if (direction == 3 || direction == 4) {
+        if (node->child_count <= 0) {
+            ReleaseSRWLockShared(&g_a11y_lock);
+            return S_FALSE;
+        }
+        index = direction == 3 ? 0 : node->child_count - 1;
+        uia_child_path(object->path, index, path, sizeof(path));
+    } else {
+        ReleaseSRWLockShared(&g_a11y_lock);
+        return S_FALSE;
+    }
+    ReleaseSRWLockShared(&g_a11y_lock);
+    provider = uia_provider_for_path(path);
+    if (!provider) return E_OUTOFMEMORY;
+    *out = &provider->fragment;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_fragment_GetRuntimeId(void *This, SAFEARRAY **out) {
+    nu_uia_t *object = UIA_FROM_THIS(fragment);
+    LONG index;
+    int values[2];
+    SAFEARRAY *array;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!g_safe_array_create_vector || !g_safe_array_put_element) return E_FAIL;
+    array = g_safe_array_create_vector(VT_I4, 0, 2);
+    if (!array) return E_OUTOFMEMORY;
+    values[0] = NU_UIA_APPEND_RUNTIME_ID;
+    values[1] = (int) uia_hash_path(object->path);
+    index = 0;
+    if (FAILED(g_safe_array_put_element(array, index, &values[0]))) return E_FAIL;
+    index = 1;
+    if (FAILED(g_safe_array_put_element(array, index, &values[1]))) return E_FAIL;
+    *out = array;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_fragment_get_BoundingRectangle(
+        void *This, nu_uia_rect_t *out) {
+    nu_uia_t *object = UIA_FROM_THIS(fragment);
+    nu_a11y_node_t *node = NULL;
+    POINT origin;
+    RECT client;
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+    if (!out) return E_POINTER;
+    if (object->is_root) {
+        if (!g_hwnd || !GetClientRect(g_hwnd, &client)) return E_FAIL;
+        x = 0;
+        y = 0;
+        w = client.right - client.left;
+        h = client.bottom - client.top;
+    } else {
+        AcquireSRWLockShared(&g_a11y_lock);
+        node = a11y_find_path_locked(object->path);
+        if (node) {
+            x = node->x;
+            y = node->y;
+            w = node->w;
+            h = node->h;
+        }
+        ReleaseSRWLockShared(&g_a11y_lock);
+        if (!node) return S_FALSE;
+    }
+    origin.x = x;
+    origin.y = y;
+    if (g_hwnd && ClientToScreen(g_hwnd, &origin)) {
+        out->left = (double) origin.x;
+        out->top = (double) origin.y;
+    } else {
+        out->left = (double) x;
+        out->top = (double) y;
+    }
+    out->width = (double) w;
+    out->height = (double) h;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_fragment_GetEmbeddedFragmentRoots(
+        void *This, SAFEARRAY **out) {
+    (void) This;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    return S_OK;
+}
+
+static void uia_click_node(const nu_a11y_node_t *node) {
+    int x;
+    int y;
+    if (!g_hwnd || !node) return;
+    x = node->x + node->w / 2;
+    y = node->y + node->h / 2;
+    PostMessageW(g_hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
+    PostMessageW(g_hwnd, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+}
+
+static HRESULT STDMETHODCALLTYPE uia_fragment_SetFocus(void *This) {
+    nu_uia_t *object = UIA_FROM_THIS(fragment);
+    nu_a11y_node_t *node;
+    if (g_hwnd) SetFocus(g_hwnd);
+    if (object->is_root) return g_hwnd ? S_OK : E_FAIL;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(object->path);
+    if (node && (uia_role_is(node, "textbox") || uia_role_is(node, "input")))
+        uia_click_node(node);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return node ? S_OK : S_FALSE;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_fragment_get_FragmentRoot(void *This, void **out) {
+    (void) This;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    uia_ensure_root();
+    InterlockedIncrement(&g_root_uia.refs);
+    *out = &g_root_uia.fragment_root;
+    return S_OK;
+}
+
+static void uia_hit_walk_locked(nu_a11y_node_t *node, const char *path,
+                                int x, int y, char *best, size_t best_size) {
+    int i;
+    if (!node) return;
+    if (x >= node->x && x < node->x + node->w &&
+        y >= node->y && y < node->y + node->h) {
+        snprintf(best, best_size, "%s", path);
+        for (i = 0; i < node->child_count; i++) {
+            char child[256];
+            uia_child_path(path, i, child, sizeof(child));
+            uia_hit_walk_locked(&node->children[i], child, x, y, best, best_size);
+        }
+    }
+}
+
+static HRESULT STDMETHODCALLTYPE uia_fragment_root_ElementProviderFromPoint(
+        void *This, double x, double y, void **out) {
+    nu_uia_t *object = UIA_FROM_THIS(fragment_root);
+    POINT point;
+    char best[256];
+    nu_uia_t *provider;
+    (void) object;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    point.x = (LONG) x;
+    point.y = (LONG) y;
+    if (!g_hwnd || !ScreenToClient(g_hwnd, &point)) return S_FALSE;
+    AcquireSRWLockShared(&g_a11y_lock);
+    snprintf(best, sizeof(best), "%s", "0");
+    uia_hit_walk_locked(&g_a11y_tree, "0", point.x, point.y, best, sizeof(best));
+    ReleaseSRWLockShared(&g_a11y_lock);
+    provider = uia_provider_for_path(best);
+    if (!provider) return E_OUTOFMEMORY;
+    *out = &provider->fragment;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_fragment_root_GetFocus(void *This, void **out) {
+    (void) This;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    uia_ensure_root();
+    InterlockedIncrement(&g_root_uia.refs);
+    *out = &g_root_uia.fragment;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_invoke_Invoke(void *This) {
+    nu_uia_t *object = UIA_FROM_THIS(invoke);
+    nu_a11y_node_t *node;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(object->path);
+    if (!uia_supports_invoke_node(node)) {
+        ReleaseSRWLockShared(&g_a11y_lock);
+        return S_FALSE;
+    }
+    uia_click_node(node);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_value_SetValue(void *This, LPCWSTR value) {
+    (void) This;
+    (void) value;
+    return E_ACCESSDENIED;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_value_get_Value(void *This, BSTR *out) {
+    nu_uia_t *object = UIA_FROM_THIS(value);
+    nu_a11y_node_t *node;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(object->path);
+    if (uia_supports_value_node(node)) {
+        *out = utf8_bstr(node->value ? node->value : "");
+    }
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return *out ? S_OK : S_FALSE;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_value_get_IsReadOnly(void *This, BOOL *out) {
+    (void) This;
+    if (!out) return E_POINTER;
+    *out = TRUE;
+    return S_OK;
+}
+
+static nu_uia_simple_vtbl_t g_uia_simple_vtbl = {
+    uia_simple_QueryInterface,
+    uia_simple_AddRef,
+    uia_simple_Release,
+    uia_simple_get_ProviderOptions,
+    uia_simple_GetPatternProvider,
+    uia_simple_GetPropertyValue,
+    uia_simple_get_HostRawElementProvider,
+};
+
+static nu_uia_fragment_vtbl_t g_uia_fragment_vtbl = {
+    uia_fragment_QueryInterface,
+    uia_fragment_AddRef,
+    uia_fragment_Release,
+    uia_fragment_Navigate,
+    uia_fragment_GetRuntimeId,
+    uia_fragment_get_BoundingRectangle,
+    uia_fragment_GetEmbeddedFragmentRoots,
+    uia_fragment_SetFocus,
+    uia_fragment_get_FragmentRoot,
+};
+
+static nu_uia_fragment_root_vtbl_t g_uia_fragment_root_vtbl = {
+    uia_fragment_root_QueryInterface,
+    uia_fragment_root_AddRef,
+    uia_fragment_root_Release,
+    uia_fragment_root_ElementProviderFromPoint,
+    uia_fragment_root_GetFocus,
+};
+
+static nu_uia_invoke_vtbl_t g_uia_invoke_vtbl = {
+    uia_invoke_QueryInterface,
+    uia_invoke_AddRef,
+    uia_invoke_Release,
+    uia_invoke_Invoke,
+};
+
+static nu_uia_value_vtbl_t g_uia_value_vtbl = {
+    uia_value_QueryInterface,
+    uia_value_AddRef,
+    uia_value_Release,
+    uia_value_SetValue,
+    uia_value_get_Value,
+    uia_value_get_IsReadOnly,
+};
+
+static void uia_set_vtables(nu_uia_t *object, int is_root) {
+    object->simple.lpVtbl = &g_uia_simple_vtbl;
+    object->fragment.lpVtbl = &g_uia_fragment_vtbl;
+    object->fragment_root.lpVtbl = &g_uia_fragment_root_vtbl;
+    object->invoke.lpVtbl = &g_uia_invoke_vtbl;
+    object->value.lpVtbl = &g_uia_value_vtbl;
+    object->is_root = is_root;
+}
+
+static nu_uia_t *uia_provider_for_path(const char *path) {
+    nu_uia_t *object;
+    if (!path) return NULL;
+    if (strcmp(path, "0") == 0) {
+        uia_ensure_root();
+        InterlockedIncrement(&g_root_uia.refs);
+        return &g_root_uia;
+    }
+    object = uia_alloc_provider(path);
+    if (object) uia_set_vtables(object, 0);
+    return object;
+}
+
+static LRESULT a11y_uia_getobject(WPARAM wparam, LPARAM lparam) {
+    uia_load_modules();
+    uia_ensure_root();
+    if (!g_uia_return_raw_element_provider || !g_a11y_tree_valid || !g_hwnd) return 0;
+    return g_uia_return_raw_element_provider(g_hwnd, wparam, lparam,
+                                             (void *) &g_root_uia.simple);
+}
+
+static void uia_notify_structure_changed(void) {
+    int runtime_id[2];
+    if (!g_uia_loaded || !g_uia_root_initialized || !g_uia_raise_structure_changed ||
+        !g_a11y_tree_valid) {
+        return;
+    }
+    runtime_id[0] = NU_UIA_APPEND_RUNTIME_ID;
+    runtime_id[1] = (int) uia_hash_path("0");
+    g_uia_raise_structure_changed((void *) &g_root_uia.simple,
+                                  NU_UIA_STRUCTURE_CHILDREN_INVALIDATED,
+                                  runtime_id, 2);
+}
+
 static LRESULT a11y_getobject(WPARAM wparam) {
     acc_load_modules();
     a11y_ensure_root();
@@ -1866,6 +2765,9 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
             LRESULT result;
             if ((LONG) lparam == OBJID_CLIENT) {
                 result = a11y_getobject(wparam);
+                if (result) return result;
+            } else if ((LONG) lparam == NU_UIA_ROOT_OBJECT_ID) {
+                result = a11y_uia_getobject(wparam, lparam);
                 if (result) return result;
             }
             return DefWindowProcW(hwnd, message, wparam, lparam);
@@ -2511,6 +3413,7 @@ void nu_set_a11y_json(const char *json) {
     snprintf(g_a11y_json, sizeof(g_a11y_json), "%s", json);
     a11y_ensure_root();
     a11y_parse_tree();
+    uia_notify_structure_changed();
     if (getenv("NAXUI_TRACE_IME")) {
         const char *value = strstr(g_a11y_json, "\"value\"");
         fprintf(stderr, "native: a11y json bytes=%lu value=%.160s\n",

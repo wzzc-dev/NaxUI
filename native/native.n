@@ -253,8 +253,8 @@ fn draw_plain(ui.node_t node, int w, int h, string focus) {
     draw_state(node, w, h, focus, 0, -1)
 }
 
-fn publish_a11y(ui.node_t node) {
-    nu_set_a11y_json(ui.a11y_json(node).to_cstr())
+fn publish_a11y(ui.node_t node, ui.box_t box) {
+    nu_set_a11y_json(ui.a11y_json_with_bounds(node, box).to_cstr())
 }
 
 // Render any tree to a PNG without opening a window. Works over SSH/CI.
@@ -366,7 +366,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
     var root = view()
     var box = layout_root(root, win_w, win_h)
     var hits = ui.hit_test(root, box)
-    publish_a11y(root)
+    publish_a11y(root, box)
 
     for running {
         if dirty {
@@ -396,7 +396,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                 nu_resize(win_w, win_h)
                 box = layout_root(root, win_w, win_h)
                 hits = ui.hit_test(root, box)
-                publish_a11y(root)
+                publish_a11y(root, box)
                 dirty = true
             }
             continue
@@ -414,7 +414,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                 root = view()
                 box = layout_root(root, win_w, win_h)
                 hits = ui.hit_test(root, box)
-                publish_a11y(root)
+                publish_a11y(root, box)
                 dirty = true
             }
             continue
@@ -446,7 +446,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                         root = view()
                         box = layout_root(root, win_w, win_h)
                         hits = ui.hit_test(root, box)
-                        publish_a11y(root)
+                        publish_a11y(root, box)
                         dirty = true
                     }
                 }
@@ -480,7 +480,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             root = view()
             box = layout_root(root, win_w, win_h)
             hits = ui.hit_test(root, box)
-            publish_a11y(root)
+            publish_a11y(root, box)
             var refreshed = ui.node_text_at(root, focus)
             caret = caret_clamp(refreshed, next_caret)
             anchor = caret
@@ -507,7 +507,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             root = view()
             box = layout_root(root, win_w, win_h)
             hits = ui.hit_test(root, box)
-            publish_a11y(root)
+            publish_a11y(root, box)
             var refreshed = ui.node_text_at(root, focus)
             caret = caret_clamp(refreshed, next_caret)
             anchor = caret
@@ -564,7 +564,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                         root = view()
                         box = layout_root(root, win_w, win_h)
                         hits = ui.hit_test(root, box)
-                        publish_a11y(root)
+                        publish_a11y(root, box)
                         var refreshed = ui.node_text_at(root, focus)
                         caret = caret_clamp(refreshed, start)
                         anchor = caret
@@ -662,7 +662,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                 root = view()
                 box = layout_root(root, win_w, win_h)
                 hits = ui.hit_test(root, box)
-                publish_a11y(root)
+                publish_a11y(root, box)
                 var refreshed = ui.node_text_at(root, focus)
                 caret = caret_clamp(refreshed, next_caret)
                 anchor = caret

@@ -19,6 +19,7 @@ param(
     [string]$OutDir,
     [switch]$Interactive,
     [switch]$RequireD3D,
+    [switch]$RequireUIA,
     [string]$LogFile
 )
 
@@ -129,14 +130,24 @@ if (-not $complete) {
 }
 
 # ---- Backend identity markers: the PE must advertise the GPU path honestly. ----
-$exeText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($Exe))
+$exeBytes = [System.IO.File]::ReadAllBytes($Exe)
+$exeText = [System.Text.Encoding]::ASCII.GetString($exeBytes)
 foreach ($marker in @('windows-d3d11', 'windows-d3d11-warp', 'windows-win32-gdi',
-                      'NAXUI_WINDOWS_BACKEND', 'flip-model')) {
+                      'NAXUI_WINDOWS_BACKEND', 'flip-model', 'windows-uia',
+                      'UiaReturnRawElementProvider', 'UIAutomationCore.dll')) {
     if ($exeText.Contains($marker)) {
         Pass "backend marker present: $marker"
     } else {
         Fail "backend marker missing: $marker"
     }
+}
+# UIAutomationCore.dll is also referenced as UTF-16 by LoadLibraryW.
+$exeUtf16Length = $exeBytes.Length - ($exeBytes.Length % 2)
+$exeUtf16 = [System.Text.Encoding]::Unicode.GetString($exeBytes, 0, $exeUtf16Length)
+if ($exeUtf16.Contains('UIAutomationCore.dll')) {
+    Pass 'uia loader marker present (UTF-16): UIAutomationCore.dll'
+} else {
+    Fail 'uia loader marker missing (UTF-16): UIAutomationCore.dll'
 }
 if ($exeText.Contains('no GDI fallback')) {
     Pass 'fail-closed diagnostic present: no GDI fallback'
@@ -181,6 +192,7 @@ try {
 if (-not $Interactive) {
     Write-Host 'SKIP gui: pass -Interactive from a real desktop to drive window, screenshot, input and resize'
     Write-Host 'SKIP d3d11-present/ime/msaa evidence: requires an interactive Win32 desktop; CI only checks headless render + marker strings'
+    Write-Host 'SKIP uia tree: a real UI Automation client needs an interactive Win32 desktop; CI only checks static provider markers'
     if ($failures.Count -gt 0) { Write-Host "SUMMARY FAIL ($($failures -join '; '))"; Done 1 }
     Write-Host 'SUMMARY PASS'
     Done 0
@@ -397,13 +409,6 @@ try {
   $sk = Stats $keyboard
   if ($sk.Hash -ne $s0.Hash) { Pass "gui keyboard changed framebuffer shot=$keyboard" } else { Fail 'gui keyboard did not change framebuffer' }
 
-  Click $hwnd 143 295
-  Start-Sleep -Milliseconds 700
-  $click = Join-Path $guiDir 'shot_click.png'
-  Shot $hwnd $click | Out-Null
-  $sc = Stats $click
-  if ($sc.Hash -ne $sk.Hash) { Pass "gui click changed framebuffer shot=$click" } else { Fail 'gui click did not change framebuffer' }
-
   # ---- Deterministic IME preedit + commit through the NAXUI_TEST_HOOKS path. ----
   $hello = [byte[]](0xE4, 0xBD, 0xA0, 0xE5, 0xA5, 0xBD) # UTF-8 for U+4F60 U+597D
   $helloText = [string][char]0x4F60 + [string][char]0x597D
@@ -432,6 +437,40 @@ try {
   } else {
     Fail 'ime commit did not change framebuffer'
   }
+
+  # ---- Real UIA client over the same a11y tree ----------------------------
+  # The probe walks the live provider (IRawElementProviderFragmentRoot), reads
+  # the IME-committed ValuePattern, and drives the +1 button through
+  # InvokePattern so the counter must move 12 -> 13.  A real assertion failure
+  # is always a failure; only an unavailable UIA precondition may be skipped,
+  # and -RequireUIA turns even that into a failure.
+  $uiaProbe = Join-Path $PSScriptRoot 'native_uia_probe.ps1'
+  $uiaLog = Join-Path $guiDir 'uia_probe.log'
+  $probeStdout = Join-Path $guiDir 'uia_probe.stdout.txt'
+  $probeStderr = Join-Path $guiDir 'uia_probe.stderr.txt'
+  $probeArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $uiaProbe,
+                 '-Hwnd', [string]($hwnd.ToInt64()), '-ExpectCommitted', '-LogFile', $uiaLog)
+  if ($RequireUIA) { $probeArgs += '-RequireUIA' }
+  $probeProc = Start-Process -FilePath 'powershell.exe' -ArgumentList $probeArgs -Wait -PassThru `
+    -WindowStyle Hidden -RedirectStandardOutput $probeStdout -RedirectStandardError $probeStderr
+  $uiaExit = $probeProc.ExitCode
+  if ($uiaExit -eq 0) {
+    Pass "uia tree/value/invoke verified log=$uiaLog"
+  } elseif ($uiaExit -eq 3) {
+    if ($RequireUIA) { Fail 'uia probe skipped a precondition despite -RequireUIA' }
+    else { Write-Host "SKIP uia probe precondition unavailable log=$uiaLog" }
+  } else {
+    Fail "uia probe failed exit=$uiaExit log=$uiaLog"
+  }
+
+  # Raw mouse click path must still change the framebuffer after UIA Invoke
+  # moved the counter 12 -> 13; this click moves it 13 -> 14.
+  Click $hwnd 143 295
+  Start-Sleep -Milliseconds 700
+  $click = Join-Path $guiDir 'shot_click.png'
+  Shot $hwnd $click | Out-Null
+  $sc = Stats $click
+  if ($sc.Hash -ne $sCommit.Hash) { Pass "gui click changed framebuffer shot=$click" } else { Fail 'gui click did not change framebuffer' }
 
   # ---- MSAA bridge: query the real process through oleacc. ----
   $accInfo = Get-AccObject $hwnd

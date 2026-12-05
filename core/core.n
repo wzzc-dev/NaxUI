@@ -828,6 +828,7 @@ pub type a11y_node_t = struct {
     string hint
     string value
     bool actionable
+    bool enabled
     [a11y_node_t] children
 }
 
@@ -875,6 +876,8 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
     var current_value = ''
     if self.kind == kind_t.INPUT {
         current_value = self.text
+    } else if self.kind == kind_t.PROGRESS {
+        current_value = fmt.sprintf('%d', self.value)
     }
     var out = a11y_node_t{
         path: path,
@@ -883,6 +886,7 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
         hint: self.a11y_hint,
         value: current_value,
         actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.kind == kind_t.INPUT,
+        enabled: !self.disabled,
         children: [],
     }
     var kids = vec<a11y_node_t>.cap_of(self.children.len())
@@ -936,6 +940,12 @@ fn a11y_node_t.to_json(self):string {
     } else {
         out += 'false'
     }
+    out += ',"enabled":'
+    if self.enabled {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
     out += ',"children":['
     var idx = 0
     for c in self.children {
@@ -949,6 +959,60 @@ fn a11y_node_t.to_json(self):string {
 
 pub fn a11y_json(node_t root):string {
     return a11y_tree(root).to_json()
+}
+
+fn a11y_node_t.to_json_with_bounds(self, box_t box):string {
+    var b = box_at_path(box, self.path)
+    var x = 0
+    var y = 0
+    var w = 0
+    var h = 0
+    match b {
+        is box_t found -> {
+            x = found.x
+            y = found.y
+            w = found.w
+            h = found.h
+        }
+        is null -> {
+        }
+    }
+    var out = '{"path":' + json_quote(self.path)
+    out += ',"role":' + json_quote(self.role)
+    out += ',"label":' + json_quote(self.label)
+    if self.hint.len() > 0 {
+        out += ',"hint":' + json_quote(self.hint)
+    }
+    out += ',"value":' + json_quote(self.value)
+    out += ',"actionable":'
+    if self.actionable {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
+    out += ',"enabled":'
+    if self.enabled {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
+    out += ',"x":' + fmt.sprintf('%d', x)
+    out += ',"y":' + fmt.sprintf('%d', y)
+    out += ',"w":' + fmt.sprintf('%d', w)
+    out += ',"h":' + fmt.sprintf('%d', h)
+    out += ',"children":['
+    var idx = 0
+    for c in self.children {
+        if idx > 0 { out += ',' }
+        out += c.to_json_with_bounds(box)
+        idx += 1
+    }
+    out += ']}'
+    return out
+}
+
+pub fn a11y_json_with_bounds(node_t root, box_t box):string {
+    return a11y_tree(root).to_json_with_bounds(box)
 }
 
 // ---------------------------------------------------------------------------
