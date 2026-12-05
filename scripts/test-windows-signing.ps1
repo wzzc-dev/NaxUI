@@ -359,7 +359,7 @@ try {
                         try {
                             Remove-Item -LiteralPath $_.PSPath -Force -ErrorAction Stop
                         } catch {
-                            Write-Warning "could not remove the temporary test certificate from $store: $($_.Exception.Message)"
+                            Write-Warning "could not remove the temporary test certificate from ${store}: $($_.Exception.Message)"
                         }
                     }
             } catch {
