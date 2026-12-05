@@ -55,23 +55,6 @@ function Resolve-Zig {
     throw 'Zig was not found. Run scripts/bootstrap-nax.ps1 or set ZIG to zig.exe.'
 }
 
-function Find-SdkUmLib([string]$name) {
-    $roots = @()
-    if ($env:ProgramFiles) { $roots += Join-Path $env:ProgramFiles 'Windows Kits\10\Lib' }
-    $x86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
-    if ($x86) { $roots += Join-Path $x86 'Windows Kits\10\Lib' }
-    $found = @()
-    foreach ($root in $roots) {
-        if (Test-Path -LiteralPath $root) {
-            $found += Get-ChildItem -Path $root -Directory |
-                ForEach-Object { Join-Path $_.FullName "um\x64\$name" } |
-                Where-Object { Test-Path -LiteralPath $_ }
-        }
-    }
-    if ($found.Count -eq 0) { return $null }
-    return ($found | Sort-Object -Descending | Select-Object -First 1)
-}
-
 $zig = Resolve-Zig
 $env:NAX_ROOT = (Resolve-Path -LiteralPath $NaxSrc).Path
 $msys = 'C:\msys64\ucrt64\bin'
@@ -114,33 +97,13 @@ if (-not (Test-Path -LiteralPath $loader)) {
 }
 
 # The SDK header includes EventToken.h, which the pinned Zig/MinGW header set
-# does not ship.  Reuse MSYS2 UCRT64's copy through a narrow shim directory so
-# the rest of the MinGW headers stay untouched.
-$shimDir = Join-Path $pkgRoot 'include-shim'
-New-Item -ItemType Directory -Force -Path $shimDir | Out-Null
-$eventToken = $null
-$candidates = @()
-if ($env:NAXUI_EVENTTOKEN_H) { $candidates += $env:NAXUI_EVENTTOKEN_H }
-$candidates += @(
-    'C:\msys64\ucrt64\include\eventtoken.h',
-    'C:\msys64\mingw64\include\eventtoken.h'
-)
-foreach ($candidate in $candidates) {
-    if ($candidate -and (Test-Path -LiteralPath $candidate)) { $eventToken = $candidate; break }
+# does not ship.  Use the repository's narrow compatibility header so the build
+# does not depend on an optional MSYS2 header package.
+$shimDir = Join-Path $Root 'webview\win32_compat'
+$eventToken = Join-Path $shimDir 'EventToken.h'
+if (-not (Test-Path -LiteralPath $eventToken)) {
+    throw "WebView2 compatibility header is missing: $eventToken"
 }
-if (-not $eventToken) {
-    throw 'EventToken.h was not found. Install MSYS2 UCRT64 headers or set NAXUI_EVENTTOKEN_H to a Windows SDK EventToken.h.'
-}
-Copy-Item -LiteralPath $eventToken -Destination (Join-Path $shimDir 'EventToken.h') -Force
-
-# ---- Windows SDK x64 import library for CoInitializeEx/CoTaskMemFree -----
-$sdkDir = Join-Path $Root '.toolchain\sdk'
-New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
-$ole32 = Find-SdkUmLib 'Ole32.Lib'
-if (-not $ole32) {
-    throw 'Ole32.Lib was not found in the installed Windows SDK x64 um libraries. Install the Windows 10/11 SDK.'
-}
-Copy-Item -LiteralPath $ole32 -Destination (Join-Path $sdkDir 'ole32.lib') -Force
 
 # ---- Compile and link ----------------------------------------------------
 $objDir = Join-Path $Root 'webview\lib'
@@ -153,7 +116,7 @@ if ($LASTEXITCODE -ne 0) { throw 'zig failed to compile webview/win32.c' }
 
 New-Item -ItemType Directory -Force -Path (Join-Path $Root $OutDir) | Out-Null
 $exe = Join-Path (Join-Path $Root $OutDir) 'webview_smoke.exe'
-$ldflags = 'webview/lib/win32.obj .toolchain/sdk/ole32.lib'
+$ldflags = 'webview/lib/win32.obj'
 Write-Host '== link webview_smoke =='
 & $nax build --target windows_amd64 -o $exe --ldflags $ldflags examples/webview_smoke/webview_smoke.n
 if ($LASTEXITCODE -ne 0) { throw 'nax build failed for examples/webview_smoke/webview_smoke.n' }

@@ -247,7 +247,7 @@ Host and toolchain:
 | Node / npm | Node `v24.16.0`, npm `11.13.0` |
 | Browser | installed Microsoft Edge `158.0.4370.45` |
 | Test driver | `@playwright/test 1.65.2`, installed with `npm ci` |
-| Windows SDK | `10.0.26100.0` (x64 `Ole32.Lib` for the WebView2 host) |
+| Windows SDK | `10.0.26100.0` present locally; the WebView2 host no longer links `Ole32.Lib` |
 
 Reproducible commands:
 
@@ -337,7 +337,7 @@ Actual evidence from the Session 1 desktop:
 | Page → native | `hello from page` |
 | JS evaluation | `eval:42` round trip; `ExecuteScript` result JSON `42` |
 | Native → page | `ack:native -> page` round trip |
-| Screenshot | client area 936×661, 32,418 B PNG, 103 sampled colors: `docs/windows-webview2-window.png` |
+| Screenshot | client area 936×661, 32,425 B PNG, 103 sampled colors: `docs/windows-webview2-window.png` |
 
 `docs/windows-webview2-window.png` is a real `CopyFromScreen` capture of the
 WebView2 client area, not a mock or a Playwright page.  The 640×480 logical
@@ -353,10 +353,11 @@ Runtime boundary and diagnostics:
 - In Session 0 the runtime loads but controller creation can fail with
   `HRESULT=0x80070578` (`ERROR_INVALID_WINDOW_HANDLE`); the smoke reports
   `SUMMARY SKIP ... controller/window unverified`, not PASS.
-- The SDK header needs `EventToken.h`; `scripts/build-webview.ps1` uses the
-  MSYS2 UCRT64 copy through a narrow shim.  `Ole32.Lib` must come from the
-  installed Windows SDK x64 `um` directory.  Missing either prerequisite fails
-  the build with the exact path/message.
+- The SDK header needs `EventToken.h`; the repo vendors a minimal
+  `webview/win32_compat/EventToken.h` so the build does not depend on an
+  optional MSYS2 header package.  `CoInitializeEx` and `CoTaskMemFree` are
+  loaded from `ole32.dll` at runtime, so the build needs no Windows SDK import
+  library either.
 
 Honest limits: the host uses the installed Evergreen WebView2 runtime; it does
 not pin or bundle a runtime.  There is no DevTools, download, new-window,

@@ -65,6 +65,14 @@ static int g_com_initialized;
 static char g_diagnostic[1024] = "WebView2 has not been probed yet.";
 static const wchar_t *WINDOW_CLASS = L"NaxUIWebView2";
 
+typedef void (WINAPI *co_task_mem_free_fn)(LPVOID);
+typedef HRESULT (WINAPI *co_initialize_ex_fn)(LPVOID, DWORD);
+
+static co_task_mem_free_fn g_co_task_mem_free;
+static co_initialize_ex_fn g_co_initialize_ex;
+static int g_ole_checked;
+static int g_ole_ok;
+
 static void set_diag(const char *text) {
     snprintf(g_diagnostic, sizeof(g_diagnostic), "%s", text ? text : "");
 }
@@ -72,6 +80,33 @@ static void set_diag(const char *text) {
 static void set_diag_hr(const char *prefix, HRESULT hr) {
     snprintf(g_diagnostic, sizeof(g_diagnostic), "%s (HRESULT=0x%08lx)",
              prefix, (unsigned long) hr);
+}
+
+static int load_ole32(void) {
+    if (g_ole_checked) return g_ole_ok;
+    g_ole_checked = 1;
+    HMODULE ole32 = LoadLibraryW(L"ole32.dll");
+    if (ole32) {
+        g_co_task_mem_free = (co_task_mem_free_fn) (void *)
+            GetProcAddress(ole32, "CoTaskMemFree");
+        g_co_initialize_ex = (co_initialize_ex_fn) (void *)
+            GetProcAddress(ole32, "CoInitializeEx");
+    }
+    g_ole_ok = g_co_task_mem_free && g_co_initialize_ex;
+    if (!g_ole_ok) {
+        set_diag("ole32.dll does not export CoTaskMemFree/CoInitializeEx; "
+                 "the Windows COM runtime is required for WebView2.");
+    }
+    return g_ole_ok;
+}
+
+static void wv_co_task_mem_free(LPVOID block) {
+    if (block && load_ole32()) g_co_task_mem_free(block);
+}
+
+static HRESULT wv_co_initialize_ex(LPVOID reserved, DWORD flags) {
+    if (!load_ole32()) return E_FAIL;
+    return g_co_initialize_ex(reserved, flags);
 }
 
 static void utf8_to_wide(const char *text, wchar_t *out, int out_chars) {
@@ -93,6 +128,7 @@ static void wide_to_utf8(const wchar_t *text, char *out, int out_bytes) {
 static int load_loader(void) {
     if (g_loader_checked) return g_loader && g_create_env && g_runtime_ok;
     g_loader_checked = 1;
+    if (!load_ole32()) return 0;
 
     g_loader = LoadLibraryW(L"WebView2Loader.dll");
     if (!g_loader) {
@@ -118,14 +154,14 @@ static int load_loader(void) {
         set_diag_hr("WebView2 Runtime is not installed or cannot be located by the "
                     "loader; install Microsoft Edge WebView2 Runtime (Evergreen)",
                     hr);
-        if (version) CoTaskMemFree(version);
+        if (version) wv_co_task_mem_free(version);
         return 0;
     }
     char version_utf8[256];
     wide_to_utf8(version, version_utf8, sizeof(version_utf8));
     snprintf(g_diagnostic, sizeof(g_diagnostic),
              "WebView2 runtime %s via WebView2Loader.dll", version_utf8);
-    CoTaskMemFree(version);
+    wv_co_task_mem_free(version);
     g_runtime_ok = 1;
     return 1;
 }
@@ -314,12 +350,12 @@ static HRESULT STDMETHODCALLTYPE message_handler_Invoke(
     HRESULT hr = ICoreWebView2WebMessageReceivedEventArgs_TryGetWebMessageAsString(
         args, &wide);
     if (FAILED(hr) || !wide) {
-        if (wide) CoTaskMemFree(wide);
+        if (wide) wv_co_task_mem_free(wide);
         return hr;
     }
     int next = w->msg_tail;
     wide_to_utf8(wide, w->messages[next], WV_MSG_MAX);
-    CoTaskMemFree(wide);
+    wv_co_task_mem_free(wide);
     w->msg_tail = (next + 1) % WV_MSG_QUEUE;
     if (w->msg_tail == w->msg_head) {
         w->msg_head = (w->msg_head + 1) % WV_MSG_QUEUE;
@@ -615,7 +651,7 @@ webview_t *webview_create(int debug, void *parent) {
     if (!load_loader()) return NULL;
     if (!ensure_window_class()) return NULL;
     if (!g_com_initialized) {
-        HRESULT com_hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+        HRESULT com_hr = wv_co_initialize_ex(NULL, COINIT_APARTMENTTHREADED);
         if (SUCCEEDED(com_hr)) {
             g_com_initialized = 1;
         } else if (com_hr != RPC_E_CHANGED_MODE) {
