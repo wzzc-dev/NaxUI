@@ -351,16 +351,20 @@ try {
         }
     }
     if ($thumbprint) {
-        foreach ($store in @(
-            'Cert:\CurrentUser\My',
-            'Cert:\CurrentUser\Root',
-            'Cert:\CurrentUser\TrustedPublisher',
-            'Cert:\LocalMachine\Root',
-            'Cert:\LocalMachine\TrustedPublisher'
-        )) {
-            Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue |
-                Where-Object { $_.Thumbprint -eq $thumbprint } |
-                ForEach-Object { Remove-Item -LiteralPath $_.PSPath -Force -ErrorAction SilentlyContinue }
+        foreach ($store in @('Cert:\CurrentUser\My', 'Cert:\LocalMachine\Root')) {
+            try {
+                Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Thumbprint -eq $thumbprint } |
+                    ForEach-Object {
+                        try {
+                            Remove-Item -LiteralPath $_.PSPath -Force -ErrorAction Stop
+                        } catch {
+                            Write-Warning "could not remove the temporary test certificate from $store: $($_.Exception.Message)"
+                        }
+                    }
+            } catch {
+                Write-Warning "could not enumerate $store for test certificate cleanup: $($_.Exception.Message)"
+            }
         }
     }
     if (Test-Path -LiteralPath $testRoot) {

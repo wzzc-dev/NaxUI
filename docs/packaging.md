@@ -227,6 +227,8 @@ Windows runner 自测会创建临时自签 code-signing 证书，并在 20 秒�
 时间戳；若 hosted runner 在非交互环境中无法建立 Root 信任（权限拒绝、信任
 提示或被终止），脚本记录 `certutil` 的确切结果，验证直接签名的签名结构和
 RFC 3161 时间戳，并确认 `package-native.ps1` 仍会 fail-closed、不产出 zip。
+`windows-latest` CI 已实测机器级 Root 导入可用，完整自签打包路径通过；fallback
+仍保留给受权限或非交互信任提示限制的 Windows 主机。
 
 ```powershell
 pwsh -NoProfile -File scripts/build-native.ps1
