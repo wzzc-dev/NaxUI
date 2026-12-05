@@ -70,6 +70,12 @@ void ng_pop_clip(void);
 void ng_present(void);
 void ng_close(void);
 
+#ifdef NAXUI_GTK_A11Y
+void *nax_gtk_area_new(void);
+void nax_gtk_set_a11y_json(const char *json);
+void nax_gtk_prepare_a11y(void);
+#endif
+
 static Display *g_dpy = NULL;
 static Window g_win = 0;
 static cairo_surface_t *g_surface = NULL;
@@ -348,6 +354,10 @@ static void gtk_clipboard_text_cb(void *clipboard, const char *text, void *data)
 static void gtk_commit_cb(void *context, const char *text, void *data) {
     (void) data;
     if (!text || !text[0]) return;
+    if (getenv("NAXUI_IME_TRACE")) {
+        fprintf(stderr, "naxui-ime: commit text=%s bytes=%d\n", text,
+                (int) strlen(text));
+    }
     gtk_copy_event_text(text);
     g_preedit[0] = 0;
     g_preedit_len = 0;
@@ -390,6 +400,10 @@ static void gtk_preedit_changed_cb(void *context, void *data) {
     g_preedit_len = n;
     g_preedit_caret = utf8_bytes_at(g_preedit, cursor);
     g_preedit_active = n > 0 ? 1 : 0;
+    if (getenv("NAXUI_IME_TRACE")) {
+        fprintf(stderr, "naxui-ime: preedit active=%d text=%s caret=%d\n",
+                g_preedit_active, g_preedit, g_preedit_caret);
+    }
     if (g_free) g_free(text);
 }
 
@@ -544,7 +558,11 @@ static int gtk_open(int w, int h, const char *title) {
     g_gtk_im = gtk_im_multicontext_new();
     g_gtk_window = gtk_window_new(0);
     if (!g_gtk_window) return 0;
+#ifdef NAXUI_GTK_A11Y
+    g_gtk_area = nax_gtk_area_new();
+#else
     g_gtk_area = gtk_gl_area_new();
+#endif
     if (!g_gtk_area) return 0;
     gtk_window_set_title(g_gtk_window, title ? title : "NaxUI");
     gtk_window_set_default_size(g_gtk_window, w, h);
@@ -567,6 +585,9 @@ static int gtk_open(int w, int h, const char *title) {
     }
     gtk_widget_show_all(g_gtk_window);
     gtk_window_present(g_gtk_window);
+#ifdef NAXUI_GTK_A11Y
+    nax_gtk_prepare_a11y();
+#endif
     gtk_widget_grab_focus(g_gtk_area);
     if (g_gtk_im) {
         void *gdk_window = gtk_widget_get_window(g_gtk_area);
@@ -1365,6 +1386,18 @@ int nu_event_ctrl(void) { return g_event_ctrl; }
 int nu_event_alt(void) { return g_event_alt; }
 const char *nu_event_text(void) { return g_event_text; }
 
+#ifdef NAXUI_GTK_A11Y
+void nax_gtk_a11y_activate(int x, int y) {
+    if (!g_gtk_active) return;
+    g_event_x = x;
+    g_event_y = y;
+    g_event_shift = 0;
+    g_event_ctrl = 0;
+    g_event_alt = 0;
+    g_event = 1;
+}
+#endif
+
 void nu_resize(int w, int h) {
     if (w < 1 || h < 1) return;
     g_width = w;
@@ -1424,6 +1457,9 @@ void nu_set_a11y_json(const char *json) {
     snprintf(g_a11y_json, sizeof(g_a11y_json), "%s", json);
     if (g_gtk_active) {
         gtk_publish_a11y_x11(json);
+#ifdef NAXUI_GTK_A11Y
+        nax_gtk_set_a11y_json(json);
+#endif
         return;
     }
     if (!g_dpy || !g_win) return;

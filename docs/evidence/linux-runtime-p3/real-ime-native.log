@@ -1,0 +1,9 @@
+[NaxUI] wrote ./naxui-native.png
+native: GTK3 + GtkGLArea window backend (:99)
+naxui-ime: preedit active=1 text=年 caret=3
+naxui-ime: preedit active=1 text=你 caret=3
+naxui-ime: preedit active=1 text=你和 caret=6
+naxui-ime: preedit active=1 text=你哈 caret=6
+naxui-ime: preedit active=1 text=你好 caret=6
+naxui-ime: commit text=你好 bytes=6
+naxui-ime: preedit active=0 text= caret=0

@@ -106,7 +106,7 @@ for snippet in \
     '"label":"NaxUI Linux a11y"' \
     '"hint":"runtime smoke"' \
     '"role":"status"' \
-    '"label":"你好 42"' \
+    '"label":"你好 41"' \
     '"role":"textbox"' \
     '"hint":"支持中文输入"'; do
     if [[ "${guest_json}" != *"${snippet}"* ]]; then

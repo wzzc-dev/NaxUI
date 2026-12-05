@@ -652,8 +652,14 @@ void ng_resize(int w, int h) {
 static int init_external_gl(void) {
     if (g_gl_ready) return 1;
     if (getenv("NAXUI_GL_DEBUG")) {
+        const unsigned char *vendor = gl_get_string ? gl_get_string(0x1F00) : NULL;
+        const unsigned char *renderer = gl_get_string ? gl_get_string(0x1F01) : NULL;
         const unsigned char *version = gl_get_string ? gl_get_string(0x1F02) : NULL;
         const unsigned char *sl = gl_get_string ? gl_get_string(0x8B8C) : NULL;
+        fprintf(stderr, "native: GL_VENDOR=%s\n",
+                vendor ? (const char *) vendor : "?");
+        fprintf(stderr, "native: GL_RENDERER=%s\n",
+                renderer ? (const char *) renderer : "?");
         fprintf(stderr, "native: GL_VERSION=%s GLSL=%s\n",
                 version ? (const char *) version : "?",
                 sl ? (const char *) sl : "?");

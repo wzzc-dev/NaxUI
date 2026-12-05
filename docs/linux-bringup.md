@@ -1,10 +1,11 @@
 # Linux bring-up 记录
 
-本文记录 2026-12-05 在 Linux x86_64 上实际执行的 NaxUI 验证。本轮把上一轮
-WebKitGTK WebView 的“仅编译”结果、未复验的 Wayland 路径，以及 GTK IME/
-`_NAXUI_A11Y` 路径补成可复现的运行时 smoke。结论只覆盖本文列出的主机和
-命令；Windows、macOS、真实硬件 GPU、桌面 Wayland session 和真实输入法引擎
-不能从这些结果推断。
+本文记录 2026-12-05 在 Linux x86_64 上实际执行的 NaxUI 验证。本阶段在上一轮
+WebKitGTK WebView、Wayland、GTK IME/`_NAXUI_A11Y` 运行时 smoke 之上，补齐了
+真实 IBus/libpinyin 中文输入法、AT-SPI/ATK 无障碍树与 action 调用，以及
+GPU/Wayland 主机探针。结论只覆盖本文列出的主机、容器和命令；Windows、
+macOS、硬件 GPU/DRM Wayland、桌面 Wayland session、Fcitx 引擎和屏幕阅读器
+端到端不能从这些结果推断。
 
 ## 1. 固定工具链与主机
 
@@ -22,10 +23,15 @@ WebKitGTK WebView 的“仅编译”结果、未复验的 Wayland 路径，以�
 | 图形栈 | GTK 3.24.41，WebKitGTK 4.1 `2.52.6`，Weston 13.0.0，Xvfb 21.1.12 |
 | Mesa | 25.2.8，软件渲染 llvmpipe |
 | Node | 26.13.0（只用于本地浏览器额外验证） |
+| 证据容器 | Ubuntu 24.04，`--ipc=host`，挂载 checkout 和 pinned toolchain；Xvfb + `dbus-run-session` |
+| DRM/GPU | `/dev/dri/card0` 是 `bochs-drm`（PCI `1234:1111`）；无 `renderD*`；无 seat；EGL renderer 为 llvmpipe |
 
-没有真实的 Wayland 桌面会话、DRM/GPU Wayland compositor、IBus/Fcitx 输入法
-引擎或 AT-SPI/屏幕阅读器。本轮没有使用 `sudo` 构建仓库；显示相关测试都由
-脚本自行启动 Xvfb，未复用用户已有的 `:99` 显示。
+本机没有硬件 GPU/DRM seat，也没有可用的 `sudo`，因此 IME/AT-SPI 证据在
+Ubuntu 24.04 一次性容器中运行：容器内 apt 可用，显示使用 Xvfb，输入法使用
+真实 `ibus-daemon` + `libpinyin` 引擎，无障碍使用 `at-spi-bus-launcher`。
+Wayland smoke 仍在主机上用 Weston 13 嵌套 X11 backend 完成，客户端是真实
+Wayland client。显示相关测试都由脚本自行启动 Xvfb，未复用用户已有的 `:99`
+显示；硬件 Wayland/GPU 没有在本机取得证据。
 
 `scripts/bootstrap-nax.sh` 把 tarball 下载到 `.toolchain/`，先校验 SHA-256，
 再解压、应用仓库内的 amd64 栈帧补丁、构建 runtime 和编译器。脚本不依赖
@@ -57,7 +63,10 @@ sudo apt-get install -y --no-install-recommends \
   libx11-dev libxcb1-dev libx11-xcb1 \
   libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
   libegl1 libegl-mesa0 libgles2 \
-  libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk
+  libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk \
+  libgtk-3-dev libatk1.0-dev libatk-bridge2.0-0t64 \
+  at-spi2-core libatspi2.0-0t64 python3-pyatspi python3-gi \
+  gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 xdotool jq iso-codes
 ```
 
 - WebView 后端在编译时用 `dlopen` 加载 GTK3/WebKitGTK，不需要 GTK/WebKit
@@ -66,7 +75,11 @@ sudo apt-get install -y --no-install-recommends \
 - `weston` 提供真实 Wayland compositor。本机没有桌面会话，因此 smoke 使用
   Weston 的 X11 backend 做嵌套显示，客户端仍强制连接 Wayland socket。
 - `dbus-daemon` 提供 `dbus-run-session`，用于隔离 WebKitGTK 的 a11y/D-Bus
-  环境；它不等于完成了 AT-SPI 屏幕阅读器桥接。
+  环境；AT-SPI smoke 还会启动 `at-spi-bus-launcher` 并读取真实 AT-SPI tree。
+- `libgtk-3-dev`/`libatk1.0-dev` 让 `native/atspi.c` 编译成真实 ATK bridge；
+  缺少开发头文件时 `scripts/build-native.sh` 仍可回退到 `dlopen` GTK 路径。
+- `ibus`、`ibus-libpinyin`、`ibus-gtk3` 是真实中文输入法引擎；`xdotool` 驱动
+  键盘/鼠标，`jq` 校验 native 发布的语义 JSON。
 - 浏览器 CDP smoke 需要 Chromium；CI 的 Playwright E2E 需要 Node 22 和
   pinned Chromium/Firefox/WebKit，由独立的 `.github/workflows/web.yml` 安装。
 
@@ -91,16 +104,29 @@ sudo apt-get install -y --no-install-recommends \
 NAXUI_WEBVIEW_SMOKE_ARTIFACT_DIR=docs/screenshots/linux \
   ./tests/smoke/webview_smoke.sh
 ./tests/smoke/gtk_ime_a11y_smoke.sh
+NAXUI_REAL_IME_ARTIFACT_DIR=docs/evidence/linux-runtime-p3 \
+  ./tests/smoke/real_ime_smoke.sh
+NAXUI_ATSPI_ARTIFACT_DIR=docs/evidence/linux-runtime-p3 \
+  ./tests/smoke/atspi_smoke.sh
+NAXUI_GPU_WAYLAND_ARTIFACT_DIR=docs/evidence/linux-runtime-p3 \
+  ./tests/smoke/gpu_wayland_harness.sh
 NAXUI_WAYLAND_SMOKE_ARTIFACT_DIR=docs/screenshots/linux \
   ./tests/smoke/wayland_smoke.sh
 
 ./scripts/package-native.sh
 ```
 
-三个新 smoke 都自带显示隔离：
+新增 smoke 都自带显示隔离：
 
 - `webview_smoke.sh` 在 `xvfb-run -a` 中启动真实 GTK3/WebKitGTK 窗口；
 - `gtk_ime_a11y_smoke.sh` 在 Xvfb 中运行同一个 `native/shim.c` 的测试构建；
+- `real_ime_smoke.sh` 在 Xvfb + `dbus-run-session` 中启动真实
+  `ibus-daemon`/libpinyin，并用 `xdotool` 输入 `nihao`、空格提交；
+- `atspi_smoke.sh` 在 Xvfb + D-Bus + `at-spi-bus-launcher` 中启动 native
+  guest，用 `python3-pyatspi` 读取树并调用按钮 action；
+- `gpu_wayland_harness.sh` 先探测 `/dev/dri`、seat 和 EGL renderer；没有硬件
+  时记录 blocker 并验证软件渲染仍可用，有 render node 时才运行 Weston
+  `--renderer=gl` 并拒绝 llvmpipe/softpipe；
 - `wayland_smoke.sh` 在 Xvfb 中启动 Weston 13（X11 backend + kiosk shell），
   客户端命令显式取消 `DISPLAY`、设置 `GDK_BACKEND=wayland` 和
   `WAYLAND_DISPLAY`，并检查日志中的 `wayland-*` display 名称。
@@ -139,6 +165,9 @@ Chromium/Firefox/WebKit。完整矩阵见 [`docs/web-bringup.md`](web-bringup.md
 | `bash tests/smoke/webview_smoke.sh` | Xvfb + WebKitGTK 4.1 | 真实窗口加载 HTML、JS eval、双向消息、非空 PNG | 运行（Xvfb） |
 | `bash tests/smoke/wayland_smoke.sh` | Weston 13 + Wayland clients | native 和 WebView 均报告 `wayland-*` 后端；framebuffer 非空且与空 compositor 不同 | 运行（嵌套 Wayland） |
 | `bash tests/smoke/gtk_ime_a11y_smoke.sh` | Xvfb + GTK3 | preedit/caret/commit marker 和 `_NAXUI_A11Y` JSON 均通过 | 运行（X11） |
+| `bash tests/smoke/real_ime_smoke.sh` | Ubuntu 24.04 容器 + Xvfb + D-Bus + IBus/libpinyin | 真实 engine 产生 preedit `年`→`你好`，空格 commit `你好` bytes=6；textbox value=`你好`；Left+ShiftRight+CtrlX 后 value=`你` | 运行（真实 IBus 引擎） |
+| `bash tests/smoke/atspi_smoke.sh` | Ubuntu 24.04 容器 + Xvfb + D-Bus + AT-SPI | AT-SPI tree 含 frame/panel/status/entry/button；entry name=`名字` value=`你好 42`；`click` action 使 status `你好 41`→`你好 42` | 运行（AT-SPI） |
+| `bash tests/smoke/gpu_wayland_harness.sh` | 主机 `/dev/dri` + Xvfb + EGL probe | `card0=bochs-drm`、无 `renderD*`、无 seat、EGL/native renderer=llvmpipe；`mode=blocked status=software` | 运行（硬件受阻，已记录） |
 | `bash scripts/build-headless.sh` | Linux x86_64 | headless 二进制构建成功 | 仅编译 |
 | `./headless_report` | 无显示 | 输出 `column` 树和 `0 @ 0,0 178x134` 布局盒 | 运行 |
 | `bash tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe | GTK3 + GtkGLArea；GL 4.5 Core / GLSL 4.50；480×620 → 560×360；resize 与 expose 后 framebuffer 均非空 | 运行（Xvfb） |
@@ -150,7 +179,7 @@ Chromium/Firefox/WebKit。完整矩阵见 [`docs/web-bringup.md`](web-bringup.md
 native: GTK3 + GtkGLArea window backend (<display>)
 native: GL_VERSION=4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.4 GLSL=4.50
 native-smoke initial=480x620 colors=1705 samples=148800 width=480 height=620
-native-smoke resized=560x360 colors=1749 samples=201600 width=560 height=360
+native-smoke resized=560x360 colors=1718 samples=201600 width=560 height=360
 native-smoke expose=colors=1749 samples=201600 width=560 height=360 (non-empty framebuffer)
 ```
 
@@ -243,7 +272,7 @@ ime-probe: preedit active=1 text=你 caret=3 bytes=3
 ime-probe: preedit cleared active=0
 ime-probe: commit event=4 text=你好 bytes=6
 ime-probe: a11y published role=group child=status
-ime-a11y: guest _NAXUI_A11Y={"path":"0","role":"group","label":"NaxUI Linux a11y","hint":"runtime smoke","actionable":false,"children":[{"path":"0.0","role":"status","label":"你好 42","actionable":false,"children":[]},{"path":"0.1","role":"textbox","label":"名字","hint":"支持中文输入","actionable":true,"children":[]},{"path":"0.2","role":"button","label":"提交","actionable":false,"children":[]}]}
+ime-a11y: guest _NAXUI_A11Y={"path":"0","role":"group","label":"NaxUI Linux a11y","hint":"runtime smoke","value":"","actionable":false,"enabled":true,"x":24,"y":24,"w":432,"h":182,"children":[{"path":"0.0","role":"status","label":"你好 41","value":"","actionable":false,"enabled":true,"x":48,"y":48,"w":54,"h":22,"children":[]},{"path":"0.1","role":"textbox","label":"名字","hint":"支持中文输入","value":"你好 42","actionable":true,"enabled":true,"x":48,"y":82,"w":260,"h":44,"children":[]},{"path":"0.2","role":"button","label":"提交","value":"","actionable":true,"enabled":true,"x":48,"y":138,"w":54,"h":44,"children":[]}]}
 ime-a11y: gtk-signal commit/preedit=verified caret=3 commit-bytes=6
 ime-a11y: x11-property _NAXUI_A11Y=verified real-input-method=not-exercised
 ```
@@ -255,10 +284,156 @@ text 为 `你`、caret 为 1 个字符，并通过真实 `GtkIMContext` 对象�
 字节数和 native event 4 的提交路径。第二个 guest 链接真实 Nax 布局/绘制
 代码，发布 group/status/textbox/button 的语义 JSON。
 
-限制必须明确：本机没有 IBus/Fcitx 引擎，forced preedit hook 只能在测试构建
-中使用，不能声称“真实输入法引擎已完成输入”。`_NAXUI_A11Y` 现在会在 GTK3
-X11 窗口上发布；Wayland 没有 X11 property，JSON 仍留在进程内。没有执行
-AT-SPI/D-Bus 屏幕阅读器桥接。
+限制必须明确：这条 smoke 使用 forced preedit hook，只能证明
+`GtkIMContext` signal 连接和 Nax 事件处理，不能当作真实输入法引擎。真实
+IBus/libpinyin 证据见 4.4，Fcitx 未验证。`_NAXUI_A11Y` 是 GTK3 X11 窗口上
+的语义 JSON property；真实 AT-SPI/ATK bridge 见 4.5，Wayland 无障碍树未在
+本轮单独验证。
+
+### 4.4 真实 IBus/libpinyin 中文输入法
+
+命令（本机没有 sudo，因此在 Ubuntu 24.04 容器内执行；容器内先安装第 2 节
+依赖）：
+
+```bash
+docker run --rm --ipc=host \
+  -v "$PWD:$PWD" \
+  -w "$PWD" ubuntu:24.04 bash -lc '
+    apt-get update && apt-get install -y --no-install-recommends \
+      build-essential libpng-dev xvfb dbus-daemon ibus ibus-libpinyin \
+      ibus-gtk3 xdotool jq libgtk-3-dev libatk1.0-dev libx11-dev \
+      libxcb1-dev libx11-xcb1 libcairo2 libgl1 libegl1 libgles2 \
+      fonts-noto-cjk iso-codes
+    NAXUI_REAL_IME_ARTIFACT_DIR=docs/evidence/linux-runtime-p3 \
+      ./tests/smoke/real_ime_smoke.sh
+  '
+```
+
+本工作区的 `.toolchain` 是指向另一个 workspace 的 symlink，因此证据运行还
+把该 symlink 目标单独挂进容器；普通 checkout 执行过
+`scripts/bootstrap-nax.sh` 后 `.toolchain` 就在仓库内，只需 `-v "$PWD:$PWD"`。
+
+`real_ime_smoke.sh` 在 Xvfb 1024×800×24 中启动 `dbus-run-session`，再启动
+`ibus-daemon -r -x --verbose`，选中真实 `libpinyin` 引擎，设置
+`GTK_IM_MODULE=ibus`、`XMODIFIERS=@im=ibus`，并用 `xdotool` 点击 native
+textbox、输入 `nihao`、按空格提交。native 侧打开 `NAXUI_IME_TRACE`，记录真实
+`GtkIMContext` 的 preedit/commit 回调；提交后再从 `_NAXUI_A11Y` JSON 读取
+textbox value，最后发送 Left、Shift+Right、Ctrl+X，验证 caret/选区编辑。
+
+本轮实际输出：
+
+```text
+  libpinyin - Intelligent Pinyin
+naxui-ime: preedit active=1 text=年 caret=3
+naxui-ime: preedit active=1 text=你 caret=3
+naxui-ime: preedit active=1 text=你和 caret=6
+naxui-ime: preedit active=1 text=你哈 caret=6
+naxui-ime: preedit active=1 text=你好 caret=6
+naxui-ime: commit text=你好 bytes=6
+real-ime: engine=libpinyin ... value=你好
+real-ime: caret-selection=verified Left+ShiftRight+CtrlX value=你
+```
+
+证据：preedit 与提交后的窗口截图
+[`linux-ibus-libpinyin-preedit.png`](screenshots/linux/linux-ibus-libpinyin-preedit.png)、
+[`linux-ibus-libpinyin-commit.png`](screenshots/linux/linux-ibus-libpinyin-commit.png)、
+[`linux-ibus-libpinyin-selection.png`](screenshots/linux/linux-ibus-libpinyin-selection.png)；
+日志在
+[`real-ime-native.log`](evidence/linux-runtime-p3/real-ime-native.log)、
+[`real-ime-ibus.log`](evidence/linux-runtime-p3/real-ime-ibus.log)、
+[`real-ime-engine.txt`](evidence/linux-runtime-p3/real-ime-engine.txt)。
+
+限制：这是真实 IBus/libpinyin engine，但仍在 Xvfb 的模拟 seat 上，不等于物理
+键盘/桌面 session；Fcitx5 未安装也未验证。截图只证明窗口和 preedit 的像素
+状态，不证明物理 seat 或屏幕阅读器语义。
+
+### 4.5 AT-SPI/ATK 无障碍树与 action
+
+命令：
+
+```bash
+NAXUI_ATSPI_ARTIFACT_DIR=docs/evidence/linux-runtime-p3 \
+  ./tests/smoke/atspi_smoke.sh
+```
+
+实现：`native/atspi.c` 解析 `_NAXUI_A11Y` JSON，构造
+`GtkWidgetAccessible` 子类，并实现 `AtkAction`（`click`）、`AtkText`、
+`AtkValue`、`AtkComponent`。`native/shim.c` 在 GTK 路径把普通 `GtkGLArea`
+换成带 accessible 的 `NaxGLArea`；`nax_gtk_a11y_activate()` 在目标节点中心
+注入一次 click。`scripts/build-native.sh` 在 `pkg-config` 找到
+`gtk+-3.0`/`atk` 时自动启用这个 bridge。
+
+`atspi_smoke_inner.sh` 在 Xvfb + `dbus-run-session` 中启动
+`at-spi-bus-launcher`，运行 native guest，再用 `python3-pyatspi` 连接真实
+AT-SPI D-Bus，读取 frame/panel/status/entry/button 的 role、name、value 和
+action，并调用 `click`。
+
+本轮实际输出：
+
+```text
+atspi: app='native_a11y_guest' frame='NaxUI A11y Runtime Probe'
+atspi-tree: frame name='NaxUI A11y Runtime Probe'
+atspi-tree:   panel name='NaxUI Linux a11y' text='NaxUI Linux a11y' value=0.0
+atspi-tree:     status bar name='你好 41' text='你好 41' value=0.0
+atspi-tree:     entry name='名字' text='你好 42' actions=['click'] value=0.0
+atspi-tree:     push button name='提交' text='提交' actions=['click'] value=0.0
+atspi: textbox role='entry' name='名字' value='你好 42'
+atspi: button role='push button' name='提交' actions=['click']
+atspi: invoke name='提交' returned=True
+atspi: action-result before='你好 41' after='你好 42'
+atspi: PASS
+```
+
+`click` action 后 status 从 `你好 41` 变成 `你好 42`，证明 AT-SPI 调用真的
+进入 native 事件循环并触发 Nax `on_click`，不是只读取静态 JSON。截图
+[`linux-atspi-native.png`](screenshots/linux/linux-atspi-native.png)；完整树和
+日志在
+[`atspi-tree.log`](evidence/linux-runtime-p3/atspi-tree.log)、
+[`atspi-native.log`](evidence/linux-runtime-p3/atspi-native.log)。
+
+限制：验证了 AT-SPI client 读取树和调用 action，但没有运行 Orca 等屏幕阅读器
+的端到端朗读/焦点流程；没有在 Wayland 会话下重复该验证。
+
+### 4.6 硬件 GPU / Wayland 主机探针
+
+命令：
+
+```bash
+NAXUI_GPU_WAYLAND_ARTIFACT_DIR=docs/evidence/linux-runtime-p3 \
+  ./tests/smoke/gpu_wayland_harness.sh
+```
+
+探针检查 `/dev/dri/card*` 与 `renderD*`、sysfs driver/PCI ID、`/sys/class/seat`
+和 EGL/GLES renderer，然后在 Xvfb 下启动 native + `NAXUI_GL_DEBUG`，从
+`glGetString(GL_VENDOR/GL_RENDERER)` 读取实际渲染器。若发现硬件 render node，
+才启动 Weston `--backend=x11 --renderer=gl`，清除 `DISPLAY` 运行
+Wayland client，并要求 renderer 不含 `llvmpipe`/`softpipe`/`swrast`；
+加 `--require-hardware` 时没有硬件证据会以退出码 3 失败。
+
+本机实际输出（无硬件证据，已记录 blocker）：
+
+```text
+gpu-host: card=card0 driver=bochs-drm pci_id=1234:1111 pci_slot=0000:00:01.0
+gpu-host: seat=absent
+egl-probe: EGL_VENDOR=Mesa Project
+egl-probe: GL_RENDERER=llvmpipe (LLVM 20.1.2, 256 bits)
+gpu-wayland: mode=blocked
+gpu-wayland: native-renderer=llvmpipe (LLVM 20.1.2, 256 bits)
+gpu-wayland: status=software
+gpu-wayland: blocker=no /dev/dri/renderD* render node
+gpu-wayland: blocker=card0 uses virtual DRM driver bochs-drm
+gpu-wayland: blocker=EGL/glGetString renderer is software (llvmpipe ...)
+```
+
+因此本机只证明了软件渲染路径在 Xvfb 下可用，不能声称硬件 GPU 或硬件
+Wayland。完整探测记录见
+[`gpu-host-probe.txt`](evidence/linux-runtime-p3/gpu-host-probe.txt) 和
+[`gpu-wayland-inner.log`](evidence/linux-runtime-p3/gpu-wayland-inner.log)；
+软件渲染窗口截图
+[`linux-gpu-probe-x11-native.png`](screenshots/linux/linux-gpu-probe-x11-native.png) 也一并保留；
+在带 `/dev/dri/renderD*` 和真实 seat 的 GPU 主机上安装 `weston`/Mesa GPU
+驱动后运行同一脚本即可得到 `status=hardware` 证据，CI 无 GPU 时记录
+`status=software`。
 
 ## 5. 后端状态
 
@@ -269,29 +444,37 @@ AT-SPI/D-Bus 屏幕阅读器桥接。
 | `naxui.gpu` | 是 | 通过 | EGL/GLES2 pbuffer + PNG |
 | `naxui.web` | 是 | HTTP + Chromium smoke 通过 | 本地 CDP smoke；Playwright 三引擎 E2E 在 `.github/workflows/web.yml` |
 | `naxui.webview` | 是 | Xvfb/X11 与 Weston Wayland 均通过 | 真实 WebKitGTK 页面、JS eval、双向消息、非空截图 |
-| Native IME commit/preedit | 是 | GTK signal 路径通过 | forced preedit；真实 IBus/Fcitx engine 未验证 |
-| Native a11y property | 是 | X11 property 通过 | 真实 Nax 语义 JSON；AT-SPI 未实现/未验证 |
+| Native IME commit/preedit | 是 | GTK signal + 真实 IBus/libpinyin 通过 | forced signal smoke 与真实 engine smoke 分开记录；Fcitx 未验证 |
+| Native a11y / AT-SPI | 是 | X11 property + AT-SPI tree/action 通过 | 真实 ATK bridge；屏幕阅读器端到端未验证 |
+| 硬件 GPU / DRM Wayland | 探针可用 | 本机受阻 | `card0=bochs-drm`、无 `renderD*`、无 seat、renderer=llvmpipe；不声称硬件证据 |
 | portable ABI | 是 | 启动输出 scaffold | 不是窗口后端 |
 | macOS（独立验证） | 见 `docs/macos-bringup.md` | 已在 macOS 26.3 arm64 验证 Cocoa + CoreGraphics 窗口、截图、点击/键盘、resize 和 WKWebView 载体 | 非本轮 Linux 结果 |
 | Windows（独立验证） | 见 `docs/windows-bringup.md` | 已在 Windows 11 主机验证 Win32 + GDI 窗口、截图和输入 | 非本轮 Linux 结果 |
 
 ## 6. 已知限制与交接
 
-- Wayland 只验证了 Weston 13 的嵌套 X11 backend + pixman 软件渲染；没有真实
-  桌面 Wayland session、DRM/GPU compositor 或多显示器/输入设备验证。
+- Wayland 只验证了 Weston 13 的嵌套 X11 backend + pixman 软件渲染；GPU 探针
+  记录到 `bochs-drm` 虚拟 DRM、无 render node、无 seat 和 llvmpipe，因此没有
+  硬件 DRM/GPU compositor、桌面 Wayland session 或多显示器/输入设备证据。
 - 本文只验证 Linux GTK3 + WebKitGTK 4.1 的 WebView 运行时；Windows
   WebView2 见 `docs/windows-bringup.md`，macOS WKWebView 见
   `docs/macos-bringup.md` 第 8 节。
-- GTK IME 验证的是真实 `GtkIMContext` 信号和 Nax 事件处理，marked text 由
-  test hook 强制；没有 IBus/Fcitx 候选词、真实按键到输入法的端到端证据。
-- `_NAXUI_A11Y` 是 X11 property 上的语义 JSON；没有 AT-SPI/D-Bus 屏幕
-  阅读器桥接，也没有在 Wayland 上提供等价无障碍协议。
+- `gtk_ime_a11y_smoke.sh` 的 marked text 由 test hook 强制；真实
+  IBus/libpinyin 证据在 4.4，但仍跑在 Xvfb 模拟 seat 上，Fcitx5 和物理键盘/
+  桌面 session 未验证。
+- AT-SPI 已能读取 frame/panel/status/entry/button、value 并调用 `click`
+  action；没有运行 Orca 等屏幕阅读器的端到端流程，也没有在 Wayland 会话下
+  重复 AT-SPI 验证。
+- 硬件 Wayland/GPU 没有本机证据；4.6 的 harness 是给 GPU 主机的可复现入口，
+  只有 renderer 不含 llvmpipe/softpipe 且来自真实 render node 时才报告
+  `status=hardware`。
 - UI 测试依赖固定 Nax 工具链和无显示路径；本地浏览器 CDP smoke 需要
   Chromium，CI 使用 pinned Playwright 浏览器。
 - Nax 编译器对单个测试闭包有 255 个 SSA 变量上限，因此测试拆成
   `tests/tests.n` 和 `tests/alignment/alignment.n` 两个文件运行。
 - Linux CI 工作流定义在 `.github/workflows/linux.yml`，已加入 WebView、
-  GTK IME/a11y 和 Weston Wayland smoke、PNG artifact 上传；CI 的最终状态以
-  对应 PR check 为准。
+  GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、GPU 主机探针和 Weston Wayland
+  smoke，并上传 `test-results/linux-runtime` 证据；CI 的最终状态以对应 PR
+  check 为准。
 - Playwright Chromium/Firefox/WebKit 浏览器 E2E 由独立的
   `.github/workflows/web.yml` 运行，不能与本文的 GTK/WebKitGTK 结果混为一谈。

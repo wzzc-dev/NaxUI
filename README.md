@@ -85,12 +85,15 @@ sudo apt-get install -y --no-install-recommends \
   libx11-dev libxcb1-dev libx11-xcb1 \
   libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
   libegl1 libegl-mesa0 libgles2 \
-  libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk
+  libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk \
+  libgtk-3-dev libatk1.0-dev libatk-bridge2.0-0t64 \
+  at-spi2-core libatspi2.0-0t64 python3-pyatspi python3-gi \
+  gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 xdotool jq iso-codes
 ```
 
 - Web 后端只依赖 Nax 标准库 `std/http`；Windows Web 目标用 `web/win32_entropy.c` 提供 pinned runtime 缺失的 `getentropy` 和 `fsync`；WebView 运行时 Linux 需要 `libwebkit2gtk-4.1-0`，Windows 需要 Evergreen WebView2 Runtime 和 `WebView2Loader.dll`，macOS 使用系统 WebKit framework。
 - Native 默认使用 GTK3 + `GtkGLArea`，GTK3 不可用时回退 X11；X11 路径需要 `libX11`、`libxcb`、`libcairo`，GL 快照需要 `libEGL.so.1`、`libGLESv2.so.2`（Mesa）。
-- Native 的 GTK3、Pango、EGL/GLES2 和 GPU 后端用 `dlopen` 加载，不需要开发头文件；构建 shim 需要 `gcc`、`ar`。
+- Native 的 GTK3、Pango、EGL/GLES2 和 GPU 后端用 `dlopen` 加载，运行时不要求开发头文件；构建 shim 需要 `gcc`、`ar`。安装 `libgtk-3-dev`/`libatk1.0-dev` 时 `scripts/build-native.sh` 会额外编译 `native/atspi.c` 的真实 ATK bridge，缺少头文件仍可回退到无 AT-SPI 的 GTK `dlopen` 路径。
 - WebView 后端在 Linux 需要 GTK3 与 WebKitGTK 4.1 运行库，已通过 Xvfb/X11 与 Weston 嵌套 Wayland 的真实窗口、JS eval、双向消息和非空截图 smoke；Windows 的 Session 1 真实窗口、`ExecuteScript`、双向消息和截图也已验证；macOS arm64 使用系统 WebKit framework，已在 macOS 26.3 真实 Aqua 窗口验证同一组能力。CI 只对 Linux/Windows 运行 fail-closed 的 runtime probe，对 macOS 只做构建和静态检查。
 - 中文字体建议安装 Noto Sans CJK SC；浏览器自动化需要 Node 20+、
   `npm ci` 和 pinned Playwright 浏览器。
@@ -657,6 +660,7 @@ NaxUI/
   native/
     native.n               # C FFI、canvas_t 实现、窗口循环、PNG 快照
     shim.c                 # GTK3 窗口/输入/IME/剪贴板/a11y + X11/Cairo 回退
+    atspi.c                # `_NAXUI_A11Y` JSON → GTK/ATK accessible tree + actions
     gl.c                   # GtkGLArea/EGL 的 GL 渲染与呈现
     text.c                 # Pango 度量/渲染 + GL 字符串纹理
     macos.m                # Cocoa 窗口/事件 + Metal present + CoreGraphics 回退 + IME/a11y
@@ -848,13 +852,17 @@ LINKER="$(gcc -print-file-name=ld-linux-x86-64.so.2)"
 | `./tests/smoke/webview_smoke.sh` | Xvfb + WebKitGTK 4.1 | 真实窗口、JS eval、page→native、native→page、非空 PNG 通过 |
 | `./tests/smoke/wayland_smoke.sh` | Weston 13 + Wayland clients | native 与 WebView 均报告 `wayland-*`；framebuffer 非空且与空 compositor 不同 |
 | `./tests/smoke/gtk_ime_a11y_smoke.sh` | Xvfb + GTK3 | marked text/caret/commit marker 与 `_NAXUI_A11Y` JSON 通过（真实输入法引擎未验证） |
+| `./tests/smoke/real_ime_smoke.sh` | Ubuntu 24.04 容器 + Xvfb + D-Bus + IBus/libpinyin | 真实 engine preedit `年`→`你好`，空格 commit `你好` bytes=6；textbox value=`你好`；Left+ShiftRight+CtrlX 后 value=`你` |
+| `./tests/smoke/atspi_smoke.sh` | Ubuntu 24.04 容器 + Xvfb + D-Bus + AT-SPI | tree 含 frame/panel/status/entry/button；entry name=`名字` value=`你好 42`；`click` action 使 status `你好 41`→`你好 42` |
+| `./tests/smoke/gpu_wayland_harness.sh` | 主机 DRM/EGL 探针 + Xvfb | `card0=bochs-drm`、无 `renderD*`、无 seat、renderer=llvmpipe；`mode=blocked status=software`，未产出硬件证据 |
 | `./scripts/package-native.sh` | Linux x86_64 | 生成 tar.gz 与 SHA-256，`sha256sum -c` 通过 |
 | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe | GTK3 + GtkGLArea，GL 4.5 Core/GLSL 4.50；480×620 → 560×360；resize 和 expose 后 framebuffer 非空 |
 
 本轮 Linux 阶段已验证 Weston 嵌套 Wayland 的 client 路由、WebView 运行时与
-双向消息、GTK IME commit/preedit signal 和 X11 `_NAXUI_A11Y` property。
-仍未复验：`NAXUI_NATIVE=gl`/`cairo` 回退、真实 IBus/Fcitx 引擎、AT-SPI/
-屏幕阅读器、硬件 Wayland/GPU。Web counter/Todo 交互已由
+双向消息、GTK IME commit/preedit signal、X11 `_NAXUI_A11Y` property、真实
+IBus/libpinyin 中文输入，以及 AT-SPI tree/value/action。仍未复验：
+`NAXUI_NATIVE=gl`/`cairo` 回退、Fcitx5、屏幕阅读器端到端、硬件 Wayland/GPU
+（本机只有 `bochs-drm`、无 render node/seat、llvmpipe）。Web counter/Todo 交互已由
 `docs/web-bringup.md` 的真实浏览器矩阵覆盖。Windows 已在独立主机验证 D3D11/GDI
 窗口、Web HTTP/Edge E2E 以及 WebView2 真实窗口与双向消息，macOS 也已在独立
 arm64 主机验证 Cocoa + Metal present/CoreGraphics 回退窗口、截图、IME、
@@ -888,20 +896,20 @@ WebKit 链接、arm64 Mach-O 和 marker；真实 Aqua 窗口、JS eval、双向�
 
 当前明确不做/未完成：
 
-- Native 输入框已有 IME 提交、preedit、剪贴板、多行输入、选区、鼠标光标和键盘编辑实现；GTK `GtkIMContext` commit/preedit signal 和 Windows IMM32 preedit/commit 已有 runtime smoke，但 marked text 由 test hook 强制，真实 IBus/Fcitx 输入法引擎和无人值守 IME 引擎矩阵未验证；
+- Native 输入框已有 IME 提交、preedit、剪贴板、多行输入、选区、鼠标光标和键盘编辑实现；GTK `GtkIMContext` commit/preedit signal 和 Windows IMM32 preedit/commit 已有 runtime smoke，且 Linux 已用真实 IBus/libpinyin 在 Xvfb 中验证 preedit、候选提交和提交后的中文 value/caret/selection；Fcitx5、物理 seat 和无人值守 IME 引擎矩阵仍未验证；
 - 布局已支持 `flex-basis`、wrap、grid 和滚动容器，但还没有虚拟列表、嵌套滚动和完整 CSS flex/grid 语义；
-- Native 无障碍在 Linux 发布 role/label/hint 语义树 JSON 到 `_NAXUI_A11Y`；Windows 同时保留 MSAA `IAccessible` 与真实 `UIAutomationCore` fragment provider（ControlType/Name/Value/BoundingRectangle、InvokePattern/ValuePattern）；AT-SPI/D-Bus 屏幕阅读器桥接、UIA TextPattern/selection patterns/UIA 事件的屏幕阅读器端到端验证尚未完成；
+- Native 无障碍在 Linux 发布 role/label/hint 语义树 JSON 到 `_NAXUI_A11Y`，并由 `native/atspi.c` 桥接到 GTK/ATK；AT-SPI client 已验证 frame/panel/status/entry/button 的 name/value/role 和 `click` action（41→42）。Windows 同时保留 MSAA `IAccessible` 与真实 `UIAutomationCore` fragment provider（ControlType/Name/Value/BoundingRectangle、InvokePattern/ValuePattern）；Orca 等屏幕阅读器端到端、Wayland AT-SPI 验证、UIA TextPattern/selection patterns/UIA 事件仍未完成；
 - Native 窗口 GPU 路径是矩形/线段批处理 + Cairo 文字纹理合成，圆角用三角扇/折线弧段近似，还没有 glyph atlas、动画和图片管线；
 - WebView 覆盖 Linux GTK3 + WebKitGTK 4.1、Windows Win32 + WebView2 与 macOS arm64 Cocoa + WKWebView；X11/Xvfb、Weston 嵌套 Wayland、Windows Session 1 和 macOS Aqua 的真实窗口与双向消息均已验证。macOS WebView 的 CI 证据只到构建、WebKit 链接和 marker，不包含 GUI runtime；
 - 没有动画、主题系统、SVG/图标、图片、富文本和 glyph atlas；
 - macOS 已提供 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）真实窗口后端，并接入 `NSTextInputClient` IME 和最小 `NSAccessibility` 桥接；已在 macOS 26.3 arm64 验证 first-frame、resize、截图和输入。Metal 路径不是全 GPU 文本光栅；Windows 已提供 Win32 + D3D11/DXGI flip-model 真实窗口后端（GDI/DIB 回退），均在目标机验证；
 - 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器和自动更新；Linux/macOS tar.gz 与 Windows zip 打包已可用，可选签名钩子见 `docs/packaging.md`；
 - Web 的 `serve_sessions` 兼容入口仍使用单进程内存会话表（默认 30 分钟空闲过期、最多 512 个）；P3 认证入口增加 PBKDF2 用户库、磁盘会话恢复和登录/登出，但仍是单进程存储，没有跨进程锁或分布式会话协调。TLS 由仓库内置 terminator 终止，生产证书、外部 IdP/OIDC/SAML、MFA、密码重置、限速和审计不在当前范围内；CSRF 不是 auth，缺 `Origin`/`Referer` 时仍由 token 兜底；移动证据仍只是 390×844 viewport，不是真实触控、软键盘或 IME 验证；
-- 本轮原生后端在 Linux x86_64 的 Xvfb/X11 与 Weston 嵌套 Wayland 验证 GTK3 + GtkGLArea，在 Windows 11 验证 Win32 + D3D11/DXGI（GDI/DIB 回退），并在 macOS 26.3 arm64 验证 Cocoa + Metal present/CoreGraphics fallback 与 WKWebView WebView 载体；硬件 Wayland/GPU、EGL/Cairo 回退和 macOS 全 GPU 文本仍未验证。Windows WebView2 与 macOS 的真实窗口和双向消息证据分别见 `docs/windows-bringup.md` 和 `docs/macos-bringup.md`。
+- 本轮原生后端在 Linux x86_64 的 Xvfb/X11 与 Weston 嵌套 Wayland 验证 GTK3 + GtkGLArea，在 Windows 11 验证 Win32 + D3D11/DXGI（GDI/DIB 回退），并在 macOS 26.3 arm64 验证 Cocoa + Metal present/CoreGraphics fallback 与 WKWebView WebView 载体；Linux GPU 探针只看到 `bochs-drm`、无 render node/seat 和 llvmpipe，因此硬件 Wayland/GPU 仍未验证，EGL/Cairo 回退和 macOS 全 GPU 文本也未验证。Windows WebView2 与 macOS 的真实窗口和双向消息证据分别见 `docs/windows-bringup.md` 和 `docs/macos-bringup.md`。
 
 路线图优先级：
 
-1. AT-SPI/D-Bus 屏幕阅读器桥接；
+1. Orca 等屏幕阅读器端到端与 Wayland AT-SPI 验证；
 2. HarfBuzz shaping + glyph atlas，替换逐字符串纹理；
 3. `node_t.path` + signal 订阅的局部重绘；
 4. Windows 的 GPU 文本/atlas 与 UIA TextPattern/事件/剩余 patterns、macOS 的全 GPU 文本、图片/图标、虚拟列表、富文本、动画/主题；

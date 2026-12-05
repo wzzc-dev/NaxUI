@@ -1,0 +1,5 @@
+[NaxUI] wrote ./naxui-native.png
+native: GTK3 + GtkGLArea window backend (:256)
+native: GL_VENDOR=Mesa
+native: GL_RENDERER=llvmpipe (LLVM 20.1.2, 256 bits)
+native: GL_VERSION=4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.4 GLSL=4.50

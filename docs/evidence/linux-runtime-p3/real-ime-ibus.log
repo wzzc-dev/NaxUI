@@ -1,0 +1,12 @@
+
+(ibus-daemon:80): IBUS-WARNING **: 13:24:22.770: 13:24:22.770654: Failed to unlink /root/.config/ibus/bus/a13426cc9a8bbdb4190f16526b1405b1-unix-99: No such file or directory
+
+(ibus-ui-gtk3:90): IBUS-WARNING **: 13:24:22.842: panel.vala:339: XDG_CURRENT_DESKTOP is not exported in your desktop session.
+
+(ibus-ui-gtk3:90): IBUS-WARNING **: 13:24:22.842: panel.vala:342: If you launch KDE5 on xterm, export XDG_CURRENT_DESKTOP=KDE before launch KDE5.
+
+(ibus-ui-gtk3:90): IBUS-WARNING **: 13:24:22.886: ibus_bus_call_sync: org.freedesktop.DBus.Properties.Get: GDBus.Error:org.freedesktop.DBus.Error.Failed: No global engine.
+cannot open ../lua/base.lua: No such file or directory
+lua script loaded.
+cannot open /root/.config/ibus/libpinyin/user.lua: No such file or directory
+open /root/.cache/ibus/libpinyin/user.conf failed.

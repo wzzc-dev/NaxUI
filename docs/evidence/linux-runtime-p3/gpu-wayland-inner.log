@@ -1,0 +1,5 @@
+gpu-wayland-inner: x11-before=capture=1000x800 distinct=1 bytes=2406 path=/tmp/naxui-gpu-wayland.2GEoCZ/before-x11.png
+gpu-wayland-inner: x11-after=capture=1000x800 distinct=3211 bytes=32130 path=/tmp/naxui-gpu-wayland.2GEoCZ/gpu-x11-native.png
+gpu-wayland-inner: screenshot-distinct=3211
+gpu-wayland-inner: renderer=llvmpipe (LLVM 20.1.2, 256 bits)
+gpu-wayland-inner: status=software

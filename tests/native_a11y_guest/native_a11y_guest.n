@@ -1,22 +1,26 @@
 mod native_a11y_guest
 
 import libc
+import fmt
 import naxui.core as ui
 import naxui.native as native
 
-fn view():ui.node_t {
+fn view(ref<ui.signal_t<int>> status):ui.node_t {
     return ui.column().pad(24).gap(12).fill().role('group')
         .label('NaxUI Linux a11y').hint('runtime smoke')
         .with_children([
-            ui.text('你好 42').role('status').label('你好 42'),
-            ui.input('名字').hint('支持中文输入'),
-            ui.button('提交').role('button').label('提交'),
+            ui.text(fmt.sprintf('你好 %d', status.get())).role('status').label(fmt.sprintf('你好 %d', status.get())),
+            ui.input_value('名字', '你好 42').label('名字').hint('支持中文输入'),
+            ui.button('提交').role('button').label('提交').on_click(fn() {
+                status.set(status.get() + 1)
+            }),
         ])
 }
 
 fn main() {
+    var status = ui.signal<int>(41)
     if !native.run('NaxUI A11y Runtime Probe', 480, 620, fn():ui.node_t {
-        return view()
+        return view(status)
     }) {
         libc.exit(1)
     }
