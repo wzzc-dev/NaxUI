@@ -117,9 +117,13 @@ jobs:
               throw "$exe is not an MZ/PE image"
             }
           }
-          $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes('build-win/webview_smoke.exe'))
-          if (-not $text.Contains('WebView2Loader.dll')) { throw 'WebView2 loader diagnostic marker is missing' }
-          if (-not $text.Contains('NaxUIWebView2')) { throw 'NaxUIWebView2 window class marker is missing' }
+          $bytes = [System.IO.File]::ReadAllBytes('build-win/webview_smoke.exe')
+          $ascii = [System.Text.Encoding]::ASCII.GetString($bytes)
+          $wide = [System.Text.Encoding]::Unicode.GetString($bytes)
+          if (-not $ascii.Contains('WebView2Loader.dll')) { throw 'WebView2 loader diagnostic marker is missing' }
+          if (-not ($ascii.Contains('NaxUIWebView2') -or $wide.Contains('NaxUIWebView2'))) {
+            throw 'NaxUIWebView2 window class marker is missing'
+          }
           Write-Host 'Windows Web servers and WebView2 host artifacts verified'
 
       - name: Upload Web/WebView evidence
