@@ -63,6 +63,10 @@ jobs:
       - name: Build native Windows target
         run: pwsh -NoProfile -File scripts/build-native.ps1
 
+      - name: Native packaging signtool self-signed test
+        shell: pwsh
+        run: ./scripts/test-windows-signing.ps1 -SkipBuild
+
       - name: Windows headless snapshot smoke
         run: pwsh -NoProfile -File tests/smoke/native_smoke.ps1
 

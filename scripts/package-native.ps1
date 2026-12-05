@@ -5,7 +5,8 @@
 .DESCRIPTION
     Produces dist/naxui-native-<version>-windows-x86_64.zip and its
     .sha256 file. The signing step is optional; when configured it uses
-    signtool and fails if signing or verification does not succeed.
+    signtool with RFC 3161 timestamping and fails if signing or verification
+    does not succeed. BUILD_INFO never labels an unsigned binary as signed.
 #>
 param(
     [string]$ArtifactDir = 'dist',
@@ -29,6 +30,18 @@ switch ($requireSigningRaw) {
     { $_ -in @('0', 'false', 'no') } { $RequireSigning = $false }
     { $_ -in @('1', 'true', 'yes') } { $RequireSigning = $true }
     default { throw "NAXUI_REQUIRE_SIGNING must be 0 or 1; got '$requireSigningRaw'" }
+}
+
+$skipBuildRaw = $env:NAXUI_PACKAGE_SKIP_BUILD
+if ([string]::IsNullOrWhiteSpace($skipBuildRaw)) {
+    $skipBuildRaw = '0'
+} else {
+    $skipBuildRaw = $skipBuildRaw.Trim().ToLowerInvariant()
+}
+switch ($skipBuildRaw) {
+    { $_ -in @('0', 'false', 'no') } { $SkipBuild = $false }
+    { $_ -in @('1', 'true', 'yes') } { $SkipBuild = $true }
+    default { throw "NAXUI_PACKAGE_SKIP_BUILD must be 0 or 1; got '$skipBuildRaw'" }
 }
 
 if ($env:NAXUI_PLATFORM -and $env:NAXUI_PLATFORM -ne $Platform) {
@@ -95,24 +108,23 @@ function Sign-WindowsBinary([string]$Binary) {
 
     $certificate = (Resolve-Path -LiteralPath $certificate).Path
     $signTool = Resolve-SignTool $env:NAXUI_WINDOWS_SIGNTOOL
+    $timestampUrl = $env:NAXUI_WINDOWS_SIGNING_TIMESTAMP_URL
+    if ([string]::IsNullOrWhiteSpace($timestampUrl)) {
+        $timestampUrl = 'http://timestamp.digicert.com'
+    }
     $signArguments = @('sign', '/fd', 'SHA256', '/f', $certificate)
     if ($env:NAXUI_WINDOWS_SIGNING_PASSWORD) {
         $signArguments += @('/p', $env:NAXUI_WINDOWS_SIGNING_PASSWORD)
     }
-    if ($env:NAXUI_WINDOWS_SIGNING_TIMESTAMP_URL) {
-        $signArguments += @('/tr', $env:NAXUI_WINDOWS_SIGNING_TIMESTAMP_URL, '/td', 'SHA256')
-    }
+    $signArguments += @('/tr', $timestampUrl, '/td', 'SHA256')
     $signArguments += $Binary
 
     & $signTool @signArguments | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'signtool sign failed' }
-    & $signTool verify /pa /v $Binary | Out-Host
+    & $signTool verify /pa /v /tw $Binary | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'signtool verify failed' }
 
-    if ($env:NAXUI_WINDOWS_SIGNING_TIMESTAMP_URL) {
-        return 'signed (signtool verify passed; timestamp requested)'
-    }
-    return 'signed (signtool verify passed; no timestamp)'
+    return "signed (signtool verify passed; RFC3161 timestamped via $timestampUrl)"
 }
 
 function New-DeterministicZip([string]$SourceDir, [string]$Destination, [string]$RootDirectory) {
@@ -182,12 +194,19 @@ if (Test-Path -LiteralPath $Stage) {
 Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $ChecksumPath -Force -ErrorAction SilentlyContinue
 
-& (Join-Path $Root 'scripts/build-native.ps1') -OutDir 'build-win' -Configuration $Configuration
-if ($LASTEXITCODE -ne 0) { throw 'native Windows build failed' }
+$builtBinary = Join-Path $Root 'build-win/native_counter.exe'
+if ($SkipBuild) {
+    if (-not (Test-Path -LiteralPath $builtBinary)) {
+        throw "NAXUI_PACKAGE_SKIP_BUILD=1 but built binary is missing: $builtBinary"
+    }
+    Write-Host "using existing native binary $builtBinary"
+} else {
+    & (Join-Path $Root 'scripts/build-native.ps1') -OutDir 'build-win' -Configuration $Configuration
+    if ($LASTEXITCODE -ne 0) { throw 'native Windows build failed' }
+}
 
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
 
-$builtBinary = Join-Path $Root 'build-win/native_counter.exe'
 if (-not (Test-Path -LiteralPath $builtBinary)) {
     throw "missing native Windows binary: $builtBinary"
 }

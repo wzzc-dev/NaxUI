@@ -54,6 +54,9 @@ jobs:
             tests/webview_runtime/webview_runtime.n \
             build-macos/webview_runtime_smoke
 
+      - name: Native packaging ad-hoc and fail-closed test
+        run: ./scripts/test-native-signing.sh
+
       - name: Verify WKWebView Mach-O output and backend identity
         run: |
           binary=build-macos/webview_runtime_smoke

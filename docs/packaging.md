@@ -2,7 +2,7 @@
 
 本文说明 NaxUI native 二进制的交付格式。当前支持 Linux x86_64、macOS arm64
 和 Windows x86_64；每种产物都带版本、平台、后端和实际签名状态，不把
-“可签名”写成“已签名”。
+“可签名”、ad-hoc 签名或仅签名的二进制写成 Developer ID/公证产物。
 
 ## 1. 产物矩阵
 
@@ -21,15 +21,17 @@ Linux/macOS 脚本按宿主选择已有的 native 构建脚本；Windows 脚本�
 - Linux：沿用 [`linux-bringup.md`](linux-bringup.md) 的 pinned Nax、GTK3/X11/
   Cairo/EGL/Pango 运行库和编译器。
 - macOS：Xcode command-line tools、Homebrew `cmake`/`libuv`，并运行
-  `./scripts/bootstrap-nax.sh`；只支持 arm64。
+  `./scripts/bootstrap-nax.sh`；只支持 arm64。签名额外使用系统 `codesign`，
+  公证使用 `xcrun notarytool`。
 - Windows：MSYS2 UCRT64、Zig 0.14.1、Windows SDK 的 `Gdi32.Lib`，并运行
-  `pwsh -File scripts/bootstrap-nax.ps1`。
+  `pwsh -File scripts/bootstrap-nax.ps1`；签名需要 Windows SDK 的
+  `signtool.exe`。
 
 完整 bring-up 环境分别见 [`linux-bringup.md`](linux-bringup.md)、
 [`macos-bringup.md`](macos-bringup.md) 和
 [`windows-bringup.md`](windows-bringup.md)。
 
-## 3. 归档布局
+## 3. 归档布局与 BUILD_INFO
 
 三个平台的归档都包含一个同名的顶层目录：
 
@@ -42,7 +44,8 @@ naxui-native-<version>-<platform>/
   BUILD_INFO
 ```
 
-`BUILD_INFO` 是纯文本键值文件：
+`BUILD_INFO` 是纯文本键值文件。macOS 未配置 Developer ID 时默认生成 ad-hoc
+签名，因此典型内容为：
 
 ```text
 format: 1
@@ -50,13 +53,23 @@ version: 0.2.6
 platform: macos-arm64
 backend: macos-cocoa-metal-coregraphics
 binary: naxui-native
-signing: skipped (NAXUI_MACOS_SIGNING_IDENTITY not configured)
+signing: ad-hoc (not notarized)
 ```
 
 `backend` 与二进制内的后端标记一致：Linux 是 `linux-gtk3`，macOS 是
-`macos-cocoa-metal-coregraphics`，Windows 是 `windows-win32-gdi`。`signing` 只有
-在以 `signed` 开头时才表示签名命令和校验都成功；`skipped` 表示没有配置签名，
-`not-applicable` 只用于 Linux。
+`macos-cocoa-metal-coregraphics`，Windows 是 `windows-win32-gdi`。`signing`
+的可能值只有以下几类：
+
+| `signing` 前缀 | 含义 |
+| --- | --- |
+| `ad-hoc (not notarized)` | `codesign --options runtime --sign -` 和严格校验通过；没有 Developer ID 身份，也没有公证。 |
+| `Developer ID signed (...)` | Developer ID `codesign --options runtime` 和严格校验通过；括号内说明公证是否执行、是否被 Apple 接受，以及 raw binary 无法 staple。 |
+| `signed (signtool verify passed; RFC3161 timestamped via ...)` | Windows `signtool` 签名、RFC 3161 时间戳和 `signtool verify` 都通过。 |
+| `skipped (...)` | 没有配置签名材料，且没有要求签名；括号内记录原因。 |
+| `not-applicable (...)` | 仅 Linux 使用；Linux 不做 native code signing。 |
+
+`verify-native-artifact.sh` 会拒绝不符合平台语义的签名声明。例如 Linux
+产物不能声称已签名，Windows 产物不能在未签名时写 `signed`。
 
 ## 4. 校验命令
 
@@ -83,53 +96,106 @@ $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInv
 if ($actual -ne $expected) { throw "checksum mismatch" }
 ```
 
-仓库内的 `scripts/verify-native-artifact.sh` 会同时校验 checksum、归档布局、
-`BUILD_INFO` 字段、文件名和二进制后端标记：
+仓库内的 `scripts/verify-native-artifact.sh` 会校验 checksum、归档布局、
+`BUILD_INFO` 字段、文件名、二进制后端标记和平台签名语义。在 Darwin 上，
+它还会解压 macOS 二进制并执行 `codesign --verify --strict`，再核对
+`Signature=adhoc`/`Developer ID Application` 与 hardened runtime 标记：
 
 ```bash
 ./scripts/verify-native-artifact.sh dist/naxui-native-0.2.6-macos-arm64.tar.gz
 ```
 
+Linux 主机无法执行 Apple `codesign`，所以 release 的 Linux 汇总校验只检查
+归档契约；macOS 上传前的 job 会在 Darwin 上执行完整签名校验。
+
 ## 5. 签名开关
 
-通用变量：
+### 通用开关
 
-- `NAXUI_REQUIRE_SIGNING=1`：要求签名；平台没有可用签名身份/工具时打包失败。
-  Linux 没有 native code signing，因此在 Linux 上设置它会直接失败。
+- `NAXUI_REQUIRE_SIGNING=1`：要求该平台满足发布级签名条件；缺失身份、工具或
+  公证凭据时打包失败，不产出归档。macOS 还要求公证凭据；Windows 要求证书、
+  `signtool` 和可用的时间戳服务。Linux 没有 native code signing，因此直接失败。
+- `NAXUI_PACKAGE_SKIP_BUILD=1`：复用已有构建产物，供签名/打包自测使用；不会
+  跳过签名或校验。
 
-macOS：
+### macOS：默认 ad-hoc
 
-- `NAXUI_MACOS_SIGNING_IDENTITY`：`codesign --sign` 使用的身份，例如
-  `Developer ID Application: Example (TEAMID)`。
-- `NAXUI_MACOS_CODESIGN`：可选，指定 `codesign` 可执行文件；默认从 `PATH` 查找。
+未设置 `NAXUI_MACOS_SIGNING_IDENTITY` 且未要求发布级签名时，脚本执行：
 
-设置身份后，脚本执行 `codesign --force --sign`，再用
-`codesign --verify --strict` 验证；任一步失败都不会产出归档。成功时
-`BUILD_INFO` 记录 `signed (...)`，同时明确 `notarization not performed`。
-未设置身份且未要求签名时记录
-`skipped (NAXUI_MACOS_SIGNING_IDENTITY not configured)`。
+```bash
+codesign --force --options runtime --sign - <binary>
+codesign --verify --strict --verbose=2 <binary>
+```
 
-Windows：
+`BUILD_INFO` 记录 `signing: ad-hoc (not notarized)`。ad-hoc 签名保证二进制
+携带 hardened runtime 的签名结构，但它不是 Developer ID 签名，也不能通过
+Gatekeeper 的发布者身份验证。设置 `NAXUI_MACOS_ADHOC=0` 可显式关闭 ad-hoc
+路径，此时未配置身份的打包记录 `skipped`。
 
-- `NAXUI_WINDOWS_SIGNING_CERT`：`.pfx` 证书路径；设置后才会尝试签名。
-- `NAXUI_WINDOWS_SIGNING_PASSWORD`：可选证书密码。
-- `NAXUI_WINDOWS_SIGNTOOL`：可选，指定 `signtool.exe`；否则从 `PATH` 或
-  Windows Kits 目录查找。
-- `NAXUI_WINDOWS_SIGNING_TIMESTAMP_URL`：可选 RFC 3161 时间戳服务；
-  设置时使用 `/tr <url> /td SHA256`，不设置则记录 `no timestamp`。
+### macOS：Developer ID 与公证
 
-脚本执行 `signtool sign /fd SHA256`，再执行 `signtool verify /pa /v`。签名
-或验证失败时打包失败。未设置证书且未要求签名时记录
-`skipped (NAXUI_WINDOWS_SIGNING_CERT not configured)`。Windows 脚本不会把
-只有证书路径但缺少 `signtool` 的情况降级成 `skipped`。
+- `NAXUI_MACOS_SIGNING_IDENTITY`：钥匙串中的
+  `Developer ID Application: ...` 身份。脚本使用
+  `codesign --force --sign <identity> --options runtime --timestamp`，随后
+  `codesign --verify --strict`，并检查签名的
+  `Authority=Developer ID Application:`。自签或其他身份不会被打成
+  Developer ID。
+- `NAXUI_MACOS_CODESIGN`：可选，覆盖 `codesign` 可执行文件。
+- `NAXUI_MACOS_NOTARYTOOL`：可选，覆盖 `notarytool` 命令；默认依次查找
+  `notarytool` 和 `xcrun notarytool`。
+
+公证凭据三选一：
+
+| 模式 | 变量 |
+| --- | --- |
+| Keychain profile | `NAXUI_MACOS_NOTARY_PROFILE`，可选 `NAXUI_MACOS_NOTARY_KEYCHAIN` 指定 keychain 路径。 |
+| App Store Connect API key | `NAXUI_MACOS_NOTARY_KEY_PATH`、`NAXUI_MACOS_NOTARY_KEY_ID`，Team key 另需 `NAXUI_MACOS_NOTARY_ISSUER_ID`。 |
+| Apple ID | `NAXUI_MACOS_NOTARY_APPLE_ID`、`NAXUI_MACOS_NOTARY_TEAM_ID`、`NAXUI_MACOS_NOTARY_PASSWORD`（app-specific password）。 |
+
+签名后脚本在临时目录构造仅含已签名二进制的 zip，执行
+`xcrun notarytool submit <zip> --wait`；只有输出 `status: Accepted` 才继续
+生成最终 tar.gz。`BUILD_INFO` 会记录
+`Developer ID signed (... notarization Accepted ... not stapled)`。
+
+raw binary + tar.gz 不是 `.app`/`.dmg`/`.pkg`，`stapler` 无法给它附加票据；
+因此这里只表示 Apple notary service 接受了该二进制，不声称已 stapling。
+
+以下情况 fail-closed，不产出归档：
+
+- `NAXUI_REQUIRE_SIGNING=1` 但没有 Developer ID 身份；
+- 配置了身份，但要求签名时没有公证凭据；
+- 公证凭据不完整、混用多种模式，或 `notarytool` 不可用；
+- `codesign`、`Authority` 检查、`codesign --verify --strict` 任一失败；
+- notarytool 非零退出或最终状态不是 `Accepted`。
+
+配置身份但显式不要求发布级签名、且没有公证凭据时，脚本仍会真实执行
+Developer ID 签名并记录
+`Developer ID signed (... notarization skipped ...)`，不会写成已公证。
 
 示例（macOS 本机）：
 
 ```bash
 NAXUI_REQUIRE_SIGNING=1 \
 NAXUI_MACOS_SIGNING_IDENTITY="Developer ID Application: Example (TEAMID)" \
+NAXUI_MACOS_NOTARY_PROFILE="naxui-notary" \
 ./scripts/package-native.sh
 ```
+
+### Windows：signtool
+
+- `NAXUI_WINDOWS_SIGNING_CERT`：`.pfx` 证书路径；设置后才会尝试签名。
+- `NAXUI_WINDOWS_SIGNING_PASSWORD`：可选 `.pfx` 密码。
+- `NAXUI_WINDOWS_SIGNTOOL`：可选，指定 `signtool.exe`；否则从 `PATH` 或
+  Windows Kits 目录查找。
+- `NAXUI_WINDOWS_SIGNING_TIMESTAMP_URL`：RFC 3161 时间戳服务；未设置时默认
+  `http://timestamp.digicert.com`。
+
+设置证书后，脚本执行 `signtool sign /fd SHA256 /tr <url> /td SHA256`，再执行
+`signtool verify /pa /v /tw`。签名或验证失败时不会生成 zip。未设置证书且
+未要求签名时记录
+`skipped (NAXUI_WINDOWS_SIGNING_CERT not configured)`；只有签名和时间戳校验
+均成功才记录 `signed (... RFC3161 timestamped ...)`。只有证书路径但缺少
+`signtool`、证书不存在或时间戳失败都会直接报错，不会降级成 `skipped`。
 
 示例（Windows PowerShell）：
 
@@ -137,27 +203,69 @@ NAXUI_MACOS_SIGNING_IDENTITY="Developer ID Application: Example (TEAMID)" \
 $env:NAXUI_REQUIRE_SIGNING = '1'
 $env:NAXUI_WINDOWS_SIGNING_CERT = 'C:\certs\naxui.pfx'
 $env:NAXUI_WINDOWS_SIGNING_PASSWORD = $env:CERT_PASSWORD
+$env:NAXUI_WINDOWS_SIGNING_TIMESTAMP_URL = 'http://timestamp.digicert.com'
 pwsh -NoProfile -File scripts/package-native.ps1
 ```
 
-## 6. Release workflow
+## 6. 签名与打包自测
+
+macOS 本机自测会构建一次二进制，然后复用构建产物覆盖 ad-hoc 成功路径和
+两个 fail-closed 路径：
+
+```bash
+./scripts/test-native-signing.sh
+```
+
+脚本验证归档 checksum、布局、`BUILD_INFO`、解压后二进制的
+`codesign --verify --strict` 和 hardened runtime；同时确认
+`NAXUI_REQUIRE_SIGNING=1` 缺少身份或缺少公证凭据时退出非零且没有 tar.gz/checksum。
+
+Windows runner 自测会创建临时自签 code-signing 证书并导入
+`CurrentUser\Root`，然后用真实的 `signtool` 路径签名、加 RFC 3161 时间戳、
+校验 Authenticode 和时间戳，并确认缺少证书时不会留下 zip：
+
+```powershell
+pwsh -NoProfile -File scripts/build-native.ps1
+pwsh -NoProfile -File scripts/test-windows-signing.ps1 -SkipBuild
+```
+
+自签证书只用于验证包装链路，不会被打成 Developer ID 或生产发布者身份。
+本机是 macOS，Windows 侧无法在本机执行：没有 `pwsh`，Homebrew `signtool`/
+`certutil` 实际是 NSS 工具而非 Windows SDK，且本机不能生成 Windows PE
+`native_counter.exe`。Windows 自测在 `windows-latest` CI 上运行。
+
+## 7. Release workflow
 
 `.github/workflows/release.yml` 支持 `workflow_dispatch` 和 `v*` tag。它分别在
 Ubuntu、macOS 和 Windows runner 上构建并打包三个平台，逐个校验归档和
 SHA-256，再上传为 GitHub Actions artifacts；最终 `verify` job 会重新下载三份
-产物并再次校验。工作流不创建 GitHub Release，也不包含证书导入或公证步骤。
+产物并再次校验。工作流不创建 GitHub Release。
 
-CI 默认没有签名证书，因此三个 job 的 `BUILD_INFO` 都应为 `signing: skipped`。
-如果 runner 上显式配置了对应签名变量，脚本会真实签名并在 `BUILD_INFO` 记录
-`signed`；否则不会声称 CI 产物已签名。
+仓库变量 `NAXUI_REQUIRE_SIGNING=1` 会让三个平台的打包强制满足发布级签名条件。
+release workflow 会消费以下 secrets：
 
-## 7. 诚实限制
+| 平台 | Secrets |
+| --- | --- |
+| macOS 证书 | `NAXUI_MACOS_SIGNING_CERT_P12_BASE64`、`NAXUI_MACOS_SIGNING_CERT_PASSWORD`，可选 `NAXUI_MACOS_SIGNING_IDENTITY`（缺省时从临时 keychain 派生 Developer ID 身份）。 |
+| macOS 公证 | `NAXUI_MACOS_NOTARY_APPLE_ID`、`NAXUI_MACOS_NOTARY_TEAM_ID`、`NAXUI_MACOS_NOTARY_PASSWORD`。 |
+| Windows | `NAXUI_WINDOWS_SIGNING_CERT_PFX_BASE64`、`NAXUI_WINDOWS_SIGNING_CERT_PASSWORD`。 |
 
-- macOS 交付的是 raw binary + tar.gz；配置身份时才会 `codesign`，未配置时
-  `BUILD_INFO` 明确记录 `skipped`。它不是 `.app` bundle、DMG 或 notarized
-  distribution，也没有 Hardened Runtime entitlements、公证或 Stapling。
-- Windows 交付的是 zip，不是 MSI/MSIX 安装器；未设置时间戳时签名没有可信
-  时间戳，代码签名证书有效期之外的行为由验证方承担。
+两组 secrets（macOS 证书/公证、Windows 证书）全部存在时执行真实
+Developer ID/公证或 signtool/时间戳签名。
+macOS 无任何签名 secrets 时默认 ad-hoc；Windows 无证书时记录 `skipped`。
+任何一组 secrets 只配置了一部分时 workflow 直接失败，不会静默降级。
+CI 默认没有签名 secrets，因此 unsigned/ad-hoc 是允许的，除非
+`NAXUI_REQUIRE_SIGNING=1`。
+
+## 8. 诚实限制
+
+- macOS 默认交付 ad-hoc 签名；它不是 Developer ID、不是 Apple 公证，也不
+  证明发布者身份。
+- 配置真实 Developer ID 和公证凭据后，`BUILD_INFO` 才会记录 Developer ID/
+  notarization accepted；raw binary 无法 stapling，分发时 Gatekeeper 可能仍在
+  在线检查票据。
+- Windows 交付的是 zip，不是 MSI/MSIX 安装器；签名始终请求 RFC 3161
+  时间戳，但验证方仍需检查证书信任链。
 - Linux 不做 native code signing；checksum 只证明归档完整性，不证明发布者身份。
 - 没有安装器、自动更新、增量更新或通用 Linux 包格式（deb/rpm/AppImage）。
 - 所有构建仍是各平台原生构建：macOS 只支持 arm64，Linux 和 Windows 只支持

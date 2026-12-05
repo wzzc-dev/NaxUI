@@ -66,7 +66,7 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 - **Windows Web/WebView2**：`scripts/build-web.ps1` 构建四个 Nax HTTP Web 目标，已通过 HTTP smoke 和已安装 Edge 的 Playwright E2E；`webview/win32.c` 使用 Evergreen WebView2 和 `WebView2Loader.dll` 创建 `NaxUIWebView2` 窗口，Session 1 已验证 `ExecuteScript` 和双向消息。CI 服务会话只覆盖构建、HTTP/Edge E2E 和 WebView2 probe。
 - **macOS 后端**：`native/macos.m` 使用 Cocoa `NSWindow`/`NSView` + Metal `CAMetalLayer` present；CoreGraphics/CoreText 继续负责光栅和文本，并作为可强制回退。新增 `NSTextInputClient`/`NSTextInputContext` IME 和 `NSAccessibilityElement` 树桥接；`native/platform.c` 在 macOS 返回 `macos-cocoa-metal-coregraphics`；已在 macOS 26.3 arm64 主机完成 Metal 首帧、resize、IME、点击/键盘、Cocoa a11y、截图和 forced fallback 验证，详见 `docs/macos-bringup.md`。
 - **macOS WebView 载体**：`webview/macos.m` 用 Cocoa `NSWindow` + `WKWebView` 实现共享 `webview_*` C ABI；已在 macOS 26.3 arm64 的真实 Aqua 会话验证真实窗口、`evaluateJavaScript`、page→native、native→page、窗口截图和干净退出。macOS CI 只覆盖 Objective-C 构建、WebKit 链接、arm64 Mach-O 和 marker，不声称 GUI 运行时证据。
-- **Native 打包**：Linux/macOS 用 `scripts/package-native.sh` 生成 tar.gz，Windows 用 `scripts/package-native.ps1` 生成 zip；归档含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO`，并在旁边写出 SHA-256 校验文件。macOS/Windows 可在显式配置证书时调用 `codesign`/`signtool`，失败不产出归档；未配置时 `BUILD_INFO` 记录 `skipped`。
+- **Native 打包**：Linux/macOS 用 `scripts/package-native.sh` 生成 tar.gz，Windows 用 `scripts/package-native.ps1` 生成 zip；归档含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO`，并在旁边写出 SHA-256 校验文件。macOS 默认做 ad-hoc `codesign`（明确记录 `ad-hoc (not notarized)`），配置 Developer ID 与公证凭据时才执行真实签名和 `notarytool --wait`；Windows 的 `signtool` 签名始终带 RFC 3161 时间戳。要求签名但身份/公证凭据不可用时打包失败且不产出归档，未配置时 `BUILD_INFO` 如实记录 ad-hoc 或 `skipped`。
 
 ## 快速开始
 
@@ -303,9 +303,11 @@ pwsh -NoProfile -File scripts/package-native.ps1
 
 归档顶层目录内的 `naxui-native`（Windows 为 `naxui-native.exe`）是 native
 计数器；`BUILD_INFO` 记录 `version`、`platform`、`backend` 和实际
-`signing` 状态。Linux 不做 native code signing；macOS/Windows 的签名开关、
-校验命令和限制见 [`docs/packaging.md`](docs/packaging.md)。安装器、公证和
-自动更新仍未实现。
+`signing` 状态。Linux 不做 native code signing；macOS 默认 ad-hoc，只有显式
+提供 Developer ID/公证凭据才会记录 Developer ID 和 notary 接受状态；Windows
+只有 `signtool`、时间戳和校验全部成功才记录 `signed`。签名变量、fail-closed
+规则、CI secrets、校验命令和限制见 [`docs/packaging.md`](docs/packaging.md)。
+安装器、自动更新仍未实现。
 
 ### 运行 WebView 示例
 
@@ -677,7 +679,7 @@ NaxUI/
 | Web 模式 | 系统 WebView 承载网页，Go 通过生成的 TS 客户端通信 | 同一棵节点树序列化为 HTML；HTTP Web 和仓库内 WebKitGTK WebView 两种承载方式 |
 | 事件 | `Clicked()` 轮询式 API | `event_t` tagged union + `on_click`/`on_input`/`on_change` 闭包 |
 | 交互/布局 | flexbox/grid、GPU 动画、原生 IME、无障碍 | flex 子集 + basis/wrap/grid/滚动、Native IME/preedit/剪贴板/多行、Native 无障碍语义树、Web `aria-*` |
-| 交付 | 单文件 Go 二进制，带完整桌面 API | Nax library package + 示例；Linux/macOS tar.gz 与 Windows zip 打包脚本、SHA-256 和可选签名钩子可用，窗口/菜单/托盘和签名安装器仍在路线图 |
+| 交付 | 单文件 Go 二进制，带完整桌面 API | Nax library package + 示例；Linux/macOS tar.gz 与 Windows zip 打包脚本、SHA-256、macOS ad-hoc/Developer ID+公证钩子和 Windows 时间戳签名钩子可用，窗口/菜单/托盘和签名安装器仍在路线图 |
 
 NaxUI 借用了 MyGo 最重要的判断：**视图就是状态的函数**。区别在于 Nax 的值语义让“构造一棵新树”非常自然，不需要在 builder 和回调之间来回切换；同时 Nax 的泛型/union/interface 足以把 signal、事件和后端抽象直接写进语言，而不是生成 TypeScript 或依赖反射。
 
@@ -802,6 +804,8 @@ LINKER="$(gcc -print-file-name=ld-linux-x86-64.so.2)"
 | `./tests/smoke/wayland_smoke.sh` | Weston 13 + Wayland clients | native 与 WebView 均报告 `wayland-*`；framebuffer 非空且与空 compositor 不同 |
 | `./tests/smoke/gtk_ime_a11y_smoke.sh` | Xvfb + GTK3 | marked text/caret/commit marker 与 `_NAXUI_A11Y` JSON 通过（真实输入法引擎未验证） |
 | `./scripts/package-native.sh` | Linux x86_64 | 生成 tar.gz 与 SHA-256，`sha256sum -c` 通过 |
+| `./scripts/test-native-signing.sh` | macOS 26.3 arm64 | ad-hoc `codesign --verify --strict`、runtime 标记、checksum 和 archive 校验通过；缺少身份/公证凭据时无归档 |
+| `./scripts/test-windows-signing.ps1 -SkipBuild` | Windows CI + Windows SDK | 临时自签证书经 `signtool` + RFC 3161 时间戳签名并验证；缺少证书时无 zip |
 | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe | GTK3 + GtkGLArea，GL 4.5 Core/GLSL 4.50；480×620 → 560×360；resize 和 expose 后 framebuffer 非空 |
 
 本轮 Linux 阶段已验证 Weston 嵌套 Wayland 的 client 路由、WebView 运行时与
@@ -848,7 +852,7 @@ WebKit 链接、arm64 Mach-O 和 marker；真实 Aqua 窗口、JS eval、双向�
 - WebView 覆盖 Linux GTK3 + WebKitGTK 4.1、Windows Win32 + WebView2 与 macOS arm64 Cocoa + WKWebView；X11/Xvfb、Weston 嵌套 Wayland、Windows Session 1 和 macOS Aqua 的真实窗口与双向消息均已验证。macOS WebView 的 CI 证据只到构建、WebKit 链接和 marker，不包含 GUI runtime；
 - 没有动画、主题系统、SVG/图标、图片、富文本和 glyph atlas；
 - macOS 已提供 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）真实窗口后端，并接入 `NSTextInputClient` IME 和最小 `NSAccessibility` 桥接；已在 macOS 26.3 arm64 验证 first-frame、resize、截图和输入。Metal 路径不是全 GPU 文本光栅；Windows 已提供 Win32 + D3D11/DXGI flip-model 真实窗口后端（GDI/DIB 回退），均在目标机验证；
-- 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器和自动更新；Linux/macOS tar.gz 与 Windows zip 打包已可用，可选签名钩子见 `docs/packaging.md`；
+- 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器和自动更新；Linux/macOS tar.gz 与 Windows zip 打包已可用，macOS ad-hoc/Developer ID+公证和 Windows 时间戳签名开关见 `docs/packaging.md`；
 - Web 后端使用单进程内存会话表（默认 30 分钟空闲过期、最多 512 个），支持多个独立浏览器 Cookie、每会话 CSRF token、同源 POST 校验和可选 Secure Cookie；但仍没有 TLS、身份认证、持久化或跨进程会话协调。CSRF 不是 auth，Secure 模式必须由 HTTPS 反向代理终止 TLS，缺 `Origin`/`Referer` 时仍由 token 兜底；移动证据仍只是 390×844 viewport，不是真实触控、软键盘或 IME 验证；
 - 本轮原生后端在 Linux x86_64 的 Xvfb/X11 与 Weston 嵌套 Wayland 验证 GTK3 + GtkGLArea，在 Windows 11 验证 Win32 + D3D11/DXGI（GDI/DIB 回退），并在 macOS 26.3 arm64 验证 Cocoa + Metal present/CoreGraphics fallback 与 WKWebView WebView 载体；硬件 Wayland/GPU、EGL/Cairo 回退和 macOS 全 GPU 文本仍未验证。Windows WebView2 与 macOS 的真实窗口和双向消息证据分别见 `docs/windows-bringup.md` 和 `docs/macos-bringup.md`。
 

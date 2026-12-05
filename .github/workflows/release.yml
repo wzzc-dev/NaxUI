@@ -11,6 +11,7 @@ permissions:
 
 env:
   NAX_BUILD_JOBS: 2
+  NAXUI_REQUIRE_SIGNING: ${{ vars.NAXUI_REQUIRE_SIGNING || '0' }}
 
 jobs:
   linux-x86_64:
@@ -58,6 +59,12 @@ jobs:
   macos-arm64:
     runs-on: macos-latest
     timeout-minutes: 60
+    env:
+      NAXUI_MACOS_SIGNING_CERT_P12_BASE64: ${{ secrets.NAXUI_MACOS_SIGNING_CERT_P12_BASE64 }}
+      NAXUI_MACOS_SIGNING_CERT_PASSWORD: ${{ secrets.NAXUI_MACOS_SIGNING_CERT_PASSWORD }}
+      NAXUI_MACOS_NOTARY_APPLE_ID: ${{ secrets.NAXUI_MACOS_NOTARY_APPLE_ID }}
+      NAXUI_MACOS_NOTARY_TEAM_ID: ${{ secrets.NAXUI_MACOS_NOTARY_TEAM_ID }}
+      NAXUI_MACOS_NOTARY_PASSWORD: ${{ secrets.NAXUI_MACOS_NOTARY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -76,6 +83,81 @@ jobs:
 
       - name: Nax test suites
         run: ./scripts/test-nax-macos.sh
+
+      - name: Configure macOS signing secrets
+        shell: bash
+        env:
+          NAXUI_MACOS_SIGNING_IDENTITY: ${{ secrets.NAXUI_MACOS_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          cert_b64="${NAXUI_MACOS_SIGNING_CERT_P12_BASE64:-}"
+          cert_password="${NAXUI_MACOS_SIGNING_CERT_PASSWORD:-}"
+          identity="${NAXUI_MACOS_SIGNING_IDENTITY:-}"
+          notary_apple_id="${NAXUI_MACOS_NOTARY_APPLE_ID:-}"
+          notary_team_id="${NAXUI_MACOS_NOTARY_TEAM_ID:-}"
+          notary_password="${NAXUI_MACOS_NOTARY_PASSWORD:-}"
+
+          cert_any=0
+          if [[ -n "$cert_b64" || -n "$cert_password" || -n "$identity" ]]; then
+            cert_any=1
+          fi
+          notary_any=0
+          if [[ -n "$notary_apple_id" || -n "$notary_team_id" || -n "$notary_password" ]]; then
+            notary_any=1
+          fi
+
+          if (( cert_any == 0 && notary_any == 0 )); then
+            if [[ "${NAXUI_REQUIRE_SIGNING:-0}" == "1" ]]; then
+              echo "error: NAXUI_REQUIRE_SIGNING=1 but no macOS signing secrets are configured." >&2
+              exit 1
+            fi
+            echo "macOS signing secrets not configured; package-native.sh will use ad-hoc signing."
+            exit 0
+          fi
+          if (( cert_any == 0 || notary_any == 0 )); then
+            echo "error: macOS signing secrets are incomplete; certificate and notarization must both be configured." >&2
+            exit 1
+          fi
+          if [[ -z "$cert_b64" || -z "$cert_password" ]]; then
+            echo "error: macOS certificate secrets are incomplete." >&2
+            exit 1
+          fi
+          if [[ -z "$notary_apple_id" || -z "$notary_team_id" || -z "$notary_password" ]]; then
+            echo "error: macOS notarization secrets are incomplete." >&2
+            exit 1
+          fi
+
+          keychain_path="$RUNNER_TEMP/naxui-macos-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          cert_path="$RUNNER_TEMP/naxui-macos-signing.p12"
+          security create-keychain -p "$keychain_password" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_password" "$keychain_path"
+          printf '%s' "$cert_b64" | base64 --decode > "$cert_path"
+          security import "$cert_path" -k "$keychain_path" -P "$cert_password" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$keychain_password" "$keychain_path"
+          security list-keychains -d user -s "$keychain_path"
+
+          if [[ -z "$identity" ]]; then
+            identity="$(security find-identity -v -p codesigning "$keychain_path" \
+              | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' \
+              | head -n 1)"
+          fi
+          if [[ -z "$identity" ]]; then
+            echo "error: no Developer ID Application identity was found in the imported certificate." >&2
+            exit 1
+          fi
+
+          {
+            printf 'NAXUI_MACOS_SIGNING_IDENTITY=%s\n' "$identity"
+            printf 'NAXUI_MACOS_NOTARY_APPLE_ID=%s\n' "$notary_apple_id"
+            printf 'NAXUI_MACOS_NOTARY_TEAM_ID=%s\n' "$notary_team_id"
+            printf 'NAXUI_MACOS_NOTARY_PASSWORD=%s\n' "$notary_password"
+            printf 'NAXUI_MACOS_SIGNING_KEYCHAIN_PATH=%s\n' "$keychain_path"
+          } >> "$GITHUB_ENV"
+          echo "Imported Developer ID identity and notarization credentials."
 
       - name: Build and package macOS native artifact
         run: ./scripts/package-native.sh
@@ -97,11 +179,23 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Cleanup macOS signing keychain
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "${NAXUI_MACOS_SIGNING_KEYCHAIN_PATH:-}" ]]; then
+            security delete-keychain "$NAXUI_MACOS_SIGNING_KEYCHAIN_PATH" 2>/dev/null || true
+          fi
+          find "$RUNNER_TEMP" -maxdepth 1 -name 'naxui-macos-signing*' -delete 2>/dev/null || true
+
   windows-x86_64:
     runs-on: windows-latest
     timeout-minutes: 60
     env:
       MSYSTEM: UCRT64
+      NAXUI_WINDOWS_SIGNING_CERT_PFX_BASE64: ${{ secrets.NAXUI_WINDOWS_SIGNING_CERT_PFX_BASE64 }}
+      NAXUI_WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.NAXUI_WINDOWS_SIGNING_CERT_PASSWORD }}
     defaults:
       run:
         shell: msys2 {0}
@@ -134,6 +228,37 @@ jobs:
       - name: Nax test suites
         run: pwsh -NoProfile -File scripts/test-nax.ps1
 
+      - name: Configure Windows signing secrets
+        shell: pwsh
+        run: |
+          $pfxB64 = $env:NAXUI_WINDOWS_SIGNING_CERT_PFX_BASE64
+          $password = $env:NAXUI_WINDOWS_SIGNING_CERT_PASSWORD
+          $hasPfx = -not [string]::IsNullOrWhiteSpace($pfxB64)
+          $hasPassword = -not [string]::IsNullOrWhiteSpace($password)
+
+          if (-not $hasPfx -and -not $hasPassword) {
+            if ($env:NAXUI_REQUIRE_SIGNING -in @('1', 'true', 'yes')) {
+              throw 'NAXUI_REQUIRE_SIGNING=1 but no Windows signing secrets are configured.'
+            }
+            Write-Host 'Windows signing secrets not configured; package-native.ps1 will record skipped.'
+            exit 0
+          }
+          if (-not $hasPfx -or -not $hasPassword) {
+            throw 'Windows signing secrets are incomplete; PFX and password must both be configured.'
+          }
+
+          $signingDir = Join-Path $env:RUNNER_TEMP 'naxui-windows-signing'
+          New-Item -ItemType Directory -Force -Path $signingDir | Out-Null
+          $pfxPath = Join-Path $signingDir 'naxui-windows-signing.pfx'
+          try {
+            [System.IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($pfxB64))
+          } catch {
+            throw "failed to decode NAXUI_WINDOWS_SIGNING_CERT_PFX_BASE64: $($_.Exception.Message)"
+          }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "NAXUI_WINDOWS_SIGNING_CERT=$pfxPath"
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "NAXUI_WINDOWS_SIGNING_PASSWORD=$password"
+          Write-Host 'Decoded Windows signing certificate into a temporary PFX.'
+
       - name: Build and package Windows native artifact
         run: pwsh -NoProfile -File scripts/package-native.ps1
 
@@ -146,6 +271,15 @@ jobs:
             dist/naxui-native-*-windows-x86_64.zip.sha256
           if-no-files-found: error
           retention-days: 14
+
+      - name: Cleanup Windows signing certificate
+        if: always()
+        shell: pwsh
+        run: |
+          $signingDir = Join-Path $env:RUNNER_TEMP 'naxui-windows-signing'
+          if (Test-Path -LiteralPath $signingDir) {
+            Remove-Item -LiteralPath $signingDir -Recurse -Force
+          }
 
   verify:
     needs:
