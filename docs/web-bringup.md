@@ -209,7 +209,7 @@ Playwright 证据写到 `test-results/screenshots/`，真实 WebDriver 证据写
 | 本机 macOS | Chromium `159.0.8154.6`、Chrome `157.0.8103.38`、Edge `158.0.4370.45` | Playwright `159.0`、真实 Firefox `151.0.4` | Playwright WebKit `27.2`、真实 Safari `26.3` | Playwright 全部五个场景 + 截图；真实浏览器本轮复跑三场景 |
 | Linux CI（`.github/workflows/web.yml`） | Playwright Chromium | Playwright Firefox | Playwright WebKit | 全部五个场景 + 截图 artifact |
 | macOS CI（`.github/workflows/macos.yml`） | 不启动浏览器 | 不启动浏览器 | 不启动浏览器 | Web 构建 + HTTP smoke |
-| Windows CI | 未覆盖 | 未覆盖 | 未覆盖 | Web 不在本轮 Windows 验证范围 |
+| Windows CI | 已安装 Edge（headless） | 未覆盖 | 未覆盖 | Web 构建 + HTTP smoke + Edge E2E + WebView2 构建/probe |
 
 Linux CI 的浏览器依赖由 `package-lock.json` 固定 Playwright `1.65.2`，浏览器
 revision 来自该版本，安装命令为 `npx playwright install --with-deps chromium
@@ -237,7 +237,8 @@ Playwright WebKit 当作 Safari 证据，也不能声称 macOS CI 覆盖了 Safa
   触控手势、软键盘、IME、横竖屏切换、缩放或平板视口矩阵。
 - a11y 只验证 DOM 属性和角色；没有 VoiceOver/NVDA 实机读屏审计。
 - 没有验证 IME 组合输入、剪贴板、嵌套滚动或 WebView。
-- Windows Web 构建/运行仍未验证；不能从 Linux/macOS 结果推断。
+- Windows Web 已在 Windows 主机验证，见第 8 节；仍只有已安装 Edge 的真实浏览器证据，
+  Firefox/WebKit 仍由 Linux CI 覆盖。
 - 会话是单进程内存表：默认 30 分钟空闲过期、最多 512 个，进程重启、崩溃或
   多进程部署都不会共享状态。Cookie 没有 `Secure`，因为当前只验证本机 HTTP；
   也没有身份认证、CSRF token、TLS、持久化或分布式会话协调。
@@ -251,8 +252,46 @@ Playwright WebKit 当作 Safari 证据，也不能声称 macOS CI 覆盖了 Safa
   WebView 工作流。
 - macOS 工作流只增加 Web 构建和 HTTP smoke；真实 Safari/Firefox smoke 是
   本机有 GUI 时的补充验证，不能被 CI 绿勾替代。
-- Windows 继续只保证现有 Win32/GDI 原生后端；Web 目标需要在 Windows 上
-  单独建立构建和浏览器验证后再更新矩阵。
+- Windows Web 已用 `scripts/build-web.ps1` 构建，并通过本机 HTTP smoke 和
+  已安装 Edge 的 Playwright E2E；WebView2 载体也已验证，见第 8 节与
+  `docs/windows-bringup.md` 第 11、12 节。
 - 后续接手时先运行 `npm ci`、`npx playwright install chromium firefox webkit`
   和 `./scripts/test-web-e2e.sh`；只有需要声明 Safari 支持时才运行
   `./scripts/test-web-real-browser.sh safari` 并保留上述 GUI 前置条件。
+
+## 8. Windows addendum (2026-12-05)
+
+Windows Web is now verified on the Windows host, so the old "Windows Web
+unverified" matrix entries are superseded.  Full host/toolchain detail and the
+WebView2 evidence are in `docs/windows-bringup.md` sections 11 and 12.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/smoke/web_smoke.ps1
+npm ci
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/smoke/web_browser_smoke.ps1
+```
+
+Observed on Windows 11 `10.0.26300` with the pinned Nax and installed Edge
+`158.0.4370.45`:
+
+- four real x86_64 server binaries built (`web_counter`, `todo`, `web_scroll`,
+  `web_e2e`);
+- HTTP smoke passed: 200, one `text/html; charset=utf-8`, session cookie,
+  scroll listener and
+  `0→40→50` event round trips;
+- Playwright `edge-real` passed 5/5 in 15.9 s: counter/todo/form input, scroll,
+  disabled controls, alignment, ARIA attributes, independent sessions, reload
+  persistence, expiry and the 390x844 mobile viewport;
+- screenshots: `docs/screenshots/web/edge-real-windows-counter.png` and
+  `docs/screenshots/web/edge-real-windows-fixture.png`.
+
+Windows Web targets link `web/win32_entropy.c` because the pinned Nax Windows
+runtime does not provide POSIX `libc.getentropy` for session tokens.  The shim
+implements `getentropy` with `BCryptGenRandom`; Linux and macOS keep their
+native libc implementations.
+
+Limits: Windows only exercises the installed Edge channel here; Firefox/WebKit
+remain Linux CI coverage.  a11y is DOM/ARIA evidence, not a screen-reader
+session.  The Windows WebView2 carrier is covered separately in
+`docs/windows-bringup.md`; its real window/JS/message evidence required a
+Session 1 console launch, not the CI service session.

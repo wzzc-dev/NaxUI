@@ -5,7 +5,7 @@ import libc
 // In-repo WebView backend. On Linux it embeds WebKitGTK 4.1 in a GTK3 window;
 // the shim loads both libraries with dlopen, so no dev headers are required.
 
-type handle_t = anyptr
+pub type handle_t = anyptr
 
 #linkid webview_available
 fn webview_available():int
@@ -46,9 +46,32 @@ fn webview_poll_message(handle_t w):libc.cstr
 #linkid webview_post
 fn webview_post(handle_t w, libc.cstr text)
 
+// Windows: 1 once the WebView2 controller is ready; Linux GTK creates the view
+// synchronously and always reports ready.
+#linkid webview_ready
+fn webview_ready(handle_t w):int
+
+// Windows: last JSON value returned by ExecuteScript; Linux returns ''.
+#linkid webview_last_eval
+fn webview_last_eval(handle_t w):libc.cstr
+
+// Human-readable host/runtime diagnostic for unsupported or missing runtimes.
+#linkid webview_diagnostic
+fn webview_diagnostic():libc.cstr
+
+// Windows: real top-level window visibility; Linux returns 1.
+#linkid webview_window_visible
+fn webview_window_visible(handle_t w):int
+
 // True when GTK3 and WebKitGTK 4.1 runtime libraries are present.
 pub fn available():bool {
     return webview_available() == 1
+}
+
+pub fn diagnostic():string {
+    var text = webview_diagnostic()
+    if text == null { return '' }
+    return text.to_string()
 }
 
 // Open a native window with a WebKit view. Returns null when no display or
@@ -97,6 +120,23 @@ pub fn poll(handle_t w):string {
     var msg = webview_poll_message(w)
     if msg == null { return '' }
     return msg.to_string()
+}
+
+pub fn ready(handle_t w):bool {
+    if w == null { return false }
+    return webview_ready(w) == 1
+}
+
+pub fn last_eval(handle_t w):string {
+    if w == null { return '' }
+    var text = webview_last_eval(w)
+    if text == null { return '' }
+    return text.to_string()
+}
+
+pub fn window_visible(handle_t w):bool {
+    if w == null { return false }
+    return webview_window_visible(w) == 1
 }
 
 pub fn set_title(handle_t w, string title) {

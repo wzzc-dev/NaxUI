@@ -5,10 +5,10 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 当前版本 **0.2.6** 提供五种后端/适配器，另带一个不依赖 X11/Cairo 的 portable ABI 脚手架：
 
 - `naxui.web`：把同一棵节点树序列化为 HTML，用 `std/http` 接收事件并重新渲染；适合快速原型、远程预览和浏览器审查。
-- `naxui.native`：Linux 默认通过 GTK3 + `GtkGLArea` 打开窗口，X11 和 Wayland 设计上共用同一套 GL 渲染（本轮只验证 X11/Xvfb），GTK3 不可用时回退 X11 + EGL/GLES2，再回退 X11 + Cairo；Windows 使用 Win32 + D3D11/DXGI（GDI/DIB 回退）；macOS 使用 Cocoa + Metal present，并保留 CoreGraphics/CoreText 光栅与回退。各平台都可以离屏渲染 PNG，便于 CI/无头环境。
+- `naxui.native`：Linux 默认通过 GTK3 + `GtkGLArea` 打开窗口，X11 和 Wayland 共用同一套 GL 渲染（X11/Xvfb 与 Weston 嵌套 Wayland 已复验），GTK3 不可用时回退 X11 + EGL/GLES2，再回退 X11 + Cairo；Windows 使用 Win32 + D3D11/DXGI（GDI/DIB 回退）；macOS 使用 Cocoa + Metal present，并保留 CoreGraphics/CoreText 光栅与回退。各平台都可以离屏渲染 PNG，便于 CI/无头环境。
 - `naxui.headless`：不创建 DOM、不打开窗口，直接输出节点树和布局盒，供测试、截图流水线或代码代理检查界面。
 - `naxui.gpu`：EGL/GLES2 离屏渲染后端，矩形/线段走 GPU，文字用 Cairo 合成；没有 EGL 时自动回退 Cairo。
-- `naxui.webview`：仓库内的 WebKitGTK 4.1 适配器，把 `web.html` 的页面装进原生窗口；不是另一个仓库。
+- `naxui.webview`：仓库内的原生 WebView 适配器，把 `web.html` 的页面装进原生窗口；Linux 使用 WebKitGTK 4.1，Windows 使用 WebView2，不是另一个仓库。
 
 框架本身是一个 Nax library package（checkout 根目录的 `package.toml`），示例放在同一个 package 的 `examples/` 下。
 
@@ -27,7 +27,7 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 - **高级布局**：`flex-basis`、row wrap、grid、滚动容器、裁剪与滚动命中测试；Native/Web 同步。
 - **Native 无障碍语义树**：`node_t` 的 role/label/hint 生成 JSON，通过 X11 `_NAXUI_A11Y` 属性发布。
 - **GPU 后端**：EGL + GLES2 离屏渲染，批量矩形/线段、scissor 裁剪、Cairo 文字合成与自动回退。
-- **WebView 后端**：仓库内 `webview/shim.c` + `webview/webview.n`，Linux 使用 GTK3/WebKitGTK 4.1。
+- **WebView 后端**：仓库内 `webview/shim.c` + `webview/webview.n`，Linux 使用 GTK3/WebKitGTK 4.1；Windows 使用 Win32 + WebView2。
 
 0.2.2 完成上一轮列出的剩余限制中的五项：
 
@@ -47,7 +47,7 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 0.2.4 把 Native 窗口层切到 GTK3，并保留 Wayland 路径：
 
 - **GTK3 + `GtkGLArea` 默认后端**：`native/shim.c` 用 `dlopen` 加载 GTK3/GDK，`native/gl.c` 以外部 GL context 模式接入 `GtkGLArea` 的 render 信号；桌面 GL 与 GLES2 分别加载 `libGL.so.1` / `libGLESv2.so.2`。
-- **Wayland 与 X11 共用窗口路径**：同一份 GTK3 代码设计上同时服务 X11 和 Wayland，`GtkIMContext` 负责输入法提交；本轮 Linux bring-up 只复验 X11/Xvfb，Wayland 路径未复验。
+- **Wayland 与 X11 共用窗口路径**：同一份 GTK3 代码同时服务 X11 和 Wayland，`GtkIMContext` 负责输入法提交；2026-12-05 已在 Weston 13 嵌套 compositor 下复验 native 与 WebView 的 Wayland client 路径。
 - **后端选择**：默认 `gtk`；`NAXUI_NATIVE=gtk` 强制 GTK，`gl`/`x11` 强制旧的 X11 + EGL 路径，`cairo` 强制 X11 + Cairo，GTK 初始化失败会自动回退 X11。
 - **桌面 GL 兼容**：为 core profile 补齐 VAO、桌面着色器变体和延迟初始化，避免 `GtkGLArea` 下几何不可见。
 
@@ -63,6 +63,7 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 - **后端描述符**：新增 `native/platform.c`，`native.backend_name()`/`native.backend_verified()` 让宿主在运行时报告编译目标和验证状态；Linux 返回 `linux-gtk3`/已验证，macOS 返回 `macos-cocoa-metal-coregraphics`/已验证，portable 返回 `portable-stub`/未验证。
 - **portable ABI 脚手架**：新增 `native/portable.c`，在非 Linux 或无 X11/Cairo 环境保留全部 `nu_*` 符号，`nu_open`/`nu_snapshot_begin` 干净返回 `0`，不会因缺符号而链接失败；`scripts/build-portable.sh` 可用同一份示例构建出无窗口依赖的二进制。
 - **Windows 后端**：新增 `native/win32.c`（Win32 + D3D11/DXGI flip-model 真实窗口，GDI/DIB 回退；resize、点击/键盘、IMM32 preedit、MSAA、PNG 快照），`native/platform.c` 在 Windows 返回当前活动的 `windows-d3d11`/`windows-d3d11-warp`/`windows-win32-gdi` 且 `nu_backend_runtime_verified()` 为 1；已在 Windows 11 主机完成窗口/截图/输入/IME/a11y 验证，详见 `docs/windows-bringup.md`。
+- **Windows Web/WebView2**：`scripts/build-web.ps1` 构建四个 Nax HTTP Web 目标，已通过 HTTP smoke 和已安装 Edge 的 Playwright E2E；`webview/win32.c` 使用 Evergreen WebView2 和 `WebView2Loader.dll` 创建 `NaxUIWebView2` 窗口，Session 1 已验证 `ExecuteScript` 和双向消息。CI 服务会话只覆盖构建、HTTP/Edge E2E 和 WebView2 probe。
 - **macOS 后端**：`native/macos.m` 使用 Cocoa `NSWindow`/`NSView` + Metal `CAMetalLayer` present；CoreGraphics/CoreText 继续负责光栅和文本，并作为可强制回退。新增 `NSTextInputClient`/`NSTextInputContext` IME 和 `NSAccessibilityElement` 树桥接；`native/platform.c` 在 macOS 返回 `macos-cocoa-metal-coregraphics`；已在 macOS 26.3 arm64 主机完成 Metal 首帧、resize、IME、点击/键盘、Cocoa a11y、截图和 forced fallback 验证，详见 `docs/macos-bringup.md`。
 - **Native 打包**：Linux/macOS 用 `scripts/package-native.sh` 生成 tar.gz，Windows 用 `scripts/package-native.ps1` 生成 zip；归档含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO`，并在旁边写出 SHA-256 校验文件。macOS/Windows 可在显式配置证书时调用 `codesign`/`signtool`，失败不产出归档；未配置时 `BUILD_INFO` 记录 `skipped`。
 
@@ -71,23 +72,25 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 ### 依赖
 
 Native/GPU/WebView 的主线验证是 Linux x86_64；macOS native 与 macOS packaging
-另在 macOS 26.3 arm64 验证；Web 另在 macOS 26.3 arm64 上完成真实浏览器验证。
+另在 macOS 26.3 arm64 验证；Windows native、Web 与 WebView2 在 Windows 11
+验证；Web 另在 macOS 26.3 arm64 上完成真实浏览器验证。
 Ubuntu 24.04 上安装：
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  build-essential cmake curl tar patch xvfb \
+  build-essential cmake curl tar patch xvfb weston dbus-daemon \
+  libpng-dev libwebkit2gtk-4.1-0 \
   libx11-dev libxcb1-dev libx11-xcb1 \
   libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
   libegl1 libegl-mesa0 libgles2 \
   libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk
 ```
 
-- Web 后端只依赖 Nax 标准库 `std/http`；WebView 运行时另外需要 `libwebkit2gtk-4.1-0`。
+- Web 后端只依赖 Nax 标准库 `std/http`；Windows Web 目标用 `web/win32_entropy.c` 提供 `getentropy`；WebView 运行时 Linux 需要 `libwebkit2gtk-4.1-0`，Windows 需要 Evergreen WebView2 Runtime 和 `WebView2Loader.dll`。
 - Native 默认使用 GTK3 + `GtkGLArea`，GTK3 不可用时回退 X11；X11 路径需要 `libX11`、`libxcb`、`libcairo`，GL 快照需要 `libEGL.so.1`、`libGLESv2.so.2`（Mesa）。
 - Native 的 GTK3、Pango、EGL/GLES2 和 GPU 后端用 `dlopen` 加载，不需要开发头文件；构建 shim 需要 `gcc`、`ar`。
-- WebView 后端在 Linux 需要 GTK3 与 WebKitGTK 4.1 运行库；本轮只验证了构建，没有做运行时 smoke。
+- WebView 后端在 Linux 需要 GTK3 与 WebKitGTK 4.1 运行库，已通过 Xvfb/X11 与 Weston 嵌套 Wayland 的真实窗口、JS eval、双向消息和非空截图 smoke；Windows 的 Session 1 真实窗口、`ExecuteScript`、双向消息和截图也已验证，CI 只运行 fail-closed 的 runtime probe。
 - 中文字体建议安装 Noto Sans CJK SC；浏览器自动化需要 Node 20+、
   `npm ci` 和 pinned Playwright 浏览器。
 - portable 目标只依赖 libc/libm；native 打包额外需要 `tar`（Linux/macOS）或 PowerShell（Windows），以及 `sha256sum`/`shasum`。签名工具只在配置签名时使用。
@@ -115,7 +118,9 @@ sudo apt-get install -y --no-install-recommends \
 
 `scripts/build-web.sh` 按宿主选择 pinned Nax 目标：Linux x86_64 使用原有
 ELF 路径，macOS arm64 使用 Darwin runtime 和 `--target darwin_arm64`。
-其他宿主会显式报错，不会假装构建成功。
+Windows 使用 `scripts/build-web.ps1 -Source <file> -Output build-win/web/<name>.exe`；
+其他宿主会显式报错，不会假装构建成功。Windows 的 HTTP/Edge/WebView2 smoke
+见 [`docs/windows-bringup.md`](docs/windows-bringup.md)。
 
 Todo 示例使用 8081 端口：
 
@@ -174,6 +179,9 @@ Safari 需要当前登录用户的 Aqua 会话，并在 Safari Settings → Deve
 引擎行为，不能替代真实 Safari。完整版本、截图、命令和限制见
 [`docs/web-bringup.md`](docs/web-bringup.md)。
 
+Windows 上使用 `tests/smoke/web_browser_smoke.ps1` 驱动已安装的 Edge
+（`edge-real`），真实浏览器证据见 [`docs/windows-bringup.md`](docs/windows-bringup.md)。
+
 ### 运行 Native 计数器
 
 ```bash
@@ -196,7 +204,7 @@ NAXUI_NATIVE=gl ./native_counter
 NAXUI_NATIVE=cairo ./native_counter
 ```
 
-Wayland 下不需要额外代码，GTK 会使用当前 `WAYLAND_DISPLAY`；没有 Wayland 时使用 `DISPLAY`。
+Wayland 下不需要额外代码，GTK 会使用当前 `WAYLAND_DISPLAY`；没有 Wayland 时使用 `DISPLAY`。嵌套 Weston 的 client 路由可用 `./tests/smoke/wayland_smoke.sh` 复验。
 
 没有显示器时不要用“编译通过”代替窗口验证。smoke 脚本内部用 `xvfb-run -a` 启动真实 X server，并检查窗口 resize、expose 和非空 framebuffer：
 
@@ -308,7 +316,15 @@ xvfb-run -a ./webview_bridge
 # [bridge] page ack: ack:native -> page
 ```
 
-本轮 Linux bring-up 只构建了 WebView 目标，没有在 WebKitGTK 运行时下重复窗口/消息 smoke；不能把构建成功当成运行时验证。
+WebView 运行时和双向消息用下面的 smoke 复验；它会在真实 WebKitGTK 窗口中加载 HTML、执行 JS，并分别检查 page→native 与 native→page：
+
+```bash
+./tests/smoke/webview_smoke.sh
+```
+
+Windows 上使用 `tests/smoke/webview_smoke.ps1`；Session 1 真实窗口、
+Evergreen WebView2 Runtime 和 `WebView2Loader.dll` 前置条件见
+[`docs/windows-bringup.md`](docs/windows-bringup.md) 第 12 节。
 
 ### 测试
 
@@ -542,7 +558,7 @@ flowchart TD
     Paint --> GPU["gpu.surface_t -> EGL/GLES2 + Pango 文字"]
     Tree --> HTML["web.html -> HTML/CSS"]
     HTML --> HTTP["std/http: GET / + POST /event"]
-    HTML --> WebView["webview -> GTK3/WebKitGTK"]
+    HTML --> WebView["webview -> GTK3/WebKitGTK (Linux) / Win32 WebView2 (Windows)"]
     Boxes --> Headless["headless.tree / headless.boxes"]
     Event["click/input/change/scroll"] --> Dispatch["ui.dispatch / ui.tap"]
     Dispatch --> View
@@ -641,7 +657,7 @@ NaxUI 借用了 MyGo 最重要的判断：**视图就是状态的函数**。区�
 | 组件 | `func Root(cx *core.Scope) core.Node`，组件只运行一次 | 组件就是返回 `node_t` 的 Nax 函数；默认每次事件重新执行 |
 | 更新 | signal 只更新读取它的部分，保留节点树 | 先做事件驱动的整树重建；signal 订阅为未来细粒度更新留接口 |
 | 样式/布局 | flexbox、grid、CSS/Tailwind、主题、动画 | column/row/grid + grow/shrink/basis/wrap/min/max/stretch、滚动容器、文本换行；Web 端用内联 CSS |
-| 平台 | 各平台原生控件，覆盖桌面/移动/手表/小程序 | 0.2.6 在 Linux 提供 GTK3 + GtkGLArea（X11/Xvfb 验证；Wayland 未复验）+ GPU + Web + WebView + headless；Windows 提供 Win32 + D3D11/DXGI 真实窗口后端（GDI/DIB 回退）并在 Windows 11 验证；macOS 提供 Cocoa + Metal present（CoreGraphics fallback）、NSTextInputClient IME 和 NSAccessibility 桥接，并在 macOS 26.3 arm64 验证；macOS WebView 和全 GPU 文本仍未实现 |
+| 平台 | 各平台原生控件，覆盖桌面/移动/手表/小程序 | 0.2.6 在 Linux 提供 GTK3 + GtkGLArea（X11/Xvfb 与 Weston 嵌套 Wayland 验证）+ GPU + Web + WebView + headless；Windows 提供 Win32 + D3D11/DXGI 真实窗口后端（GDI/DIB 回退）、Web 和 WebView2，并在 Windows 11 验证；macOS 提供 Cocoa + Metal present（CoreGraphics fallback）、NSTextInputClient IME 和 NSAccessibility 桥接，并在 macOS 26.3 arm64 验证；macOS WebView 和全 GPU 文本仍未实现 |
 | 测试 | `nsgotest` 模拟按键、输入、截图 | headless 树/布局检查 + `nax test` 单元测试 + Native PNG 快照 |
 | 工具链 | `nsgo` CLI 创建、热更新、打包、DevTools | 0.2.6 提供 native/gpu/webview/portable 构建脚本、示例构建命令和 Linux/macOS/Windows native 打包 |
 
@@ -651,7 +667,7 @@ NSGo 的“组件只运行一次 + 细粒度 signal”在超大型界面上更�
 
 `nature-webview` 证明了 Nax 可以通过 C FFI 驱动系统 WebView。参照 MyGo 的“WebView 属于框架本体”路线，NaxUI 从 0.2.2 起把适配器直接放在本仓库，而不是拆成另一个库：
 
-- `webview/shim.c` 用 `dlopen` 加载 GTK3 与 WebKitGTK 4.1，`webview/webview.n` 暴露 `create`/`set_html`/`navigate`/`eval`/`run`/`pump`/`poll`/`post`/`destroy`；
+- `webview/shim.c` 用 `dlopen` 加载 GTK3 与 WebKitGTK 4.1；`webview/win32.c` 通过 Evergreen WebView2 和 `WebView2Loader.dll` 创建 `NaxUIWebView2` 窗口；`webview/webview.n` 暴露 `create`/`set_html`/`navigate`/`eval`/`run`/`pump`/`poll`/`post`/`destroy`；
 - `run_html` 把 `web.html` 的同一份序列化结果装进原生窗口，不需要 HTTP 往返；
 - HTTP Web 后端继续保留，服务无头环境、远程预览和 CI；
 - 页面 `window.naxui.post()` 经 `script-message-received` 进入 native 队列，native `webview.post()` 反向触发页面 `naxui-message`；`pump`/`poll` 让宿主循环非阻塞取消息；
@@ -719,7 +735,7 @@ LINKER="$(gcc -print-file-name=ld-linux-x86-64.so.2)"
 
 `shim.c` 里的 `__dso_handle` 是静态链接 libc 时补齐 `crtbegin` 符号所需的。WebView shim 另外用 `webkit_user_content_manager_register_script_message_handler` 注册 `naxui` 通道，并注入 `window.naxui.post`/`receive` 辅助函数。
 
-## Linux 验证（2026-12-04）
+## Linux 验证（2026-12-05）
 
 下表只列本轮实际执行的检查。环境、命令和完整输出见 [`docs/linux-bringup.md`](docs/linux-bringup.md)。
 
@@ -733,15 +749,21 @@ LINKER="$(gcc -print-file-name=ld-linux-x86-64.so.2)"
 | `./scripts/build-gpu.sh` + `./gpu_snapshot` | 无显示 | 输出 `EGL/GLES2 available`，写出 520×380 `naxui-gpu.png` |
 | `./scripts/build-web.sh` + `./tests/smoke/web_smoke.sh` | HTTP/curl | 单一 `text/html; charset=utf-8`；`scroll-total 0→40→50`；scroll listener 存在 |
 | `./tests/smoke/web_browser_smoke.sh` | Chromium headless + CDP | 滚动触发 `scroll-total 40`，重渲染后 `scrollTop=40`（本地额外验证；新的 Playwright CI 见 `.github/workflows/web.yml`） |
-| `./scripts/build-webview.sh` | Linux x86_64 | 构建成功；运行时未做 smoke |
+| `./scripts/build-webview.sh` | Linux x86_64 | WebKitGTK 4.1 shim 构建成功 |
+| `./tests/smoke/webview_smoke.sh` | Xvfb + WebKitGTK 4.1 | 真实窗口、JS eval、page→native、native→page、非空 PNG 通过 |
+| `./tests/smoke/wayland_smoke.sh` | Weston 13 + Wayland clients | native 与 WebView 均报告 `wayland-*`；framebuffer 非空且与空 compositor 不同 |
+| `./tests/smoke/gtk_ime_a11y_smoke.sh` | Xvfb + GTK3 | marked text/caret/commit marker 与 `_NAXUI_A11Y` JSON 通过（真实输入法引擎未验证） |
 | `./scripts/package-native.sh` | Linux x86_64 | 生成 tar.gz 与 SHA-256，`sha256sum -c` 通过 |
 | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe | GTK3 + GtkGLArea，GL 4.5 Core/GLSL 4.50；480×620 → 560×360；resize 和 expose 后 framebuffer 非空 |
 
-本轮 Linux 阶段没有复验：Wayland、`NAXUI_NATIVE=gl`/`cairo` 回退、WebView
-运行时与双向消息、Native IME/剪贴板。Web counter/Todo 交互已由
-`docs/web-bringup.md` 的真实浏览器矩阵覆盖。Windows 已在独立主机验证窗口、
-截图、点击/键盘和 resize，macOS 也已在独立 arm64 主机验证 Cocoa +
-Metal present/CoreGraphics 回退窗口、截图、IME、点击/键盘和 resize，分别见
+本轮 Linux 阶段已验证 Weston 嵌套 Wayland 的 client 路由、WebView 运行时与
+双向消息、GTK IME commit/preedit signal 和 X11 `_NAXUI_A11Y` property。
+仍未复验：`NAXUI_NATIVE=gl`/`cairo` 回退、真实 IBus/Fcitx 引擎、AT-SPI/
+屏幕阅读器、硬件 Wayland/GPU。Web counter/Todo 交互已由
+`docs/web-bringup.md` 的真实浏览器矩阵覆盖。Windows 已在独立主机验证 D3D11/GDI
+窗口、Web HTTP/Edge E2E 以及 WebView2 真实窗口与双向消息，macOS 也已在独立
+arm64 主机验证 Cocoa + Metal present/CoreGraphics 回退窗口、截图、IME、
+点击/键盘和 resize，分别见
 `docs/windows-bringup.md` 和 `docs/macos-bringup.md`；编译成功只说明目标
 可构建，不说明运行时可用。
 
@@ -749,23 +771,23 @@ Metal present/CoreGraphics 回退窗口、截图、IME、点击/键盘和 resize
 
 当前明确不做/未完成：
 
-- Native 输入框已有 IME 提交、preedit、剪贴板、多行输入、选区、鼠标光标和键盘编辑实现；本轮 Linux bring-up 没有重新执行这些输入路径的运行时 smoke；
+- Native 输入框已有 IME 提交、preedit、剪贴板、多行输入、选区、鼠标光标和键盘编辑实现；GTK `GtkIMContext` commit/preedit signal 和 Windows IMM32 preedit/commit 已有 runtime smoke，但 marked text 由 test hook 强制，真实 IBus/Fcitx 输入法引擎和无人值守 IME 引擎矩阵未验证；
 - 布局已支持 `flex-basis`、wrap、grid 和滚动容器，但还没有虚拟列表、嵌套滚动和完整 CSS flex/grid 语义；
-- Native 无障碍已发布 role/label/hint 语义树 JSON 到 `_NAXUI_A11Y`，但 AT-SPI/D-Bus 屏幕阅读器桥接尚未完成；
+- Native 无障碍在 Linux 发布 role/label/hint 语义树 JSON 到 `_NAXUI_A11Y`，Windows 提供 MSAA `IAccessible`；AT-SPI/D-Bus 屏幕阅读器桥接和完整 UI Automation provider 尚未完成；
 - Native 窗口 GPU 路径是矩形/线段批处理 + Cairo 文字纹理合成，圆角用三角扇/折线弧段近似，还没有 glyph atlas、动画和图片管线；
-- WebView 只覆盖 Linux GTK3 + WebKitGTK 4.1；本轮只验证构建，运行时和双向消息未复验，仍没有 macOS/Windows WebView 后端；
+- WebView 覆盖 Linux GTK3 + WebKitGTK 4.1 与 Windows Win32 + WebView2；X11/Xvfb、Weston 嵌套 Wayland 和 Windows Session 1 的运行时与双向消息已验证，macOS WebView 仍未实现；
 - 没有动画、主题系统、SVG/图标、图片、富文本和 glyph atlas；
 - macOS 已提供 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）真实窗口后端，并接入 `NSTextInputClient` IME 和最小 `NSAccessibility` 桥接；已在 macOS 26.3 arm64 验证 first-frame、resize、截图和输入。Metal 路径不是全 GPU 文本光栅；Windows 已提供 Win32 + D3D11/DXGI flip-model 真实窗口后端（GDI/DIB 回退），均在目标机验证；
 - 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器和自动更新；Linux/macOS tar.gz 与 Windows zip 打包已可用，可选签名钩子见 `docs/packaging.md`；
 - Web 后端使用单进程内存会话表（默认 30 分钟空闲过期、最多 512 个），支持多个独立浏览器 Cookie，但没有持久化、跨进程共享、TLS、身份认证或 CSRF 防护；
-- 本轮原生后端在 Linux x86_64 + Xvfb/X11 验证 GTK3 + GtkGLArea，在 Windows 11 验证 Win32 + D3D11/DXGI（GDI/DIB 回退），并在 macOS 26.3 arm64 验证 Cocoa + Metal present/CoreGraphics fallback；Wayland 和 EGL/Cairo 回退未复验，macOS 全 GPU 文本、WebView 和 Windows WebView 仍是后续工作。
+- 本轮原生后端在 Linux x86_64 的 Xvfb/X11 与 Weston 嵌套 Wayland 验证 GTK3 + GtkGLArea，在 Windows 11 验证 Win32 + D3D11/DXGI（GDI/DIB 回退），并在 macOS 26.3 arm64 验证 Cocoa + Metal present/CoreGraphics fallback；硬件 Wayland/GPU、EGL/Cairo 回退、macOS 全 GPU 文本和 macOS WebView 仍未验证。Windows WebView2 的真实窗口与双向消息另见 `docs/windows-bringup.md`。
 
 路线图优先级：
 
 1. AT-SPI/D-Bus 屏幕阅读器桥接；
 2. HarfBuzz shaping + glyph atlas，替换逐字符串纹理；
 3. `node_t.path` + signal 订阅的局部重绘；
-4. Windows 的 WebView 后端与 macOS 的全 GPU 文本/WebView、图片/图标、虚拟列表、富文本、动画/主题；
+4. Windows 的 GPU 文本/atlas 与完整 UIA、macOS 的全 GPU 文本/WebView、图片/图标、虚拟列表、富文本、动画/主题；
 5. 多窗口、菜单/托盘/对话框桌面 API、安装器/公证与证书管理/自动更新。
 
 ## 许可

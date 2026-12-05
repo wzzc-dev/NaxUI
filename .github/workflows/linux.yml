@@ -11,7 +11,7 @@ permissions:
 jobs:
   linux-x86_64:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       NAX_BUILD_JOBS: 2
 
@@ -22,7 +22,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake curl tar patch xvfb \
+            build-essential cmake curl tar patch xvfb weston dbus-daemon \
+            libpng-dev libwebkit2gtk-4.1-0 \
             libx11-dev libxcb1-dev libx11-xcb1 \
             libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
             libegl1 libegl-mesa0 libgles2 \
@@ -35,10 +36,14 @@ jobs:
         run: |
           for file in native/shim.c native/gl.c native/portable.c \
                       native/platform.c native/text.c gpu/shim.c \
-                      webview/shim.c tests/smoke/x11_ctl.c; do
+                      webview/shim.c tests/smoke/x11_ctl.c \
+                      tests/smoke/x11_capture.c \
+                      tests/smoke/gtk_ime_a11y_probe.c; do
             echo "checking ${file}"
             gcc -fsyntax-only -std=c11 "${file}"
           done
+          gcc -fsyntax-only -std=c11 -DNAXUI_TEST_HOOKS \
+            -DNAXUI_TEST_NO_DSO_HANDLE native/shim.c
 
       - name: Nax test suites
         run: ./scripts/test-nax.sh
@@ -71,9 +76,32 @@ jobs:
       - name: Native Xvfb smoke (resize and expose)
         run: ./tests/smoke/native_smoke.sh
 
+      - name: WebView runtime smoke (X11 messages and screenshot)
+        env:
+          NAXUI_WEBVIEW_SMOKE_ARTIFACT_DIR: test-results/linux-runtime
+        run: ./tests/smoke/webview_smoke.sh
+
+      - name: GTK IME and a11y runtime smoke
+        run: ./tests/smoke/gtk_ime_a11y_smoke.sh
+
+      - name: Wayland native + WebView smoke (Weston X11 backend)
+        env:
+          NAXUI_WAYLAND_SMOKE_ARTIFACT_DIR: test-results/linux-runtime
+        run: ./tests/smoke/wayland_smoke.sh
+
       - name: Package native artifact
         run: |
           ./scripts/package-native.sh
           checksum="$(find dist -maxdepth 1 -name '*.tar.gz.sha256' -print -quit)"
           test -n "${checksum}"
           (cd dist && sha256sum -c "$(basename "${checksum}")")
+
+      - name: Upload Linux runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-runtime-evidence
+          path: |
+            test-results/linux-runtime/
+            naxui-native.png
+          if-no-files-found: warn

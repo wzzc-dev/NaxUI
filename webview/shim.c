@@ -28,6 +28,7 @@ typedef struct {
 void *__dso_handle = 0;
 
 static void *g_gtk;
+static void *g_gdk;
 static void *g_webkit;
 static void *g_gobject;
 static void *g_glib;
@@ -45,6 +46,8 @@ static void (*gtk_main_quit)(void);
 static void (*gtk_window_present)(void *);
 static int (*gtk_events_pending)(void);
 static int (*gtk_main_iteration_do)(int);
+static void *(*gdk_display_get_default)(void);
+static const char *(*gdk_display_get_name)(void *);
 
 static void *(*webkit_web_view_new)(void);
 static void (*webkit_web_view_load_html)(void *, const char *, const char *);
@@ -95,6 +98,7 @@ static int load_libs(void) {
     if (g_gtk && g_webkit && g_gobject && g_glib && g_jsc) return 1;
     g_gtk = dlopen("libgtk-3.so.0", RTLD_NOW | RTLD_GLOBAL);
     if (!g_gtk) return 0;
+    g_gdk = dlopen("libgdk-3.so.0", RTLD_NOW | RTLD_GLOBAL);
     g_webkit = dlopen("libwebkit2gtk-4.1.so.0", RTLD_NOW | RTLD_GLOBAL);
     if (!g_webkit) return 0;
     g_gobject = dlopen("libgobject-2.0.so.0", RTLD_NOW | RTLD_GLOBAL);
@@ -117,6 +121,11 @@ static int load_libs(void) {
     SYM(g_gtk, gtk_window_present, void *);
     SYM(g_gtk, gtk_events_pending, void *);
     SYM(g_gtk, gtk_main_iteration_do, void *);
+    if (g_gdk) {
+        gdk_display_get_default = (void *(*)(void)) dlsym(g_gdk, "gdk_display_get_default");
+        gdk_display_get_name =
+            (const char *(*)(void *)) dlsym(g_gdk, "gdk_display_get_name");
+    }
     SYM(g_webkit, webkit_web_view_new, void *);
     SYM(g_webkit, webkit_web_view_load_html, void *);
     SYM(g_webkit, webkit_web_view_load_uri, void *);
@@ -136,6 +145,33 @@ static int load_libs(void) {
 
 int webview_available(void) {
     return load_libs();
+}
+
+const char *webview_diagnostic(void) {
+    if (g_gtk && g_webkit && g_gobject && g_glib && g_jsc) {
+        return "WebKitGTK 4.1 runtime available";
+    }
+    if (!load_libs()) {
+        return "WebKitGTK 4.1 runtime unavailable: need libgtk-3.so.0, "
+               "libwebkit2gtk-4.1.so.0, libgobject-2.0.so.0, libglib-2.0.so.0, "
+               "and libjavascriptcoregtk-4.1.so.0";
+    }
+    return "WebKitGTK 4.1 runtime available";
+}
+
+int webview_ready(webview_t *w) {
+    (void) w;
+    return 1;
+}
+
+const char *webview_last_eval(webview_t *w) {
+    (void) w;
+    return "";
+}
+
+int webview_window_visible(webview_t *w) {
+    (void) w;
+    return 1;
 }
 
 // debug is accepted for API compatibility; the inspector needs extra GTK
@@ -174,6 +210,13 @@ webview_t *webview_create(int debug, void *parent) {
     gtk_container_add(w->window, w->webview);
     gtk_widget_show_all(w->window);
     gtk_window_present(w->window);
+    const char *display_name = NULL;
+    if (gdk_display_get_default && gdk_display_get_name) {
+        void *display = gdk_display_get_default();
+        if (display) display_name = gdk_display_get_name(display);
+    }
+    fprintf(stderr, "webview: GTK3 + WebKitGTK 4.1 (%s)\n",
+            display_name ? display_name : "unknown display");
     return w;
 }
 
