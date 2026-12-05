@@ -60,18 +60,28 @@ try {
 
     $headers = Join-Path $OutDir 'headers.txt'
     $page = Join-Path $OutDir 'page.html'
-    & $curl -s -D $headers -o $page "http://127.0.0.1:$Port/"
+    $cookies = Join-Path $OutDir 'cookies.txt'
+    & $curl -s -D $headers -o $page -c $cookies "http://127.0.0.1:$Port/"
     if ($LASTEXITCODE -ne 0) { Fail 'GET / failed' }
     $contentTypes = @()
+    $setCookie = @()
     foreach ($line in Get-Content -LiteralPath $headers) {
         if ($line -match '^Content-Type:') {
             $contentTypes += (($line -replace '^Content-Type:\s*', '') -replace '\r$', '').Trim()
+        }
+        if ($line -match '^Set-Cookie:\s*naxui_session=') {
+            $setCookie += (($line -replace '^Set-Cookie:\s*', '') -replace '\r$', '').Trim()
         }
     }
     if ($contentTypes.Count -ne 1 -or $contentTypes[0] -ne 'text/html; charset=utf-8') {
         Fail "expected one text/html; charset=utf-8 Content-Type, got count=$($contentTypes.Count) value=$($contentTypes -join ',')"
     } else {
         Pass "Content-Type count=1 value=$($contentTypes[0])"
+    }
+    if ($setCookie.Count -eq 1 -and $setCookie[0] -match 'HttpOnly; SameSite=Lax') {
+        Pass "session cookie issued ($($setCookie[0].Split(';')[0]))"
+    } else {
+        Fail "expected one HttpOnly SameSite=Lax naxui_session cookie, got count=$($setCookie.Count)"
     }
 
     $html = [System.IO.File]::ReadAllText($page, [System.Text.Encoding]::UTF8)
@@ -80,12 +90,12 @@ try {
     if ($html.Contains('scroll-total 0')) { Pass 'initial scroll-total 0' } else { Fail 'initial scroll-total marker missing' }
 
     $after40 = Join-Path $OutDir 'after40.html'
-    & $curl -s -X POST --data 'path=0.1&event=scroll&value=40' "http://127.0.0.1:$Port/event" -o $after40
+    & $curl -s -b $cookies -X POST --data 'path=0.1&event=scroll&value=40' "http://127.0.0.1:$Port/event" -o $after40
     $html40 = [System.IO.File]::ReadAllText($after40, [System.Text.Encoding]::UTF8)
     if ($html40.Contains('scroll-total 40')) { Pass 'scroll event 0 -> 40' } else { Fail 'scroll 40 did not reach on_scroll' }
 
     $after50 = Join-Path $OutDir 'after50.html'
-    & $curl -s -X POST --data 'path=0.1&event=scroll&value=-10' "http://127.0.0.1:$Port/event" -o $after50
+    & $curl -s -b $cookies -X POST --data 'path=0.1&event=scroll&value=-10' "http://127.0.0.1:$Port/event" -o $after50
     $html50 = [System.IO.File]::ReadAllText($after50, [System.Text.Encoding]::UTF8)
     if ($html50.Contains('scroll-total 50')) { Pass 'negative scroll delta 40 -> 50' } else { Fail 'negative scroll delta did not reach on_scroll' }
 } finally {

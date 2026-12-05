@@ -230,6 +230,11 @@ This section supersedes the section 8 rows that said Windows Web/WebView were
 unverified.  The Windows Web target is a pure Nax `std/http` server: it does
 not use the Linux GTK/WebKitGTK shim.  `scripts/build-web.sh` still rejects
 Windows by design; `scripts/build-web.ps1` is the Windows x86_64 entry point.
+That script also compiles `web/win32_entropy.c` with Zig and links it into each
+Web binary.  The shim is needed because latest `web/web.n` generates session
+tokens with `libc.getentropy`, which the pinned Nax Windows runtime does not
+provide; it implements `getentropy` with `BCryptGenRandom`.  Linux and macOS
+continue to use their native libc implementations.
 
 Host and toolchain:
 
@@ -268,9 +273,9 @@ Actual evidence on this host:
 | Check | Observed result | Evidence type |
 | --- | --- | --- |
 | `scripts/test-nax.ps1` | `tests/tests.n` 41/41; `tests/alignment/alignment.n` 9/9 | run |
-| `scripts/build-web.ps1` × 4 | `web_counter.exe` 1,591,296 B; `todo.exe` 1,630,720 B; `web_scroll.exe` 1,538,048 B; `web_e2e.exe` 1,713,152 B | build |
-| `tests/smoke/web_smoke.ps1` | health 200; single `Content-Type: text/html; charset=utf-8`; `data-scroll` and scroll listener present; `scroll-total 0`; POST `0→40`; negative delta `40→50` | real local HTTP server |
-| `tests/smoke/web_browser_smoke.ps1` | Playwright `edge-real` 3/3 passed in 7.1 s: counter click/reset/controlled input/focus/caret/centering; todo checked/add/remove/labels; disabled/checkbox/scroll/a11y/multiline/alignment | installed Edge, headless, real Nax servers |
+| `scripts/build-web.ps1` × 4 | `web_counter.exe` 1,645,568 B; `todo.exe` 1,684,992 B; `web_scroll.exe` 1,592,320 B; `web_e2e.exe` 1,767,936 B | build |
+| `tests/smoke/web_smoke.ps1` | health 200; single `Content-Type: text/html; charset=utf-8`; one `HttpOnly; SameSite=Lax` `naxui_session` cookie; `data-scroll` and scroll listener present; `scroll-total 0`; POST `0→40`; negative delta `40→50` with the same cookie jar | real local HTTP server |
+| `tests/smoke/web_browser_smoke.ps1` | Playwright `edge-real` 5/5 passed in 15.9 s: counter click/reset/controlled input/focus/caret/centering; todo checked/add/remove/labels; disabled/checkbox/scroll/a11y/multiline/alignment; independent sessions/reload/expiry; 390x844 mobile viewport | installed Edge, headless, real Nax servers |
 
 The Edge project uses `channel: "msedge"` and the installed browser, so no
 Playwright browser bundle is downloaded.  The smoke fails closed with exit code
