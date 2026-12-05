@@ -3,12 +3,13 @@
     Real-browser interaction and a11y smoke for the Windows Web target.
 
 .DESCRIPTION
-    Builds web_counter, todo, web_scroll and web_e2e for Windows, starts each
-    real Nax HTTP server through the shared Playwright fixture, and drives the
-    installed Microsoft Edge through Playwright's msedge channel in headless
-    mode.  The spec verifies page load, counter/todo interaction, controlled
-    and multiline form input, focus/caret, scroll POSTs, sizing/alignment and
-    ARIA attributes.
+    Builds web_counter, todo, web_scroll, web_e2e and web_auth for Windows,
+    starts each real Nax HTTP server through the shared Playwright fixture, and
+    drives the installed Microsoft Edge through Playwright's msedge channel in
+    headless mode.  The specs verify page load, counter/todo interaction,
+    controlled and multiline form input, focus/caret, scroll POSTs,
+    sizing/alignment, ARIA attributes, login/logout, CSRF, session rotation and
+    restart persistence.
 
     It fails closed with the exact missing prerequisite when Node, Playwright or
     Edge is absent; it never substitutes a mock browser.
@@ -56,7 +57,8 @@ $builds = @(
     @('examples/web_counter/web_counter.n', 'web_counter.exe'),
     @('examples/todo/todo.n', 'todo.exe'),
     @('tests/web_scroll/web_scroll.n', 'web_scroll.exe'),
-    @('tests/web_e2e/web_e2e.n', 'web_e2e.exe')
+    @('tests/web_e2e/web_e2e.n', 'web_e2e.exe'),
+    @('tests/web_auth/web_auth.n', 'web_auth.exe')
 )
 foreach ($build in $builds) {
     $out = Join-Path $BinDir $build[1]

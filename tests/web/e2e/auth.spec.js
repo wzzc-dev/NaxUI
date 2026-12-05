@@ -316,9 +316,11 @@ test("authenticated sessions survive a server restart", async () => {
 test("users and sessions are private files with PBKDF2 password hashes", async () => {
   const usersPath = path.join(dataDir, "users.tsv");
   const sessionsPath = path.join(dataDir, "sessions.tsv");
-  expect(fs.statSync(dataDir).mode & 0o777).toBe(0o700);
-  expect(fs.statSync(usersPath).mode & 0o777).toBe(0o600);
-  expect(fs.statSync(sessionsPath).mode & 0o777).toBe(0o600);
+  if (process.platform !== "win32") {
+    expect(fs.statSync(dataDir).mode & 0o777).toBe(0o700);
+    expect(fs.statSync(usersPath).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(sessionsPath).mode & 0o777).toBe(0o600);
+  }
 
   const users = fs.readFileSync(usersPath, "utf8");
   expect(users).not.toContain(PASSWORD);
