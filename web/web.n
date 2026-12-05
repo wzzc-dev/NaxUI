@@ -1,19 +1,29 @@
 mod web
 
 import co.mutex as m
+import crypto.hmac
 import crypto.utils
 import fmt
+import fs
 import http
+import io
 import libc
 import net.url
 import naxui.core as ui
 import naxui.web.html
+import syscall
+import time
 
 pub const DEFAULT_SESSION_TTL_SECS = 1800
 pub const MAX_SESSIONS = 512
+pub const PBKDF2_ITERATIONS = 120000
+pub const PASSWORD_SALT_BYTES = 16
+pub const PASSWORD_HASH_BYTES = 32
 const SESSION_COOKIE = 'naxui_session'
 const CSRF_HEADER = 'X-CSRF-Token'
 const TOKEN_BYTES = 32
+const USERS_FILE_HEADER = 'naxui-web-users-v1'
+const SESSIONS_FILE_HEADER = 'naxui-web-sessions-v1'
 
 type session_t = struct {
     fn():ui.node_t view
@@ -26,6 +36,37 @@ type session_result_t = struct {
     string csrf_token
     fn():ui.node_t view
     bool fresh
+}
+
+type user_t = struct {
+    int iterations
+    string salt_hex
+    string hash_hex
+}
+
+type auth_session_t = struct {
+    fn():ui.node_t view
+    u64 last_seen
+    string csrf_token
+    string username
+}
+
+type auth_session_result_t = struct {
+    bool valid
+    bool fresh
+    string token
+    string csrf_token
+    fn():ui.node_t view
+    string username
+}
+
+type authz_t = struct {
+    bool ok
+    int status
+    string message
+    string token
+    string csrf_token
+    string username
 }
 
 type authority_t = struct {
@@ -45,7 +86,7 @@ fn form_value(string body, string key):string {
     for part in parts {
         var kv = part.split('=')
         if kv.len() == 2 && kv[0] == key {
-            return url.decode(kv[1])
+            return url.decode(kv[1].replace('+', '%20'))
         }
     }
     return ''
@@ -99,16 +140,292 @@ fn valid_hex_token(string token):bool {
 }
 
 fn random_token():string {
-    var bytes = vec<u8>.new(0, TOKEN_BYTES)
-    var rc = libc.getentropy(bytes.ref(), TOKEN_BYTES as u64)
-    if rc != 0 {
-        panic('getentropy failed for Web security token')
-    }
-    return utils.to_hex(bytes)
+    return utils.to_hex(random_bytes(TOKEN_BYTES))
 }
 
 fn now_seconds():u64 {
     return libc.uv_hrtime() / 1000000000
+}
+
+fn wall_now_seconds():u64 {
+    var value = time.unix()
+    if value < 0 {
+        return 0
+    }
+    return value as u64
+}
+
+fn random_bytes(int count):[u8] {
+    if count <= 0 {
+        return []
+    }
+    var bytes = vec<u8>.new(0, count)
+    var rc = libc.getentropy(bytes.ref(), count as u64)
+    if rc != 0 {
+        panic('getentropy failed for Web security token')
+    }
+    return bytes
+}
+
+fn valid_username(string name):bool {
+    if name.len() == 0 || name.len() > 64 {
+        return false
+    }
+    var i = 0
+    for i < name.len() {
+        var ch = name[i]
+        var lower = ch >= 97 && ch <= 122
+        var upper = ch >= 65 && ch <= 90
+        var digit = ch >= 48 && ch <= 57
+        var punctuation = ch == 95 || ch == 45 || ch == 46
+        if !lower && !upper && !digit && !punctuation {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+fn hex_nibble(u8 ch):int {
+    if ch >= 48 && ch <= 57 {
+        return ch as int - 48
+    }
+    if ch >= 97 && ch <= 102 {
+        return ch as int - 97 + 10
+    }
+    if ch >= 65 && ch <= 70 {
+        return ch as int - 65 + 10
+    }
+    return -1
+}
+
+fn from_hex(string text):[u8] {
+    if text.len() % 2 != 0 {
+        return []
+    }
+    var out = vec<u8>.cap_of(text.len() / 2)
+    var i = 0
+    for i + 1 < text.len() {
+        var high = hex_nibble(text[i])
+        var low = hex_nibble(text[i + 1])
+        if high < 0 || low < 0 {
+            return []
+        }
+        out.push(((high * 16 + low) as u8))
+        i += 2
+    }
+    return out
+}
+
+fn constant_time_equal([u8] left, [u8] right):bool {
+    if left.len() != right.len() {
+        return false
+    }
+    var diff = 0
+    var i = 0
+    for i < left.len() {
+        diff = diff | (left[i] as int ^ right[i] as int)
+        i += 1
+    }
+    return diff == 0
+}
+
+fn hmac_sha256([u8] key, [u8] message):[u8] {
+    return hmac.new(hmac.SHA256, key).update(message).finish()
+}
+
+fn pbkdf2_sha256([u8] password, [u8] salt, int iterations):[u8] {
+    var block = vec<u8>.cap_of(4)
+    block.push(0)
+    block.push(0)
+    block.push(0)
+    block.push(1)
+    var first = vec<u8>.cap_of(salt.len() + block.len())
+    first.append(salt)
+    first.append(block)
+    var u = hmac_sha256(password, first)
+    var out = vec<u8>.cap_of(32)
+    var init = 0
+    for init < 32 {
+        out.push(u[init])
+        init += 1
+    }
+    var round = 1
+    for round < iterations {
+        u = hmac_sha256(password, u)
+        var j = 0
+        for j < out.len() {
+            out[j] = out[j] ^ u[j]
+            j += 1
+        }
+        round += 1
+    }
+    return out
+}
+
+fn parse_positive_int(string text):int {
+    if text.len() == 0 {
+        return -1
+    }
+    var value = 0
+    var i = 0
+    for i < text.len() {
+        var ch = text[i]
+        if !ascii_digit(ch) {
+            return -1
+        }
+        if value > 200000000000000000 {
+            return -1
+        }
+        value = value * 10 + (ch as int - 48)
+        i += 1
+    }
+    return value
+}
+
+type stored_session_t = struct {
+    string csrf_token
+    string username
+    u64 last_seen
+}
+
+fn parse_users(string content):{string:user_t} {
+    {string:user_t} users = {}
+    var header_seen = false
+    for raw in content.split('\n') {
+        var line = raw.trim(['\r', ' ', '\t'])
+        if line.len() == 0 {
+            // Ignore blank separators.
+        } else if !header_seen {
+            if line != USERS_FILE_HEADER {
+                panic('NaxUI Web auth users file has an unsupported format')
+            }
+            header_seen = true
+        } else {
+            var parts = line.split('\t')
+            if parts.len() == 4 && valid_username(parts[0]) {
+                var iterations = parse_positive_int(parts[1])
+                var salt = from_hex(parts[2])
+                var hash = from_hex(parts[3])
+                if iterations >= 1000 && iterations <= 1000000 && salt.len() == PASSWORD_SALT_BYTES && hash.len() == PASSWORD_HASH_BYTES {
+                    users[parts[0]] = user_t{
+                        iterations: iterations,
+                        salt_hex: parts[2],
+                        hash_hex: parts[3],
+                    }
+                }
+            }
+        }
+    }
+    if !header_seen {
+        return users
+    }
+    return users
+}
+
+fn parse_sessions(string content):{string:stored_session_t} {
+    {string:stored_session_t} sessions = {}
+    var header_seen = false
+    for raw in content.split('\n') {
+        var line = raw.trim(['\r', ' ', '\t'])
+        if line.len() == 0 {
+            // Ignore blank separators.
+        } else if !header_seen {
+            if line != SESSIONS_FILE_HEADER {
+                panic('NaxUI Web auth sessions file has an unsupported format')
+            }
+            header_seen = true
+        } else {
+            var parts = line.split('\t')
+            if parts.len() == 4 && valid_hex_token(parts[0]) && valid_hex_token(parts[1]) {
+                var username = ''
+                if parts[2] != '-' {
+                    username = parts[2]
+                }
+                var last_seen = parse_positive_int(parts[3])
+                if (username.len() == 0 || valid_username(username)) && last_seen >= 0 {
+                    sessions[parts[0]] = stored_session_t{
+                        csrf_token: parts[1],
+                        username: username,
+                        last_seen: last_seen as u64,
+                    }
+                }
+            }
+        }
+    }
+    if !header_seen {
+        return sessions
+    }
+    return sessions
+}
+
+fn verify_password(user_t user, string password):bool {
+    if password.len() == 0 || password.len() > 1024 {
+        return false
+    }
+    var salt = from_hex(user.salt_hex)
+    var expected = from_hex(user.hash_hex)
+    if salt.len() != PASSWORD_SALT_BYTES || expected.len() != PASSWORD_HASH_BYTES {
+        return false
+    }
+    var actual = pbkdf2_sha256(password as [u8], salt, user.iterations)
+    return constant_time_equal(actual, expected)
+}
+
+fn ensure_private_dir(string path):void! {
+    var exists = true
+    var st = syscall.stat(path) catch err {
+        exists = false
+        syscall.stat_t{}
+    }
+    if !exists {
+        syscall.mkdir(path, 0o700)
+    } else if !syscall.stat_is_dir(st.mode) {
+        panic('NaxUI Web auth data path is not a directory')
+    }
+    syscall.chmod(path, 0o700)
+}
+
+fn file_content_or_empty(string path):string! {
+    var exists = true
+    var st = syscall.stat(path) catch err {
+        exists = false
+        syscall.stat_t{}
+    }
+    if !exists || !syscall.stat_is_reg(st.mode) {
+        return ''
+    }
+    var file = fs.open(path, syscall.O_RDONLY, 0)
+    var content = file.content()
+    file.close()
+    return content
+}
+
+fn write_private_file(string path, string content):void! {
+    var temp = path + '.tmp-' + random_token().slice(0, 16)
+    var fd = syscall.open(temp, syscall.O_WRONLY | syscall.O_CREAT | syscall.O_TRUNC, 0o600)
+    var data = content as [u8]
+    var offset = 0
+    for offset < data.len() {
+        var chunk = data.slice(offset, data.len())
+        var written = syscall.write(fd, chunk.ref(), chunk.len())
+        if written <= 0 {
+            throw io.OTHER
+        }
+        offset += written
+    }
+    var sync_result = libc.fsync(fd as i32)
+    syscall.close(fd)
+    if sync_result != 0 {
+        throw io.OTHER
+    }
+    syscall.chmod(temp, 0o600)
+    replace_file_atomic(temp, path)
+    syscall.chmod(path, 0o600)
+}
+
+fn empty_view():ui.node_t {
+    return ui.text('')
 }
 
 fn session_cookie(string token, int ttl_secs, bool secure_cookie):string {
@@ -125,6 +442,37 @@ fn no_store_headers(ref<http.response_t> res) {
     res.headers['Cache-Control'] = 'no-store'
     res.headers['Vary'] = 'Cookie'
     res.headers['X-Content-Type-Options'] = 'nosniff'
+}
+
+fn auth_security_headers(ref<http.response_t> res) {
+    no_store_headers(res)
+    res.headers['Referrer-Policy'] = 'same-origin'
+    res.headers['X-Frame-Options'] = 'DENY'
+    res.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()'
+    res.headers['Content-Security-Policy'] = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+}
+
+fn send_auth_error(ref<http.response_t> res, int status, string message, string body) {
+    auth_security_headers(res)
+    res.status = status
+    res.message = message
+    res.send(body)
+}
+
+fn redirect_see_other(ref<http.response_t> res, string location) {
+    auth_security_headers(res)
+    res.status = 303
+    res.message = 'See Other'
+    res.headers['Location'] = location
+    res.send('')
+}
+
+fn submitted_csrf(http.request_t req):string {
+    var submitted = header_value(req, CSRF_HEADER).trim([' ', '\t'])
+    if submitted.len() == 0 {
+        submitted = form_value(req.body, 'csrf_token').trim([' ', '\t'])
+    }
+    return submitted
 }
 
 fn ascii_digit(u8 ch):bool {
@@ -515,6 +863,415 @@ fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, 
     app.listen(port)
 }
 
+fn serve_auth_sessions_config(fn():fn():ui.node_t make_view, int port, string title, int ttl_secs, bool secure_cookie, string expected_scheme, string data_dir):void! {
+    if data_dir.len() == 0 {
+        panic('NaxUI Web authenticated mode requires a persistent data directory')
+    }
+    ensure_private_dir(data_dir)
+    var users_path = data_dir + '/users.tsv'
+    var sessions_path = data_dir + '/sessions.tsv'
+
+    var users_content = file_content_or_empty(users_path)
+    var users = parse_users(users_content)
+    var bootstrap_user = syscall.get_env('NAXUI_WEB_BOOTSTRAP_USER').trim([' ', '\t'])
+    var bootstrap_password = syscall.get_env('NAXUI_WEB_BOOTSTRAP_PASSWORD')
+    if users.len() == 0 {
+        if bootstrap_user.len() > 0 || bootstrap_password.len() > 0 {
+            if !valid_username(bootstrap_user) {
+                panic('NAXUI_WEB_BOOTSTRAP_USER must be 1-64 ASCII letters, digits, dot, dash or underscore')
+            }
+            if bootstrap_password.len() < 8 || bootstrap_password.len() > 1024 {
+                panic('NAXUI_WEB_BOOTSTRAP_PASSWORD must contain 8-1024 bytes')
+            }
+            var salt = random_bytes(PASSWORD_SALT_BYTES)
+            var hash = pbkdf2_sha256(bootstrap_password as [u8], salt, PBKDF2_ITERATIONS)
+            var user_file = USERS_FILE_HEADER + '\n'
+            user_file += bootstrap_user + '\t' + fmt.sprintf('%d', PBKDF2_ITERATIONS)
+            user_file += '\t' + utils.to_hex(salt) + '\t' + utils.to_hex(hash) + '\n'
+            write_private_file(users_path, user_file)
+            users[bootstrap_user] = user_t{
+                iterations: PBKDF2_ITERATIONS,
+                salt_hex: utils.to_hex(salt),
+                hash_hex: utils.to_hex(hash),
+            }
+            println(fmt.sprintf('[NaxUI] bootstrapped Web auth user %s in %s', bootstrap_user, users_path))
+        } else {
+            println(fmt.sprintf('[NaxUI] no Web auth users in %s; set NAXUI_WEB_BOOTSTRAP_USER/PASSWORD on first start', users_path))
+            if users_content.len() == 0 {
+                write_private_file(users_path, USERS_FILE_HEADER + '\n')
+            }
+        }
+    } else if bootstrap_user.len() > 0 || bootstrap_password.len() > 0 {
+        println('[NaxUI] Web auth users already exist; bootstrap environment variables are ignored')
+    }
+
+    var idle_ttl = ttl_secs
+    if idle_ttl <= 0 {
+        idle_ttl = DEFAULT_SESSION_TTL_SECS
+    }
+
+    var stored = parse_sessions(file_content_or_empty(sessions_path))
+    {string:auth_session_t} sessions = {}
+    var restore_now = wall_now_seconds()
+    for token, entry in stored {
+        var username_known = entry.username.len() == 0 || users.contains(entry.username)
+        var expired = restore_now > entry.last_seen && restore_now - entry.last_seen >= idle_ttl as u64
+        if username_known && !expired {
+            sessions[token] = auth_session_t{
+                view: make_view(),
+                last_seen: entry.last_seen,
+                csrf_token: entry.csrf_token,
+                username: entry.username,
+            }
+        }
+    }
+    for true {
+        if sessions.len() <= MAX_SESSIONS {
+            break
+        }
+        var oldest_key = ''
+        var oldest_seen = wall_now_seconds()
+        for key, state in sessions {
+            if state.last_seen <= oldest_seen {
+                oldest_seen = state.last_seen
+                oldest_key = key
+            }
+        }
+        if oldest_key.len() == 0 {
+            break
+        }
+        sessions.del(oldest_key)
+    }
+
+    var app = http.server()
+    app.addr = '127.0.0.1'
+    var lock = m.mutex_t.new()
+
+    var persist_sessions = fn():void! {
+        var out = SESSIONS_FILE_HEADER + '\n'
+        for token, state in sessions {
+            var file_user = state.username
+            if file_user.len() == 0 {
+                file_user = '-'
+            }
+            out += token + '\t' + state.csrf_token + '\t' + file_user + '\t'
+            out += fmt.sprintf('%d', state.last_seen) + '\n'
+        }
+        write_private_file(sessions_path, out)
+    }
+    persist_sessions()
+
+    var purge_expired = fn(u64 now) {
+        var expired = vec<string>.cap_of(sessions.len())
+        for key, state in sessions {
+            if now > state.last_seen && now - state.last_seen >= idle_ttl as u64 {
+                expired.push(key)
+            }
+        }
+        for key in expired {
+            sessions.del(key)
+        }
+    }
+
+    var create_session = fn(string username):auth_session_result_t! {
+        var now = wall_now_seconds()
+        purge_expired(now)
+        if sessions.len() >= MAX_SESSIONS {
+            var oldest_key = ''
+            var oldest_seen = now
+            for key, state in sessions {
+                if state.last_seen <= oldest_seen {
+                    oldest_seen = state.last_seen
+                    oldest_key = key
+                }
+            }
+            if oldest_key.len() > 0 {
+                sessions.del(oldest_key)
+            }
+        }
+        var token = random_token()
+        for true {
+            if !sessions.contains(token) {
+                break
+            }
+            token = random_token()
+        }
+        var csrf_token = random_token()
+        var state = auth_session_t{
+            view: make_view(),
+            last_seen: now,
+            csrf_token: csrf_token,
+            username: username,
+        }
+        sessions[token] = state
+        persist_sessions()
+        return auth_session_result_t{
+            valid: true,
+            fresh: true,
+            token: token,
+            csrf_token: csrf_token,
+            view: state.view,
+            username: username,
+        }
+    }
+
+    var find_session = fn(http.request_t req):auth_session_result_t {
+        var now = wall_now_seconds()
+        purge_expired(now)
+        var token = cookie_value(req, SESSION_COOKIE)
+        if valid_hex_token(token) && sessions.contains(token) {
+            var state = sessions[token]
+            return auth_session_result_t{
+                valid: true,
+                fresh: false,
+                token: token,
+                csrf_token: state.csrf_token,
+                view: state.view,
+                username: state.username,
+            }
+        }
+        return auth_session_result_t{
+            valid: false,
+            fresh: false,
+            token: '',
+            csrf_token: '',
+            view: empty_view,
+            username: '',
+        }
+    }
+
+    var acquire_session = fn(http.request_t req):auth_session_result_t! {
+        var existing = find_session(req)
+        if existing.valid {
+            var state = sessions[existing.token]
+            state.last_seen = wall_now_seconds()
+            sessions[existing.token] = state
+            persist_sessions()
+            return auth_session_result_t{
+                valid: true,
+                fresh: false,
+                token: existing.token,
+                csrf_token: state.csrf_token,
+                view: state.view,
+                username: state.username,
+            }
+        }
+        return create_session('')
+    }
+
+    var authorize = fn(http.request_t req, bool require_auth):authz_t {
+        if !request_same_origin(req, expected_scheme) {
+            return authz_t{
+                ok: false,
+                status: 403,
+                message: 'forbidden: cross-origin state-changing request',
+                token: '',
+                csrf_token: '',
+                username: '',
+            }
+        }
+        var found = find_session(req)
+        if !found.valid {
+            return authz_t{
+                ok: false,
+                status: 401,
+                message: 'authentication required',
+                token: '',
+                csrf_token: '',
+                username: '',
+            }
+        }
+        if require_auth && found.username.len() == 0 {
+            return authz_t{
+                ok: false,
+                status: 401,
+                message: 'authentication required',
+                token: '',
+                csrf_token: '',
+                username: '',
+            }
+        }
+        var submitted = submitted_csrf(req)
+        if submitted.len() == 0 {
+            return authz_t{
+                ok: false,
+                status: 403,
+                message: 'forbidden: missing CSRF token',
+                token: '',
+                csrf_token: '',
+                username: '',
+            }
+        }
+        if submitted != found.csrf_token {
+            return authz_t{
+                ok: false,
+                status: 403,
+                message: 'forbidden: invalid CSRF token',
+                token: '',
+                csrf_token: '',
+                username: '',
+            }
+        }
+        var state = sessions[found.token]
+        state.last_seen = wall_now_seconds()
+        sessions[found.token] = state
+        return authz_t{
+            ok: true,
+            status: 200,
+            message: '',
+            token: found.token,
+            csrf_token: found.csrf_token,
+            username: found.username,
+        }
+    }
+
+    var landing = fn(http.request_t req, ref<http.response_t> res):void! {
+        lock.lock()
+        var session = acquire_session(req)
+        var body = ''
+        if session.username.len() > 0 {
+            body = html.page_with_auth(title, session.view(), session.csrf_token, session.username)
+        } else {
+            body = html.login_page(title, session.csrf_token, '')
+        }
+        lock.unlock()
+        auth_security_headers(res)
+        if session.fresh {
+            res.headers['Set-Cookie'] = session_cookie(session.token, idle_ttl, secure_cookie)
+        }
+        content_html(res, body)
+    }
+
+    app.get('/', landing as http.callback_fn)
+    app.get('/login', landing as http.callback_fn)
+
+    app.get('/health', fn(http.request_t req, ref<http.response_t> res):void! {
+        res.headers['Cache-Control'] = 'no-store'
+        res.content_type = 'text/plain'
+        res.send('ok')
+    })
+
+    app.post('/login', fn(http.request_t req, ref<http.response_t> res):void! {
+        lock.lock()
+        var auth = authorize(req, false)
+        if !auth.ok {
+            send_auth_error(res, auth.status, 'Forbidden', auth.message)
+            lock.unlock()
+            return
+        }
+        if auth.username.len() > 0 {
+            send_auth_error(res, 400, 'Bad Request', 'already authenticated')
+            lock.unlock()
+            return
+        }
+
+        var username = form_value(req.body, 'username').trim([' ', '\t'])
+        var password = form_value(req.body, 'password')
+        var valid_credentials = false
+        if users.contains(username) {
+            valid_credentials = verify_password(users[username], password)
+        } else {
+            var decoy_salt = from_hex('000102030405060708090a0b0c0d0e0f')
+            var ignored = pbkdf2_sha256(password as [u8], decoy_salt, PBKDF2_ITERATIONS)
+        }
+        if !valid_credentials {
+            var page = html.login_page(title, auth.csrf_token, 'Invalid username or password')
+            send_auth_error(res, 401, 'Unauthorized', page)
+            lock.unlock()
+            return
+        }
+
+        sessions.del(auth.token)
+        var next = create_session(username)
+        var cookie = session_cookie(next.token, idle_ttl, secure_cookie)
+        lock.unlock()
+        res.headers['Set-Cookie'] = cookie
+        redirect_see_other(res, '/')
+    })
+
+    app.post('/logout', fn(http.request_t req, ref<http.response_t> res):void! {
+        lock.lock()
+        var auth = authorize(req, true)
+        if !auth.ok {
+            send_auth_error(res, auth.status, 'Forbidden', auth.message)
+            lock.unlock()
+            return
+        }
+        sessions.del(auth.token)
+        var next = create_session('')
+        var cookie = session_cookie(next.token, idle_ttl, secure_cookie)
+        lock.unlock()
+        res.headers['Set-Cookie'] = cookie
+        redirect_see_other(res, '/')
+    })
+
+    app.post('/event', fn(http.request_t req, ref<http.response_t> res):void! {
+        lock.lock()
+        var auth = authorize(req, true)
+        if !auth.ok {
+            send_auth_error(res, auth.status, 'Forbidden', auth.message)
+            lock.unlock()
+            return
+        }
+
+        var path = form_value(req.body, 'path')
+        var kind = form_value(req.body, 'event')
+        var value = form_value(req.body, 'value')
+        if path.len() == 0 {
+            lock.unlock()
+            send_auth_error(res, 400, 'Bad Request', 'missing path')
+            return
+        }
+
+        var state = sessions[auth.token]
+        state.last_seen = wall_now_seconds()
+        sessions[auth.token] = state
+        var root = state.view()
+        if kind == 'click' {
+            ui.dispatch(root, ui.click(path, 0, 0))
+        } else if kind == 'input' {
+            ui.dispatch(root, ui.input_event(path, value))
+        } else if kind == 'change' {
+            ui.dispatch(root, ui.change(path, value == '1'))
+        } else if kind == 'scroll' {
+            ui.dispatch(root, ui.scroll(path, ui.int_value(value)))
+        }
+        persist_sessions()
+        var body = html.render_root(state.view())
+        lock.unlock()
+        auth_security_headers(res)
+        content_html(res, body)
+    })
+
+    app.post('/session/reset', fn(http.request_t req, ref<http.response_t> res):void! {
+        lock.lock()
+        var auth = authorize(req, true)
+        if !auth.ok {
+            send_auth_error(res, auth.status, 'Forbidden', auth.message)
+            lock.unlock()
+            return
+        }
+        sessions.del(auth.token)
+        var next = create_session(auth.username)
+        var body = html.render_root(next.view())
+        lock.unlock()
+        res.headers['Set-Cookie'] = session_cookie(next.token, idle_ttl, secure_cookie)
+        auth_security_headers(res)
+        content_html(res, body)
+    })
+
+    if secure_cookie {
+        println(fmt.sprintf(
+            '[NaxUI] authenticated web backend listening on http://127.0.0.1:%d (Secure cookies; terminate TLS in a reverse proxy)',
+            port,
+        ))
+    } else {
+        println(fmt.sprintf('[NaxUI] authenticated web backend listening on http://127.0.0.1:%d', port))
+    }
+    println(fmt.sprintf('[NaxUI] web auth data directory: %s (single-process persistence)', data_dir))
+    app.listen(port)
+}
+
 pub fn serve_sessions(fn():fn():ui.node_t make_view, int port, string title):void! {
     serve_sessions_with_ttl(make_view, port, title, DEFAULT_SESSION_TTL_SECS)
 }
@@ -529,6 +1286,22 @@ pub fn serve_sessions_secure(fn():fn():ui.node_t make_view, int port, string tit
 
 pub fn serve_sessions_with_ttl_secure(fn():fn():ui.node_t make_view, int port, string title, int ttl_secs):void! {
     serve_sessions_config(make_view, port, title, ttl_secs, true, 'https')
+}
+
+pub fn serve_auth_sessions(fn():fn():ui.node_t make_view, int port, string title, string data_dir):void! {
+    serve_auth_sessions_with_ttl(make_view, port, title, DEFAULT_SESSION_TTL_SECS, data_dir)
+}
+
+pub fn serve_auth_sessions_with_ttl(fn():fn():ui.node_t make_view, int port, string title, int ttl_secs, string data_dir):void! {
+    serve_auth_sessions_config(make_view, port, title, ttl_secs, false, 'http', data_dir)
+}
+
+pub fn serve_auth_sessions_secure(fn():fn():ui.node_t make_view, int port, string title, string data_dir):void! {
+    serve_auth_sessions_with_ttl_secure(make_view, port, title, DEFAULT_SESSION_TTL_SECS, data_dir)
+}
+
+pub fn serve_auth_sessions_with_ttl_secure(fn():fn():ui.node_t make_view, int port, string title, int ttl_secs, string data_dir):void! {
+    serve_auth_sessions_config(make_view, port, title, ttl_secs, true, 'https', data_dir)
 }
 
 pub fn serve(fn():ui.node_t view, int port, string title):void! {

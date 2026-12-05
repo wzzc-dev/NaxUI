@@ -1,0 +1,51 @@
+mod web_auth
+
+import fmt
+import os
+import syscall
+import naxui.core as ui
+import naxui.web
+
+fn make_session():fn():ui.node_t {
+    var count = ui.signal<int>(0)
+
+    return fn():ui.node_t {
+        return ui.column().pad(28).gap(16).fill().with_children([
+            ui.heading('NaxUI · Web Auth'),
+            ui.muted_text('Authenticated fixture with a persistent user store.'),
+            ui.card().named('auth-counter-card').with_children([
+                ui.text(fmt.sprintf('count %d', count.get())).font(56).bold().center(),
+                ui.row().gap(10).center().with_children([
+                    ui.primary_button('+1').on_click(fn() {
+                        count.set(count.get() + 1)
+                    }),
+                ]),
+            ]),
+        ])
+    }
+}
+
+fn main() {
+    var port = 8096
+    var ttl = web.DEFAULT_SESSION_TTL_SECS
+    var secure = false
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    if args.len() > 2 {
+        ttl = ui.int_value(args[2])
+    }
+    if args.len() > 3 && args[3] == 'secure' {
+        secure = true
+    }
+    var data_dir = syscall.get_env('NAXUI_WEB_AUTH_DIR')
+    if data_dir.len() == 0 {
+        panic('NAXUI_WEB_AUTH_DIR is required for the authenticated Web fixture')
+    }
+    if secure {
+        web.serve_auth_sessions_with_ttl_secure(make_session, port, 'NaxUI Web Auth', ttl, data_dir)
+    } else {
+        web.serve_auth_sessions_with_ttl(make_session, port, 'NaxUI Web Auth', ttl, data_dir)
+    }
+}

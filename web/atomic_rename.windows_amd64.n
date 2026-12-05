@@ -1,0 +1,13 @@
+mod web
+
+import io
+import libc
+
+#linkid naxui_replace_file
+fn naxui_replace_file(libc.cstr from, libc.cstr to):i32
+
+fn replace_file_atomic(string from, string to):void! {
+    if naxui_replace_file(from.to_cstr(), to.to_cstr()) != 0 {
+        throw io.OTHER
+    }
+}

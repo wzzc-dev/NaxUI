@@ -22,7 +22,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake curl tar patch fonts-noto-cjk
+            build-essential cmake curl tar patch fonts-noto-cjk openssl
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -44,6 +44,9 @@ jobs:
 
       - name: Browser E2E (Chromium, Firefox, WebKit; security + session + mobile)
         run: ./scripts/test-web-e2e.sh
+
+      - name: HTTPS termination E2E (curl + Playwright Chromium)
+        run: ./scripts/test-web-https.sh
 
       - name: Upload browser evidence
         if: always()

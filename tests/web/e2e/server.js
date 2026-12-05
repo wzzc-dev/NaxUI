@@ -15,7 +15,7 @@ function findFreePort() {
   });
 }
 
-async function startServer(name, binDir, extraArgs = []) {
+async function startServer(name, binDir, extraArgs = [], options = {}) {
   let binary = path.join(binDir, name);
   if (!fs.existsSync(binary) && process.platform === "win32") {
     const withExe = `${binary}.exe`;
@@ -26,7 +26,9 @@ async function startServer(name, binDir, extraArgs = []) {
   }
 
   const port = await findFreePort();
+  const env = options.env ? { ...process.env, ...options.env } : process.env;
   const child = spawn(binary, [String(port), ...extraArgs], {
+    env,
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";

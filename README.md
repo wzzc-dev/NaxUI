@@ -88,7 +88,7 @@ sudo apt-get install -y --no-install-recommends \
   libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk
 ```
 
-- Web 后端只依赖 Nax 标准库 `std/http`；Windows Web 目标用 `web/win32_entropy.c` 提供 `getentropy`；WebView 运行时 Linux 需要 `libwebkit2gtk-4.1-0`，Windows 需要 Evergreen WebView2 Runtime 和 `WebView2Loader.dll`，macOS 使用系统 WebKit framework。
+- Web 后端只依赖 Nax 标准库 `std/http`；Windows Web 目标用 `web/win32_entropy.c` 提供 pinned runtime 缺失的 `getentropy` 和 `fsync`；WebView 运行时 Linux 需要 `libwebkit2gtk-4.1-0`，Windows 需要 Evergreen WebView2 Runtime 和 `WebView2Loader.dll`，macOS 使用系统 WebKit framework。
 - Native 默认使用 GTK3 + `GtkGLArea`，GTK3 不可用时回退 X11；X11 路径需要 `libX11`、`libxcb`、`libcairo`，GL 快照需要 `libEGL.so.1`、`libGLESv2.so.2`（Mesa）。
 - Native 的 GTK3、Pango、EGL/GLES2 和 GPU 后端用 `dlopen` 加载，不需要开发头文件；构建 shim 需要 `gcc`、`ar`。
 - WebView 后端在 Linux 需要 GTK3 与 WebKitGTK 4.1 运行库，已通过 Xvfb/X11 与 Weston 嵌套 Wayland 的真实窗口、JS eval、双向消息和非空截图 smoke；Windows 的 Session 1 真实窗口、`ExecuteScript`、双向消息和截图也已验证；macOS arm64 使用系统 WebKit framework，已在 macOS 26.3 真实 Aqua 窗口验证同一组能力。CI 只对 Linux/Windows 运行 fail-closed 的 runtime probe，对 macOS 只做构建和静态检查。
@@ -144,7 +144,8 @@ Todo 示例使用 8081 端口：
 `X-CSRF-Token`；`POST /event` 和 `POST /session/reset` 还拒绝跨源请求。
 默认 HTTP 模式的 Cookie 不带 `Secure`。生产部署可改用
 `web.serve_sessions_secure` / `web.serve_sessions_with_ttl_secure`，让
-`naxui_session` 带 `Secure`；Web 后端本身不提供 TLS，必须放在 HTTPS
+`naxui_session` 带 `Secure`。这些无认证入口只适合 demo；需要登录的应用
+使用下一节的认证会话入口。Web 后端本身不提供 TLS，必须放在 HTTPS
 反向代理后面。
 旧入口 `web.serve(view, ...)` 仍保留，但所有客户端共享同一视图。
 
@@ -165,7 +166,53 @@ Chromium、Firefox 和 WebKit 三套项目；测试失败于空白页、控制�
 页面异常、失败请求、HTTP 4xx/5xx 或交互状态不一致。三引擎各跑六个场景：
 counter、todo、fixture、CSRF/同源/Secure Cookie 服务端边界、两个独立
 Cookie 的会话隔离/重置/过期，以及 390×844 窄视口的布局、输入、滚动和
-a11y 检查。
+a11y 检查；认证套件另跑未登录拒绝、登录/登出、会话固定轮换、认证 CSRF、
+reset、重启恢复、文件权限和 PBKDF2 校验。
+
+### 认证、持久化与 HTTPS
+
+认证入口使用磁盘上的用户与会话存储，密码为 PBKDF2-HMAC-SHA256
+（120000 次迭代、16 字节 salt、32 字节 hash）。启动时数据目录必须是新目录
+或已有受保护目录；首次空用户库可通过环境变量创建唯一用户：
+
+```bash
+mkdir -p /var/lib/naxui-web
+chmod 700 /var/lib/naxui-web
+NAXUI_WEB_BOOTSTRAP_USER=admin \
+NAXUI_WEB_BOOTSTRAP_PASSWORD='replace-with-a-long-password' \
+./your-authenticated-web-app 8080
+```
+
+应用代码使用
+`web.serve_auth_sessions_secure(make_view, 8080, "App", "/var/lib/naxui-web")`
+并把上游端口只绑定在 `127.0.0.1`。HTTPS 由仓库内置的 Node TLS
+terminator 提供（Nax `std/http` 本身没有服务端 TLS）：
+
+```bash
+node scripts/web-tls-terminate.mjs \
+  --cert /etc/naxui/fullchain.pem --key /etc/naxui/privkey.pem \
+  --listen-host 0.0.0.0 --listen-port 8443 \
+  --upstream-host 127.0.0.1 --upstream-port 8080 \
+  --hsts-max-age 15552000
+```
+
+公网部署必须使用 CA 签发、覆盖实际 DNS 名的证书；`scripts/test-web-https.sh`
+生成的 `127.0.0.1` 自签名证书只用于测试，`curl --cacert` 和 Chromium
+`ignoreHTTPSErrors` 都不代表公共信任。认证 Cookie 为
+`HttpOnly; SameSite=Lax; Secure`，登录、登出和 reset 都轮换 session ID 与
+CSRF token；事件和 reset 同时要求认证、CSRF 和同源。CSRF 不是认证。
+
+用户和会话分别原子写入 `users.tsv`、`sessions.tsv`，目录权限 `0700`、文件
+`0600`；会话跨进程重启保留，但每个会话的 `ui.signal`/视图状态会重新创建。
+存储没有文件锁，不能把同一个数据目录挂给多个进程；没有外部 IdP、MFA、
+密码重置、限速或账户锁定。完整部署边界见
+[`docs/web-bringup.md`](docs/web-bringup.md) 第 10 节。
+
+HTTPS 自动化测试同时使用 curl 和 Chromium：
+
+```bash
+./scripts/test-web-https.sh
+```
 
 macOS 本机还可以直接驱动已安装的 Chrome/Edge：
 
@@ -853,7 +900,7 @@ WebKit 链接、arm64 Mach-O 和 marker；真实 Aqua 窗口、JS eval、双向�
 - 没有动画、主题系统、SVG/图标、图片、富文本和 glyph atlas；
 - macOS 已提供 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）真实窗口后端，并接入 `NSTextInputClient` IME 和最小 `NSAccessibility` 桥接；已在 macOS 26.3 arm64 验证 first-frame、resize、截图和输入。Metal 路径不是全 GPU 文本光栅；Windows 已提供 Win32 + D3D11/DXGI flip-model 真实窗口后端（GDI/DIB 回退），均在目标机验证；
 - 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器和自动更新；Linux/macOS tar.gz 与 Windows zip 打包已可用，macOS ad-hoc/Developer ID+公证和 Windows 时间戳签名开关见 `docs/packaging.md`；
-- Web 后端使用单进程内存会话表（默认 30 分钟空闲过期、最多 512 个），支持多个独立浏览器 Cookie、每会话 CSRF token、同源 POST 校验和可选 Secure Cookie；但仍没有 TLS、身份认证、持久化或跨进程会话协调。CSRF 不是 auth，Secure 模式必须由 HTTPS 反向代理终止 TLS，缺 `Origin`/`Referer` 时仍由 token 兜底；移动证据仍只是 390×844 viewport，不是真实触控、软键盘或 IME 验证；
+- Web 的 `serve_sessions` 兼容入口仍使用单进程内存会话表（默认 30 分钟空闲过期、最多 512 个）；P3 认证入口增加 PBKDF2 用户库、磁盘会话恢复和登录/登出，但仍是单进程存储，没有跨进程锁或分布式会话协调。TLS 由仓库内置 terminator 终止，生产证书、外部 IdP/OIDC/SAML、MFA、密码重置、限速和审计不在当前范围内；CSRF 不是 auth，缺 `Origin`/`Referer` 时仍由 token 兜底；移动证据仍只是 390×844 viewport，不是真实触控、软键盘或 IME 验证；
 - 本轮原生后端在 Linux x86_64 的 Xvfb/X11 与 Weston 嵌套 Wayland 验证 GTK3 + GtkGLArea，在 Windows 11 验证 Win32 + D3D11/DXGI（GDI/DIB 回退），并在 macOS 26.3 arm64 验证 Cocoa + Metal present/CoreGraphics fallback 与 WKWebView WebView 载体；硬件 Wayland/GPU、EGL/Cairo 回退和 macOS 全 GPU 文本仍未验证。Windows WebView2 与 macOS 的真实窗口和双向消息证据分别见 `docs/windows-bringup.md` 和 `docs/macos-bringup.md`。
 
 路线图优先级：

@@ -1,0 +1,7 @@
+mod web
+
+import syscall
+
+fn replace_file_atomic(string from, string to):void! {
+    syscall.rename(from, to)
+}
