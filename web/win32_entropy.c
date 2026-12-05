@@ -14,6 +14,7 @@
 #include <io.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #define BCRYPT_USE_SYSTEM_PREFERRED_RNG 0x00000002UL
 
@@ -62,4 +63,43 @@ int getentropy(void *buffer, size_t length) {
 
 int fsync(int fd) {
     return _commit(fd);
+}
+
+static wchar_t *utf8_to_wide(const char *text) {
+    int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1,
+                                     NULL, 0);
+    if (length <= 0) {
+        return NULL;
+    }
+    wchar_t *wide = (wchar_t *)malloc((size_t)length * sizeof(wchar_t));
+    if (wide == NULL) {
+        return NULL;
+    }
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, wide,
+                            length) <= 0) {
+        free(wide);
+        return NULL;
+    }
+    return wide;
+}
+
+int naxui_replace_file(const char *from, const char *to) {
+    wchar_t *wide_from = utf8_to_wide(from);
+    wchar_t *wide_to = utf8_to_wide(to);
+    if (wide_from == NULL || wide_to == NULL) {
+        free(wide_from);
+        free(wide_to);
+        errno = EINVAL;
+        return -1;
+    }
+    if (!MoveFileExW(wide_from, wide_to,
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        free(wide_from);
+        free(wide_to);
+        errno = EIO;
+        return -1;
+    }
+    free(wide_from);
+    free(wide_to);
+    return 0;
 }

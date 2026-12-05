@@ -420,7 +420,7 @@ fn write_private_file(string path, string content):void! {
         throw io.OTHER
     }
     syscall.chmod(temp, 0o600)
-    syscall.rename(temp, path)
+    replace_file_atomic(temp, path)
     syscall.chmod(path, 0o600)
 }
 
