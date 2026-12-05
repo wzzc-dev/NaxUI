@@ -105,7 +105,7 @@ Web 端把同一组约束翻译成内联 `flex-grow`/`flex-shrink`/`flex-basis`/
 
 - `native/platform.c` 记录编译期目标：Linux 是已运行的 `linux-gtk3`，macOS/Windows 在这一轮分别标成 `macos-metal-scaffold` / `windows-d3d11-scaffold` 且 `nu_backend_runtime_verified()` 为 0；`native.backend_name()`/`native.backend_verified()` 让调用方看到真实状态。（Windows 已在 2026-12-05 升级为下面所述的 `windows-win32-gdi`；macOS 已升级为 `macos-cocoa-metal-coregraphics`，见 `docs/macos-bringup.md`。）
 - `native/portable.c` 把全部 `nu_*` ABI 落成无窗口脚手架，`scripts/build-portable.sh` 可以在没有 X11/Cairo/GTK/EGL 的环境里构建同一个示例。它验证的是 ABI 和构建边界，不是窗口能力。
-- `scripts/package-native.sh` 把 Linux 二进制、README/DESIGN、`package.toml`、`BUILD_INFO.txt` 打成 tar.gz 并生成 SHA-256；这是可交付的打包，但不是签名安装器。
+- `scripts/package-native.sh` 在 Linux/macOS 上把二进制、README/DESIGN、`package.toml`、`BUILD_INFO` 打成 tar.gz，`scripts/package-native.ps1` 在 Windows 上生成 zip；两者都写出 SHA-256，并可选调用 `codesign`/`signtool`。这是可交付的打包，不是安装器或公证流程。
 
 没有在 Linux 上伪造 Cocoa/Metal 或 Win32/D3D11 实现：这两个后端必须在目标系统上编译、运行、截图和输入法测试，否则“支持”只是文字声明。随后 Windows 侧没有用 WSL/交叉编译充数，而是在 Windows 11 主机上用 `native/win32.c` 实现真实 Win32 + GDI 窗口，并完成窗口、截图、点击/键盘和 resize 验证。macOS 侧同样没有用跨平台构建充数：在 macOS 26.3 arm64 主机上用 `native/macos.m` 实现 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）、`NSTextInputClient` IME 和最小 `NSAccessibility` 桥接，并完成 Metal first-frame、真实窗口截图、点击、IME、键盘、resize、forced fallback 和关闭验证。`canvas_t`、`surface_t`、`nu_*` ABI 与 portable 构建已经把插入点固定下来，窗口层不需要改 `core`。
 

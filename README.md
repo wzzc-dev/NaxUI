@@ -64,14 +64,15 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 - **portable ABI 脚手架**：新增 `native/portable.c`，在非 Linux 或无 X11/Cairo 环境保留全部 `nu_*` 符号，`nu_open`/`nu_snapshot_begin` 干净返回 `0`，不会因缺符号而链接失败；`scripts/build-portable.sh` 可用同一份示例构建出无窗口依赖的二进制。
 - **Windows 后端**：新增 `native/win32.c`（Win32 + GDI/DIB 真实窗口、resize、点击/键盘、PNG 快照），`native/platform.c` 在 Windows 返回 `windows-win32-gdi` 且 `nu_backend_runtime_verified()` 为 1；已在 Windows 11 主机完成窗口/截图/输入验证，详见 `docs/windows-bringup.md`。
 - **macOS 后端**：`native/macos.m` 使用 Cocoa `NSWindow`/`NSView` + Metal `CAMetalLayer` present；CoreGraphics/CoreText 继续负责光栅和文本，并作为可强制回退。新增 `NSTextInputClient`/`NSTextInputContext` IME 和 `NSAccessibilityElement` 树桥接；`native/platform.c` 在 macOS 返回 `macos-cocoa-metal-coregraphics`；已在 macOS 26.3 arm64 主机完成 Metal 首帧、resize、IME、点击/键盘、Cocoa a11y、截图和 forced fallback 验证，详见 `docs/macos-bringup.md`。
-- **Native 打包**：`scripts/package-native.sh` 生成 `dist/naxui-native-0.2.6-linux-x86_64.tar.gz`（内含 `naxui-native`、README、DESIGN、`package.toml` 和构建信息），并在旁边写出 SHA-256 校验文件。
+- **Native 打包**：Linux/macOS 用 `scripts/package-native.sh` 生成 tar.gz，Windows 用 `scripts/package-native.ps1` 生成 zip；归档含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO`，并在旁边写出 SHA-256 校验文件。macOS/Windows 可在显式配置证书时调用 `codesign`/`signtool`，失败不产出归档；未配置时 `BUILD_INFO` 记录 `skipped`。
 
 ## 快速开始
 
 ### 依赖
 
-Native/GPU/WebView/packaging 本轮实际验证的是 Linux x86_64；Web 另在
-macOS 26.3 arm64 上完成真实浏览器验证。Ubuntu 24.04 上安装：
+Native/GPU/WebView 的主线验证是 Linux x86_64；macOS native 与 macOS packaging
+另在 macOS 26.3 arm64 验证；Web 另在 macOS 26.3 arm64 上完成真实浏览器验证。
+Ubuntu 24.04 上安装：
 
 ```bash
 sudo apt-get update
@@ -89,7 +90,7 @@ sudo apt-get install -y --no-install-recommends \
 - WebView 后端在 Linux 需要 GTK3 与 WebKitGTK 4.1 运行库；本轮只验证了构建，没有做运行时 smoke。
 - 中文字体建议安装 Noto Sans CJK SC；浏览器自动化需要 Node 20+、
   `npm ci` 和 pinned Playwright 浏览器。
-- portable 目标只依赖 libc/libm；打包脚本额外需要 `tar` 和 `sha256sum`，并且只在 Linux x86_64 上产出二进制。
+- portable 目标只依赖 libc/libm；native 打包额外需要 `tar`（Linux/macOS）或 PowerShell（Windows），以及 `sha256sum`/`shasum`。签名工具只在配置签名时使用。
 
 ### 构建固定版本的 Nax
 
@@ -272,16 +273,23 @@ GPU 快照使用 EGL/GLES2 pbuffer，文字由 Cairo 合成；没有 EGL 时回�
 ### 打包 Native
 
 ```bash
+# Linux / macOS
 ./scripts/package-native.sh
 find dist -maxdepth 1 -type f -print
 # naxui-native-0.2.6-linux-x86_64.tar.gz
-# naxui-native-0.2.6-linux-x86_64.tar.gz.sha256
-(cd dist && sha256sum -c naxui-native-0.2.6-linux-x86_64.tar.gz.sha256)
+# naxui-native-0.2.6-<platform>.tar.gz.sha256
+# Linux:  (cd dist && sha256sum -c naxui-native-0.2.6-linux-x86_64.tar.gz.sha256)
+# macOS:  (cd dist && shasum -a 256 -c naxui-native-0.2.6-macos-arm64.tar.gz.sha256)
+
+# Windows PowerShell
+pwsh -NoProfile -File scripts/package-native.ps1
 ```
 
-归档内的 `naxui-native` 就是 `native_counter`，可直接在带 GTK3/X11/Cairo 运行库的 Linux 上启动；`BUILD_INFO.txt` 记录版本、平台和后端。签名、安装器和自动更新仍未实现。
-
-`package-native.sh` 在非 Linux x86_64 主机上会直接报错退出，不会把 Linux 二进制误标成其他平台。
+归档顶层目录内的 `naxui-native`（Windows 为 `naxui-native.exe`）是 native
+计数器；`BUILD_INFO` 记录 `version`、`platform`、`backend` 和实际
+`signing` 状态。Linux 不做 native code signing；macOS/Windows 的签名开关、
+校验命令和限制见 [`docs/packaging.md`](docs/packaging.md)。安装器、公证和
+自动更新仍未实现。
 
 ### 运行 WebView 示例
 
@@ -595,6 +603,7 @@ NaxUI/
     test-web-e2e.sh
     test-web-real-browser.sh
     package-native.sh
+    package-native.ps1
     lib.sh
   tests/
     tests.n
@@ -621,7 +630,7 @@ NaxUI/
 | Web 模式 | 系统 WebView 承载网页，Go 通过生成的 TS 客户端通信 | 同一棵节点树序列化为 HTML；HTTP Web 和仓库内 WebKitGTK WebView 两种承载方式 |
 | 事件 | `Clicked()` 轮询式 API | `event_t` tagged union + `on_click`/`on_input`/`on_change` 闭包 |
 | 交互/布局 | flexbox/grid、GPU 动画、原生 IME、无障碍 | flex 子集 + basis/wrap/grid/滚动、Native IME/preedit/剪贴板/多行、Native 无障碍语义树、Web `aria-*` |
-| 交付 | 单文件 Go 二进制，带完整桌面 API | Nax library package + 示例；`naxui-native-<version>-linux-x86_64.tar.gz` 打包脚本可用，窗口/菜单/托盘和签名安装器仍在路线图 |
+| 交付 | 单文件 Go 二进制，带完整桌面 API | Nax library package + 示例；Linux/macOS tar.gz 与 Windows zip 打包脚本、SHA-256 和可选签名钩子可用，窗口/菜单/托盘和签名安装器仍在路线图 |
 
 NaxUI 借用了 MyGo 最重要的判断：**视图就是状态的函数**。区别在于 Nax 的值语义让“构造一棵新树”非常自然，不需要在 builder 和回调之间来回切换；同时 Nax 的泛型/union/interface 足以把 signal、事件和后端抽象直接写进语言，而不是生成 TypeScript 或依赖反射。
 
@@ -634,7 +643,7 @@ NaxUI 借用了 MyGo 最重要的判断：**视图就是状态的函数**。区�
 | 样式/布局 | flexbox、grid、CSS/Tailwind、主题、动画 | column/row/grid + grow/shrink/basis/wrap/min/max/stretch、滚动容器、文本换行；Web 端用内联 CSS |
 | 平台 | 各平台原生控件，覆盖桌面/移动/手表/小程序 | 0.2.6 在 Linux 提供 GTK3 + GtkGLArea（X11/Xvfb 验证；Wayland 未复验）+ GPU + Web + WebView + headless；Windows 提供 Win32 + GDI 真实窗口后端并在 Windows 11 验证；macOS 提供 Cocoa + Metal present（CoreGraphics fallback）、NSTextInputClient IME 和 NSAccessibility 桥接，并在 macOS 26.3 arm64 验证；macOS WebView 和全 GPU 文本仍未实现 |
 | 测试 | `nsgotest` 模拟按键、输入、截图 | headless 树/布局检查 + `nax test` 单元测试 + Native PNG 快照 |
-| 工具链 | `nsgo` CLI 创建、热更新、打包、DevTools | 0.2.6 提供 native/gpu/webview/portable 构建脚本、示例构建命令和 Linux native tar.gz 打包 |
+| 工具链 | `nsgo` CLI 创建、热更新、打包、DevTools | 0.2.6 提供 native/gpu/webview/portable 构建脚本、示例构建命令和 Linux/macOS/Windows native 打包 |
 
 NSGo 的“组件只运行一次 + 细粒度 signal”在超大型界面上更省，但对编译器/运行时要求更高。NaxUI 选择先实现可验证的 immediate-mode 路径：事件后重新执行视图函数，布局和绘制都是纯值操作，GC 回收旧树；这在 Nax 的 `.n` 模式（带 GC、协程调度）下实现成本低、行为可预测。后续可以在 `node_t.path` 和 signal 订阅的基础上做按路径的局部重绘。
 
@@ -747,7 +756,7 @@ Metal present/CoreGraphics 回退窗口、截图、IME、点击/键盘和 resize
 - WebView 只覆盖 Linux GTK3 + WebKitGTK 4.1；本轮只验证构建，运行时和双向消息未复验，仍没有 macOS/Windows WebView 后端；
 - 没有动画、主题系统、SVG/图标、图片、富文本和 glyph atlas；
 - macOS 已提供 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）真实窗口后端，并接入 `NSTextInputClient` IME 和最小 `NSAccessibility` 桥接；已在 macOS 26.3 arm64 验证 first-frame、resize、截图和输入。Metal 路径不是全 GPU 文本光栅，Windows 已提供 Win32 + GDI 真实窗口后端（不是 D3D11），均在目标机验证；
-- 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器、签名和自动更新；Linux native tar.gz 打包已可用；
+- 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器和自动更新；Linux/macOS tar.gz 与 Windows zip 打包已可用，可选签名钩子见 `docs/packaging.md`；
 - Web 后端使用单进程内存会话表（默认 30 分钟空闲过期、最多 512 个），支持多个独立浏览器 Cookie，但没有持久化、跨进程共享、TLS、身份认证或 CSRF 防护；
 - 本轮原生后端在 Linux x86_64 + Xvfb/X11 验证 GTK3 + GtkGLArea，在 Windows 11 验证 Win32 + GDI，并在 macOS 26.3 arm64 验证 Cocoa + Metal present/CoreGraphics fallback；Wayland 和 EGL/Cairo 回退未复验，macOS 全 GPU 文本、WebView 和 Windows GPU 仍是后续工作。
 
@@ -757,7 +766,7 @@ Metal present/CoreGraphics 回退窗口、截图、IME、点击/键盘和 resize
 2. HarfBuzz shaping + glyph atlas，替换逐字符串纹理；
 3. `node_t.path` + signal 订阅的局部重绘；
 4. Windows 的 GPU/WebView 后端与 macOS 的全 GPU 文本/WebView、图片/图标、虚拟列表、富文本、动画/主题；
-5. 多窗口、菜单/托盘/对话框桌面 API、安装器/签名/自动更新。
+5. 多窗口、菜单/托盘/对话框桌面 API、安装器/公证与证书管理/自动更新。
 
 ## 许可
 

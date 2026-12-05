@@ -398,5 +398,7 @@ Aqua 会话结果中成立。
   成 WebView 可用。
 - pinned Nax 的内部 Darwin linker 只接受 arm64，因此 Intel Mac 和 x86_64
   `macos-latest-large` 不在本轮支持范围；需要使用 arm64 runner。
-- 没有签名、公证、安装器、菜单栏应用打包、多窗口或崩溃恢复；本轮提交的是
-  可复现源码、测试和本机证据。
+- 打包脚本支持可选 `codesign`（配置 `NAXUI_MACOS_SIGNING_IDENTITY` 时），但
+  没有 notarization、Hardened Runtime/entitlements、安装器、菜单栏应用打包、
+  多窗口或崩溃恢复；未配置签名时产物记录 `signing: skipped`。本轮提交的是
+  源码、测试和本机证据。
