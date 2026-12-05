@@ -805,7 +805,7 @@ LINKER="$(gcc -print-file-name=ld-linux-x86-64.so.2)"
 | `./tests/smoke/gtk_ime_a11y_smoke.sh` | Xvfb + GTK3 | marked text/caret/commit marker 与 `_NAXUI_A11Y` JSON 通过（真实输入法引擎未验证） |
 | `./scripts/package-native.sh` | Linux x86_64 | 生成 tar.gz 与 SHA-256，`sha256sum -c` 通过 |
 | `./scripts/test-native-signing.sh` | macOS 26.3 arm64 | ad-hoc `codesign --verify --strict`、runtime 标记、checksum 和 archive 校验通过；缺少身份/公证凭据时无归档 |
-| `./scripts/test-windows-signing.ps1 -SkipBuild` | Windows CI + Windows SDK | 临时自签证书经 `signtool` + RFC 3161 时间戳签名并验证；缺少证书时无 zip |
+| `./scripts/test-windows-signing.ps1 -SkipBuild` | Windows CI + Windows SDK | 临时自签证书经 `signtool` + RFC 3161 时间戳；Root 信任可用时验证完整 zip，否则记录非交互 Root 信任 blocker 并验证严格路径 fail-closed |
 | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe | GTK3 + GtkGLArea，GL 4.5 Core/GLSL 4.50；480×620 → 560×360；resize 和 expose 后 framebuffer 非空 |
 
 本轮 Linux 阶段已验证 Weston 嵌套 Wayland 的 client 路由、WebView 运行时与

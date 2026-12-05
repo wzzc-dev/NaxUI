@@ -220,16 +220,22 @@ macOS 本机自测会构建一次二进制，然后复用构建产物覆盖 ad-h
 `codesign --verify --strict` 和 hardened runtime；同时确认
 `NAXUI_REQUIRE_SIGNING=1` 缺少身份或缺少公证凭据时退出非零且没有 tar.gz/checksum。
 
-Windows runner 自测会创建临时自签 code-signing 证书并导入
-`CurrentUser\Root`，然后用真实的 `signtool` 路径签名、加 RFC 3161 时间戳、
-校验 Authenticode 和时间戳，并确认缺少证书时不会留下 zip：
+Windows runner 自测会创建临时自签 code-signing 证书，并在 20 秒上限内尝试用
+`certutil` 把公共证书写入 `LocalMachine\Root`。随后脚本用真实 `signtool` 路径
+对二进制签名、加 RFC 3161 时间戳，并执行 `signtool verify /pa /v /tw`。若 Root
+信任可用，测试继续校验 zip、SHA-256、`BUILD_INFO`、Authenticode `Valid` 和
+时间戳；若 hosted runner 在非交互环境中无法建立 Root 信任（权限拒绝、信任
+提示或被终止），脚本记录 `certutil` 的确切结果，验证直接签名的签名结构和
+RFC 3161 时间戳，并确认 `package-native.ps1` 仍会 fail-closed、不产出 zip。
 
 ```powershell
 pwsh -NoProfile -File scripts/build-native.ps1
 pwsh -NoProfile -File scripts/test-windows-signing.ps1 -SkipBuild
 ```
 
-自签证书只用于验证包装链路，不会被打成 Developer ID 或生产发布者身份。
+自签证书只用于验证包装链路，不会被打成 Developer ID 或生产发布者身份；自签
+但不受信任的签名不会被报告成可信的 `signed`。测试也不会把非交互 Root 信任
+失败伪装成成功。
 本机是 macOS，Windows 侧无法在本机执行：没有 `pwsh`，Homebrew `signtool`/
 `certutil` 实际是 NSS 工具而非 Windows SDK，且本机不能生成 Windows PE
 `native_counter.exe`。Windows 自测在 `windows-latest` CI 上运行。
