@@ -1,8 +1,11 @@
 # Linux runtime P3: real IBus/libpinyin, AT-SPI, GPU/Wayland evidence
 
-Base: `de925cf08ad9d0d156b2189f6a5c0761a3da9018`
+Base: `29446cf5e62616d59f33bbf37596ad63b8fca71a` (latest `origin/main`; Web P3 #15 merged)
 Head: `wzzc-dev/naxui-linux-runtime-p3`
 Scope: Linux native backend, tests, CI and bring-up docs only. No merge.
+Rebase: Linux P3 was replayed onto `29446cf`; the `README.md` conflict keeps
+main's Web P3 auth/session documentation alongside the Linux P3 IME/AT-SPI/GPU
+limits, and all Linux checks below were re-run after the rebase.
 
 ## What changed
 
@@ -28,9 +31,10 @@ Scope: Linux native backend, tests, CI and bring-up docs only. No merge.
 
 ## Verification
 
-All commands below were run on the Linux evidence host (Ubuntu 24.04, kernel
-6.8.0-147-generic). IME and AT-SPI evidence ran in a disposable Ubuntu 24.04
-container because the host has no `sudo`; Wayland evidence used host Weston 13.
+All commands below were re-run after the rebase on the Linux evidence host
+(Ubuntu 24.04, kernel 6.8.0-147-generic). IME and AT-SPI evidence ran in a
+disposable Ubuntu 24.04 container because the host has no `sudo`; Wayland
+evidence used host Weston 13.
 
 | Check | Result |
 | --- | --- |
