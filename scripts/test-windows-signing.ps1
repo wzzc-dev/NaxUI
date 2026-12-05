@@ -93,6 +93,7 @@ function Assert-NoZip([string]$Directory, [string]$Label) {
 try {
     New-Item -ItemType Directory -Force -Path $testRoot | Out-Null
 
+    Write-Host 'windows-signing-self-test: creating temporary self-signed certificate'
     [byte[]]$passwordBytes = 1..32 | ForEach-Object { Get-Random -Minimum 0 -Maximum 256 }
     $pfxPassword = [Convert]::ToBase64String($passwordBytes)
     $securePassword = ConvertTo-SecureString -String $pfxPassword -AsPlainText -Force
@@ -112,7 +113,16 @@ try {
 
     Export-PfxCertificate -Cert $certificate -FilePath $pfxPath -Password $securePassword | Out-Null
     Export-Certificate -Cert $certificate -FilePath $cerPath | Out-Null
-    Import-Certificate -FilePath $cerPath -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
+    Write-Host 'windows-signing-self-test: trusting certificate in CurrentUser\Root'
+    $rootStore = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root', 'CurrentUser')
+    try {
+        $rootStore.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+        $rootStore.Add(
+            [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($cerPath)
+        )
+    } finally {
+        $rootStore.Close()
+    }
 
     $env:NAXUI_REQUIRE_SIGNING = '1'
     $env:NAXUI_WINDOWS_SIGNING_CERT = $pfxPath
@@ -121,7 +131,9 @@ try {
     $env:NAXUI_WINDOWS_SIGNTOOL = $signtoolPath
     $env:NAXUI_PACKAGE_SKIP_BUILD = if ($SkipBuild) { '1' } else { '0' }
 
+    Write-Host 'windows-signing-self-test: packaging with signtool and RFC3161 timestamping'
     & $PackageScript -ArtifactDir $signedArtifactDir -Configuration Release
+    Write-Host 'windows-signing-self-test: package completed'
 
     $zips = @(Get-ChildItem -LiteralPath $signedArtifactRoot -File -Filter 'naxui-native-*-windows-x86_64.zip')
     if ($zips.Count -ne 1) {
