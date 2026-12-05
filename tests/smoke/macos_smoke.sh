@@ -132,6 +132,23 @@ WINDOW_ID="$(sed -n 's/.*macOS window id=\([0-9][0-9]*\).*/\1/p' "$LOG" |
 if [[ -z "$WINDOW_ID" ]]; then
     fail "backend did not report a window id"
 fi
+if [[ "${NAXUI_SMOKE_ALLOW_COREGRAPHICS:-0}" == "1" ]]; then
+    wait_log "RENDER backend=" 20
+else
+    wait_log "RENDER backend=metal first-frame=1" 20
+fi
+RENDER_LINE="$(grep '^RENDER backend=' "$LOG" | tail -n 1)"
+if [[ -z "$RENDER_LINE" ]]; then
+    fail "backend did not report a present backend"
+fi
+if [[ "$RENDER_LINE" == *"backend=metal first-frame=1"* ]]; then
+    RENDER_EXPECTED="metal"
+elif [[ "${NAXUI_SMOKE_ALLOW_COREGRAPHICS:-0}" == "1" ]]; then
+    RENDER_EXPECTED="coregraphics"
+else
+    fail "Metal did not present a drawable first frame: $RENDER_LINE"
+fi
+echo "PASS render $RENDER_LINE"
 if ! "$WCTL" activate "$APP_PID" >/dev/null; then
     fail "could not activate the smoke application"
 fi
@@ -152,11 +169,19 @@ CONTENT_W="${CONTENT_SIZE%x*}"
 CONTENT_H="${CONTENT_SIZE#*x}"
 SCALE="$(state_field scale "$INITIAL_STATE")"
 INITIAL_HASH="$(state_field framebuffer "$INITIAL_STATE")"
+INITIAL_RENDER="$(state_field render "$INITIAL_STATE")"
+INITIAL_METAL_FRAMES="$(state_field metal-frames "$INITIAL_STATE")"
 if [[ "$CONTENT_W" != "$INITIAL_W" || "$CONTENT_H" != "$INITIAL_H" ]]; then
     fail "initial content ${CONTENT_SIZE}, expected ${INITIAL_W}x${INITIAL_H}"
 fi
 if [[ "$SCALE" -lt 1 ]]; then
     fail "invalid backing scale $SCALE"
+fi
+if [[ "$INITIAL_RENDER" != "$RENDER_EXPECTED" ]]; then
+    fail "initial present backend '$INITIAL_RENDER', expected '$RENDER_EXPECTED'"
+fi
+if [[ "$RENDER_EXPECTED" == "metal" && "$INITIAL_METAL_FRAMES" -lt 1 ]]; then
+    fail "Metal backend reported no successful frames"
 fi
 echo "PASS initial state $INITIAL_STATE"
 
@@ -203,6 +228,17 @@ wait_log "SMOKE a11y="
 if ! grep -Fq '"label":"13"' "$LOG"; then
     fail "click did not increment the shared model to 13"
 fi
+control "a11y-native after-click"
+wait_log "SMOKE a11y-native label=after-click"
+if ! grep -Fq "SMOKE a11y-native label=after-click count=" "$LOG"; then
+    fail "native NSAccessibility children were not exposed"
+fi
+if ! grep -Fq "root-role=AXGroup" "$LOG"; then
+    fail "native accessibility root is not an AXGroup"
+fi
+if ! grep -Fq "child0 role=AXStaticText" "$LOG"; then
+    fail "native accessibility tree is missing AXStaticText children"
+fi
 AFTER_CLICK_SHOT="$(shot after-click)"
 AFTER_CLICK_SHOT_HASH="$(state_field hash "$AFTER_CLICK_SHOT")"
 if [[ "$AFTER_CLICK_SHOT_HASH" == "$INITIAL_SHOT_HASH" ]]; then
@@ -222,17 +258,74 @@ if [[ "$AFTER_FOCUS_HASH" == "$AFTER_CLICK_HASH" ]]; then
 fi
 echo "PASS input focus framebuffer=$AFTER_FOCUS_HASH"
 
+control "ime-mark にほん"
+wait_log "SMOKE ime-state event=mark active=1 text=にほん utf16-len=3 caret-utf16=3 caret-bytes=9"
+control "state after-ime-mark"
+wait_log "SMOKE state label=after-ime-mark"
+IME_MARK_STATE="$(state_line after-ime-mark)"
+IME_MARK_HASH="$(state_field framebuffer "$IME_MARK_STATE")"
+IME_MARK_RENDER="$(state_field render "$IME_MARK_STATE")"
+if [[ "$IME_MARK_HASH" == "$AFTER_FOCUS_HASH" ]]; then
+    fail "marked text did not repaint the framebuffer"
+fi
+if [[ "$IME_MARK_RENDER" != "$RENDER_EXPECTED" ]]; then
+    fail "marked-text repaint changed the present backend to $IME_MARK_RENDER"
+fi
+IME_MARK_SHOT="$(shot after-ime-mark)"
+echo "PASS IME marked text にほん caret-utf16=3 caret-bytes=9 shot=$IME_MARK_SHOT"
+
+control "ime-select 1"
+wait_log "SMOKE ime-state event=mark active=1 text=にほん utf16-len=3 caret-utf16=1 caret-bytes=3"
+control "state after-ime-select"
+wait_log "SMOKE state label=after-ime-select"
+IME_SELECT_HASH="$(state_field framebuffer "$(state_line after-ime-select)")"
+if [[ "$IME_SELECT_HASH" == "$IME_MARK_HASH" ]]; then
+    fail "IME caret movement did not repaint the framebuffer"
+fi
+echo "PASS IME caret move caret-utf16=1 caret-bytes=3 framebuffer=$IME_SELECT_HASH"
+
+control "ime-cancel"
+wait_log "SMOKE ime-state event=cancel active=0 text= utf16-len=0 caret-utf16=0 caret-bytes=0"
+control "state after-ime-cancel"
+wait_log "SMOKE state label=after-ime-cancel"
+IME_CANCEL_HASH="$(state_field framebuffer "$(state_line after-ime-cancel)")"
+if [[ "$IME_CANCEL_HASH" != "$AFTER_FOCUS_HASH" ]]; then
+    fail "IME cancel did not restore the focused framebuffer"
+fi
+echo "PASS IME cancel restored framebuffer=$IME_CANCEL_HASH"
+
+control "ime-mark にほん"
+wait_log "SMOKE ime-state event=mark active=1 text=にほん utf16-len=3 caret-utf16=3 caret-bytes=9"
+control "ime-commit 日本"
+wait_log "SMOKE ime-state event=commit active=0 text= utf16-len=0 caret-utf16=0 caret-bytes=0 committed=日本"
+control "state after-ime-commit"
+wait_log "SMOKE state label=after-ime-commit"
+IME_COMMIT_STATE="$(state_line after-ime-commit)"
+IME_COMMIT_HASH="$(state_field framebuffer "$IME_COMMIT_STATE")"
+if [[ "$IME_COMMIT_HASH" == "$AFTER_FOCUS_HASH" || "$IME_COMMIT_HASH" == "$IME_CANCEL_HASH" ]]; then
+    fail "IME commit did not update the shared model/framebuffer"
+fi
+control "a11y after-ime-commit"
+wait_log "SMOKE a11y label=after-ime-commit"
+if ! grep -Fq 'SMOKE a11y label=after-ime-commit json=' "$LOG" ||
+        ! grep -Fq '"label":"日本"' "$LOG"; then
+    fail "IME commit did not reach the shared input model"
+fi
+IME_COMMIT_SHOT="$(shot after-ime-commit)"
+echo "PASS IME commit 日本 framebuffer=$IME_COMMIT_HASH shot=$IME_COMMIT_SHOT"
+
 if ! "$WCTL" activate "$APP_PID" >/dev/null; then
     fail "could not reactivate the smoke application for keyboard input"
 fi
 if ! osascript -e 'tell application "System Events" to keystroke "Nax"' \
+        -e 'tell application "System Events" to key code 36' \
         >>"$OUTDIR/osascript.log" 2>&1; then
     if [[ "${NAXUI_MACOS_ALLOW_SYNTHETIC_KEYS:-0}" != "1" ]]; then
         fail "System Events keyboard input failed; grant Automation/Accessibility access or set NAXUI_MACOS_ALLOW_SYNTHETIC_KEYS=1"
     fi
     echo "WARN System Events unavailable; using an in-process NSEvent key injection"
-    control "type Nax"
-    KEYBOARD_MODE="synthetic-view-event"
+    control "type-exact Nax"
+    KEYBOARD_MODE="synthetic-exact-text"
 else
     KEYBOARD_MODE="system-events"
 fi
@@ -251,6 +344,11 @@ if [[ "$KEYBOARD_MODE" == "system-events" ]]; then
         fi
     done
 fi
+control "a11y after-keyboard"
+wait_log "SMOKE a11y label=after-keyboard"
+if ! grep -Fq '"label":"日本Nax"' "$LOG"; then
+    fail "keyboard commit did not reach the shared input model"
+fi
 AFTER_KEYBOARD_SHOT="$(shot after-keyboard)"
 AFTER_KEYBOARD_SHOT_HASH="$(state_field hash "$AFTER_KEYBOARD_SHOT")"
 if [[ "$AFTER_KEYBOARD_SHOT_HASH" == "$AFTER_CLICK_SHOT_HASH" ]]; then
@@ -267,6 +365,8 @@ RESIZED_STATE="$(state_line after-resize)"
 RESIZED_CONTENT="$(state_field content "$RESIZED_STATE")"
 RESIZED_PIXELS="$(state_field pixels "$RESIZED_STATE")"
 RESIZED_HASH="$(state_field framebuffer "$RESIZED_STATE")"
+RESIZED_RENDER="$(state_field render "$RESIZED_STATE")"
+RESIZED_METAL_FRAMES="$(state_field metal-frames "$RESIZED_STATE")"
 if [[ "$RESIZED_CONTENT" != "${RESIZED_W}x${RESIZED_H}" ]]; then
     fail "resize content ${RESIZED_CONTENT}, expected ${RESIZED_W}x${RESIZED_H}"
 fi
@@ -275,6 +375,12 @@ if [[ "$RESIZED_PIXELS" != "$((RESIZED_W * SCALE))x$((RESIZED_H * SCALE))" ]]; t
 fi
 if [[ "$RESIZED_HASH" == "$AFTER_KEYBOARD_HASH" ]]; then
     fail "resize did not relayout/repaint"
+fi
+if [[ "$RESIZED_RENDER" != "$RENDER_EXPECTED" ]]; then
+    fail "resize present backend '$RESIZED_RENDER', expected '$RENDER_EXPECTED'"
+fi
+if [[ "$RENDER_EXPECTED" == "metal" && "$RESIZED_METAL_FRAMES" -le "$INITIAL_METAL_FRAMES" ]]; then
+    fail "resize did not submit a new Metal frame"
 fi
 RESIZED_WINDOW_LINE="$("$WCTL" info "$WINDOW_ID")"
 if [[ "$(state_field onscreen "$RESIZED_WINDOW_LINE")" != "1" ]]; then
@@ -315,6 +421,71 @@ if "$WCTL" info "$WINDOW_ID" >/dev/null 2>&1; then
 fi
 echo "PASS close event-loop exit=0 window-removed"
 
+echo "== launch forced CoreGraphics fallback =="
+FALLBACK_CONTROL="$OUTDIR/fallback-controls.txt"
+FALLBACK_LOG="$OUTDIR/fallback.log"
+: > "$FALLBACK_CONTROL"
+: > "$FALLBACK_LOG"
+CONTROL="$FALLBACK_CONTROL"
+LOG="$FALLBACK_LOG"
+(
+    cd "$OUTDIR"
+    exec env NAXUI_MACOS_RENDER=coregraphics \
+        NAXUI_MACOS_CONTROL_FILE="$CONTROL" "$BIN" >"$LOG" 2>&1
+) &
+APP_PID=$!
+wait_log "RENDER backend=coregraphics fallback=1 reason=forced-by-env" 20
+wait_log "macOS window id=" 20
+FALLBACK_WINDOW_ID="$(sed -n 's/.*macOS window id=\([0-9][0-9]*\).*/\1/p' "$LOG" |
+    tail -n 1)"
+if [[ -z "$FALLBACK_WINDOW_ID" ]]; then
+    fail "fallback backend did not report a window id"
+fi
+WINDOW_ID="$FALLBACK_WINDOW_ID"
+if ! "$WCTL" activate "$APP_PID" >/dev/null; then
+    fail "could not activate the fallback application"
+fi
+if ! "$WCTL" find "$APP_PID" "$TITLE" >/dev/null; then
+    fail "CGWindowList did not find the fallback window"
+fi
+control "state fallback"
+wait_log "SMOKE state label=fallback"
+FALLBACK_STATE="$(state_line fallback)"
+FALLBACK_RENDER="$(state_field render "$FALLBACK_STATE")"
+FALLBACK_REASON="$(state_field reason "$FALLBACK_STATE")"
+FALLBACK_COLORS="$(state_field colors "$FALLBACK_STATE")"
+if [[ "$FALLBACK_RENDER" != "coregraphics" ]]; then
+    fail "forced fallback reported render=$FALLBACK_RENDER"
+fi
+if [[ "$FALLBACK_REASON" != "forced-by-env" ]]; then
+    fail "forced fallback reason=$FALLBACK_REASON"
+fi
+if [[ "$FALLBACK_COLORS" -lt 20 ]]; then
+    fail "fallback framebuffer is visually flat: colors=$FALLBACK_COLORS"
+fi
+FALLBACK_SHOT="$(shot fallback)"
+echo "PASS CoreGraphics fallback render=coregraphics reason=forced-by-env shot=$FALLBACK_SHOT"
+
+control "close"
+wait_log "SMOKE action=close requested"
+for ((i = 0; i < 50; i += 1)); do
+    if ! kill -0 "$APP_PID" 2>/dev/null; then
+        break
+    fi
+    sleep 0.1
+done
+if kill -0 "$APP_PID" 2>/dev/null; then
+    fail "fallback close did not terminate the event loop"
+fi
+set +e
+wait "$APP_PID"
+APP_STATUS=$?
+set -e
+APP_PID=""
+if [[ "$APP_STATUS" -ne 0 ]]; then
+    fail "fallback app exit status $APP_STATUS after close"
+fi
+
 echo "SUMMARY PASS"
 echo "macos-smoke artifact-dir=$OUTDIR"
-echo "macos-smoke screenshots: initial.png after-click.png after-keyboard.png resized.png"
+echo "macos-smoke screenshots: initial.png after-click.png after-ime-mark.png after-ime-commit.png after-keyboard.png resized.png fallback.png"

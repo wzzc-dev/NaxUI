@@ -735,6 +735,12 @@ void nu_set_spot(int x, int y) {
 int nu_preedit_active(void) { return g_preedit_active; }
 const char *nu_preedit_text(void) { return g_preedit; }
 int nu_preedit_caret(void) { return g_preedit_caret; }
+void nu_preedit_reset(void) {
+    g_preedit[0] = 0;
+    g_preedit_len = 0;
+    g_preedit_caret = 0;
+    g_preedit_active = 0;
+}
 
 void nu_preedit_draw(int x, int y, int size, int caret_x, int text_w) {
     if (g_use_gl && !g_is_snapshot && g_preedit_active && g_preedit_len > 0) {
@@ -759,6 +765,16 @@ void nu_preedit_draw(int x, int y, int size, int caret_x, int text_w) {
         cairo_stroke(g_cr);
     }
 }
+
+const char *nu_present_backend_name(void) {
+    return g_use_gl ? "gtk3-opengl" : "gtk3-cairo";
+}
+
+const char *nu_present_backend_reason(void) {
+    return g_use_gl ? "gl-pbuffer" : "cairo-fallback";
+}
+
+int nu_metal_available(void) { return 0; }
 
 // ---------------------------------------------------------------------------
 // Clipboard: own the CLIPBOARD selection and serve/request UTF-8 text.

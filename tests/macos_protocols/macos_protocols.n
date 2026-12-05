@@ -1,0 +1,30 @@
+mod macos_protocols
+
+import fmt
+import libc
+
+#linkid nu_ime_selftest
+fn nu_ime_selftest():int
+
+#linkid nu_a11y_selftest
+fn nu_a11y_selftest():int
+
+#linkid nu_metal_selftest
+fn nu_metal_selftest(int size, libc.cstr path):int
+
+#linkid nu_metal_available
+fn nu_metal_available():int
+
+fn main() {
+    var ime = nu_ime_selftest()
+    var a11y = nu_a11y_selftest()
+    var metal_available = nu_metal_available()
+    var metal = nu_metal_selftest(128, './naxui-metal-probe.png'.to_cstr())
+    println(fmt.sprintf('[macos-protocols] ime=%d a11y=%d metal=%d metal-available=%d', ime, a11y, metal, metal_available))
+    if ime != 1 || a11y != 1 {
+        libc.exit(1)
+    }
+    if metal_available == 1 && metal != 1 {
+        libc.exit(1)
+    }
+}

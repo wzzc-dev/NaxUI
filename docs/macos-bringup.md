@@ -1,8 +1,8 @@
 # macOS bring-up 记录
 
-本文记录 2026-12-05 在 macOS 26.3 arm64 上实际执行过的 NaxUI 验证。
-Windows、Linux、iOS 和 WebView 的行为不能从本文的 macOS 结果推断；Web
-目标由 [`docs/web-bringup.md`](web-bringup.md) 单独记录。
+本文记录 2026-12-05 在 macOS 26.3 arm64 上实际执行过的 NaxUI macOS P1
+验证。Windows、Linux、iOS 和 WebView 的行为不能从本文的 macOS 结果推断；
+Web 目标由 [`docs/web-bringup.md`](web-bringup.md) 单独记录。
 
 ## 1. 验证主机与环境
 
@@ -15,20 +15,20 @@ Windows、Linux、iOS 和 WebView 的行为不能从本文的 macOS 结果推断
 | `xcode-select -p` | `/Applications/Xcode.app/Contents/Developer` |
 | Apple clang | `17.0.0 (clang-1700.6.4.2)`，target `arm64-apple-darwin25.3.0` |
 | CMake | `4.2.1` |
-| Homebrew | `/opt/homebrew`，libuv `1.53.0` |
+| Homebrew | `/opt/homebrew`，运行时使用 libuv `1.53.0` |
 | Nax tag | `weekly.2026.49` |
 | Nax commit | `ec02d4607d78cb9099b9c92d40aa69c2ace251dc` |
 | Nax tarball SHA-256 | `14b10b92f134ef87df7f8e6fc03fee5f10a62ea046e17186e4a37350b1a56787` |
 | Nax 编译器 | `.toolchain/nax-src/build/nax`，`nax v0.7.4 - release build 2026-12-05` |
 | Nax runtime | `.toolchain/nax-src/lib/darwin_arm64/libruntime.a` |
-| 仓库 | `wzzc-dev/NaxUI`，分支 `wzzc-dev/naxui-macos-bringup`，基线 `c4c1a20` |
+| 仓库 | `wzzc-dev/NaxUI`，分支 `wzzc-dev/naxui-macos-p1`，基线 `011a822` |
 
 最终窗口、截图和输入验证都在本机原生 macOS 进程中完成。没有使用 Linux/Windows
 交叉编译产物，也没有把无头 PNG 当作真实窗口截图。
 
 ## 2. 固定工具链与复现
 
-`scripts/bootstrap-nax.sh` 现在按宿主分派：
+`scripts/bootstrap-nax.sh` 按宿主分派：
 
 - Linux x86_64：保留原有 Nax runtime/compiler 构建和 amd64 frame 补丁；
 - Darwin arm64：使用 Nax 自带的 `cmake/darwin-arm64-toolchain.cmake` 构建
@@ -47,157 +47,356 @@ brew install cmake libuv
 .toolchain/nax-src/build/nax --version
 ```
 
-本机在默认目录和独立目录各执行了一次完整 bootstrap：
-
-```bash
-NAX_TOOLCHAIN_DIR="$PWD/.toolchain/repro" ./scripts/bootstrap-nax.sh
-```
-
-两次都从同一 SHA-256 的 tarball 解压并生成 `nax v0.7.4`。第二次执行不依赖
-原来的 `.toolchain`，用于确认脚本没有依赖本机 shell 历史或已有构建目录。
-
-macOS 构建工具：
+macOS 构建和验证命令：
 
 ```bash
 ./scripts/test-nax-macos.sh
+xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
+  -Wno-unused-parameter native/macos.m
+xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
+  -Wno-unused-parameter -DNAXUI_MACOS_TEST_CONTROL native/macos.m
 ./scripts/build-native-macos.sh
 ./scripts/build-portable-macos.sh
 ./scripts/build-headless-macos.sh
+./scripts/build-web.sh
 ```
 
 `build-native-macos.sh` 用 `-fobjc-arc -fblocks` 编译 `native/macos.m`，同时
-编译一份启用 `NAXUI_MACOS_TEST_CONTROL` 的 smoke 二进制；两份都链接
-`Cocoa`、`CoreText`、`ImageIO` 和 `libobjc`。headless 快照也由同一份 Cocoa +
-CoreGraphics 后端生成，只是调用 `nu_snapshot_begin`/`nu_snapshot_end`，不创建
-窗口。
+编译一份启用 `NAXUI_MACOS_TEST_CONTROL` 的 smoke 二进制；两者都链接
+`Cocoa`、`CoreText`、`ImageIO`、`Metal` 和 `QuartzCore`。headless 快照也由
+同一份 Cocoa + CoreGraphics 后端生成，只是调用
+`nu_snapshot_begin`/`nu_snapshot_end`，不创建窗口。
+
+无 GUI 的确定性协议检查：
+
+```bash
+mkdir -p build-macos/protocol-run
+(cd build-macos/protocol-run && ../macos_protocols)
+```
+
+该命令验证 `NSTextInputClient` 的 marked text/caret/commit/cancel、Cocoa
+`NSAccessibilityElement` 树，以及 Metal 离屏渲染和 PNG 读回。没有 Metal 设备
+时输出 `METAL offscreen unavailable` 和 `metal=0 metal-available=0`，不会
+伪装成 Metal 成功。
+
+无头 CoreGraphics 快照：
+
+```bash
+mkdir -p build-macos/snapshot-run
+(cd build-macos/snapshot-run && ../macos_snapshot)
+sips -g pixelWidth -g pixelHeight build-macos/snapshot-run/naxui-native-macos.png
+```
+
+真实窗口 smoke：
+
+```bash
+./tests/smoke/macos_smoke.sh
+```
+
+smoke 需要当前登录用户的 Aqua 会话、Screen Recording 权限和 Automation/
+Accessibility 权限。它先验证 Metal drawable 首帧，再用 `CGWindowList` 找到
+真实窗口、用 `screencapture -l` 截图，并验证点击、IME、键盘、resize、
+CoreGraphics 强制回退和关闭。
 
 ## 3. 后端实现
 
-新增 `native/macos.m`，使用 AppKit/Cocoa 的 `NSApplication`、`NSWindow` 和
-翻转坐标的自定义 `NSView`，没有创建并行的 UI 模型。共享的 `node_t`、
-`canvas_t`、布局、绘制命令和事件分发仍由 `core` 与 `native/native.n` 提供，
-macOS 文件只实现既有 `nu_*` ABI。
+### 3.1 Cocoa 窗口与 Metal present
+
+`native/macos.m` 使用 AppKit/Cocoa 的 `NSApplication`、`NSWindow` 和翻转
+坐标的自定义 `NSView`。共享的 `node_t`、`canvas_t`、布局、绘制命令和事件
+分发仍由 `core` 与 `native/native.n` 提供，macOS 文件只实现既有 `nu_*`
+ABI。
+
+本轮新增的 Metal 路径是**真实的 GPU present 路径**，但仍然是混合渲染：
+
+1. `CGBitmapContext` + CoreText 继续生成 RGBA 软件帧缓冲；
+2. 帧缓冲上传到 `MTLTexture`；
+3. `MTLDevice`/`MTLCommandQueue` 和运行时编译的渲染管线把纹理绘制到
+   `CAMetalLayer` 的 drawable；
+4. 只有 `nextDrawable`、命令缓冲区提交和完成都成功后，运行时 backend 才
+   标记为 `metal`，并打印 `RENDER backend=metal first-frame=1`。
+
+这不是 glyph atlas 或全 GPU 文本光栅；文本、圆角和描边仍由 CoreGraphics
+逐命令绘制，Metal 只负责最后一帧的纹理采样和屏幕呈现。这个边界是刻意的，
+因为本轮验收优先要求真实、可观测、可回退的 first-frame 路径。
+
+运行时状态通过以下 API/输出可观察：
+
+- `native.present_backend_name()`：`metal` 或 `coregraphics`；
+- `native.present_backend_reason()`/状态行 `reason=`：回退原因；
+- `present-frames` 和 `metal-frames`：成功 present 的累计帧数；
+- `NAXUI_MACOS_RENDER=coregraphics`：强制 CoreGraphics/NSImage 回退；
+- `native.metal_available()`：系统默认 Metal 设备是否存在。
+
+任何设备、队列、shader、pipeline、texture、drawable 或命令缓冲区错误都会
+切换到 CoreGraphics/NSImage，并打印
+`RENDER backend=coregraphics fallback=1 reason=...`。resize 后
+`CAMetalLayer` 的 `frame`/`drawableSize` 会更新，
+新的帧继续走 Metal；smoke 验证 resize 后仍是 `render=metal` 且
+`metal-frames` 增加。
+
+`nu_metal_selftest()` 不依赖窗口：创建 128×128 render target，渲染四象限
+红/绿/蓝/白，blit 读回并检查四色、PNG 写出和哈希。它用真实
+`MTLCommandBuffer` 完成和 `MTLBlitCommandEncoder` 读回，不只检查设备存在。
+
+### 3.2 IME preedit
+
+`NaxUIView` 实现 `NSTextInputClient`，并用 `NSTextInputContext` 接管非
+Command/Control 键盘事件：
+
+- `setMarkedText:selectedRange:replacementRange:` 更新 marked text、UTF-16
+  光标和 UTF-8 caret 字节偏移；
+- `insertText:replacementRange:` 清 preedit，并通过 `nu_event_text` 的文本
+  事件提交给共享 Nax 输入模型；
+- `unmarkText`、`hasMarkedText`、`markedRange`、`selectedRange`、
+  `attributedSubstringForProposedRange` 和
+  `firstRectForCharacterRange` 提供 Cocoa 输入法所需协议；
+- `doCommandBySelector:` 映射删除、换行、Tab、方向键、Home/End 和取消；
+- 焦点变化和窗口失焦会调用 `nu_preedit_reset`，避免旧 marked text 残留；
+- Nax 侧新增 redraw 事件码 `8`；焦点绘制时每帧调用 `nu_set_spot`，preedit
+  在 caret 位置绘制文本、下划线和光标。
+
+确定性 smoke hook 不依赖系统输入法，直接调用同一套 `NSTextInputClient`
+方法，并检查：
+
+```text
+IME selftest ok=1 mark-text=にほん mark-bytes=6 mark-utf16=3 \
+  commit=日本 commit-event=1 cancel=1
+```
+
+smoke 的 test-control 还覆盖 `ime-mark`、`ime-select`、`ime-commit`、
+`ime-cancel`，并验证 marked text 重绘、caret 移动、取消恢复和提交进入共享
+模型。
+
+真实桌面键盘路径也在本机执行：System Events 输入 `Nax` 时，当前输入源把
+ASCII 作为 marked text 依次送成 `N`、`Na`、`N'a'x`，随后 Return 提交
+`Nax`。这说明真实 `NSTextInputContext` 路径被走通，但不是对某个具体日文/
+中文输入法的完整 IME 验收。系统若没有 Automation/Accessibility 权限，
+smoke 会失败；仅在显式设置 `NAXUI_MACOS_ALLOW_SYNTHETIC_KEYS=1` 时才回退到
+进程内 `NSEvent` 注入，并标注 `synthetic-exact-text`，不能把该回退当成
+系统 IME 证明。
+
+本机这次运行仍出现一条非致命运行时日志：
+
+```text
+error messaging the mach port for IMKCFRunLoopWakeUpReliable
+```
+
+输入、marked text 和提交都成功；该日志作为 macOS IMK 的剩余观察项记录，
+不作为成功率或 VoiceOver/IME 完整性的证据。
+
+### 3.3 NSAccessibility bridge
+
+`nu_set_a11y_json` 接收 Nax 生成的 role/label/hint/value/children JSON，
+用 `NSJSONSerialization` 解析，并为每个节点创建真实的
+`NSAccessibilityElement`。当前映射包括：
+
+- `button` → `AXButton`
+- `textbox` → `AXTextField`
+- `checkbox` → `AXCheckBox`
+- `progressbar` → `AXProgressIndicator`
+- `grid` → `AXGrid`
+- `list` → `AXList`
+- `text` → `AXStaticText`
+- `separator` → `AXSplitter`
+- 其他 → `AXGroup`
+
+元素会设置 `accessibilityLabel`、`accessibilityHelp`、
+`accessibilityValue`（textbox/progressbar 缺省回退到 label）、
+`accessibilityIdentifier`、parent/child 关系和屏幕 frame；JSON 更新后发送
+`NSAccessibilityLayoutChangedNotification`。这是 Cocoa accessibility 树桥接，
+不是屏幕阅读器完整适配。
+
+确定性验证使用 `nu_a11y_selftest()` 和 `a11y-native` Cocoa test hook，直接
+查询 `g_view.accessibilityChildren`，检查 root、嵌套 group、button、
+textbox、role、label、hint 和 value。没有使用 AppleScript/AXUIElement 做
+VoiceOver 会话审计，因此本文不声称 VoiceOver parity。
+
+### 3.4 事件、resize 与回退
 
 - 窗口生命周期：常规激活策略、标题栏、可关闭/可缩放窗口、主菜单 Quit、
   `NSWindowDelegate` 的 resize/close 回调和手动 `nu_open`/`nu_close`；
 - 事件循环：`nu_poll` 从 `NSApplication` 抽取并分发 Cocoa 事件，再消费
   后端事件队列；关闭按钮先投递 `close`，由共享循环退出而不是直接终止进程；
-- 渲染：`CGBitmapContext` 的 RGBA 软件帧缓冲，`clear`、矩形、圆角矩形、
-  描边、线段和文本；Retina 时用 `backingScaleFactor` 分配 2× 像素，
-  布局坐标保持点（point）；
-- 文本：CoreText 的 `CTFontCreateUIFontForLanguage` 和
-  `CTLineGetTypographicBounds`；粗体使用 emphasized system font，绘制和
-  `nu_measure_text` 共用同一字体缓存，避免布局/光标度量分叉；
-- 输入：鼠标点击、滚轮、`keyDown` 的 printable UTF-8 字符、方向键/Home/
-  End/Delete/Enter/Esc、Command/Ctrl+A/C/X/V；
+- 输入：鼠标点击、滚轮、IME 文本、编辑键、Command/Ctrl+A/C/X/V；
 - 平台服务：NSPasteboard 剪贴板、PNG 快照、裁剪栈、a11y JSON 缓冲区；
-  preedit 目前是空实现；
-- resize：`windowDidResize` → `nu_event_push_resize` → Nax 重新布局/命中测试/
-  重绘，帧缓冲按新内容尺寸重新分配，不保留初始尺寸。
-
-选择 Cocoa + CoreGraphics 而不是 Metal：这是本轮能在真实桌面上可靠验证的
-最小真实渲染路径，也保持了与 Linux/Windows 相同的 `canvas_t` 边界。没有宣称
-Metal 或 GPU 已可用。
+- resize：`windowDidResize` → `nu_event_push_resize` → Nax 重新布局/命中
+  测试/重绘，帧缓冲按新内容尺寸重新分配，不保留初始尺寸；
+- 回退：`NAXUI_MACOS_RENDER=coregraphics` 或 Metal 初始化/提交失败时，
+  通过 `NSImage` 走 CoreGraphics 绘制，并保留相同的 `nu_*` ABI。
 
 ## 4. 实际证据
 
 “构建”只表示编译/链接；“运行”表示进程真的启动；“窗口运行”表示
 `CGWindowList` 找到真实屏幕上的窗口；“截图”表示对
 `screencapture -l <window-id>` 产生的真实窗口像素做尺寸、颜色和哈希检查；
-“输入”表示点击或键盘事件进入 Cocoa 视图并改变共享模型/帧缓冲。
+“输入”表示点击、IME 或键盘事件进入 Cocoa 视图并改变共享模型/帧缓冲。
 
 | 命令 | macOS 环境 | 实际结果 | 验证类型 |
 | --- | --- | --- | --- |
 | `./scripts/bootstrap-nax.sh` | macOS 26.3 arm64 + Xcode 26.3 + CMake 4.2.1 + libuv 1.53.0 | SHA-256 校验通过；构建 `nax v0.7.4` 和 `darwin_arm64/libruntime.a` | 工具链构建 |
-| `NAX_TOOLCHAIN_DIR=.toolchain/repro ./scripts/bootstrap-nax.sh` | 同上，独立空目录 | 复用已校验 tarball 并独立构建 runtime/compiler，不依赖默认 `.toolchain/nax-src` | 工具链构建 |
 | `./scripts/test-nax-macos.sh` | 无窗口，pinned Nax | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 | 运行（单元测试） |
-| `./scripts/build-native-macos.sh` | Apple clang 17 + Nax Darwin linker | 生成 `native_counter` 1,593,408 字节、`native_counter_smoke` 1,595,728 字节、`macos_snapshot` 1,423,920 字节；都是 Mach-O 64-bit arm64，包含 `macos-cocoa-coregraphics` 标记 | 仅构建 |
-| `./scripts/build-portable-macos.sh` + `./build-macos/native_counter_portable` | 无窗口 | 打印 `portable-stub`，退出 0 | 无头运行 |
+| 两次 `xcrun clang -fsyntax-only ... native/macos.m` | Apple clang 17；普通和 `-DNAXUI_MACOS_TEST_CONTROL` 变体 | 两份语法检查均通过，无警告/错误 | 编译检查 |
+| `./scripts/build-native-macos.sh` | Apple clang 17 + Nax Darwin linker | `native_counter` 1,648,144 字节、`native_counter_smoke` 1,708,912 字节、`macos_snapshot` 1,478,656 字节、`macos_protocols` 704,000 字节；都是 Mach-O 64-bit arm64，含 `macos-cocoa-metal-coregraphics` 标记 | 仅构建 |
+| `./scripts/build-portable-macos.sh` + `./build-macos/native_counter_portable` | 无窗口 | 构建成功；打印 `portable-stub` 和 no-window 消息，退出 0 | 无头运行 |
 | `./scripts/build-headless-macos.sh` + `./build-macos/headless_report` | 无窗口 | 输出 `column` 节点树和 `0 @ 0,0 178x134` 布局盒 | 无头运行 |
-| `mkdir -p build-macos/snapshot-run && cd build-macos/snapshot-run && ../macos_snapshot` | 无窗口，CoreGraphics/CoreText | 写出 480×620 PNG，33,337 字节，采样颜色 599 | 无头快照 |
-| `./tests/smoke/macos_smoke.sh` | 当前登录用户的 Aqua 桌面 | 找到真实窗口 id 6740、onscreen=1；初始内容 480×620、像素 960×1240、scale=2 | 窗口运行 |
-| 同一 smoke 的 `screencapture -l` | 真实窗口 | 初始 PNG 960×1304、113,663 字节、425 色、含 64 px 窗口 chrome | 截图 |
-| 同一 smoke 的点击 | 真实窗口 | 计数器 12→13；帧缓冲哈希改变；a11y 为 `"label":"13"`；窗口截图哈希改变 | 窗口运行 + 输入 + 截图 |
-| 同一 smoke 的键盘 | System Events 注入 | 依次收到 `N`、`a`、`x` 的 key-down；输入框重绘；截图 960×1304、106,572 字节、412 色 | 窗口运行 + 输入 + 截图 |
-| 同一 smoke 的 resize | 真实窗口 | 480×620 → 620×420；像素 1240×840；窗口仍在 `CGWindowList`；截图宽 1240 | 窗口运行 + 截图 |
+| `./scripts/build-web.sh` + `./tests/smoke/web_smoke.sh` | HTTP/curl | 构建成功；`text/html; charset=utf-8`，滚动 `0->40->50`，scroll listener 存在 | 无头运行 |
+| `mkdir -p build-macos/protocol-run && cd build-macos/protocol-run && ../macos_protocols` | 无窗口，Metal device 可用 | IME=1、A11Y=1、Metal offscreen=1；128×128 四色 PNG | 运行（确定性协议） |
+| `mkdir -p build-macos/snapshot-run && cd build-macos/snapshot-run && ../macos_snapshot` | 无窗口，CoreGraphics/CoreText | 写出 480×620 PNG，33,383 字节，采样 599 色 | 无头快照 |
+| `./tests/smoke/macos_smoke.sh` | 当前登录用户的 Aqua 桌面 | 找到真实窗口 id 7203、onscreen=1；Metal first-frame=1，drawable 960×1240 | 窗口运行 + Metal 首帧 |
+| 同一 smoke 的 `screencapture -l` | 真实窗口 | 初始 PNG 960×1304、114,693 字节、431 色、含 64 px chrome | 截图 |
+| 同一 smoke 的点击 | 真实窗口 | 计数器 12→13；framebuffer 改变；窗口截图改变 | 窗口运行 + 输入 + 截图 |
+| 同一 smoke 的 IME | 真实窗口 + 确定性 `NSTextInputClient` hook | marked `にほん`、caret 3→1 UTF-16、取消恢复、提交 `日本`；截图 960×1304、414 色 | 窗口运行 + IME + 截图 |
+| 同一 smoke 的键盘 | System Events 真实输入源 | 依次收到 marked `N`/`Na`/`N'a'x`，Return 提交 `Nax`；截图 960×1304、418 色 | 窗口运行 + 真实输入源 |
+| 同一 smoke 的 resize | 真实窗口 | 480×620 → 620×420；像素 1240×840；`render=metal` 且 `metal-frames=11`；截图宽 1240 | 窗口运行 + Metal resize + 截图 |
+| 同一 smoke 的 forced fallback | 真实窗口，`NAXUI_MACOS_RENDER=coregraphics` | `render=coregraphics reason=forced-by-env`；framebuffer 96 色；截图 960×1308、691 色 | 窗口运行 + 回退 |
 | 同一 smoke 的 close | 真实窗口 | 事件循环退出码 0；窗口从 `CGWindowList` 消失 | 窗口运行 + 关闭 |
-| `.github/workflows/macos.yml` | `macos-latest`（当前为 arm64） | 工作流已加入；CI 只做构建、测试、无头快照和产物身份检查 | CI |
+| `.github/workflows/macos.yml` | `macos-latest` arm64 | CI 新增语法检查、协议测试、条件 Metal probe、marker 和无头快照检查；不启动 GUI | CI |
 
-原生 smoke 的关键输出：
+### Metal 首帧、状态和截图
 
 ```text
-PASS window id=6740 onscreen=1 window=6740 onscreen=1 pid=86700 bounds=720,114,480,652 owner=native_counter_smoke title=NaxUI Native Counter
-PASS initial state SMOKE state label=initial content=480x620 pixels=960x1240 scale=2 framebuffer=9a081e175288c92d colors=96
-PASS initial screenshot bytes=113663 width=960 height=1304 colors=425 hash=f3afe4aba2aecd3278b28c80f33255efdbe6a952745b75ff00c7456ac5e8c87b chrome=64px
-PASS click 12->13 framebuffer=c6c6e8c229b490a6 shot=bytes=112800 width=960 height=1304 colors=425 hash=a89b6d9ed677ce0fd6b63fab3d1c0f00b31e560e124fe05f3bb7c66dbabf26a7
-PASS input focus framebuffer=c3f9a3d2442102ad
-PASS keyboard system-events framebuffer=54bbd53a501fa0fe shot=bytes=106572 width=960 height=1304 colors=412 hash=ef6390230077c972335f43abd5d40b2c3a95cd0e962bb12df4e6b5a63cfc9d31
-PASS resize 480x620->620x420 pixels=1240x840 shot=bytes=83836 width=1240 height=904 colors=440 hash=7a8aa62f1fc63870bc7319131b75c6079797f8708a859d16de1e09842e4ed27d
+RENDER backend=metal first-frame=1 frames=1 drawable=960x1240 device=Apple M4
+SMOKE state label=initial content=480x620 pixels=960x1240 scale=2 \
+framebuffer=1eab45209f5ef448 colors=96 render=metal present-frames=1 \
+metal-frames=1 reason=-
+PASS initial screenshot bytes=114693 width=960 height=1304 colors=431 \
+hash=674ad2b7fd12b46af57fb8bbff87a0b640fe0dade60f40a360e8b99fb472e05e chrome=64px
+```
+
+Metal 离屏确定性读回：
+
+```text
+METAL offscreen ok=1 device=Apple M4 size=128x128 quadrants=4 colors=4 \
+hash=93b557e4ede98383 png=./naxui-metal-probe.png
+[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1
+```
+
+probe 文件为 128×128 RGBA PNG，621 字节；BMP 像素统计
+`colors=4 sha256=c7394dbfd5a5901e588d342847bfc8e204a6924c4470862d4fd332288877f285`；
+PNG 文件 SHA-256 为
+`44e14cc1be34cd27320cd9b863cefd78855b649c72743e79ba8f80d95ad7a3b5`。
+
+无头快照为 480×620 RGBA PNG，33,383 字节；BMP 像素统计
+`colors=599 sha256=b04563f7e8bafa7140abd4cf18dcb2eefb4dfcbbe2ae4cc5d90728cf7d4c2f47`；
+PNG 文件 SHA-256 为
+`d52c560412be3df10a90ab26c0fcaad3e825ee492dcd6749a87a8bbb64aedda9`。
+
+### IME、键盘、resize 和回退
+
+```text
+PASS IME marked text にほん caret-utf16=3 caret-bytes=9 \
+shot=bytes=117521 width=960 height=1304 colors=445 \
+hash=51f833861f1c6427ba57371e6e20f2c97f8c14e67b608a05db00be02e5bf39de
+PASS IME caret move caret-utf16=1 caret-bytes=3 framebuffer=834f6235e4e03396
+PASS IME cancel restored framebuffer=1664b2ede9d4b330
+PASS IME commit 日本 framebuffer=e24fee714b383792 \
+shot=bytes=107859 width=960 height=1304 colors=414 \
+hash=7e01c02cbd0c472fbc85cbcda282f2e52b89b0960241f0aad6fad81818623323
+PASS keyboard system-events framebuffer=690233072781daeb \
+shot=bytes=110923 width=960 height=1304 colors=418 \
+hash=60bf8ad2ecbac56d53cc0296193609611f332f362defc0279bc120c1c73427fb
+PASS resize 480x620->620x420 pixels=1240x840 \
+shot=bytes=87026 width=1240 height=904 colors=450 \
+hash=9471f682015c79bfd9d44527aadf86ace48c042579aa72159f95ae4d89cb3ab5
+SMOKE state label=after-resize content=620x420 pixels=1240x840 scale=2 \
+framebuffer=7c6e2937466af68c colors=104 render=metal present-frames=11 \
+metal-frames=11 reason=-
+PASS CoreGraphics fallback render=coregraphics reason=forced-by-env \
+shot=bytes=132286 width=960 height=1308 colors=691 \
+hash=b8d892840c90bc02bbac9d6459b974b7e0b4c8a93c1b6dbea6cdb7df8711b259
 PASS close event-loop exit=0 window-removed
 SUMMARY PASS
 ```
 
-截图和 smoke 产物在 gitignored 的构建目录：
+窗口截图和 smoke 产物在 gitignored 的构建目录：
 
 - `build-macos/smoke/initial.png`（960×1304）
-- `build-macos/smoke/after-click.png`（960×1304）
+- `build-macos/smoke/after-ime-mark.png`（960×1304）
+- `build-macos/smoke/after-ime-commit.png`（960×1304）
 - `build-macos/smoke/after-keyboard.png`（960×1304）
 - `build-macos/smoke/resized.png`（1240×904）
+- `build-macos/smoke/fallback.png`（960×1308；WindowServer 本次抓取包含
+  68 px 窗口 chrome）
 - `build-macos/snapshot-run/naxui-native-macos.png`（480×620）
 
 仓库内附一张真实窗口截图：`docs/macos-bringup-window.png`，由
 `build-macos/smoke/after-keyboard.png` 原样复制而来。它包含窗口标题栏和
-真实桌面合成后的窗口像素；正文显示计数器 13、输入框 `Nax`，副标题显示
-`macos-cocoa-coregraphics`。
+真实桌面合成后的窗口像素；正文显示计数器 13、输入框 `日本Nax`，副标题显示
+`macos-cocoa-metal-coregraphics`。
 
-![macOS Cocoa window](macos-bringup-window.png)
+![macOS Metal present window](macos-bringup-window.png)
+
+### Accessibility 证据
+
+```text
+A11Y selftest ok=1 count=2 root-label=根 child0-role=AXGroup \
+child0-label=卡片 child0-children=1 nested-role=AXTextField nested-value=名字
+SMOKE a11y-native label=after-click count=8 root-role=AXGroup root-label=group
+SMOKE a11y-native child0 role=AXStaticText label=NaxUI · Native ...
+SMOKE a11y-native child3 role=AXTextField label=你的名字 ...
+SMOKE a11y-native child7 role=AXProgressIndicator label=progressbar ...
+```
+
+这是 Cocoa `accessibilityChildren` 的直接查询结果；没有运行 VoiceOver 会话，
+因此只声称最小 NSAccessibility 桥接，不声称 VoiceOver parity。
 
 ## 5. CI
 
-新增 `.github/workflows/macos.yml`，与 Linux/Windows 工作流并行：
+`.github/workflows/macos.yml` 与 Linux/Windows 工作流并行：
 
-- `macos-latest`；GitHub 当前的 `macos-latest` 是 arm64，和 Nax Darwin linker
-  只产出 arm64 的限制一致；
-- 安装 Homebrew `cmake`/`libuv`，运行固定版本 bootstrap；
+- `macos-latest` arm64；安装 Homebrew `cmake`/`libuv`，运行固定版本
+  bootstrap；
 - 运行两个 Nax 测试套件；
-- 编译 Objective-C 后端，构建 native/portable/headless 和 headless snapshot；
-- 运行 `./scripts/build-web.sh` 和 `./tests/smoke/web_smoke.sh`，验证 macOS
-  Web 构建和 HTTP smoke；
-- 断言产物是 Mach-O arm64、包含 `macos-cocoa-coregraphics`、PNG 为 480×620
-  且非平坦；
-- 不启动 GUI 窗口、不调用 `screencapture`、不注入键盘，也不运行 Safari，
-  因此 CI 绿勾只代表构建、测试、无头渲染和 Web HTTP，不代表窗口/截图/输入
-  或真实 Safari 验证。
+- 编译普通和 `NAXUI_MACOS_TEST_CONTROL` 两份 Objective-C 后端；
+- 构建 native/portable/headless/protocol targets 和 headless snapshot；
+- 运行 `macos_protocols`，断言 IME=1、A11Y=1；Metal device 可用时断言
+  offscreen Metal=1、128×128 四色 PNG；不可用时接受并明确输出
+  `metal=0 metal-available=0`；
+- 运行 `./scripts/build-web.sh` 和 `./tests/smoke/web_smoke.sh`；
+- 断言四份 Mach-O 产物是 arm64、包含
+  `macos-cocoa-metal-coregraphics`；
+- 不启动 GUI 窗口、不调用 `screencapture`、不注入键盘，也不运行 VoiceOver。
 
-真实窗口证据只在本文第 4 节的 Aqua 会话结果中成立。后续 PR 的实际 CI
-状态以 GitHub checks 为准。
+因此 CI 绿勾只代表构建、core/alignment 测试、确定性 IME/a11y/Metal 探针、
+无头渲染和 Web HTTP，不代表真实窗口截图、System Events 输入、Metal
+drawable resize、VoiceOver 或完整输入法矩阵。真实窗口证据只在本文第 4 节的
+Aqua 会话结果中成立。
 
 ## 6. 后端状态
 
 | 后端 | 本轮构建 | 本轮运行 | 说明 |
 | --- | --- | --- | --- |
-| `naxui.native`（macOS Cocoa + CoreGraphics） | 是 | 是 | 真实窗口、resize、点击、键盘、截图、关闭；本机目标验证 |
-| `naxui.native`（Linux GTK3） | Linux 基线 | Linux 历史验证 | 本轮未改动 Linux 运行时行为 |
-| `naxui.native`（Windows Win32 + GDI） | Windows 基线 | Windows 历史验证 | 本轮未改动 Windows 后端 |
+| `naxui.native`（macOS Cocoa + Metal present） | 是 | 是 | 真实窗口、Metal first-frame、resize、点击、IME、键盘、截图、Cocoa a11y；本机目标验证 |
+| `naxui.native`（macOS CoreGraphics fallback） | 是 | 是 | `NAXUI_MACOS_RENDER=coregraphics` 强制真实窗口路径；截图非空 |
+| `naxui.native`（Linux GTK3） | Linux 基线 | Linux 历史验证 | 本轮新增跨后端 ABI stub，未重新执行 Linux GUI |
+| `naxui.native`（Windows Win32 + GDI） | Windows 基线 | Windows 历史验证 | 本轮新增跨后端 ABI stub，未重新执行 Windows GUI |
 | portable ABI | 是 | 不是窗口后端 | `portable-stub` |
 | `naxui.headless` | 是 | 通过 | 节点树和布局盒 |
-| `naxui.gpu`（EGL/GLES2） | Linux 基线 | Linux 历史验证 | macOS 未接 GPU |
-| `naxui.web` | 是 | 通过 | macOS 26.3 arm64 上真实 HTTP + Chrome/Edge/Firefox/Safari；见 `docs/web-bringup.md` |
+| `naxui.gpu`（EGL/GLES2） | Linux 基线 | Linux 历史验证 | macOS 的 GPU 路径只做帧缓冲 present，不复用 EGL |
+| `naxui.web` | 是 | 通过 | macOS HTTP smoke；真实浏览器矩阵见 `docs/web-bringup.md` |
 | `naxui.webview` | Linux 基线 | 未实现 | macOS WebView 仍未实现 |
 
 ## 7. 已知限制与交接
 
-- 这是 Cocoa + CoreGraphics/CoreText 软件渲染，不是 Metal、GPU 或 glyph atlas；
-  圆角/描边和文本都是 CoreGraphics 逐命令绘制。
-- IME preedit 目前是空实现，`nu_set_spot`/`nu_preedit_draw` 不驱动系统输入法；
-  本轮只验证 printable key-down、编辑键和 System Events 的 ASCII 输入。
-- a11y 语义 JSON 只写入进程内缓冲区，没有 `NSAccessibility`/VoiceOver 桥接。
-- 没有 macOS WebView 后端；WebView 仍是 Linux GTK3/WebKitGTK 4.1 专属。
-  Web 已在 macOS 上单独验证，不能把 Web 结果推断成 WebView 可用。
+- Metal 路径是 CoreGraphics/CoreText 软件帧缓冲 + Metal 纹理 present，不是
+  全 GPU 文本/glyph 渲染；没有 glyph atlas、GPU 矢量图和图片管线。
+- IME 已走真实 `NSTextInputClient`/`NSTextInputContext`，并用当前输入源观察到
+  ASCII marked text 和 Return 提交；尚未建立日文/中文等多个真实输入法的
+  自动化矩阵，不能声称完整 IME parity。
+- 本机出现非致命 `IMKCFRunLoopWakeUpReliable` mach port 日志；成功路径不受
+  影响，但仍是 macOS IMK 的观察项。
+- NSAccessibility 是 JSON → `NSAccessibilityElement` 的最小桥接；子元素 frame
+  由父 frame 的纵向切分近似，不是 Nax 布局盒的精确映射，也没有 VoiceOver
+  会话审计。
+- CI 不执行 GUI、截图、System Events 输入或 VoiceOver；这些证据只在本机
+  Aqua 会话成立。
+- System Events 键盘 smoke 需要 Automation/Accessibility 权限；不可用时
+  只有显式 `NAXUI_MACOS_ALLOW_SYNTHETIC_KEYS=1` 才使用进程内事件回退，并
+  标注为 synthetic。
+- 没有 macOS WebView 后端；Web 已在 macOS 上单独验证，不能把 Web 结果推断
+  成 WebView 可用。
 - pinned Nax 的内部 Darwin linker 只接受 arm64，因此 Intel Mac 和 x86_64
   `macos-latest-large` 不在本轮支持范围；需要使用 arm64 runner。
-- System Events 键盘 smoke 需要当前会话授予 Automation/Accessibility；不可用时
-  测试会失败。仅当显式设置 `NAXUI_MACOS_ALLOW_SYNTHETIC_KEYS=1` 时才回退到
-  进程内 `NSEvent` 注入，并在输出中标注 `synthetic-view-event`。
 - 没有签名、公证、安装器、菜单栏应用打包、多窗口或崩溃恢复；本轮提交的是
-  可复现源码和构建脚本。
+  可复现源码、测试和本机证据。

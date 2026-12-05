@@ -1083,6 +1083,14 @@ void nu_request_paste(void) {
 int nu_preedit_active(void) { return g_preedit_active; }
 const char *nu_preedit_text(void) { return g_preedit_text; }
 int nu_preedit_caret(void) { return g_preedit_caret; }
+void nu_preedit_reset(void) {
+    g_preedit_active = 0;
+    g_preedit_text[0] = 0;
+    g_preedit_caret = 0;
+}
+const char *nu_present_backend_name(void) { return "win32-gdi"; }
+const char *nu_present_backend_reason(void) { return "gdi-dib"; }
+int nu_metal_available(void) { return 0; }
 void nu_set_spot(int x, int y) { (void) x; (void) y; }
 void nu_preedit_draw(int x, int y, int size, int caret_x, int text_w) {
     (void) x;

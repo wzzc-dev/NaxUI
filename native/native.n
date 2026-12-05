@@ -101,6 +101,9 @@ fn nu_set_spot(int x, int y)
 #linkid nu_preedit_draw
 fn nu_preedit_draw(int x, int y, int size, int caret_x, int text_w)
 
+#linkid nu_preedit_reset
+fn nu_preedit_reset()
+
 #linkid nu_close
 fn nu_close()
 
@@ -110,19 +113,40 @@ fn nu_backend_name():libc.cstr
 #linkid nu_backend_runtime_verified
 fn nu_backend_runtime_verified():int
 
+#linkid nu_present_backend_name
+fn nu_present_backend_name():libc.cstr
+
+#linkid nu_present_backend_reason
+fn nu_present_backend_reason():libc.cstr
+
+#linkid nu_metal_available
+fn nu_metal_available():int
+
 // Nax interface implementation: core.paint() drives these calls, so all
 // drawing logic stays in Nax and the shim only knows primitives.
 type surface_t:ui.canvas_t = struct {}
 
 // Compile-time backend family for this binary. Linux resolves to linux-gtk3,
-// Windows to windows-win32-gdi, and macOS to macos-cocoa-coregraphics; portable
-// remains an explicit scaffold.
+// Windows to windows-win32-gdi, and macOS to
+// macos-cocoa-metal-coregraphics; portable remains an explicit scaffold.
 pub fn backend_name():string {
     return nu_backend_name().to_string()
 }
 
 pub fn backend_verified():bool {
     return nu_backend_runtime_verified() == 1
+}
+
+pub fn present_backend_name():string {
+    return nu_present_backend_name().to_string()
+}
+
+pub fn present_backend_reason():string {
+    return nu_present_backend_reason().to_string()
+}
+
+pub fn metal_available():bool {
+    return nu_metal_available() == 1
 }
 
 fn surface_t.clear(&self, int w, int h, ui.color_t bg) {
@@ -186,7 +210,7 @@ fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret)
             ui.paint_editing_rows(box, canvas, focus, value, style.font_size, style.padding_x, style.padding_y, anchor, caret, style.rows, style.bold)
         }
     }
-    if focus.len() > 0 && caret >= 0 && nu_preedit_active() == 1 {
+    if focus.len() > 0 && caret >= 0 {
         var style = ui.style_at(node, focus)
         var value = ui.node_text_at(node, focus)
         match ui.box_at_path(box, focus) {
@@ -208,13 +232,15 @@ fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret)
                 if style.rows <= 1 {
                     py = bb.y + (bb.h - line_h) / 2
                 }
-                var preedit = nu_preedit_text().to_string()
-                if preedit.len() > 0 {
-                    var preedit_caret = nu_preedit_caret()
-                    var caret_x = ui.x_for_caret(preedit, preedit_caret, style.font_size)
-                    var text_w = ui.text_width(preedit, style.font_size)
-                    nu_preedit_draw(px, py, style.font_size, caret_x, text_w)
-                    nu_set_spot(px + caret_x, py + line_h)
+                nu_set_spot(px, py + line_h)
+                if nu_preedit_active() == 1 {
+                    var preedit = nu_preedit_text().to_string()
+                    if preedit.len() > 0 {
+                        var preedit_caret = nu_preedit_caret()
+                        var preedit_caret_x = ui.x_for_caret(preedit, preedit_caret, style.font_size)
+                        var text_w = ui.text_width(preedit, style.font_size)
+                        nu_preedit_draw(px, py, style.font_size, preedit_caret_x, text_w)
+                    }
                 }
             }
             is null -> {
@@ -371,6 +397,10 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             }
             continue
         }
+        if ev == 8 {
+            dirty = true
+            continue
+        }
         if ev == 5 {
             var px = nu_event_x()
             var py = nu_event_y()
@@ -394,6 +424,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                     if hit.editable {
                         var same = focus == hit.path
                         if !same {
+                            nu_preedit_reset()
                             focus = hit.path
                             anchor = ui.node_text_at(root, focus).len()
                         }
@@ -403,6 +434,9 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                         }
                         dirty = true
                     } else {
+                        if focus.len() > 0 {
+                            nu_preedit_reset()
+                        }
                         focus = ''
                         ui.tap(root, hit.path)
                         root = view()
@@ -413,6 +447,9 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                     }
                 }
                 is null -> {
+                    if focus.len() > 0 {
+                        nu_preedit_reset()
+                    }
                     focus = ''
                     dirty = true
                 }
@@ -480,7 +517,11 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                 continue
             }
             if key == 9 {
+                var previous = focus
                 focus = next_focus(hits, focus)
+                if focus != previous {
+                    nu_preedit_reset()
+                }
                 if focus.len() > 0 {
                     var value = ui.node_text_at(root, focus)
                     caret = value.len()

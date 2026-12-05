@@ -104,6 +104,14 @@ void nu_set_spot(int x, int y) { (void) x; (void) y; }
 void nu_preedit_draw(int x, int y, int size, int caret_x, int text_w) {
     (void) x; (void) y; (void) size; (void) caret_x; (void) text_w;
 }
+void nu_preedit_reset(void) {
+    g_preedit_active = 0;
+    g_preedit[0] = 0;
+    g_preedit_caret = 0;
+}
+const char *nu_present_backend_name(void) { return "portable-stub"; }
+const char *nu_present_backend_reason(void) { return "scaffold"; }
+int nu_metal_available(void) { return 0; }
 void nu_close(void) {
     g_preedit_active = 0;
     g_preedit[0] = 0;

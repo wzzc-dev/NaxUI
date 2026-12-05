@@ -38,6 +38,8 @@ jobs:
         run: |
           xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
             -Wno-unused-parameter native/macos.m
+          xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
+            -Wno-unused-parameter -DNAXUI_MACOS_TEST_CONTROL native/macos.m
 
       - name: Build macOS targets
         run: |
@@ -55,6 +57,38 @@ jobs:
           cat /tmp/headless-report.txt
           grep -q '^column' /tmp/headless-report.txt
           grep -q '^0 @ 0,0 178x134' /tmp/headless-report.txt
+
+      - name: Deterministic IME, accessibility, and Metal checks
+        run: |
+          mkdir -p build-macos/protocol-run
+          (
+            cd build-macos/protocol-run
+            ../macos_protocols | tee protocol.txt
+          )
+          output="$(cat build-macos/protocol-run/protocol.txt)"
+          printf '%s\n' "$output"
+          printf '%s\n' "$output" | grep -F "IME selftest ok=1"
+          printf '%s\n' "$output" | grep -F "A11Y selftest ok=1"
+          if printf '%s\n' "$output" | grep -F "metal-available=1"; then
+            printf '%s\n' "$output" \
+              | grep -F "[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1"
+            file build-macos/protocol-run/naxui-metal-probe.png
+            test "$(sips -g pixelWidth build-macos/protocol-run/naxui-metal-probe.png \
+              | awk '/pixelWidth/{print $2}')" = "128"
+            test "$(sips -g pixelHeight build-macos/protocol-run/naxui-metal-probe.png \
+              | awk '/pixelHeight/{print $2}')" = "128"
+            sips -s format bmp build-macos/protocol-run/naxui-metal-probe.png \
+              --out build-macos/protocol-run/naxui-metal-probe.bmp >/dev/null
+            python3 tests/smoke/macos_bmp_stats.py \
+              build-macos/protocol-run/naxui-metal-probe.bmp \
+              | tee /tmp/metal-probe-stats.txt
+            colors="$(sed -n 's/^colors=//p' /tmp/metal-probe-stats.txt)"
+            test -n "$colors"
+            test "$colors" -ge 4
+          else
+            printf '%s\n' "$output" | grep -F "metal=0 metal-available=0"
+            echo "Metal device unavailable on this CI host; on-screen and offscreen Metal evidence is local-only."
+          fi
 
       - name: Headless CoreGraphics snapshot
         run: |
@@ -82,10 +116,13 @@ jobs:
           for binary in \
             build-macos/native_counter \
             build-macos/native_counter_smoke \
-            build-macos/macos_snapshot; do
+            build-macos/macos_snapshot \
+            build-macos/macos_protocols; do
             file "$binary"
             file "$binary" | grep -F "Mach-O 64-bit executable arm64"
-            strings "$binary" | grep -F "macos-cocoa-coregraphics"
+            strings "$binary" | grep -F "macos-cocoa-metal-coregraphics"
           done
-          echo "CI covers build, tests, headless rendering, and artifact identity only."
-          echo "Window, screenshot, click, keyboard, resize, and close evidence is documented separately."
+          strings build-macos/native_counter_smoke \
+            | grep -F "RENDER backend=metal first-frame=1"
+          echo "CI covers build, core/alignment tests, deterministic IME/accessibility/Metal probes, headless rendering, and artifact identity."
+          echo "On-screen Metal, screenshot, and input evidence is local-only and documented in docs/macos-bringup.md."
