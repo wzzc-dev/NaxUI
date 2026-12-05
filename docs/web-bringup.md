@@ -308,8 +308,9 @@ Playwright WebKit 当作 Safari 证据，也不能声称 macOS CI 覆盖了 Safa
 - 会话是单进程内存表：默认 30 分钟空闲过期、最多 512 个，进程重启、崩溃或
   多进程部署都不会共享状态。默认 Cookie 不带 `Secure`；可选 Secure 模式
   仍要求外部 HTTPS 反向代理。当前有每会话 CSRF token 和同源 POST 校验，
-  但没有身份认证、TLS、持久化或分布式会话协调。CSRF 不是 auth；缺
-  `Origin`/`Referer` 时仍强制 token；移动证据仍只是 390×844 viewport。
+  但没有分布式会话协调。P3 已加入认证、磁盘持久化和外部 TLS terminator，
+  具体边界见第 10 节；CSRF 仍不是 auth；缺 `Origin`/`Referer` 时仍强制
+  token；移动证据仍只是 390×844 viewport。
 - `web.serve(view, ...)` 仍是共享视图兼容入口；需要隔离的示例必须使用
   `serve_sessions`。
 
@@ -392,3 +393,97 @@ On the same macOS 26.3 arm64 host, the P2 branch
 `screencapture -l` window PNG, and clean exit.  Exact commands, screenshot
 dimensions/colors/hashes, and the CI-versus-local boundary are in
 `docs/macos-bringup.md` section 8.
+
+## 10. P3 production security baseline (2026-12-05)
+
+本节只覆盖 NaxUI Web HTTP 后端；不改变 native/GPU/WebView 结论。
+P3 的目标是“有明确边界的生产安全基线”，不是完整的互联网身份平台。
+
+### 10.1 HTTPS 路径
+
+Nax `std/http` 仍是明文 HTTP；没有原生服务端 TLS。受支持的部署方式是
+仓库内的 `scripts/web-tls-terminate.mjs`：它在前面终止 TLS，把请求转发给
+只监听 `127.0.0.1` 的 Nax Web 进程，并设置 `X-Forwarded-Proto: https`。
+terminator 支持 `--hsts-max-age`，设置后在响应中增加 HSTS。
+
+证书和密钥示例（公网必须换成 CA 签发、覆盖域名或 IP SAN 的证书）：
+
+```bash
+node scripts/web-tls-terminate.mjs \
+  --cert /etc/naxui/fullchain.pem \
+  --key /etc/naxui/privkey.pem \
+  --listen-host 0.0.0.0 --listen-port 8443 \
+  --upstream-host 127.0.0.1 --upstream-port 8080 \
+  --hsts-max-age 15552000
+```
+
+应用进程必须使用认证入口和 Secure Cookie，例如
+`web.serve_auth_sessions_secure(make_view, 8080, "App", data_dir)`；上游
+端口不要暴露到公网。反向代理和 Nax 进程之间仍是 HTTP，二者必须同机或
+受保护网络连接。生产证书、私钥权限、OCSP/续期、负载均衡和 DDoS 防护不在
+本仓库范围内。
+
+本仓库可直接用认证 fixture 验证同一条路径：
+
+```bash
+./scripts/build-web.sh tests/web_auth/web_auth.n build/web_auth
+mkdir -p build/web-auth-data
+chmod 700 build/web-auth-data
+NAXUI_WEB_AUTH_DIR="$PWD/build/web-auth-data" \
+NAXUI_WEB_BOOTSTRAP_USER=alice \
+NAXUI_WEB_BOOTSTRAP_PASSWORD='correct-horse-battery' \
+./build/web_auth 8080 1800 secure &
+```
+
+fixture 是测试载体，不是生产用户管理系统；生产应用应使用上面的认证 API，
+并自行实现账户生命周期、审计和运维流程。
+
+### 10.2 认证
+
+- 首次启动且用户库为空时，可设置 `NAXUI_WEB_BOOTSTRAP_USER` 和
+  `NAXUI_WEB_BOOTSTRAP_PASSWORD` 创建一个用户；密码需 8–1024 字节，用户名
+  限 1–64 个 ASCII 字母、数字、点、下划线或连字符。用户库非空后这两个变量
+  被忽略。
+- 密码使用 PBKDF2-HMAC-SHA256，120000 次迭代，16 字节随机 salt，32 字节
+  输出；比较是常数时间。用户不存在时仍执行一次 decoy PBKDF2，减少明显
+  的用户枚举时序差。
+- 登录成功删除登录前的匿名会话，生成新 session ID 和 CSRF token，并返回
+  303 到 `/`；登录失败返回 401 登录页。登出删除认证会话、生成新的匿名会话
+  并返回 303。
+- `POST /event`、`POST /session/reset` 和 `POST /logout` 要求已认证、
+  有效 CSRF token 和同源；`POST /login` 也要求匿名会话的 CSRF token 和
+  同源。Cookie 为 `HttpOnly; SameSite=Lax`，Secure 入口额外带 `Secure`。
+- `POST /session/reset` 保留用户绑定，轮换 session ID 与 CSRF token；旧
+  Cookie 和旧 token 均不可继续使用。
+
+P3 不提供外部 IdP/OIDC/SAML、MFA、邮件验证、密码重置、密码修改页面、
+账户锁定、登录限速、审计日志或多租户。登录页和认证入口是同一进程内的
+最小实现。CSRF token 只防跨站请求伪造，不是身份认证；不要把它当作 auth。
+
+### 10.3 持久化
+
+- 数据目录由 `NAXUI_WEB_AUTH_DIR` 指定（或调用 `serve_auth_sessions` 系列
+  时传入）。目录权限 `0700`；`users.tsv`、`sessions.tsv` 权限 `0600`。
+- `0700`/`0600` 是 POSIX（macOS/Linux）权限；Windows 上没有等价的 ACL
+  实现，不要从 Windows 的 `chmod` 结果推断文件已对其他用户不可读。
+- 写入采用同目录临时文件、`fsync`、`rename`，然后再次 chmod `0600`；启动
+  时校验文件头和字段。用户文件格式为
+  `naxui-web-users-v1`，会话文件为 `naxui-web-sessions-v1`。
+- 会话按 wall-clock 空闲 TTL 过筛，并绑定用户名；重启后认证 Cookie 仍可用。
+  每个会话的 `ui.signal` 和视图状态不持久化，重启后由 `make_view()` 重建。
+- 单进程单写者：没有跨进程文件锁、共享存储协议或分布式失效。不要把同一
+  数据目录同时给两个进程；多进程部署未验证，不得声称支持。
+
+### 10.4 自动化证据与信任声明
+
+```bash
+./scripts/test-web-e2e.sh      # Chromium/Firefox/WebKit：原有场景 + 认证套件
+./scripts/test-web-https.sh    # openssl 自签名证书 + curl + Chromium
+```
+
+`test-web-https.sh` 用 `IP:127.0.0.1` SAN 生成两天有效期的自签名证书，
+curl 通过 `--cacert` 校验，Chromium 只在测试上下文启用
+`ignoreHTTPSErrors`。测试验证 Secure Cookie、登录、认证事件、缺失 CSRF
+拒绝、跨源拒绝和登出；它证明 TLS 终止接线和浏览器行为正确，不证明公共
+CA 信任、证书透明度、主域名部署或生产证书轮换。自签名证书不能对外宣称
+受浏览器或操作系统默认信任。

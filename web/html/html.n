@@ -514,3 +514,77 @@ pub fn page_with_csrf(string title, ui.node_t root, string csrf_token):string {
     out += '<script>' + BASE_JS + '</script></body></html>'
     return out
 }
+
+const AUTH_CSS = `
+.nax-authbar{max-width:760px;margin:0 auto 18px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 16px;background:#fff;border:1px solid #dbe2ee;border-radius:12px;box-shadow:0 2px 10px rgba(31,35,43,.05);}
+.nax-auth-user{font-size:14px;color:#4b5567;min-width:0;overflow-wrap:anywhere;}
+.nax-authbar form{margin:0;}
+.nax-authbar button{font:inherit;font-size:14px;cursor:pointer;border:0;border-radius:8px;padding:8px 12px;background:#eef1f6;color:#1f232b;}
+.nax-authbar button:hover{background:#e2e7f0;}
+.nax-authbar button:focus-visible{outline:2px solid #3563e9;outline-offset:2px;}
+.nax-login-body{display:grid;place-items:center;min-height:100vh;padding:24px;}
+.nax-login-page{width:100%;max-width:420px;}
+.nax-login-card{background:#fff;border:1px solid #dbe2ee;border-radius:16px;padding:28px;box-shadow:0 10px 30px rgba(31,35,43,.08);}
+.nax-login-card h1{margin:0 0 6px;font-size:26px;line-height:1.2;}
+.nax-login-subtitle{margin:0 0 22px;color:#5b6475;font-size:14px;}
+.nax-login-error{margin:0 0 16px;padding:10px 12px;border:1px solid #f0b8b8;border-radius:8px;background:#fff2f2;color:#a32020;font-size:14px;}
+.nax-login-field{display:flex;flex-direction:column;gap:6px;margin:0 0 14px;}
+.nax-login-field label{font-size:14px;font-weight:600;color:#303747;}
+.nax-login-field input{font:inherit;font-size:16px;padding:10px 12px;border:1px solid #c7d0df;border-radius:8px;background:#fff;}
+.nax-login-field input:focus{outline:none;border-color:#3563e9;box-shadow:0 0 0 3px rgba(53,99,233,.18);}
+.nax-login-submit{width:100%;font:inherit;font-size:16px;font-weight:700;cursor:pointer;border:0;border-radius:9px;padding:11px 14px;background:#3563e9;color:#fff;}
+.nax-login-submit:hover{filter:brightness(.94);}
+.nax-login-submit:focus-visible{outline:2px solid #3563e9;outline-offset:2px;}
+@media (max-width:480px){
+.nax-authbar{margin-bottom:14px;padding:10px 12px;}
+.nax-login-body{padding:16px;}
+.nax-login-card{padding:22px;}
+}`
+
+pub fn login_page(string title, string csrf_token, string error_message):string {
+    var out = '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+    out += '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    if csrf_token.len() > 0 {
+        out += '<meta name="naxui-csrf-token" content="' + escape(csrf_token) + '">'
+    }
+    out += '<link rel="icon" href="data:,">'
+    out += '<title>' + escape(title) + ' · Sign in</title>'
+    out += '<style>' + BASE_CSS + AUTH_CSS + '</style></head><body class="nax-login-body">'
+    out += '<main class="nax-login-page"><section class="nax-login-card" aria-labelledby="nax-login-title">'
+    out += '<h1 id="nax-login-title">Sign in</h1>'
+    out += '<p class="nax-login-subtitle">' + escape(title) + '</p>'
+    if error_message.len() > 0 {
+        out += '<div class="nax-login-error" role="alert">' + escape(error_message) + '</div>'
+    }
+    out += '<form method="post" action="/login">'
+    if csrf_token.len() > 0 {
+        out += '<input type="hidden" name="csrf_token" value="' + escape(csrf_token) + '">'
+    }
+    out += '<div class="nax-login-field"><label for="nax-username">Username</label>'
+    out += '<input id="nax-username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>'
+    out += '<div class="nax-login-field"><label for="nax-password">Password</label>'
+    out += '<input id="nax-password" name="password" type="password" autocomplete="current-password" required></div>'
+    out += '<button class="nax-login-submit" type="submit">Sign in</button>'
+    out += '</form></section></main></body></html>'
+    return out
+}
+
+pub fn page_with_auth(string title, ui.node_t root, string csrf_token, string username):string {
+    var out = '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+    out += '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    if csrf_token.len() > 0 {
+        out += '<meta name="naxui-csrf-token" content="' + escape(csrf_token) + '">'
+    }
+    out += '<link rel="icon" href="data:,">'
+    out += '<title>' + escape(title) + '</title>'
+    out += '<style>' + BASE_CSS + AUTH_CSS + '</style></head><body>'
+    out += '<header class="nax-authbar"><span class="nax-auth-user">Signed in as <strong>' + escape(username) + '</strong></span>'
+    out += '<form method="post" action="/logout">'
+    if csrf_token.len() > 0 {
+        out += '<input type="hidden" name="csrf_token" value="' + escape(csrf_token) + '">'
+    }
+    out += '<button type="submit">Sign out</button></form></header>'
+    out += render_root(root)
+    out += '<script>' + BASE_JS + '</script></body></html>'
+    return out
+}
