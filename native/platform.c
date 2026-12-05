@@ -39,8 +39,10 @@ int nu_backend_runtime_verified(void) {
 
 #elif defined(_WIN32)
 
+const char *nu_win32_active_backend_name(void);
+
 const char *nu_backend_name(void) {
-    return "windows-win32-gdi";
+    return nu_win32_active_backend_name();
 }
 
 int nu_backend_runtime_verified(void) {

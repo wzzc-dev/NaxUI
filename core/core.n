@@ -826,6 +826,7 @@ pub type a11y_node_t = struct {
     string role
     string label
     string hint
+    string value
     bool actionable
     [a11y_node_t] children
 }
@@ -871,11 +872,16 @@ pub fn default_label(node_t n):string {
 }
 
 fn node_t.a11y_build(self, string path):a11y_node_t {
+    var current_value = ''
+    if self.kind == kind_t.INPUT {
+        current_value = self.text
+    }
     var out = a11y_node_t{
         path: path,
         role: default_role(self),
         label: default_label(self),
         hint: self.a11y_hint,
+        value: current_value,
         actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.kind == kind_t.INPUT,
         children: [],
     }
@@ -923,6 +929,7 @@ fn a11y_node_t.to_json(self):string {
     if self.hint.len() > 0 {
         out += ',"hint":' + json_quote(self.hint)
     }
+    out += ',"value":' + json_quote(self.value)
     out += ',"actionable":'
     if self.actionable {
         out += 'true'

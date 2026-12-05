@@ -18,6 +18,7 @@ param(
     [string]$Exe,
     [string]$OutDir,
     [switch]$Interactive,
+    [switch]$RequireD3D,
     [string]$LogFile
 )
 
@@ -75,8 +76,59 @@ if (-not (Test-Path $png)) {
     }
 }
 
+# ---- Backend identity markers: the PE must advertise the GPU path honestly. ----
+$exeText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($Exe))
+foreach ($marker in @('windows-d3d11', 'windows-d3d11-warp', 'windows-win32-gdi',
+                      'NAXUI_WINDOWS_BACKEND', 'flip-model')) {
+    if ($exeText.Contains($marker)) {
+        Pass "backend marker present: $marker"
+    } else {
+        Fail "backend marker missing: $marker"
+    }
+}
+if ($exeText.Contains('no GDI fallback')) {
+    Pass 'fail-closed diagnostic present: no GDI fallback'
+} else {
+    Fail 'fail-closed diagnostic missing: no GDI fallback'
+}
+
+# ---- Fail-closed check: an injected D3D11 init failure must never fall back to GDI. ----
+$failDir = Join-Path $OutDir 'failclosed'
+New-Item -ItemType Directory -Force -Path $failDir | Out-Null
+$savedFailHooks = $env:NAXUI_TEST_HOOKS
+$savedFailBackend = $env:NAXUI_WINDOWS_BACKEND
+$savedFailInit = $env:NAXUI_D3D_FAIL_INIT
+try {
+    $env:NAXUI_TEST_HOOKS = '1'
+    $env:NAXUI_WINDOWS_BACKEND = 'd3d11'
+    $env:NAXUI_D3D_FAIL_INIT = '1'
+    $failStdout = Join-Path $failDir 'stdout.txt'
+    $failStderr = Join-Path $failDir 'stderr.txt'
+    $fp = Start-Process -FilePath $Exe -WorkingDirectory $failDir -PassThru `
+        -RedirectStandardOutput $failStdout -RedirectStandardError $failStderr
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    while (-not $fp.HasExited -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    if (-not $fp.HasExited) { try { $fp.Kill() } catch {} }
+    $failErr = if (Test-Path $failStderr) { Get-Content $failStderr -Raw } else { '' }
+    if ($failErr -match 'no GDI fallback') {
+        Pass 'fail-closed: NAXUI_WINDOWS_BACKEND=d3d11 refused the GDI fallback'
+    } elseif ($failErr -match 'no window backend available') {
+        Pass 'fail-closed: no window backend in this session (D3D not claimed)'
+    } else {
+        Fail "fail-closed diagnostic unexpected: $failErr"
+    }
+    if ($failErr -match 'device active') {
+        Fail 'fail-closed run claimed an active D3D11 device'
+    }
+} finally {
+    if ($null -eq $savedFailHooks) { Remove-Item Env:\NAXUI_TEST_HOOKS -ErrorAction SilentlyContinue } else { $env:NAXUI_TEST_HOOKS = $savedFailHooks }
+    if ($null -eq $savedFailBackend) { Remove-Item Env:\NAXUI_WINDOWS_BACKEND -ErrorAction SilentlyContinue } else { $env:NAXUI_WINDOWS_BACKEND = $savedFailBackend }
+    if ($null -eq $savedFailInit) { Remove-Item Env:\NAXUI_D3D_FAIL_INIT -ErrorAction SilentlyContinue } else { $env:NAXUI_D3D_FAIL_INIT = $savedFailInit }
+}
+
 if (-not $Interactive) {
     Write-Host 'SKIP gui: pass -Interactive from a real desktop to drive window, screenshot, input and resize'
+    Write-Host 'SKIP d3d11-present/ime/msaa evidence: requires an interactive Win32 desktop; CI only checks headless render + marker strings'
     if ($failures.Count -gt 0) { Write-Host "SUMMARY FAIL ($($failures -join '; '))"; Done 1 }
     Write-Host 'SUMMARY PASS'
     Done 0
@@ -88,6 +140,7 @@ New-Item -ItemType Directory -Force -Path $guiTmp | Out-Null
 $env:TEMP = $guiTmp
 $env:TMP = $guiTmp
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName Accessibility
 Add-Type @"
 using System;
 using System.Text;
@@ -96,6 +149,7 @@ public static class W {
   public delegate bool EnumProc(IntPtr h, IntPtr l);
   public struct RECT { public int Left, Top, Right, Bottom; }
   public struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct COPYDATASTRUCT { public IntPtr dwData; public int cbData; public IntPtr lpData; }
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
@@ -104,10 +158,13 @@ public static class W {
   [DllImport("user32.dll", SetLastError=true)] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll", SetLastError=true)] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, ref COPYDATASTRUCT l);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("oleacc.dll")] public static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object ppv);
 }
 "@
 try { [void][W]::SetProcessDPIAware() } catch {}
@@ -126,6 +183,52 @@ function Find-AppWindow([int]$procId) {
   }
   [void][W]::EnumWindows($cb, [IntPtr]::Zero)
   return $script:found
+}
+
+function WindowTitle([IntPtr]$hwnd) {
+  $sb = New-Object System.Text.StringBuilder 512
+  [void][W]::GetWindowText($hwnd, $sb, 512)
+  return $sb.ToString()
+}
+
+# Deterministic IME hook: the native window accepts WM_COPYDATA test hooks when
+# NAXUI_TEST_HOOKS=1.  Codes match NAXUI_TEST_HOOK_PREEDIT/COMMIT in win32.c.
+function Send-PreeditHook([IntPtr]$hwnd, [int]$caret, [byte[]]$utf8) {
+  $payload = New-Object byte[] ($utf8.Length + 4)
+  [Array]::Copy([BitConverter]::GetBytes([int]$caret), 0, $payload, 0, 4)
+  [Array]::Copy($utf8, 0, $payload, 4, $utf8.Length)
+  $h = [Runtime.InteropServices.Marshal]::AllocHGlobal($payload.Length)
+  try {
+    [Runtime.InteropServices.Marshal]::Copy($payload, 0, $h, $payload.Length)
+    $cds = New-Object W+COPYDATASTRUCT
+    $cds.dwData = [IntPtr]0x4e415850
+    $cds.cbData = $payload.Length
+    $cds.lpData = $h
+    [void][W]::SendMessageW($hwnd, 0x004A, [IntPtr]0, [ref]$cds)
+  } finally {
+    [Runtime.InteropServices.Marshal]::FreeHGlobal($h)
+  }
+}
+
+function Send-CommitHook([IntPtr]$hwnd, [byte[]]$utf8) {
+  $h = [Runtime.InteropServices.Marshal]::AllocHGlobal($utf8.Length)
+  try {
+    [Runtime.InteropServices.Marshal]::Copy($utf8, 0, $h, $utf8.Length)
+    $cds = New-Object W+COPYDATASTRUCT
+    $cds.dwData = [IntPtr]0x4e415843
+    $cds.cbData = $utf8.Length
+    $cds.lpData = $h
+    [void][W]::SendMessageW($hwnd, 0x004A, [IntPtr]0, [ref]$cds)
+  } finally {
+    [Runtime.InteropServices.Marshal]::FreeHGlobal($h)
+  }
+}
+
+function Get-AccObject([IntPtr]$hwnd) {
+  $iid = [Accessibility.IAccessible].GUID
+  $acc = $null
+  $hr = [W]::AccessibleObjectFromWindow($hwnd, [uint32]4294967292, [ref]$iid, [ref]$acc)
+  return @{ Hr = $hr; Acc = $acc }
 }
 
 function Shot([IntPtr]$hwnd, [string]$path) {
@@ -179,7 +282,15 @@ function Click([IntPtr]$hwnd, [int]$x, [int]$y) {
 $guiDir = Join-Path $OutDir 'gui'
 New-Item -ItemType Directory -Force -Path $guiDir | Out-Null
 $p = $null
+$savedHooks = $env:NAXUI_TEST_HOOKS
+$savedBackend = $env:NAXUI_WINDOWS_BACKEND
 try {
+  $env:NAXUI_TEST_HOOKS = '1'
+  if ($RequireD3D) {
+    $env:NAXUI_WINDOWS_BACKEND = 'd3d11'
+  } else {
+    Remove-Item Env:\NAXUI_WINDOWS_BACKEND -ErrorAction SilentlyContinue
+  }
   $p = Start-Process -FilePath $Exe -WorkingDirectory $guiDir -PassThru
   $hwnd = [IntPtr]::Zero
   for ($i = 0; $i -lt 60; $i++) {
@@ -193,6 +304,21 @@ try {
   [void][W]::SetForegroundWindow($hwnd)
   [void][W]::SetWindowPos($hwnd, [IntPtr]::Zero, 40, 40, 0, 0, 0x0005)
   Start-Sleep -Milliseconds 700
+
+  $title = WindowTitle $hwnd
+  if ($RequireD3D) {
+    if ($title -match '\[windows-d3d11(-warp)?\]') {
+      Pass "backend marker $title"
+    } else {
+      Fail "backend marker is not D3D11: $title"
+    }
+  } else {
+    if ($title -match '\[(windows-d3d11(-warp)?|windows-win32-gdi)\]') {
+      Pass "backend marker $title"
+    } else {
+      Fail "backend marker missing: $title"
+    }
+  }
 
   $initial = Join-Path $guiDir 'shot_initial.png'
   $r0 = Shot $hwnd $initial
@@ -226,6 +352,65 @@ try {
   $sc = Stats $click
   if ($sc.Hash -ne $sk.Hash) { Pass "gui click changed framebuffer shot=$click" } else { Fail 'gui click did not change framebuffer' }
 
+  # ---- Deterministic IME preedit + commit through the NAXUI_TEST_HOOKS path. ----
+  $hello = [byte[]](0xE4, 0xBD, 0xA0, 0xE5, 0xA5, 0xBD) # UTF-8 for U+4F60 U+597D
+  $helloText = [string][char]0x4F60 + [string][char]0x597D
+  Click $hwnd 150 425
+  Start-Sleep -Milliseconds 300
+  $beforePreedit = Join-Path $guiDir 'shot_before_preedit.png'
+  Shot $hwnd $beforePreedit | Out-Null
+  $sBefore = Stats $beforePreedit
+  Send-PreeditHook $hwnd 6 $hello
+  Start-Sleep -Milliseconds 700
+  $preedit = Join-Path $guiDir 'shot_preedit.png'
+  Shot $hwnd $preedit | Out-Null
+  $sPreedit = Stats $preedit
+  if ($sPreedit.Hash -ne $sBefore.Hash) {
+    Pass "ime preedit rendered marked text shot=$preedit"
+  } else {
+    Fail 'ime preedit did not change framebuffer'
+  }
+  Send-CommitHook $hwnd $hello
+  Start-Sleep -Milliseconds 700
+  $commit = Join-Path $guiDir 'shot_commit.png'
+  Shot $hwnd $commit | Out-Null
+  $sCommit = Stats $commit
+  if ($sCommit.Hash -ne $sPreedit.Hash) {
+    Pass "ime commit rendered text shot=$commit"
+  } else {
+    Fail 'ime commit did not change framebuffer'
+  }
+
+  # ---- MSAA bridge: query the real process through oleacc. ----
+  $accInfo = Get-AccObject $hwnd
+  if ($null -eq $accInfo.Acc) {
+    Fail ("msaa AccessibleObjectFromWindow hr=0x{0:x8}" -f $accInfo.Hr)
+  } else {
+    $acc = $accInfo.Acc
+    $children = [int]$acc.accChildCount
+    $roles = @{}
+    $names = @()
+    for ($c = 1; $c -le $children; $c++) {
+      try {
+        $role = [int]$acc.accRole($c)
+        if ($roles.ContainsKey($role)) { $roles[$role]++ } else { $roles[$role] = 1 }
+        $names += [string]$acc.accName($c)
+      } catch {}
+    }
+    if ($children -ge 6 -and $roles.ContainsKey(42) -and $roles.ContainsKey(48)) {
+      Pass "msaa root children=$children textbox(42)=$($roles[42]) progressbar(48)=$($roles[48])"
+    } else {
+      Fail "msaa tree incomplete children=$children roles=$($roles.Keys -join ',')"
+    }
+    $value = ''
+    try { $value = [string]$acc.accValue(4) } catch {}
+    if ($value.EndsWith($helloText)) {
+      Pass "msaa value after ime commit=<${value}>"
+    } else {
+      Fail "msaa value after ime commit unexpected <${value}>"
+    }
+  }
+
   [void][W]::SetWindowPos($hwnd, [IntPtr]::Zero, 40, 40, 620, 420, 0x0004)
   Start-Sleep -Milliseconds 900
   $resize = Join-Path $guiDir 'shot_resize.png'
@@ -245,6 +430,8 @@ try {
   Fail ("gui " + $_.Exception.Message)
 } finally {
   if ($p -and -not $p.HasExited) { try { $p.Kill() } catch {} }
+  if ($null -eq $savedHooks) { Remove-Item Env:\NAXUI_TEST_HOOKS -ErrorAction SilentlyContinue } else { $env:NAXUI_TEST_HOOKS = $savedHooks }
+  if ($null -eq $savedBackend) { Remove-Item Env:\NAXUI_WINDOWS_BACKEND -ErrorAction SilentlyContinue } else { $env:NAXUI_WINDOWS_BACKEND = $savedBackend }
 }
 
 if ($failures.Count -gt 0) { Write-Host "SUMMARY FAIL ($($failures -join '; '))"; Done 1 }

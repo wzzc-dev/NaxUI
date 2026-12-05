@@ -19,11 +19,13 @@ macOS、Wayland、WebKitGTK 和 Linux 上的行为不能从本文的 Windows 结
 | MSYS2 UCRT64 | GCC `16.2.0` (Rev7)，CMake `4.5.1`，Ninja `1.13.2`，Git `2.56.1` |
 | MSVC Build Tools | `cl 19.44.35228`（只用于额外语法编译检查，不参与最终链接） |
 | Windows SDK | `10.0.26100.0`，提供 `Gdi32.Lib` |
-| 仓库 | `wzzc-dev/NaxUI`，分支 `naxui-windows-bringup`，基线 `8ac2c92d` |
+| 仓库 | `wzzc-dev/NaxUI`，分支 `naxui-win-native-p1`，基于 `aed7ed8` |
 
 最终产物是 Nax 自带内部 COFF linker 直接写出的原生 x86_64 Windows PE，
 输入是 GNU ABI 的 `.obj` 和 GDI import library。没有使用 WSL、Linux runner 或
-Linux 交叉编译产物来证明 Windows GUI 可用。
+Linux 交叉编译产物来证明 Windows GUI 可用。D3D11、DXGI、IMM32、OLEACC 和
+d3dcompiler 都通过运行时 `LoadLibraryW`/COM 接口使用，因此链接输入仍只需要
+`gdi32.lib`。
 
 `scripts/bootstrap-nax.ps1` 的默认目录是 `.toolchain/nax-src`；本机证据复用了
 已有的固定 commit checkout `.toolchain/git-src`，两者是同一个
@@ -47,7 +49,7 @@ Zig 使用官方 0.14.1 Windows zip；`scripts/bootstrap-nax.ps1 -InstallZig` �
 并校验它，也可以自行安装后放进 `PATH`：
 
 ```powershell
-pwsh -File scripts/bootstrap-nax.ps1 -InstallZig
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap-nax.ps1 -InstallZig
 ```
 
 `scripts/bootstrap-nax.ps1` 的固定输入：
@@ -68,117 +70,261 @@ pwsh -File scripts/bootstrap-nax.ps1 -InstallZig
 注意：`nax.exe` 依赖 MSYS2 UCRT64 的运行时 DLL，所以调用 Nax 时需要把
 `C:\msys64\ucrt64\bin` 放进 `PATH`；仓库里的 PowerShell 脚本已经自动处理。
 生成的 `native_counter.exe` 自身不依赖 MSYS2，可在普通 Windows 会话直接运行。
+本机没有 `pwsh`，下面的命令都用 `powershell.exe`；CI 使用 GitHub runner 自带的
+`pwsh`。
 
 ## 3. 从 checkout 根目录执行
 
 ```powershell
-pwsh -File scripts/bootstrap-nax.ps1
-pwsh -File scripts/test-nax.ps1
-pwsh -File scripts/build-native.ps1
+$env:NAX_SRC = 'C:\Users\chuang\orca\workspaces\NaxUI\naxui-windows-bringup\.toolchain\git-src'
+$env:ZIG = 'C:\Users\chuang\orca\workspaces\NaxUI\naxui-windows-bringup\.toolchain\zigwheel\ziglang\zig.exe'
+
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-nax.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build-native.ps1
 
 # 无桌面也可运行的快照验证（CI 路径）
-pwsh -File tests/smoke/native_smoke.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\smoke\native_smoke.ps1
 
-# 真实桌面上的窗口 / 截图 / 输入 / resize 验证
-pwsh -File tests/smoke/native_smoke.ps1 -Interactive
+# 真实桌面上的 D3D11 窗口 / 截图 / 输入 / IME / MSAA / resize 验证
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\smoke\native_smoke.ps1 -Interactive -RequireD3D
 ```
 
 `scripts/build-native.ps1` 会：
 
 1. 用 `zig cc -target x86_64-windows-gnu` 编译 `native/win32.c` 和 `native/platform.c`；
-2. 从已安装 Windows SDK 复制 `Gdi32.Lib` 到空格无关的 `.toolchain/sdk/gdi32.lib`；
+2. 复用或从已安装 Windows SDK 复制 `Gdi32.Lib` 到空格无关的 `.toolchain/sdk/gdi32.lib`；
 3. 调用 `nax build --target windows_amd64`，把两个 `.obj`、`gdi32.lib` 和
    `examples/native_counter/native_counter.n` 链接成 `build-win/native_counter.exe`；
 4. 在 `build-win/run/native_counter.exe` 留一份便于直接运行的副本。
 
-## 4. 后端实现
+本机曾观察到 `zig` 缓存警告让脚本以非零状态结束、但已经打印 `built ...exe` 的情况；
+判断构建是否成功应以 `build-win/native_counter.exe` 的时间戳和非零大小为准。
 
-新增 `native/win32.c`，使用现有 `canvas_t` / `nu_*` 边界，没有另建 UI 模型：
+## 4. D3D11/DXGI 渲染路径
 
-- 真实 Win32 顶层窗口，类名 `NaxUIWin32`，窗口过程 + `PeekMessage`/`DispatchMessage`
-  事件循环，`nu_poll` 非阻塞推进；
-- 32bpp top-down DIB 软件帧缓冲，绘制完成后 `BitBlt` 到窗口；
-- 基本 `clear`/`rect`/圆角矩形/`stroke`/`line`，软件 alpha 混合；
-- GDI 文字绘制和 `nu_measure_text` 真实度量，粗体通过 `LOGFONTW.lfWeight` 传递；
-- 事件映射：`WM_SIZE`→resize(7)、`WM_CLOSE`→close(2)、`WM_LBUTTONDOWN`→click(1)、
-  `WM_MOUSEWHEEL`→scroll(5)、`WM_CHAR`→printable text(4)（含 UTF-8/surrogate pair）、
-  `WM_KEYDOWN`→方向/Home/End/Delete/Enter/Esc 和 Ctrl+A/C/X/V；
-- 剪贴板、preedit 空实现、a11y JSON 缓冲区；
-- `nu_snapshot_begin/end` 用自带 PNG 编码器写出快照，供无桌面 CI 验证。
+`native/win32.c` 继续实现现有 `nu_*` primitive 边界，没有另建 UI 模型。共享的
+`core/paint.n` 先把整棵 NaxUI 节点树（包括矩形、圆角、线段和文字）绘制到
+32bpp top-down DIB；Windows 后端再把这个真实帧上传到 GPU 并 present。文字仍是
+GDI 栅格化到 DIB，再由 GPU 合成/显示；这不是 glyph atlas，但屏幕上的文字确实
+经过 D3D11 纹理上传和全屏 GPU pass。
 
-选择 **Win32 + GDI/DIB** 的原因：它是能被本轮可靠验证的最小真实渲染路径，
-同样走 `nu_*` 后端接口，后续可以在不改 `core` 的前提下换成 D3D11/GPU。
-本轮没有尝试 D3D11，因此不声称 D3D11 可用。
+初始化顺序：
 
-resize 复用 Linux 的教训：`WM_SIZE` 触发 Nax `run()` 里的 relayout，重新
-`layout_root`/`hit_test`/`publish_a11y` 并置 dirty，随后重绘。窗口不依赖初始尺寸。
-`native_counter.n` 的副标题改为读取 `native.backend_name()`，Windows 上显示
-`windows-win32-gdi`，Linux 上仍显示 `linux-gtk3`。
+1. `D3D11CreateDevice` 先尝试 `D3D_DRIVER_TYPE_HARDWARE`，失败后尝试
+   `D3D_DRIVER_TYPE_WARP`；feature level 依次请求 `11_0`、`10_1`、`10_0`。
+2. 从 `ID3D11Device` 查 `IDXGIDevice` → `IDXGIAdapter` → `IDXGIFactory2`，用
+   `CreateSwapChainForHwnd` 创建 `DXGI_SWAP_EFFECT_FLIP_DISCARD` swap chain：
+   `DXGI_FORMAT_B8G8R8A8_UNORM`、`BufferCount = 2`、`DXGI_SCALING_STRETCH`、
+   `DXGI_ALPHA_MODE_IGNORE`。
+3. flip-model 创建失败时再尝试 legacy bitblt
+   `DXGI_SWAP_EFFECT_DISCARD`；再失败才关闭 D3D11 并回退 GDI/DIB。
+4. 运行时从 `d3dcompiler_47.dll`/`d3dcompiler_43.dll`/`d3dcompiler.dll` 取
+   `D3DCompile`，编译全屏 triangle-strip 的 VS/PS，创建 point/clamp sampler 和
+   solid/no-cull rasterizer。
+5. 创建动态 `B8G8R8A8_UNORM` frame texture（`D3D11_USAGE_DYNAMIC`、
+   `D3D11_BIND_SHADER_RESOURCE`、`CPUAccessFlags = WRITE`）和 SRV。
 
-## 5. 实际证据
+每帧 `nu_present` 在 D3D11 后端调用 `d3d_present`：按 DIB 行宽和 texture
+`RowPitch` 拷贝整帧，`Unmap` 后清空 RTV、设置 viewport、采样 frame texture、
+`Draw(4)`，最后 `Present(1, 0)`。`WM_PAINT` 和 `nu_present` 都走同一条路径。
 
-“运行”表示进程真的启动并完成检查；“构建”表示只验证编译/链接；“截图”表示
-对 `CopyFromScreen` 的真实窗口像素做哈希和颜色数检查；“输入”表示窗口收到
-点击/键盘并触发重绘。
+### 为什么使用 flip-model
+
+本机是远程/间接显示环境。用最小独立探针验证过：legacy
+`DXGI_SWAP_EFFECT_DISCARD` 在本机每次 `Present` 都返回
+`DXGI_STATUS_OCCLUDED`（`0x087A0001`），窗口一直不显示内容；同一设备改用
+`DXGI_SWAP_EFFECT_FLIP_DISCARD` 后 `Present` 返回 `S_OK`，画面正常。探针源码
+只放在 gitignored 的 `.toolchain/d3dmin.c`，不进入仓库。因此正式实现优先
+flip-model，并保留 bitblt 作为兼容回退。
+
+present 结果的处理是 fail-closed 的：
+
+| 状态 | 处理 |
+| --- | --- |
+| flip-model `Present` 返回 `DXGI_STATUS_OCCLUDED` | 视为窗口隐藏/最小化，保留 GPU 后端，不声称失败；`WM_SHOWWINDOW`/`WM_ACTIVATEAPP` 会重新 invalidate 并重绘 |
+| flip-model `Present` 返回其他失败 HRESULT | 释放 D3D11；非强制模式回退 GDI，强制模式失败关闭 |
+| legacy bitblt `Present` 返回 `DXGI_STATUS_OCCLUDED` | 视为真实 present 失败（画面从未到达窗口），释放并回退或失败关闭 |
+| `D3D11CreateDevice`、swap chain、pipeline、texture/RTV 创建失败 | 回退 GDI；`NAXUI_WINDOWS_BACKEND=d3d11` 时直接返回 0，不创建 GDI 窗口 |
+| 初始化成功后 present 持续失败 | 释放 GPU 后端；`NAXUI_WINDOWS_BACKEND=d3d11` 时事件循环退出，不静默回退 |
+
+失败诊断会写到 stderr，包括设备类型、HRESULT 和
+`no GDI fallback`。后端名称不是启动时写死的：`native/win32.c` 的
+`nu_win32_active_backend_name()` 返回当前活动路径，`native/platform.c` 的
+`nu_backend_name()` 在 Windows 上转调它。
+
+可观察的后端标记：
+
+- 窗口标题后缀 `[windows-d3d11]`、`[windows-d3d11-warp]` 或
+  `[windows-win32-gdi]`；
+- 窗口属性 `NaxUIBackend`，值为同一后端名；
+- `native_counter` 副标题读取 `native.backend_name()`；
+- PE 内保留上述 marker 字符串和 fail-closed 诊断，供 CI 静态断言。
+
+环境变量：
+
+- `NAXUI_WINDOWS_BACKEND=d3d11`：要求 D3D11，任何初始化/present 失败都失败关闭；
+- `NAXUI_WINDOWS_BACKEND=gdi`：跳过 D3D11，强制 GDI/DIB；
+- `NAXUI_TEST_HOOKS=1`：启用确定性 IME `WM_COPYDATA` 测试钩子；
+- `NAXUI_D3D_FAIL_INIT=1`：仅测试钩子开启时注入 D3D11 初始化失败；
+- `NAXUI_TRACE_IME=1`：打印 IME/preeedit 测试钩子诊断。
+
+resize 路径：`WM_SIZE` 更新窗口尺寸、resize DIB、清空裁剪区、推入事件 7；
+`native.n` 重新 `layout_root`/`hit_test`/`publish_a11y` 并置 dirty。
+D3D11 present 检测到尺寸变化时调用 `ResizeBuffers(0, w, h, UNKNOWN, 0)`，
+重建 RTV 和 frame texture，然后重绘。`WM_SHOWWINDOW`/`WM_ACTIVATEAPP` 推入
+事件 8，`native.n` 把它当作 dirty/redraw 处理。
+
+## 5. IMM32 preedit 与提交
+
+preedit 不再是空实现。`native/win32.c` 动态加载 `imm32.dll`，取
+`ImmGetContext`、`ImmReleaseContext`、`ImmGetCompositionStringW`、
+`ImmSetCompositionWindow` 和 `ImmSetCandidateWindow`，处理：
+
+- `WM_IME_STARTCOMPOSITION`：清空旧 preedit，标记组合开始并重绘；
+- `WM_IME_COMPOSITION` + `GCS_COMPSTR`：用 `ImmGetCompositionStringW` 读取 marked
+  text 和 `GCS_CURSORPOS`，转成 UTF-8 写入 `g_preedit_text`/`g_preedit_caret`，重绘；
+- `WM_IME_COMPOSITION` + `GCS_RESULTSTR`：读取最终宽字符结果，推入 text 事件 4，
+  同时清空 preedit；`WM_CHAR` 在短暂窗口内被抑制，避免重复提交；
+- `WM_IME_ENDCOMPOSITION`：清空 preedit 并重绘；
+- `WM_IME_CHAR`：消费，不再重复走 `WM_CHAR`。
+
+`nu_set_ime_spot` 记录输入框客户区坐标；`ime_update_spot` 用
+`ImmSetCompositionWindow`（`CFS_POINT`）和 `ImmSetCandidateWindow`
+（`CFS_CANDIDATEPOS`）把组合/候选窗口定位到该点，`rcArea` 是映射到屏幕的客户区。
+core 的文本输入路径已经能接收 event 4 的 UTF-8 文本，输入框和 a11y value 会同步更新。
+
+确定性测试钩子只在 `NAXUI_TEST_HOOKS=1` 时启用，通过 `WM_COPYDATA` 传入：
+
+- `0x4e415850`：4 字节 caret + UTF-8 marked text，模拟 preedit；
+- `0x4e415843`：UTF-8 committed text，模拟最终提交。
+
+`native_smoke.ps1 -Interactive` 用这两个钩子证明 marked text 和 committed text
+都会改变真实窗口像素，并让 MSAA value 变成 `NaxUI你好`。这不是完整的真实 IME
+引擎测试：它验证了 IMM32 消息处理、preedit 绘制和提交流程，但不能替代在有
+真实中文输入法的交互桌面里手工输入。若远程会话不能稳定驱动真实 IME，这一边界
+必须保持显式；CI 服务会话不运行这些步骤。
+
+## 6. MSAA/UI Automation 桥接
+
+`WM_GETOBJECT` + `OBJID_CLIENT` 现在返回真实的 `IAccessible`：
+
+- `native.n` 在每次布局后调用 `publish_a11y`，把 `ui.a11y_json(node)` 传给
+  `nu_set_a11y_json`；
+- `native/win32.c` 解析该 JSON 成 `nu_a11y_node_t` 树，用自定义
+  `IAccessible` vtable 暴露 child count、child、role、name、value、description、
+  state、default action 和 location；
+- `WM_GETOBJECT` 用 `LresultFromObject(IID_IAccessible, ...)` 把 root provider
+  交给 `oleacc`；`native/win32.c` 通过 `oleacc.dll` 动态取该 API。
+- `IAccessible` 的 `accLocation` 目前返回窗口矩形；逐节点 bounds 仍是后续工作。
+
+`core/core.n` 的 a11y JSON 现在为 `INPUT` 节点填 `value: self.text`，因此输入框
+的 MSAA `accValue` 会反映 IME 提交后的文本。角色映射包括：
+`button`→`ROLE_SYSTEM_PUSHBUTTON`、`checkbox`→`ROLE_SYSTEM_CHECKBUTTON`、
+`textbox/input`→`ROLE_SYSTEM_TEXT`、`text`→`ROLE_SYSTEM_STATICTEXT`、
+`progressbar`→`ROLE_SYSTEM_PROGRESSBAR`、`list`/`grid`/`status` 等。
+
+真实进程验证使用 `AccessibleObjectFromWindow(hwnd, OBJID_CLIENT)` 查询
+`oleacc`，确认 root 有 8 个 child、`textbox(42)` 出现 2 次、`progressbar(48)`
+出现 1 次，并在 IME 提交后读到 value 以 `你好` 结尾：
+
+```text
+PASS msaa root children=8 textbox(42)=2 progressbar(48)=1
+PASS msaa value after ime commit=<NaxUI你好>
+```
+
+这仍是 **MSAA** bridge，不是完整 UI Automation provider。没有实现
+`UIAutomationCore` 的 `ITextProvider`/`IInvokeProvider`、UIA 事件、细粒度
+节点 bounds 或屏幕阅读器端到端验证；这些列为后续工作，不能从本文推断已完成。
+
+## 7. 实际证据
+
+“运行”表示进程真的启动并完成检查；“构建”表示只验证编译/链接；
+“截图”表示对 `CopyFromScreen` 的真实窗口像素做哈希和颜色数检查；
+“输入”表示窗口收到点击/键盘并触发重绘。
 
 | 命令 | Windows 环境 | 实际结果 | 验证类型 |
 | --- | --- | --- | --- |
-| `pwsh -File scripts/bootstrap-nax.ps1` | Win11 + MSYS2 UCRT64 + Zig 0.14.1 | 固定 commit 复现，产出 `nax v0.7.4` 和 `libruntime.a` | 构建 |
-| `pwsh -File scripts/test-nax.ps1` | Win11 原生进程 | `tests/tests.n` 40/40；`tests/alignment/alignment.n` 9/9 | 运行 |
-| `pwsh -File scripts/build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成约 1.49 MB（本机实测 1,489,408 字节）x64 PE；导入 `GDI32.dll`/`USER32.dll`/`KERNEL32.dll`；含 `windows-win32-gdi` 标记 | 构建 |
-| `native_counter.exe`（无桌面） | Win11 | 写出 `build-win/run/naxui-native.png`，PNG 480×620、1,191,178 字节 | 运行 + 截图 |
-| `pwsh -File tests/smoke/native_smoke.ps1` | Win11，无桌面分支 | `PASS snapshot png size=480x620`；GUI 步骤明确 SKIP | 运行 |
-| `pwsh -File tests/smoke/native_smoke.ps1 -Interactive` | Win11 Console Session 1 真实桌面 | 找到 `NaxUIWin32` 窗口；初始 502×676；键盘、点击、resize 620×420、WM_CLOSE 全部 PASS | 窗口运行 + 截图 + 输入 |
-| `.github/workflows/windows.yml` | `windows-latest` | 本机未执行；PR 上实际状态以 CI check 为准 | CI |
+| `powershell.exe -File scripts\test-nax.ps1` | Win11 原生进程 | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 | 运行 |
+| `powershell.exe -File scripts\build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成 1,577,472 字节 x64 PE；含 D3D11/GDI marker 和 fail-closed 诊断 | 构建 |
+| `native_counter.exe`（无桌面） | Win11 | 写出 `naxui-native.png`，PNG 480×620、1,191,178 字节 | 运行 + 截图 |
+| `powershell.exe -File tests\smoke\native_smoke.ps1` | Win11，无桌面分支 | PASS，含 marker 和注入式 fail-closed 检查；GUI/IME/MSAA 明确 SKIP | 运行 |
+| `powershell.exe -File tests\smoke\native_smoke.ps1 -Interactive -RequireD3D` | Win11 Console Session 1 真实桌面 | D3D11 首帧、resize、点击、键盘、IME preedit/commit、MSAA、WM_CLOSE 全部 PASS | 窗口运行 + 截图 + 输入 + a11y |
+| `.github/workflows/windows.yml` | `windows-latest` | 本机未运行 GitHub Actions；推送后的 CI 状态以 PR checks 为准 | CI |
 
-`native_smoke.ps1 -Interactive` 的实际输出（Windows PowerShell 5.1）：
+Session 1 的实际输出（`native_smoke.ps1 -Interactive -RequireD3D`）：
 
 ```text
 PASS snapshot png bytes=1191178 size=480x620
-PASS gui render 502x676 colors=178 shot=...\build-win\smoke\gui\shot_initial.png
+PASS backend marker present: windows-d3d11
+PASS backend marker present: windows-d3d11-warp
+PASS backend marker present: windows-win32-gdi
+PASS backend marker present: NAXUI_WINDOWS_BACKEND
+PASS backend marker present: flip-model
+PASS fail-closed diagnostic present: no GDI fallback
+PASS fail-closed: NAXUI_WINDOWS_BACKEND=d3d11 refused the GDI fallback
+PASS backend marker NaxUI Native Counter [windows-d3d11]
+PASS gui render 502x676 colors=187 shot=...\build-win\smoke\gui\shot_initial.png
 PASS gui client screenshot 480x620 shot=...\build-win\smoke\gui\shot_initial_client.png
 PASS gui keyboard changed framebuffer shot=...\build-win\smoke\gui\shot_keyboard.png
 PASS gui click changed framebuffer shot=...\build-win\smoke\gui\shot_click.png
+PASS ime preedit rendered marked text shot=...\build-win\smoke\gui\shot_preedit.png
+PASS ime commit rendered text shot=...\build-win\smoke\gui\shot_commit.png
+PASS msaa root children=8 textbox(42)=2 progressbar(48)=1
+PASS msaa value after ime commit=<NaxUI你好>
 PASS gui resize 620x420 repainted shot=...\build-win\smoke\gui\shot_resize.png
 PASS gui WM_CLOSE exited the event loop
 SUMMARY PASS
 ```
 
+`colors` 会随窗口背后可见的桌面背景略有波动；smoke 只要求 `unique > 50`。
+
+GDI 回退另外在 Session 1 用 `NAXUI_WINDOWS_BACKEND=gdi` 直接启动
+`native_counter.exe` 验证：窗口标题为 `[windows-win32-gdi]`，stderr 为
+`native: NAXUI_WINDOWS_BACKEND=gdi selected; D3D11 not attempted`，进程持续运行
+并写出快照。加上前面的注入式 fail-closed 和 D3D11 present 结果，这说明 D3D11
+是真实活动路径，且初始化失败时有可用的软件回退。
+
 截图路径（都在 gitignored 的构建目录，可由上面的 smoke 重新生成）：
 
 - 初始窗口：`build-win/smoke/gui/shot_initial.png`（502×676 含边框，客户区 480×620）
-- 初始客户区：`build-win/smoke/gui/shot_initial_client.png`（480×620，只含窗口内容，不含桌面）
-- 键盘输入：`build-win/smoke/gui/shot_keyboard.png`（输入框出现 `NaxUI`，问候语更新）
+- 初始客户区：`build-win/smoke/gui/shot_initial_client.png`（480×620，不含桌面）
+- 键盘输入：`build-win/smoke/gui/shot_keyboard.png`（输入框出现 `NaxUI`）
 - 点击后：`build-win/smoke/gui/shot_click.png`（计数器 12→13）
+- IME preedit：`build-win/smoke/gui/shot_preedit.png`（marked text `你好`）
+- IME 提交：`build-win/smoke/gui/shot_commit.png`（`NaxUI你好`）
 - resize 后：`build-win/smoke/gui/shot_resize.png`（620×420，重新布局）
 - 无桌面快照：`build-win/smoke/snapshot/naxui-native.png` 与 `build-win/run/naxui-native.png`
 
-仓库内附一张真实窗口截图：`docs/windows-bringup-window.png`（由
-`shot_initial_client.png` 复制而来，是对真实窗口客户区做的 `CopyFromScreen`
-截图，不含桌面背景）。窗口正文是共享示例的文案；副标题现在由
-`native.backend_name()` 生成。`colors` 数量会随窗口背后可见的桌面背景略有波动，
-smoke 只要求 `unique > 50`。
+仓库内附一张真实窗口客户区截图：`docs/windows-bringup-window.png`。它由
+Session 1 的 `native_counter.exe` 通过 `CopyFromScreen` 截取 480×620 客户区，
+窗口副标题显示 `windows-d3d11`。flip-model 表面由 DWM 合成，
+`PrintWindow`/`BitBlt` 不能可靠抓取，所以 GUI 截图必须用屏幕拷贝。
 
 ### 关于 Session 0 的 GUI 验证
 
-本 worker 的 shell 在 Windows Session 0，直接 `CopyFromScreen` 看不到 Console
-Session 1 的桌面。为了不把“CI 服务会话”当成可视窗口，实际做法是：用一个
-SYSTEM 计划任务，经 `WTSQueryUserToken` + `CreateProcessAsUserW`
-（`lpDesktop = "winsta0\\default"`）在 Console Session 1 启动上面的
-`native_smoke.ps1 -Interactive`。窗口、鼠标点击、键盘输入、resize 和关闭都是
-在该真实桌面会话里完成并截图的。验证结束后删除该临时计划任务。
+本 worker 的 shell 在 Windows Session 0，直接调用
+`WTSQueryUserToken(1)` 会得到错误 1314（缺少 SeTcbPrivilege），无法在 Console
+Session 1 启动窗口。实际做法是：
+
+1. 用 `sessionlaunch.exe`（本地小工具，`WTSQueryUserToken` +
+   `CreateProcessAsUserW`，`lpDesktop = "winsta0\\default"`）启动 PowerShell；
+2. 把该命令注册成 SYSTEM 计划任务 `NaxUISmoke1`，
+   执行 `schtasks /Run /TN NaxUISmoke1`；
+3. 在 Session 1 的真实桌面运行 `native_smoke.ps1 -Interactive -RequireD3D`，
+   用 `CopyFromScreen` 截图、`SendMessage` 点击/键盘、`SetWindowPos` resize；
+4. 读取 `.toolchain/session1-smoke.log`，结束后删除临时计划任务。
 
 这不是 WSL 或 Linux 跨构建：所有二进制和 GUI 调用都发生在 Windows 本机。
-CI 服务会话没有可见桌面，所以 `.github/workflows/windows.yml` 只运行
-无桌面快照分支，不声称做过窗口截图或输入验证。
+CI 服务会话没有可见桌面，所以 `.github/workflows/windows.yml` 只运行无桌面
+快照分支，不声称做过窗口截图或输入验证。
 
-## 6. Nax 测试
+## 8. Nax 测试
 
 `scripts/test-nax.ps1` 在 Windows 上直接编译并运行两个测试文件：
 
 ```text
 == tests/tests.n ==
-All 40 tests passed.
+All 41 tests passed.
 == tests/alignment/alignment.n ==
 All 9 tests passed.
 ```
@@ -186,7 +332,7 @@ All 9 tests passed.
 测试文件仍保持拆分：pinned Nax 编译器对单个测试闭包有 255 个 SSA 变量上限，
 与 Linux 侧 `scripts/test-nax.sh` 的原因一致。没有削弱或删除任何 Linux 测试。
 
-## 7. CI
+## 9. CI
 
 新增独立的 `.github/workflows/windows.yml`，与 `linux.yml` 并行、互不替代：
 
@@ -195,31 +341,28 @@ All 9 tests passed.
 - 运行两个 Nax 测试套件；
 - 构建 Windows 原生后端和 `native_counter.exe`；
 - 运行 `tests/smoke/native_smoke.ps1` 的无桌面快照分支；
-- 断言输出是非空 PE、含 `windows-win32-gdi` 标记。
+- 断言输出是非空 PE，含 `windows-d3d11`、`windows-d3d11-warp`、
+  `windows-win32-gdi`、`NAXUI_WINDOWS_BACKEND`、`flip-model` 和
+  `no GDI fallback` marker。
 
 CI 是服务会话，不跑 `-Interactive`，因此 CI 的绿勾只代表构建和无桌面渲染，
-不代表窗口截图或输入。窗口/输入证据以本文第 5 节的真实桌面结果为准。
+不代表 D3D11 present、IME 或 MSAA。窗口/输入/preedit/a11y 证据以本文第 7 节的
+真实桌面结果为准；工作流里也显式打印了这一限制。
 
-## 8. 后端状态
+## 10. 已知限制与交接
 
-| 后端 | 本轮构建 | 本轮运行 | 说明 |
-| --- | --- | --- | --- |
-| `naxui.native`（Win32 + GDI/DIB） | 是 | 是 | 真实窗口、resize、点击、键盘、PNG 快照；本轮目标机验证 |
-| `naxui.native`（Linux GTK3） | 是（Linux 基线） | 是（历史 Linux 记录） | 本轮未改动 Linux 运行时行为 |
-| portable ABI | 可构建 | 不是窗口后端 | `portable-stub` |
-| `naxui.gpu`（EGL/GLES2） | Linux 基线 | Linux 历史验证 | Windows 未接 GPU |
-| `naxui.web` / `naxui.webview` | Linux 基线 | 不受本文影响 | Windows 未验证 Web/WebView |
-| macOS（独立验证） | 见 `docs/macos-bringup.md` | 已在 macOS 26.3 arm64 验证 Cocoa + CoreGraphics 窗口、截图、点击/键盘和 resize | 非本轮 Windows 结果 |
-
-## 9. 已知限制与交接
-
-- Windows 后端本轮是 GDI/DIB 软件渲染，不是 D3D11/GPU；圆角/描边是软件近似，
-  没有 glyph atlas、动画和图片管线。
-- IME preedit 目前是空实现；`WM_CHAR` 能收到已提交文本并处理 UTF-8/surrogate
-  pair，但完整 IME 桥接仍需补。剪贴板已可用。
-- a11y 语义 JSON 会写入进程内缓冲区，但还没有 UI Automation/屏幕阅读器桥接。
-- `windows-latest` CI 只验证构建 + 无桌面 PNG；真实窗口/截图/输入是另一条
-  桌面会话验证，不能由 CI 绿勾替代。
+- D3D11 路径是“GDI 栅格化整帧 → GPU 纹理上传 → flip-model present”，不是
+  glyph atlas、逐图元 GPU 批处理或 GPU 文本 shaping；没有动画和图片管线。
+- IME 已接 IMM32 composition/result/spot/candidate；确定性钩子能证明 preedit
+  和 commit，但真实中文输入法仍建议在交互桌面手工复验。`WM_IME_CHAR` 被消费，
+  依赖 `GCS_RESULTSTR` 提供最终文本。
+- a11y 是真实 MSAA `IAccessible` provider，不是完整 UIA provider；没有 UIA
+  text/invoke pattern、事件、逐节点 bounds 或屏幕阅读器端到端验证。
+- `windows-latest` CI 只验证构建 + 无桌面 PNG + marker；真实窗口/截图/输入是
+  另一条桌面会话验证，不能由 CI 绿勾替代。
+- legacy bitblt swap chain 在本机可能持续 `DXGI_STATUS_OCCLUDED`；正式路径已
+  优先 flip-model。远程/间接显示驱动的行为可能随主机不同，需以实际
+  `windows-d3d11` 标题和截图确认。
 - macOS 已在独立目标机验证 Cocoa + CoreGraphics 窗口，不能从本轮 Windows 结果
   推断；Web/WebView 本轮没有 Windows 实现。Windows 的改动没有触碰 Linux C shim、
   Linux 测试或 `linux.yml`。

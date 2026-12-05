@@ -44,6 +44,8 @@ function Resolve-Zig {
 }
 
 function Find-Gdi32Lib {
+    $cached = Join-Path $Root '.toolchain\sdk\gdi32.lib'
+    if (Test-Path $cached) { return (Resolve-Path $cached).Path }
     $roots = @()
     if ($env:ProgramFiles) { $roots += Join-Path $env:ProgramFiles 'Windows Kits\10\Lib' }
     $x86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
@@ -83,7 +85,10 @@ New-Item -ItemType Directory -Force -Path $objDir | Out-Null
 $sdkDir = Join-Path $Root '.toolchain\sdk'
 New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
 $gdi = Join-Path $sdkDir 'gdi32.lib'
-Copy-Item -LiteralPath (Find-Gdi32Lib) -Destination $gdi -Force
+$gdiSource = Find-Gdi32Lib
+if ([System.IO.Path]::GetFullPath($gdiSource) -ne [System.IO.Path]::GetFullPath($gdi)) {
+    Copy-Item -LiteralPath $gdiSource -Destination $gdi -Force
+}
 
 $flags = @('-target', 'x86_64-windows-gnu', '-O2', '-c')
 if ($Configuration -eq 'Debug') { $flags = @('-target', 'x86_64-windows-gnu', '-O0', '-g', '-c') }

@@ -1,18 +1,26 @@
 // Native Windows backend for NaxUI.
 //
 // This is a real Win32 window backend, not a descriptor: it registers a window
-// class, owns a genuine message loop, paints into a 32-bit top-down DIB and
-// presents it with GDI.  The shared Nax node tree is still painted by
-// core/paint.n; this file only implements the nu_* primitive boundary.
+// class, owns a genuine message loop, paints the shared Nax node tree into a
+// 32-bit top-down DIB, uploads that frame to D3D11, and presents it through a
+// DXGI flip-model swap chain.  GDI/DIB BitBlt remains the fallback.  The shared
+// Nax node tree is still painted by core/paint.n; this file only implements the
+// nu_* primitive boundary.
 //
 // Rendering path: GDI text plus software alpha-blended rectangles/lines into a
-// DIB section.  It is intentionally a conservative first Windows path: no
-// D3D11 device, no WSL, no cross-compiled Linux binary is used here.
+// DIB section, a full-frame BGRA texture upload, and a full-screen GPU pass.
+// No WSL or cross-compiled Linux binary is used here.
 
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <dxgi.h>
+#include <dxgi1_2.h>
 #include <math.h>
+#include <oleacc.h>
+#include <oleauto.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +30,14 @@
 #define NU_EVENT_QUEUE 64
 #define NU_CLIP_MAX 32
 #define NU_FONT_CACHE 64
+#define NAXUI_TEST_HOOK_PREEDIT 0x4e415850
+#define NAXUI_TEST_HOOK_COMMIT 0x4e415843
+
+#define NU_STATE_FOCUSABLE 0x00000010
+#define NU_STATE_FOCUSED 0x00000004
+
+static const GUID NU_IID_ID3D11Texture2D =
+    {0x6f15aaf2, 0xd208, 0x4e89, {0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}};
 
 #ifndef GET_X_LPARAM
 #define GET_X_LPARAM(lp) ((int) (short) LOWORD(lp))
@@ -62,12 +78,56 @@ typedef struct {
     HFONT font;
 } nu_font_t;
 
+typedef struct {
+    IDXGISwapChain *swap;
+    ID3D11Device *device;
+    ID3D11DeviceContext *context;
+    ID3D11VertexShader *vertex_shader;
+    ID3D11PixelShader *pixel_shader;
+    ID3D11Texture2D *frame_texture;
+    ID3D11ShaderResourceView *frame_view;
+    ID3D11SamplerState *sampler;
+    ID3D11RasterizerState *rasterizer;
+    ID3D11RenderTargetView *target;
+    int width;
+    int height;
+    int hardware;
+    int flip;
+    int occluded;
+    int ready;
+} nu_d3d_t;
+
+typedef struct nu_a11y_node {
+    char *path;
+    char *role;
+    char *label;
+    char *hint;
+    char *value;
+    int actionable;
+    int child_count;
+    struct nu_a11y_node *children;
+} nu_a11y_node_t;
+
+typedef struct nu_acc {
+    IAccessible acc;
+    LONG refs;
+    int is_root;
+    int owns_node;
+    nu_a11y_node_t *node;
+    struct nu_acc *parent;
+} nu_acc_t;
+
 static HWND g_hwnd;
 static int g_win_w;
 static int g_win_h;
 static int g_snapshot;
 static nu_dib_t g_back;
 static nu_dib_t g_snap;
+static nu_d3d_t g_d3d;
+static int g_backend_d3d;
+static int g_force_backend; // 0 = auto, 1 = require D3D11, 2 = force GDI
+static int g_test_hooks;
+static int g_backend_fail_closed;
 
 void nu_close(void);
 
@@ -87,12 +147,35 @@ static HBITMAP g_metrics_bitmap;
 static HGDIOBJ g_metrics_previous;
 
 static char g_a11y_json[8192];
+static nu_a11y_node_t g_a11y_tree;
+static int g_a11y_tree_valid;
+static nu_acc_t g_root_acc;
 static int g_preedit_active;
 static char g_preedit_text[512];
 static int g_preedit_caret;
+static wchar_t g_base_title[512];
+static int g_ime_spot_x;
+static int g_ime_spot_y;
+static int g_ime_spot_valid;
+static int g_suppress_wm_chars;
+static DWORD g_suppress_wm_chars_deadline;
 
 static wchar_t g_pending_high_surrogate;
 static int g_has_pending_high_surrogate;
+
+static HMODULE g_imm32;
+static int g_imm32_loaded;
+static HIMC (WINAPI *g_imm_get_context)(HWND);
+static BOOL (WINAPI *g_imm_release_context)(HWND, HIMC);
+static LONG (WINAPI *g_imm_get_composition_string)(HIMC, DWORD, LPVOID, DWORD);
+static BOOL (WINAPI *g_imm_set_candidate_window)(HIMC, LPCANDIDATEFORM);
+static BOOL (WINAPI *g_imm_set_composition_window)(HIMC, LPCOMPOSITIONFORM);
+
+static HMODULE g_oleacc;
+static HMODULE g_oleaut32;
+static int g_acc_modules_loaded;
+static LRESULT (WINAPI *g_lresult_from_object)(REFIID, WPARAM, IUnknown *);
+static BSTR (WINAPI *g_sys_alloc_string)(const OLECHAR *);
 
 static int rect_width(const RECT *r) {
     return (int) (r->right - r->left);
@@ -343,6 +426,10 @@ static void event_push_text_w(const wchar_t *text) {
                                 NU_EVENT_MAX_TEXT, NULL, NULL);
     if (bytes <= 1) return;
     event.code = 4;
+    if (getenv("NAXUI_TRACE_IME")) {
+        fprintf(stderr, "native: text event utf8=<%s>\n", event.text);
+        fflush(stderr);
+    }
     event_push(&event);
 }
 
@@ -393,6 +480,1287 @@ static void event_push_paste(const char *text) {
     event_push(&event);
 }
 
+static void event_push_redraw(void) {
+    nu_event_t event;
+    event_clear(&event);
+    event.code = 8;
+    event_push(&event);
+}
+
+static void event_push_preedit(void) {
+    event_push_redraw();
+}
+
+static void imm_load(void) {
+    if (g_imm32_loaded) return;
+    g_imm32_loaded = 1;
+    g_imm32 = LoadLibraryW(L"imm32.dll");
+    if (!g_imm32) {
+        fprintf(stderr, "native: imm32.dll is unavailable; IME preedit is disabled\n");
+        return;
+    }
+    g_imm_get_context = (HIMC (WINAPI *)(HWND))
+        (void *) GetProcAddress(g_imm32, "ImmGetContext");
+    g_imm_release_context = (BOOL (WINAPI *)(HWND, HIMC))
+        (void *) GetProcAddress(g_imm32, "ImmReleaseContext");
+    g_imm_get_composition_string = (LONG (WINAPI *)(HIMC, DWORD, LPVOID, DWORD))
+        (void *) GetProcAddress(g_imm32, "ImmGetCompositionStringW");
+    g_imm_set_candidate_window = (BOOL (WINAPI *)(HIMC, LPCANDIDATEFORM))
+        (void *) GetProcAddress(g_imm32, "ImmSetCandidateWindow");
+    g_imm_set_composition_window = (BOOL (WINAPI *)(HIMC, LPCOMPOSITIONFORM))
+        (void *) GetProcAddress(g_imm32, "ImmSetCompositionWindow");
+}
+
+static void preedit_clear(void) {
+    g_preedit_text[0] = 0;
+    g_preedit_caret = 0;
+    g_preedit_active = 0;
+}
+
+static void ime_update_spot(void) {
+    HIMC context;
+    POINT point;
+    COMPOSITIONFORM composition;
+    CANDIDATEFORM candidate;
+    RECT client;
+    imm_load();
+    if (!g_hwnd || !g_ime_spot_valid || !g_imm_get_context ||
+        !g_imm_release_context) return;
+    context = g_imm_get_context(g_hwnd);
+    if (!context) return;
+    point.x = g_ime_spot_x;
+    point.y = g_ime_spot_y;
+    ClientToScreen(g_hwnd, &point);
+    memset(&composition, 0, sizeof(composition));
+    composition.dwStyle = CFS_POINT;
+    composition.ptCurrentPos = point;
+    if (GetClientRect(g_hwnd, &client)) {
+        composition.rcArea.left = client.left;
+        composition.rcArea.top = client.top;
+        composition.rcArea.right = client.right;
+        composition.rcArea.bottom = client.bottom;
+        MapWindowPoints(g_hwnd, NULL, (POINT *) &composition.rcArea, 2);
+    }
+    memset(&candidate, 0, sizeof(candidate));
+    candidate.dwIndex = 0;
+    candidate.dwStyle = CFS_CANDIDATEPOS;
+    candidate.ptCurrentPos = point;
+    candidate.rcArea = composition.rcArea;
+    if (g_imm_set_composition_window)
+        g_imm_set_composition_window(context, &composition);
+    if (g_imm_set_candidate_window)
+        g_imm_set_candidate_window(context, &candidate);
+    g_imm_release_context(g_hwnd, context);
+}
+
+static void ime_refresh_composition(HWND hwnd) {
+    HIMC context;
+    LONG bytes;
+    LONG caret;
+    wchar_t wide[1024];
+    int chars;
+    int caret_bytes;
+    imm_load();
+    if (!hwnd || !g_imm_get_context || !g_imm_release_context ||
+        !g_imm_get_composition_string) {
+        preedit_clear();
+        return;
+    }
+    context = g_imm_get_context(hwnd);
+    if (!context) {
+        preedit_clear();
+        return;
+    }
+    bytes = g_imm_get_composition_string(context, GCS_COMPSTR, NULL, 0);
+    if (bytes <= 0 || bytes >= (LONG) (sizeof(wide) - sizeof(wchar_t))) {
+        preedit_clear();
+        g_imm_release_context(hwnd, context);
+        return;
+    }
+    memset(wide, 0, sizeof(wide));
+    if (g_imm_get_composition_string(context, GCS_COMPSTR, wide, (DWORD) bytes) < 0) {
+        preedit_clear();
+        g_imm_release_context(hwnd, context);
+        return;
+    }
+    chars = (int) (bytes / (LONG) sizeof(wchar_t));
+    wide[chars] = 0;
+    caret = g_imm_get_composition_string(context, GCS_CURSORPOS, NULL, 0);
+    if (caret < 0) caret = 0;
+    if (caret > chars) caret = chars;
+    WideCharToMultiByte(CP_UTF8, 0, wide, chars, g_preedit_text,
+                        (int) sizeof(g_preedit_text) - 1, NULL, NULL);
+    g_preedit_text[sizeof(g_preedit_text) - 1] = 0;
+    caret_bytes = WideCharToMultiByte(CP_UTF8, 0, wide, (int) caret, NULL, 0, NULL, NULL);
+    if (caret_bytes < 0) caret_bytes = 0;
+    g_preedit_caret = caret_bytes;
+    g_preedit_active = g_preedit_text[0] ? 1 : 0;
+    g_imm_release_context(hwnd, context);
+}
+
+static void ime_handle_composition(HWND hwnd, LPARAM lparam) {
+    HIMC context;
+    wchar_t result[2048];
+    LONG bytes;
+    int chars;
+    imm_load();
+    if (lparam & GCS_RESULTSTR) {
+        context = g_imm_get_context ? g_imm_get_context(hwnd) : NULL;
+        if (context && g_imm_get_composition_string) {
+            memset(result, 0, sizeof(result));
+            bytes = g_imm_get_composition_string(context, GCS_RESULTSTR, NULL, 0);
+            if (bytes > 0 &&
+                bytes < (LONG) (sizeof(result) - sizeof(wchar_t))) {
+                if (g_imm_get_composition_string(
+                        context, GCS_RESULTSTR, result, (DWORD) bytes) >= 0) {
+                    chars = (int) (bytes / (LONG) sizeof(wchar_t));
+                    result[chars] = 0;
+                    if (chars > 0) {
+                        event_push_text_w(result);
+                        g_suppress_wm_chars = chars;
+                        g_suppress_wm_chars_deadline = GetTickCount() + 100;
+                    }
+                }
+            }
+        }
+        if (context && g_imm_release_context)
+            g_imm_release_context(hwnd, context);
+        preedit_clear();
+        event_push_preedit();
+    }
+    if (lparam & GCS_COMPSTR) {
+        ime_refresh_composition(hwnd);
+        event_push_preedit();
+    } else if (!(lparam & GCS_RESULTSTR)) {
+        preedit_clear();
+        event_push_preedit();
+    }
+}
+
+static void test_hook_preedit(const unsigned char *data, DWORD size) {
+    int caret;
+    DWORD text_length;
+    if (!data || size < 4) return;
+    memcpy(&caret, data, 4);
+    text_length = size - 4;
+    if (text_length >= sizeof(g_preedit_text)) text_length = sizeof(g_preedit_text) - 1;
+    memcpy(g_preedit_text, data + 4, text_length);
+    g_preedit_text[text_length] = 0;
+    if (caret < 0) caret = 0;
+    if (caret > (int) text_length) caret = (int) text_length;
+    g_preedit_caret = caret;
+    g_preedit_active = text_length > 0 ? 1 : 0;
+    if (getenv("NAXUI_TRACE_IME")) {
+        fprintf(stderr, "native: test hook preedit caret=%d bytes=%lu\n",
+                g_preedit_caret, (unsigned long) text_length);
+    }
+    event_push_preedit();
+}
+
+static void test_hook_commit(const unsigned char *data, DWORD size) {
+    wchar_t wide[2048];
+    int chars;
+    if (!data || size == 0) return;
+    chars = MultiByteToWideChar(CP_UTF8, 0, (const char *) data, (int) size,
+                                wide, (int) (sizeof(wide) / sizeof(wide[0])) - 1);
+    if (chars > 0) {
+        wide[chars] = 0;
+        event_push_text_w(wide);
+        if (getenv("NAXUI_TRACE_IME")) {
+            fprintf(stderr, "native: test hook commit bytes=%lu chars=%d\n",
+                    (unsigned long) size, chars);
+        }
+    } else {
+        if (getenv("NAXUI_TRACE_IME")) {
+            fprintf(stderr, "native: test hook commit had no UTF-8 text (bytes=%lu)\n",
+                    (unsigned long) size);
+        }
+    }
+    preedit_clear();
+    event_push_preedit();
+}
+
+static const char *backend_name(void) {
+    if (g_backend_d3d) return g_d3d.hardware ? "windows-d3d11" : "windows-d3d11-warp";
+    return "windows-win32-gdi";
+}
+
+const char *nu_win32_active_backend_name(void) {
+    return backend_name();
+}
+
+static void update_backend_marker(void) {
+    wchar_t marked[640];
+    wchar_t backend_w[64];
+    if (!g_hwnd) return;
+    SetPropW(g_hwnd, L"NaxUIBackend", (HANDLE) backend_name());
+    if (MultiByteToWideChar(CP_UTF8, 0, backend_name(), -1, backend_w,
+                            (int) (sizeof(backend_w) / sizeof(backend_w[0]))) <= 0) {
+        return;
+    }
+    wcscpy(marked, g_base_title);
+    if (wcslen(marked) + wcslen(backend_w) + 4 >=
+        sizeof(marked) / sizeof(marked[0])) {
+        return;
+    }
+    wcscat(marked, L" [");
+    wcscat(marked, backend_w);
+    wcscat(marked, L"]");
+    SetWindowTextW(g_hwnd, marked);
+}
+
+static void d3d_release(void) {
+#define NU_RELEASE(ptr) do { if (ptr) { ptr->lpVtbl->Release(ptr); ptr = NULL; } } while (0)
+    NU_RELEASE(g_d3d.target);
+    NU_RELEASE(g_d3d.rasterizer);
+    NU_RELEASE(g_d3d.sampler);
+    NU_RELEASE(g_d3d.frame_view);
+    NU_RELEASE(g_d3d.frame_texture);
+    NU_RELEASE(g_d3d.pixel_shader);
+    NU_RELEASE(g_d3d.vertex_shader);
+    if (g_d3d.context) {
+        g_d3d.context->lpVtbl->ClearState(g_d3d.context);
+        NU_RELEASE(g_d3d.context);
+    }
+    NU_RELEASE(g_d3d.device);
+    NU_RELEASE(g_d3d.swap);
+#undef NU_RELEASE
+    memset(&g_d3d, 0, sizeof(g_d3d));
+}
+
+static int d3d_create_frame_texture(int width, int height) {
+    D3D11_TEXTURE2D_DESC desc;
+    D3D11_SHADER_RESOURCE_VIEW_DESC view_desc;
+    if (!g_d3d.device || width < 1 || height < 1) return 0;
+    if (g_d3d.frame_view) {
+        g_d3d.frame_view->lpVtbl->Release(g_d3d.frame_view);
+        g_d3d.frame_view = NULL;
+    }
+    if (g_d3d.frame_texture) {
+        g_d3d.frame_texture->lpVtbl->Release(g_d3d.frame_texture);
+        g_d3d.frame_texture = NULL;
+    }
+    memset(&desc, 0, sizeof(desc));
+    desc.Width = (UINT) width;
+    desc.Height = (UINT) height;
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_DYNAMIC;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (FAILED(g_d3d.device->lpVtbl->CreateTexture2D(
+            g_d3d.device, &desc, NULL, &g_d3d.frame_texture))) {
+        fprintf(stderr, "native: D3D11 CreateTexture2D failed for %dx%d\n", width, height);
+        return 0;
+    }
+    memset(&view_desc, 0, sizeof(view_desc));
+    view_desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    view_desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    view_desc.Texture2D.MipLevels = 1;
+    if (FAILED(g_d3d.device->lpVtbl->CreateShaderResourceView(
+            g_d3d.device, (ID3D11Resource *) g_d3d.frame_texture,
+            &view_desc, &g_d3d.frame_view))) {
+        fprintf(stderr, "native: D3D11 CreateShaderResourceView failed\n");
+        return 0;
+    }
+    g_d3d.width = width;
+    g_d3d.height = height;
+    return 1;
+}
+
+static int d3d_compile_shader(const char *name, const char *entry, const char *target,
+                              ID3DBlob **blob) {
+    HMODULE compiler;
+    pD3DCompile compile;
+    ID3DBlob *errors = NULL;
+    HRESULT hr;
+    static const char source[] =
+        "struct VSOut { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };\n"
+        "VSOut VS(uint id : SV_VertexID) {\n"
+        "  VSOut o;\n"
+        "  float2 p = float2((id & 1) ? 1.0 : -1.0, (id & 2) ? -1.0 : 1.0);\n"
+        "  o.pos = float4(p, 0.0, 1.0);\n"
+        "  o.uv = float2((p.x + 1.0) * 0.5, (1.0 - p.y) * 0.5);\n"
+        "  return o;\n"
+        "}\n"
+        "Texture2D<float4> frame : register(t0);\n"
+        "SamplerState sample_linear : register(s0);\n"
+        "float4 PS(VSOut i) : SV_TARGET { return frame.Sample(sample_linear, i.uv); }\n";
+    compiler = LoadLibraryW(L"d3dcompiler_47.dll");
+    if (!compiler) compiler = LoadLibraryW(L"d3dcompiler_43.dll");
+    if (!compiler) compiler = LoadLibraryW(L"d3dcompiler.dll");
+    if (!compiler) {
+        fprintf(stderr, "native: D3D11 shader compiler DLL is unavailable\n");
+        return 0;
+    }
+    compile = (pD3DCompile) (void *) GetProcAddress(compiler, "D3DCompile");
+    if (!compile) {
+        fprintf(stderr, "native: D3DCompile export is unavailable\n");
+        return 0;
+    }
+    hr = compile(source, sizeof(source) - 1, name, NULL, NULL, entry, target,
+                 D3DCOMPILE_ENABLE_STRICTNESS, 0, blob, &errors);
+    if (FAILED(hr)) {
+        const char *message = errors ? (const char *) errors->lpVtbl->GetBufferPointer(errors)
+                                     : "unknown compiler error";
+        fprintf(stderr, "native: D3D11 shader %s failed (%ld): %s\n", entry,
+                (long) hr, message ? message : "");
+        if (errors) errors->lpVtbl->Release(errors);
+        return 0;
+    }
+    if (errors) errors->lpVtbl->Release(errors);
+    return 1;
+}
+
+static int d3d_create_pipeline(void) {
+    ID3DBlob *vs_blob = NULL;
+    ID3DBlob *ps_blob = NULL;
+    D3D11_SAMPLER_DESC sampler;
+    D3D11_RASTERIZER_DESC rasterizer;
+    if (!d3d_compile_shader("naxui_frame", "VS", "vs_4_0", &vs_blob) ||
+        !d3d_compile_shader("naxui_frame", "PS", "ps_4_0", &ps_blob)) {
+        if (vs_blob) vs_blob->lpVtbl->Release(vs_blob);
+        if (ps_blob) ps_blob->lpVtbl->Release(ps_blob);
+        return 0;
+    }
+    if (FAILED(g_d3d.device->lpVtbl->CreateVertexShader(
+            g_d3d.device, vs_blob->lpVtbl->GetBufferPointer(vs_blob),
+            vs_blob->lpVtbl->GetBufferSize(vs_blob), NULL, &g_d3d.vertex_shader))) {
+        fprintf(stderr, "native: D3D11 CreateVertexShader failed\n");
+        vs_blob->lpVtbl->Release(vs_blob);
+        ps_blob->lpVtbl->Release(ps_blob);
+        return 0;
+    }
+    if (FAILED(g_d3d.device->lpVtbl->CreatePixelShader(
+            g_d3d.device, ps_blob->lpVtbl->GetBufferPointer(ps_blob),
+            ps_blob->lpVtbl->GetBufferSize(ps_blob), NULL, &g_d3d.pixel_shader))) {
+        fprintf(stderr, "native: D3D11 CreatePixelShader failed\n");
+        vs_blob->lpVtbl->Release(vs_blob);
+        ps_blob->lpVtbl->Release(ps_blob);
+        return 0;
+    }
+    vs_blob->lpVtbl->Release(vs_blob);
+    ps_blob->lpVtbl->Release(ps_blob);
+
+    memset(&sampler, 0, sizeof(sampler));
+    sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+    sampler.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sampler.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
+    sampler.MaxLOD = D3D11_FLOAT32_MAX;
+    if (FAILED(g_d3d.device->lpVtbl->CreateSamplerState(
+            g_d3d.device, &sampler, &g_d3d.sampler))) {
+        fprintf(stderr, "native: D3D11 CreateSamplerState failed\n");
+        return 0;
+    }
+    memset(&rasterizer, 0, sizeof(rasterizer));
+    rasterizer.FillMode = D3D11_FILL_SOLID;
+    rasterizer.CullMode = D3D11_CULL_NONE;
+    rasterizer.DepthClipEnable = TRUE;
+    if (FAILED(g_d3d.device->lpVtbl->CreateRasterizerState(
+            g_d3d.device, &rasterizer, &g_d3d.rasterizer))) {
+        fprintf(stderr, "native: D3D11 CreateRasterizerState failed\n");
+        return 0;
+    }
+    return 1;
+}
+
+static int d3d_make_target(void) {
+    ID3D11Texture2D *buffer = NULL;
+    if (g_d3d.target) {
+        g_d3d.target->lpVtbl->Release(g_d3d.target);
+        g_d3d.target = NULL;
+    }
+    if (!g_d3d.swap || !g_d3d.device) return 0;
+    if (FAILED(g_d3d.swap->lpVtbl->GetBuffer(
+            g_d3d.swap, 0, &NU_IID_ID3D11Texture2D, (void **) &buffer))) {
+        fprintf(stderr, "native: D3D11 swap-chain GetBuffer failed\n");
+        return 0;
+    }
+    if (FAILED(g_d3d.device->lpVtbl->CreateRenderTargetView(
+            g_d3d.device, (ID3D11Resource *) buffer, NULL, &g_d3d.target))) {
+        fprintf(stderr, "native: D3D11 CreateRenderTargetView failed\n");
+        buffer->lpVtbl->Release(buffer);
+        return 0;
+    }
+    buffer->lpVtbl->Release(buffer);
+    return 1;
+}
+
+// Create a DXGI swap chain for the window.  The flip-model path is preferred:
+// on some Windows hosts (remote/indirect display drivers) the legacy bitblt
+// swap effect reports DXGI_STATUS_OCCLUDED for every Present and never shows a
+// frame, while the flip model composites normally.
+static int d3d_create_swap(HWND hwnd, int width, int height, int flip) {
+    IDXGIDevice *dxgi_device = NULL;
+    IDXGIAdapter *adapter = NULL;
+    IDXGIFactory2 *factory = NULL;
+    IDXGISwapChain1 *swap1 = NULL;
+    DXGI_SWAP_CHAIN_DESC1 desc;
+    HRESULT hr;
+    int ok = 0;
+    if (!g_d3d.device) return 0;
+    if (FAILED(g_d3d.device->lpVtbl->QueryInterface(
+            g_d3d.device, &IID_IDXGIDevice, (void **) &dxgi_device))) {
+        fprintf(stderr, "native: D3D11 IDXGIDevice query failed\n");
+        return 0;
+    }
+    if (FAILED(dxgi_device->lpVtbl->GetAdapter(dxgi_device, &adapter))) {
+        fprintf(stderr, "native: DXGI adapter query failed\n");
+        dxgi_device->lpVtbl->Release(dxgi_device);
+        return 0;
+    }
+    if (FAILED(adapter->lpVtbl->GetParent(
+            adapter, &IID_IDXGIFactory2, (void **) &factory))) {
+        fprintf(stderr, "native: IDXGIFactory2 is unavailable on this host\n");
+        adapter->lpVtbl->Release(adapter);
+        dxgi_device->lpVtbl->Release(dxgi_device);
+        return 0;
+    }
+    memset(&desc, 0, sizeof(desc));
+    desc.Width = (UINT) width;
+    desc.Height = (UINT) height;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.BufferCount = 2;
+    desc.Scaling = DXGI_SCALING_STRETCH;
+    desc.SwapEffect = flip ? DXGI_SWAP_EFFECT_FLIP_DISCARD : DXGI_SWAP_EFFECT_DISCARD;
+    desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    desc.Flags = 0;
+    hr = factory->lpVtbl->CreateSwapChainForHwnd(
+            factory, (IUnknown *) g_d3d.device, hwnd, &desc, NULL, NULL, &swap1);
+    if (SUCCEEDED(hr) && swap1) {
+        g_d3d.swap = (IDXGISwapChain *) swap1;
+        g_d3d.flip = flip;
+        ok = 1;
+    } else {
+        fprintf(stderr, "native: DXGI %s swap-chain creation failed (hr=0x%08lx)\n",
+                flip ? "flip-model" : "bitblt", (unsigned long) hr);
+    }
+    factory->lpVtbl->Release(factory);
+    adapter->lpVtbl->Release(adapter);
+    dxgi_device->lpVtbl->Release(dxgi_device);
+    return ok;
+}
+
+static int d3d_init(HWND hwnd, int width, int height) {
+    HMODULE d3d11;
+    PFN_D3D11_CREATE_DEVICE create;
+    D3D_FEATURE_LEVEL levels[3];
+    D3D_FEATURE_LEVEL obtained;
+    D3D_DRIVER_TYPE drivers[2];
+    HRESULT hr;
+    int i;
+    if (!hwnd || width < 1 || height < 1) return 0;
+    d3d_release();
+    if (g_test_hooks && getenv("NAXUI_D3D_FAIL_INIT")) {
+        fprintf(stderr, "native: D3D11 init failure injected by NAXUI_D3D_FAIL_INIT\n");
+        return 0;
+    }
+    d3d11 = LoadLibraryW(L"d3d11.dll");
+    if (!d3d11) {
+        fprintf(stderr, "native: d3d11.dll is unavailable\n");
+        return 0;
+    }
+    create = (PFN_D3D11_CREATE_DEVICE) (void *) GetProcAddress(d3d11, "D3D11CreateDevice");
+    if (!create) {
+        fprintf(stderr, "native: D3D11CreateDevice export is unavailable\n");
+        FreeLibrary(d3d11);
+        return 0;
+    }
+    levels[0] = D3D_FEATURE_LEVEL_11_0;
+    levels[1] = D3D_FEATURE_LEVEL_10_1;
+    levels[2] = D3D_FEATURE_LEVEL_10_0;
+    drivers[0] = D3D_DRIVER_TYPE_HARDWARE;
+    drivers[1] = D3D_DRIVER_TYPE_WARP;
+    hr = E_FAIL;
+    for (i = 0; i < 2; i++) {
+        hr = create(NULL, drivers[i], NULL, 0, levels, 3, D3D11_SDK_VERSION,
+                    &g_d3d.device, &obtained, &g_d3d.context);
+        if (SUCCEEDED(hr)) break;
+        fprintf(stderr, "native: D3D11CreateDevice %s failed (hr=0x%08lx)\n",
+                i == 0 ? "hardware" : "WARP", (unsigned long) hr);
+        d3d_release();
+    }
+    if (FAILED(hr)) {
+        FreeLibrary(d3d11);
+        fprintf(stderr, "native: D3D11 device creation failed; GDI/DIB fallback remains available\n");
+        return 0;
+    }
+    // Keep d3d11.dll loaded for the lifetime of the device; the runtime does
+    // not take its own module reference for the device objects it hands back.
+    g_d3d.hardware = (i == 0) ? 1 : 0;
+    if (!d3d_create_swap(hwnd, width, height, 1)) {
+        fprintf(stderr, "native: D3D11 flip-model swap chain unavailable; trying the legacy bitblt swap chain\n");
+        if (!d3d_create_swap(hwnd, width, height, 0)) {
+            fprintf(stderr, "native: DXGI swap-chain creation failed; closing the D3D11 path\n");
+            d3d_release();
+            FreeLibrary(d3d11);
+            return 0;
+        }
+    }
+    if (!d3d_create_pipeline() || !d3d_make_target() ||
+        !d3d_create_frame_texture(width, height)) {
+        fprintf(stderr, "native: D3D11 pipeline setup failed; closing the D3D11 path\n");
+        d3d_release();
+        FreeLibrary(d3d11);
+        return 0;
+    }
+    g_d3d.ready = 1;
+    fprintf(stderr, "native: D3D11 %s device active (%s, %s swap chain)\n",
+            g_d3d.hardware ? "hardware" : "WARP",
+            g_d3d.hardware ? "windows-d3d11" : "windows-d3d11-warp",
+            g_d3d.flip ? "flip-model" : "bitblt");
+    return 1;
+}
+
+static int d3d_resize_buffers(int width, int height) {
+    if (!g_d3d.ready || !g_d3d.swap) return 0;
+    if (width < 1 || height < 1) return 0;
+    if (width == g_d3d.width && height == g_d3d.height) return 1;
+    if (g_d3d.target) {
+        g_d3d.target->lpVtbl->Release(g_d3d.target);
+        g_d3d.target = NULL;
+    }
+    if (g_d3d.context) g_d3d.context->lpVtbl->OMSetRenderTargets(g_d3d.context, 0, NULL, NULL);
+    if (FAILED(g_d3d.swap->lpVtbl->ResizeBuffers(
+            g_d3d.swap, 0, (UINT) width, (UINT) height,
+            DXGI_FORMAT_UNKNOWN, 0))) {
+        fprintf(stderr, "native: D3D11 ResizeBuffers failed for %dx%d\n", width, height);
+        return 0;
+    }
+    if (!d3d_make_target() || !d3d_create_frame_texture(width, height)) return 0;
+    return 1;
+}
+
+static int d3d_present(int width, int height) {
+    D3D11_MAPPED_SUBRESOURCE mapped;
+    D3D11_VIEWPORT viewport;
+    FLOAT clear_color[4];
+    HRESULT hr;
+    int row;
+    int copy_w;
+    int copy_h;
+    if (!g_d3d.ready || !g_d3d.swap || !g_d3d.context || !g_d3d.target ||
+        !g_back.bits || !g_d3d.frame_texture) return 0;
+    if (!d3d_resize_buffers(width, height)) return 0;
+    copy_w = g_back.width < width ? g_back.width : width;
+    copy_h = g_back.height < height ? g_back.height : height;
+    if (copy_w < 1 || copy_h < 1) return 0;
+    memset(&mapped, 0, sizeof(mapped));
+    hr = g_d3d.context->lpVtbl->Map(
+            g_d3d.context, (ID3D11Resource *) g_d3d.frame_texture, 0,
+            D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+    if (FAILED(hr)) {
+        fprintf(stderr, "native: D3D11 frame texture Map failed (hr=0x%08lx)\n",
+                (unsigned long) hr);
+        return 0;
+    }
+    for (row = 0; row < copy_h; row++) {
+        const uint8_t *src = (const uint8_t *) g_back.bits +
+                             (size_t) row * (size_t) g_back.width * 4U;
+        uint8_t *dst = (uint8_t *) mapped.pData + (size_t) row * mapped.RowPitch;
+        memcpy(dst, src, (size_t) copy_w * 4U);
+    }
+    g_d3d.context->lpVtbl->Unmap(
+            g_d3d.context, (ID3D11Resource *) g_d3d.frame_texture, 0);
+
+    viewport.TopLeftX = 0.0f;
+    viewport.TopLeftY = 0.0f;
+    viewport.Width = (float) width;
+    viewport.Height = (float) height;
+    viewport.MinDepth = 0.0f;
+    viewport.MaxDepth = 1.0f;
+    g_d3d.context->lpVtbl->OMSetRenderTargets(g_d3d.context, 1, &g_d3d.target, NULL);
+    g_d3d.context->lpVtbl->RSSetViewports(g_d3d.context, 1, &viewport);
+    clear_color[0] = 0.0f;
+    clear_color[1] = 0.0f;
+    clear_color[2] = 0.0f;
+    clear_color[3] = 1.0f;
+    g_d3d.context->lpVtbl->ClearRenderTargetView(
+            g_d3d.context, g_d3d.target, clear_color);
+    g_d3d.context->lpVtbl->IASetInputLayout(g_d3d.context, NULL);
+    g_d3d.context->lpVtbl->IASetPrimitiveTopology(
+            g_d3d.context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    g_d3d.context->lpVtbl->VSSetShader(g_d3d.context, g_d3d.vertex_shader, NULL, 0);
+    g_d3d.context->lpVtbl->PSSetShader(g_d3d.context, g_d3d.pixel_shader, NULL, 0);
+    g_d3d.context->lpVtbl->PSSetShaderResources(
+            g_d3d.context, 0, 1, &g_d3d.frame_view);
+    g_d3d.context->lpVtbl->PSSetSamplers(g_d3d.context, 0, 1, &g_d3d.sampler);
+    g_d3d.context->lpVtbl->RSSetState(g_d3d.context, g_d3d.rasterizer);
+    g_d3d.context->lpVtbl->Draw(g_d3d.context, 4, 0);
+    hr = g_d3d.swap->lpVtbl->Present(g_d3d.swap, 1, 0);
+    if (hr == DXGI_STATUS_OCCLUDED) {
+        if (!g_d3d.occluded) {
+            fprintf(stderr,
+                    "native: D3D11 swap chain reports DXGI_STATUS_OCCLUDED; presentation is paused until the window is visible again\n");
+            g_d3d.occluded = 1;
+        }
+        // A flip-model swap chain legitimately reports occlusion while the
+        // window is hidden or minimized; keep the GPU backend.  The legacy
+        // bitblt swap effect can be stuck occluded on some hosts, which is a
+        // real presentation failure because nothing reaches the window.
+        if (g_d3d.flip) return 1;
+        fprintf(stderr,
+                "native: D3D11 bitblt presentation never reached the window; dropping the GPU backend\n");
+        return 0;
+    }
+    g_d3d.occluded = 0;
+    if (FAILED(hr)) {
+        fprintf(stderr, "native: D3D11 Present failed (hr=0x%08lx)\n",
+                (unsigned long) hr);
+        return 0;
+    }
+    return 1;
+}
+
+static char *dup_string(const char *text) {
+    size_t length;
+    char *copy;
+    if (!text) text = "";
+    length = strlen(text);
+    copy = (char *) malloc(length + 1U);
+    if (!copy) return NULL;
+    memcpy(copy, text, length + 1U);
+    return copy;
+}
+
+static void a11y_node_free(nu_a11y_node_t *node) {
+    int i;
+    if (!node) return;
+    free(node->path);
+    free(node->role);
+    free(node->label);
+    free(node->hint);
+    free(node->value);
+    for (i = 0; i < node->child_count; i++)
+        a11y_node_free(&node->children[i]);
+    free(node->children);
+    memset(node, 0, sizeof(*node));
+}
+
+static void json_skip_ws(const char **cursor) {
+    while (**cursor == ' ' || **cursor == '\t' || **cursor == '\r' || **cursor == '\n')
+        (*cursor)++;
+}
+
+static char *json_parse_string(const char **cursor) {
+    const char *p;
+    char *out;
+    char *write;
+    size_t capacity;
+    if (!cursor || **cursor != '"') return NULL;
+    p = *cursor + 1;
+    capacity = strlen(p) + 1U;
+    out = (char *) malloc(capacity);
+    if (!out) return NULL;
+    write = out;
+    while (*p && *p != '"') {
+        if (*p == '\\') {
+            p++;
+            switch (*p) {
+                case '"': *write++ = '"'; break;
+                case '\\': *write++ = '\\'; break;
+                case '/': *write++ = '/'; break;
+                case 'n': *write++ = '\n'; break;
+                case 'r': *write++ = '\r'; break;
+                case 't': *write++ = '\t'; break;
+                default:
+                    free(out);
+                    return NULL;
+            }
+            if (*p) p++;
+        } else {
+            *write++ = *p++;
+        }
+    }
+    if (*p != '"') {
+        free(out);
+        return NULL;
+    }
+    *write = 0;
+    *cursor = p + 1;
+    return out;
+}
+
+static int json_parse_bool(const char **cursor, int *out) {
+    if (strncmp(*cursor, "true", 4) == 0) {
+        *cursor += 4;
+        *out = 1;
+        return 1;
+    }
+    if (strncmp(*cursor, "false", 5) == 0) {
+        *cursor += 5;
+        *out = 0;
+        return 1;
+    }
+    return 0;
+}
+
+static void json_skip_value(const char **cursor) {
+    int depth = 0;
+    int in_string = 0;
+    char escaped = 0;
+    if (**cursor == '"') {
+        const char *p = *cursor;
+        json_parse_string(&p);
+        *cursor = p;
+        return;
+    }
+    do {
+        char ch = **cursor;
+        if (!ch) return;
+        if (in_string) {
+            if (escaped) {
+                escaped = 0;
+            } else if (ch == '\\') {
+                escaped = 1;
+            } else if (ch == '"') {
+                in_string = 0;
+            }
+        } else if (ch == '"') {
+            in_string = 1;
+        } else if (ch == '[' || ch == '{') {
+            depth++;
+        } else if (ch == ']' || ch == '}') {
+            if (depth == 0) return;
+            depth--;
+            if (depth == 0) {
+                (*cursor)++;
+                return;
+            }
+        } else if (ch == ',' && depth == 0) {
+            return;
+        }
+        (*cursor)++;
+    } while (depth > 0 || in_string || (**cursor != ',' && **cursor != '}'));
+}
+
+static int json_parse_node(const char **cursor, nu_a11y_node_t *node);
+
+static int json_parse_children(const char **cursor, nu_a11y_node_t *node) {
+    nu_a11y_node_t child;
+    nu_a11y_node_t *grown;
+    if (**cursor != '[') return 0;
+    (*cursor)++;
+    json_skip_ws(cursor);
+    if (**cursor == ']') {
+        (*cursor)++;
+        return 1;
+    }
+    for (;;) {
+        memset(&child, 0, sizeof(child));
+        json_skip_ws(cursor);
+        if (!json_parse_node(cursor, &child)) return 0;
+        grown = (nu_a11y_node_t *) realloc(
+            node->children, (size_t) (node->child_count + 1) * sizeof(nu_a11y_node_t));
+        if (!grown) {
+            a11y_node_free(&child);
+            return 0;
+        }
+        node->children = grown;
+        node->children[node->child_count] = child;
+        node->child_count++;
+        json_skip_ws(cursor);
+        if (**cursor == ',') {
+            (*cursor)++;
+            continue;
+        }
+        if (**cursor == ']') {
+            (*cursor)++;
+            return 1;
+        }
+        return 0;
+    }
+}
+
+static int json_parse_node(const char **cursor, nu_a11y_node_t *node) {
+    char *key;
+    memset(node, 0, sizeof(*node));
+    json_skip_ws(cursor);
+    if (**cursor != '{') return 0;
+    (*cursor)++;
+    for (;;) {
+        json_skip_ws(cursor);
+        if (**cursor == '}') {
+            (*cursor)++;
+            return 1;
+        }
+        key = json_parse_string(cursor);
+        if (!key) return 0;
+        json_skip_ws(cursor);
+        if (**cursor != ':') {
+            free(key);
+            return 0;
+        }
+        (*cursor)++;
+        json_skip_ws(cursor);
+        if (strcmp(key, "path") == 0) {
+            node->path = json_parse_string(cursor);
+        } else if (strcmp(key, "role") == 0) {
+            node->role = json_parse_string(cursor);
+        } else if (strcmp(key, "label") == 0) {
+            node->label = json_parse_string(cursor);
+        } else if (strcmp(key, "hint") == 0) {
+            node->hint = json_parse_string(cursor);
+        } else if (strcmp(key, "value") == 0) {
+            node->value = json_parse_string(cursor);
+        } else if (strcmp(key, "actionable") == 0) {
+            json_parse_bool(cursor, &node->actionable);
+        } else if (strcmp(key, "children") == 0) {
+            json_parse_children(cursor, node);
+        } else {
+            json_skip_value(cursor);
+        }
+        free(key);
+        json_skip_ws(cursor);
+        if (**cursor == ',') {
+            (*cursor)++;
+            continue;
+        }
+        if (**cursor == '}') {
+            (*cursor)++;
+            return 1;
+        }
+        return 0;
+    }
+}
+
+static int a11y_node_clone(nu_a11y_node_t *dst, const nu_a11y_node_t *src) {
+    int i;
+    memset(dst, 0, sizeof(*dst));
+    dst->path = dup_string(src->path);
+    dst->role = dup_string(src->role);
+    dst->label = dup_string(src->label);
+    dst->hint = dup_string(src->hint);
+    dst->value = dup_string(src->value);
+    dst->actionable = src->actionable;
+    if (src->child_count > 0) {
+        dst->children = (nu_a11y_node_t *) calloc(
+            (size_t) src->child_count, sizeof(nu_a11y_node_t));
+        if (!dst->children) return 0;
+        dst->child_count = src->child_count;
+        for (i = 0; i < src->child_count; i++) {
+            if (!a11y_node_clone(&dst->children[i], &src->children[i])) return 0;
+        }
+    }
+    return 1;
+}
+
+static void a11y_parse_tree(void) {
+    const char *cursor;
+    nu_a11y_node_t parsed;
+    a11y_node_free(&g_a11y_tree);
+    g_a11y_tree_valid = 0;
+    memset(&parsed, 0, sizeof(parsed));
+    cursor = g_a11y_json;
+    json_skip_ws(&cursor);
+    if (*cursor == '{' && json_parse_node(&cursor, &parsed)) {
+        g_a11y_tree = parsed;
+        g_a11y_tree_valid = 1;
+    } else {
+        a11y_node_free(&parsed);
+    }
+}
+
+static void acc_load_modules(void) {
+    if (g_acc_modules_loaded) return;
+    g_acc_modules_loaded = 1;
+    g_oleacc = LoadLibraryW(L"oleacc.dll");
+    g_oleaut32 = LoadLibraryW(L"oleaut32.dll");
+    if (g_oleacc) {
+        g_lresult_from_object = (LRESULT (WINAPI *)(REFIID, WPARAM, IUnknown *))
+            (void *) GetProcAddress(g_oleacc, "LresultFromObject");
+    }
+    if (g_oleaut32) {
+        g_sys_alloc_string = (BSTR (WINAPI *)(const OLECHAR *))
+            (void *) GetProcAddress(g_oleaut32, "SysAllocString");
+    }
+}
+
+static const GUID NU_IID_IUnknown =
+    {0x00000000, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+static const GUID NU_IID_IDispatch =
+    {0x00020400, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+static const GUID NU_IID_IAccessible =
+    {0x618736e0, 0x3c3d, 0x11cf, {0x81, 0x0c, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+
+static IAccessibleVtbl g_acc_vtbl;
+
+static BSTR utf8_bstr(const char *text) {
+    wchar_t wide[4096];
+    int length;
+    acc_load_modules();
+    if (!g_sys_alloc_string || !text) return NULL;
+    length = utf8_to_utf16(text, wide, 4096);
+    if (length < 0) return NULL;
+    return g_sys_alloc_string(wide);
+}
+
+static LONG acc_role_for(const char *role) {
+    if (!role) return ROLE_SYSTEM_GROUPING;
+    if (strcmp(role, "button") == 0) return ROLE_SYSTEM_PUSHBUTTON;
+    if (strcmp(role, "checkbox") == 0) return ROLE_SYSTEM_CHECKBUTTON;
+    if (strcmp(role, "textbox") == 0 || strcmp(role, "input") == 0)
+        return ROLE_SYSTEM_TEXT;
+    if (strcmp(role, "text") == 0) return ROLE_SYSTEM_STATICTEXT;
+    if (strcmp(role, "progressbar") == 0) return ROLE_SYSTEM_PROGRESSBAR;
+    if (strcmp(role, "separator") == 0) return ROLE_SYSTEM_SEPARATOR;
+    if (strcmp(role, "list") == 0) return ROLE_SYSTEM_LIST;
+    if (strcmp(role, "grid") == 0) return ROLE_SYSTEM_TABLE;
+    if (strcmp(role, "status") == 0) return ROLE_SYSTEM_STATICTEXT;
+    if (strcmp(role, "presentation") == 0) return ROLE_SYSTEM_STATICTEXT;
+    return ROLE_SYSTEM_GROUPING;
+}
+
+static nu_a11y_node_t *acc_node_for_id(nu_acc_t *self, VARIANT var_id) {
+    int id;
+    if (!self || !self->node) return NULL;
+    if (var_id.vt == VT_I2) id = (int) var_id.iVal;
+    else if (var_id.vt == VT_I4) id = (int) var_id.lVal;
+    else id = 0;
+    if (id == CHILDID_SELF) return self->node;
+    if (id > 0 && id <= self->node->child_count)
+        return &self->node->children[id - 1];
+    return NULL;
+}
+
+static nu_acc_t *acc_create_clone(const nu_a11y_node_t *source, nu_acc_t *parent) {
+    nu_acc_t *object = (nu_acc_t *) calloc(1, sizeof(nu_acc_t));
+    if (!object) return NULL;
+    object->acc.lpVtbl = &g_acc_vtbl;
+    object->refs = 1;
+    object->owns_node = 1;
+    object->node = (nu_a11y_node_t *) calloc(1, sizeof(nu_a11y_node_t));
+    if (!object->node || !a11y_node_clone(object->node, source)) {
+        free(object->node);
+        free(object);
+        return NULL;
+    }
+    object->parent = parent;
+    if (parent) InterlockedIncrement(&parent->refs);
+    return object;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_QueryInterface(
+        IAccessible *This, REFIID riid, void **object) {
+    nu_acc_t *self = (nu_acc_t *) This;
+    if (!object) return E_POINTER;
+    if (IsEqualGUID(riid, &NU_IID_IUnknown) ||
+        IsEqualGUID(riid, &NU_IID_IDispatch) ||
+        IsEqualGUID(riid, &NU_IID_IAccessible)) {
+        InterlockedIncrement(&self->refs);
+        *object = self;
+        return S_OK;
+    }
+    *object = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG STDMETHODCALLTYPE acc_AddRef(IAccessible *This) {
+    return (ULONG) InterlockedIncrement(&((nu_acc_t *) This)->refs);
+}
+
+static ULONG STDMETHODCALLTYPE acc_Release(IAccessible *This) {
+    nu_acc_t *self = (nu_acc_t *) This;
+    LONG refs = InterlockedDecrement(&self->refs);
+    if (refs == 0 && !self->is_root) {
+        if (self->owns_node && self->node) {
+            a11y_node_free(self->node);
+            free(self->node);
+        }
+        if (self->parent) acc_Release(&self->parent->acc);
+        free(self);
+    }
+    return (ULONG) refs;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_GetTypeInfoCount(IAccessible *This, UINT *count) {
+    (void) This;
+    if (count) *count = 0;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_GetTypeInfo(
+        IAccessible *This, UINT info, LCID lcid, ITypeInfo **type_info) {
+    (void) This; (void) info; (void) lcid;
+    if (type_info) *type_info = NULL;
+    return E_NOTIMPL;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_GetIDsOfNames(
+        IAccessible *This, REFIID riid, LPOLESTR *names, UINT count,
+        LCID lcid, DISPID *ids) {
+    (void) This; (void) riid; (void) names; (void) count; (void) lcid; (void) ids;
+    return E_NOTIMPL;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_Invoke(
+        IAccessible *This, DISPID member, REFIID riid, LCID lcid, WORD flags,
+        DISPPARAMS *params, VARIANT *result, EXCEPINFO *exception, UINT *arg_error) {
+    (void) This; (void) member; (void) riid; (void) lcid; (void) flags;
+    (void) params; (void) result; (void) exception; (void) arg_error;
+    return E_NOTIMPL;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getParent(IAccessible *This, IDispatch **parent) {
+    nu_acc_t *self = (nu_acc_t *) This;
+    if (!parent) return E_POINTER;
+    if (!self->parent) {
+        *parent = NULL;
+        return S_FALSE;
+    }
+    InterlockedIncrement(&self->parent->refs);
+    *parent = (IDispatch *) &self->parent->acc;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getChildCount(IAccessible *This, LONG *count) {
+    nu_acc_t *self = (nu_acc_t *) This;
+    if (!count) return E_POINTER;
+    *count = self->node ? self->node->child_count : 0;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getChild(
+        IAccessible *This, VARIANT var_id, IDispatch **child) {
+    nu_acc_t *self = (nu_acc_t *) This;
+    nu_a11y_node_t *node;
+    nu_acc_t *object;
+    if (!child) return E_POINTER;
+    *child = NULL;
+    node = acc_node_for_id(self, var_id);
+    if (!node || node == self->node) return S_FALSE;
+    object = acc_create_clone(node, self);
+    if (!object) return E_OUTOFMEMORY;
+    *child = (IDispatch *) &object->acc;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getName(
+        IAccessible *This, VARIANT var_id, BSTR *name) {
+    nu_acc_t *self = (nu_acc_t *) This;
+    nu_a11y_node_t *node = acc_node_for_id(self, var_id);
+    if (!name) return E_POINTER;
+    *name = NULL;
+    if (!node) return E_INVALIDARG;
+    *name = utf8_bstr(node->label ? node->label : node->role);
+    return *name ? S_OK : S_FALSE;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getValue(
+        IAccessible *This, VARIANT var_id, BSTR *value) {
+    nu_acc_t *self = (nu_acc_t *) This;
+    nu_a11y_node_t *node = acc_node_for_id(self, var_id);
+    if (!value) return E_POINTER;
+    *value = NULL;
+    if (!node || !node->value || !node->value[0]) return S_FALSE;
+    *value = utf8_bstr(node->value);
+    return *value ? S_OK : S_FALSE;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getDescription(
+        IAccessible *This, VARIANT var_id, BSTR *description) {
+    nu_acc_t *self = (nu_acc_t *) This;
+    nu_a11y_node_t *node = acc_node_for_id(self, var_id);
+    if (!description) return E_POINTER;
+    *description = NULL;
+    if (!node || !node->hint || !node->hint[0]) return S_FALSE;
+    *description = utf8_bstr(node->hint);
+    return *description ? S_OK : S_FALSE;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getRole(
+        IAccessible *This, VARIANT var_id, VARIANT *role) {
+    nu_acc_t *self = (nu_acc_t *) This;
+    nu_a11y_node_t *node = acc_node_for_id(self, var_id);
+    if (!role) return E_POINTER;
+    role->vt = VT_I4;
+    role->lVal = node ? acc_role_for(node->role) : ROLE_SYSTEM_GROUPING;
+    return node ? S_OK : E_INVALIDARG;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getState(
+        IAccessible *This, VARIANT var_id, VARIANT *state) {
+    nu_acc_t *self = (nu_acc_t *) This;
+    nu_a11y_node_t *node = acc_node_for_id(self, var_id);
+    if (!state) return E_POINTER;
+    state->vt = VT_I4;
+    state->lVal = 0;
+    if (!node) return E_INVALIDARG;
+    if (node->actionable ||
+        (node->role && (strcmp(node->role, "textbox") == 0 ||
+                        strcmp(node->role, "input") == 0))) {
+        state->lVal |= NU_STATE_FOCUSABLE;
+    }
+    if (node->actionable) state->lVal |= NU_STATE_FOCUSABLE;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getHelp(
+        IAccessible *This, VARIANT var_id, BSTR *help) {
+    (void) This; (void) var_id;
+    if (help) *help = NULL;
+    return S_FALSE;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getHelpTopic(
+        IAccessible *This, BSTR *file, VARIANT var_id, LONG *topic) {
+    (void) This; (void) file; (void) var_id;
+    if (topic) *topic = 0;
+    return S_FALSE;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getKeyboardShortcut(
+        IAccessible *This, VARIANT var_id, BSTR *shortcut) {
+    (void) This; (void) var_id;
+    if (shortcut) *shortcut = NULL;
+    return S_FALSE;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getFocus(IAccessible *This, VARIANT *focus) {
+    (void) This;
+    if (!focus) return E_POINTER;
+    focus->vt = VT_I4;
+    focus->lVal = CHILDID_SELF;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getSelection(IAccessible *This, VARIANT *selection) {
+    (void) This;
+    if (!selection) return E_POINTER;
+    selection->vt = VT_EMPTY;
+    return S_FALSE;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_getDefaultAction(
+        IAccessible *This, VARIANT var_id, BSTR *action) {
+    nu_acc_t *self = (nu_acc_t *) This;
+    nu_a11y_node_t *node = acc_node_for_id(self, var_id);
+    if (action) *action = NULL;
+    if (!node || !node->actionable) return S_FALSE;
+    if (action) *action = utf8_bstr("click");
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_select(
+        IAccessible *This, LONG flags, VARIANT var_id) {
+    (void) This; (void) flags; (void) var_id;
+    return E_NOTIMPL;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_location(
+        IAccessible *This, LONG *left, LONG *top, LONG *width, LONG *height,
+        VARIANT var_id) {
+    RECT rect;
+    (void) This; (void) var_id;
+    if (!g_hwnd || !GetWindowRect(g_hwnd, &rect)) return E_FAIL;
+    if (left) *left = rect.left;
+    if (top) *top = rect.top;
+    if (width) *width = rect.right - rect.left;
+    if (height) *height = rect.bottom - rect.top;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_navigate(
+        IAccessible *This, LONG nav_dir, VARIANT start, VARIANT *end) {
+    (void) This; (void) nav_dir; (void) start;
+    if (end) {
+        end->vt = VT_EMPTY;
+        return S_FALSE;
+    }
+    return E_POINTER;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_hitTest(
+        IAccessible *This, LONG x, LONG y, VARIANT *child) {
+    POINT point;
+    RECT rect;
+    (void) This;
+    if (!child) return E_POINTER;
+    point.x = x;
+    point.y = y;
+    if (g_hwnd && GetWindowRect(g_hwnd, &rect) &&
+        x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom) {
+        child->vt = VT_I4;
+        child->lVal = CHILDID_SELF;
+        return S_OK;
+    }
+    child->vt = VT_EMPTY;
+    return S_FALSE;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_doDefaultAction(IAccessible *This, VARIANT var_id) {
+    (void) This; (void) var_id;
+    return E_NOTIMPL;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_putName(
+        IAccessible *This, VARIANT var_id, BSTR name) {
+    (void) This; (void) var_id; (void) name;
+    return E_NOTIMPL;
+}
+
+static HRESULT STDMETHODCALLTYPE acc_putValue(
+        IAccessible *This, VARIANT var_id, BSTR value) {
+    (void) This; (void) var_id; (void) value;
+    return E_NOTIMPL;
+}
+
+static void a11y_ensure_root(void) {
+    static int initialized;
+    if (initialized) return;
+    memset(&g_root_acc, 0, sizeof(g_root_acc));
+    g_root_acc.acc.lpVtbl = &g_acc_vtbl;
+    g_root_acc.refs = 1;
+    g_root_acc.is_root = 1;
+    g_root_acc.node = &g_a11y_tree;
+    initialized = 1;
+}
+
+static LRESULT a11y_getobject(WPARAM wparam) {
+    acc_load_modules();
+    a11y_ensure_root();
+    if (!g_a11y_tree_valid || !g_lresult_from_object) return 0;
+    return g_lresult_from_object(&NU_IID_IAccessible, wparam,
+                                 (IUnknown *) &g_root_acc.acc);
+}
+
+static IAccessibleVtbl g_acc_vtbl = {
+    acc_QueryInterface,
+    acc_AddRef,
+    acc_Release,
+    acc_GetTypeInfoCount,
+    acc_GetTypeInfo,
+    acc_GetIDsOfNames,
+    acc_Invoke,
+    acc_getParent,
+    acc_getChildCount,
+    acc_getChild,
+    acc_getName,
+    acc_getValue,
+    acc_getDescription,
+    acc_getRole,
+    acc_getState,
+    acc_getHelp,
+    acc_getHelpTopic,
+    acc_getKeyboardShortcut,
+    acc_getFocus,
+    acc_getSelection,
+    acc_getDefaultAction,
+    acc_select,
+    acc_location,
+    acc_navigate,
+    acc_hitTest,
+    acc_doDefaultAction,
+    acc_putName,
+    acc_putValue,
+};
+
 static void paint_dib_to_dc(HDC dc, int width, int height) {
     if (!dc || !g_back.dc || !g_back.bits) return;
     if (g_back.width < 1 || g_back.height < 1) return;
@@ -425,13 +1793,25 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
             PAINTSTRUCT paint;
             HDC dc = BeginPaint(hwnd, &paint);
             RECT client;
-            if (GetClientRect(hwnd, &client))
-                paint_dib_to_dc(dc, rect_width(&client), rect_height(&client));
+            if (GetClientRect(hwnd, &client)) {
+                if (g_backend_d3d && g_d3d.ready) {
+                    d3d_present(rect_width(&client), rect_height(&client));
+                } else {
+                    paint_dib_to_dc(dc, rect_width(&client), rect_height(&client));
+                }
+            }
             EndPaint(hwnd, &paint);
             return 0;
         }
         case WM_ERASEBKGND:
             return 1;
+        case WM_ACTIVATEAPP:
+        case WM_SHOWWINDOW:
+            if (wparam) {
+                InvalidateRect(hwnd, NULL, FALSE);
+                event_push_redraw();
+            }
+            return DefWindowProcW(hwnd, message, wparam, lparam);
         case WM_LBUTTONDOWN:
             SetFocus(hwnd);
             event_push_click(GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
@@ -482,8 +1862,53 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
                 default: return 0;
             }
         }
+        case WM_GETOBJECT: {
+            LRESULT result;
+            if ((LONG) lparam == OBJID_CLIENT) {
+                result = a11y_getobject(wparam);
+                if (result) return result;
+            }
+            return DefWindowProcW(hwnd, message, wparam, lparam);
+        }
+        case WM_IME_STARTCOMPOSITION:
+            imm_load();
+            preedit_clear();
+            g_preedit_active = 1;
+            event_push_preedit();
+            return 0;
+        case WM_IME_COMPOSITION:
+            ime_handle_composition(hwnd, lparam);
+            return 0;
+        case WM_IME_ENDCOMPOSITION:
+            preedit_clear();
+            event_push_preedit();
+            return 0;
+        case WM_IME_CHAR:
+            return 0;
+        case WM_COPYDATA: {
+            const COPYDATASTRUCT *copy = (const COPYDATASTRUCT *) lparam;
+            if (!g_test_hooks || !copy || !copy->lpData) {
+                return DefWindowProcW(hwnd, message, wparam, lparam);
+            }
+            if (copy->dwData == NAXUI_TEST_HOOK_PREEDIT) {
+                test_hook_preedit((const unsigned char *) copy->lpData, copy->cbData);
+                return 0;
+            }
+            if (copy->dwData == NAXUI_TEST_HOOK_COMMIT) {
+                test_hook_commit((const unsigned char *) copy->lpData, copy->cbData);
+                return 0;
+            }
+            return DefWindowProcW(hwnd, message, wparam, lparam);
+        }
         case WM_CHAR: {
             wchar_t ch = (wchar_t) wparam;
+            if (g_suppress_wm_chars > 0) {
+                if ((LONG) (GetTickCount() - g_suppress_wm_chars_deadline) <= 0) {
+                    g_suppress_wm_chars--;
+                    return 0;
+                }
+                g_suppress_wm_chars = 0;
+            }
             if (ch >= 0xd800 && ch <= 0xdbff) {
                 g_pending_high_surrogate = ch;
                 g_has_pending_high_surrogate = 1;
@@ -526,12 +1951,23 @@ int nu_open(int width, int height, const char *title) {
     wchar_t wide_title[512];
     HINSTANCE instance;
     int title_length;
+    const char *backend_env;
+    const char *hook_env;
 
     if (g_hwnd) nu_close();
     if (width < 1) width = 480;
     if (height < 1) height = 620;
+    g_force_backend = 0;
+    backend_env = getenv("NAXUI_WINDOWS_BACKEND");
+    if (backend_env && strcmp(backend_env, "gdi") == 0) g_force_backend = 2;
+    if (backend_env && strcmp(backend_env, "d3d11") == 0) g_force_backend = 1;
+    hook_env = getenv("NAXUI_TEST_HOOKS");
+    g_test_hooks = hook_env && strcmp(hook_env, "1") == 0;
 
     SetProcessDPIAware();
+    imm_load();
+    acc_load_modules();
+    a11y_ensure_root();
     instance = GetModuleHandleW(NULL);
 
     memset(&window_class, 0, sizeof(window_class));
@@ -574,8 +2010,31 @@ int nu_open(int width, int height, const char *title) {
     g_win_w = width;
     g_win_h = height;
     g_snapshot = 0;
+    g_backend_d3d = 0;
+    g_backend_fail_closed = 0;
     clip_reset();
     dib_resize(&g_back, width, height);
+
+    if (g_force_backend != 2) {
+        if (d3d_init(g_hwnd, width, height)) {
+            g_backend_d3d = 1;
+        } else {
+            if (g_force_backend == 1) {
+                fprintf(stderr,
+                        "native: NAXUI_WINDOWS_BACKEND=d3d11 requested but D3D11 initialization failed; no GDI fallback\n");
+                g_backend_fail_closed = 1;
+                DestroyWindow(g_hwnd);
+                g_hwnd = NULL;
+                return 0;
+            }
+            fprintf(stderr,
+                    "native: D3D11 unavailable; using windows-win32-gdi fallback\n");
+        }
+    } else {
+        fprintf(stderr, "native: NAXUI_WINDOWS_BACKEND=gdi selected; D3D11 not attempted\n");
+    }
+    wcscpy(g_base_title, wide_title);
+    update_backend_marker();
 
     ShowWindow(g_hwnd, SW_SHOW);
     UpdateWindow(g_hwnd);
@@ -982,6 +2441,24 @@ void nu_present(void) {
     HDC dc;
     if (g_snapshot || !g_hwnd) return;
     if (!GetClientRect(g_hwnd, &client)) return;
+    if (g_backend_d3d && g_d3d.ready) {
+        if (d3d_present(rect_width(&client), rect_height(&client))) return;
+        fprintf(stderr,
+                "native: D3D11 presentation failed; dropping the GPU backend\n");
+        d3d_release();
+        g_backend_d3d = 0;
+        update_backend_marker();
+        if (g_force_backend == 1) {
+            fprintf(stderr,
+                    "native: NAXUI_WINDOWS_BACKEND=d3d11 requested; refusing the GDI fallback after presentation failure\n");
+            g_backend_fail_closed = 1;
+            event_push_close();
+            PostQuitMessage(0);
+            return;
+        }
+        fprintf(stderr,
+                "native: falling back to windows-win32-gdi after D3D11 present failure\n");
+    }
     dc = GetDC(g_hwnd);
     if (!dc) return;
     paint_dib_to_dc(dc, rect_width(&client), rect_height(&client));
@@ -1032,6 +2509,15 @@ void nu_resize(int width, int height) {
 void nu_set_a11y_json(const char *json) {
     if (!json) return;
     snprintf(g_a11y_json, sizeof(g_a11y_json), "%s", json);
+    a11y_ensure_root();
+    a11y_parse_tree();
+    if (getenv("NAXUI_TRACE_IME")) {
+        const char *value = strstr(g_a11y_json, "\"value\"");
+        fprintf(stderr, "native: a11y json bytes=%lu value=%.160s\n",
+                (unsigned long) strlen(g_a11y_json),
+                value ? value : "(none)");
+        fflush(stderr);
+    }
 }
 
 static void set_clipboard_text(const char *text) {
@@ -1084,20 +2570,27 @@ int nu_preedit_active(void) { return g_preedit_active; }
 const char *nu_preedit_text(void) { return g_preedit_text; }
 int nu_preedit_caret(void) { return g_preedit_caret; }
 void nu_preedit_reset(void) {
-    g_preedit_active = 0;
-    g_preedit_text[0] = 0;
-    g_preedit_caret = 0;
+    preedit_clear();
 }
-const char *nu_present_backend_name(void) { return "win32-gdi"; }
-const char *nu_present_backend_reason(void) { return "gdi-dib"; }
+const char *nu_present_backend_name(void) { return backend_name(); }
+const char *nu_present_backend_reason(void) {
+    if (g_backend_d3d) return g_d3d.flip ? "d3d11-flip-model" : "d3d11-bitblt";
+    return "gdi-dib";
+}
 int nu_metal_available(void) { return 0; }
-void nu_set_spot(int x, int y) { (void) x; (void) y; }
+void nu_set_spot(int x, int y) {
+    g_ime_spot_x = x;
+    g_ime_spot_y = y;
+    g_ime_spot_valid = 1;
+    ime_update_spot();
+}
 void nu_preedit_draw(int x, int y, int size, int caret_x, int text_w) {
-    (void) x;
-    (void) y;
-    (void) size;
-    (void) caret_x;
-    (void) text_w;
+    int ink = (31 << 16) | (35 << 8) | 43;
+    if (!g_preedit_active || !g_preedit_text[0]) return;
+    nu_text(x, y, g_preedit_text, size, 0, ink, 255);
+    nu_line(x, y + size + 3, x + text_w, y + size + 3, ink, 255, 1);
+    if (caret_x >= 0) nu_line(x + caret_x, y + 2, x + caret_x,
+                              y + size + 2, ink, 255, 2);
 }
 
 void nu_close(void) {
@@ -1106,6 +2599,8 @@ void nu_close(void) {
         g_hwnd = NULL;
         DestroyWindow(closing);
     }
+    d3d_release();
+    g_backend_d3d = 0;
     dib_free(&g_back);
     dib_free(&g_snap);
     g_snapshot = 0;
@@ -1117,7 +2612,12 @@ void nu_close(void) {
     g_preedit_active = 0;
     g_preedit_text[0] = 0;
     g_preedit_caret = 0;
+    g_ime_spot_valid = 0;
+    g_suppress_wm_chars = 0;
+    g_suppress_wm_chars_deadline = 0;
     g_has_pending_high_surrogate = 0;
+    a11y_node_free(&g_a11y_tree);
+    g_a11y_tree_valid = 0;
     for (int i = 0; i < g_font_count; i++) {
         if (g_fonts[i].font) DeleteObject(g_fonts[i].font);
         g_fonts[i].font = NULL;

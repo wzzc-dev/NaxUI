@@ -383,6 +383,10 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             running = false
             continue
         }
+        if ev == 8 {
+            dirty = true
+            continue
+        }
         if ev == 7 {
             var next_w = nu_event_width()
             var next_h = nu_event_height()

@@ -55,7 +55,7 @@ jobs:
       - name: Windows headless snapshot smoke
         run: pwsh -NoProfile -File tests/smoke/native_smoke.ps1
 
-      - name: Verify PE output and backend identity
+      - name: Verify PE output, backend identity, and fail-closed diagnostics
         shell: pwsh
         run: |
           $exe = 'build-win/native_counter.exe'
@@ -65,7 +65,11 @@ jobs:
             throw 'native_counter.exe is not an MZ/PE image'
           }
           $text = [System.Text.Encoding]::ASCII.GetString($bytes)
-          if (-not $text.Contains('windows-win32-gdi')) {
-            throw 'windows-win32-gdi backend marker is missing'
+          $markers = @('windows-d3d11', 'windows-d3d11-warp', 'windows-win32-gdi',
+                       'NAXUI_WINDOWS_BACKEND', 'flip-model', 'no GDI fallback')
+          foreach ($marker in $markers) {
+            if (-not $text.Contains($marker)) { throw "backend marker is missing: $marker" }
           }
-          Write-Host "PE $($bytes.Length) bytes with windows-win32-gdi marker"
+          Write-Host "PE $($bytes.Length) bytes with D3D11/GDI backend markers and fail-closed diagnostics"
+          Write-Host "NOTE: d3d11 presentation, IMM32 preedit, and MSAA evidence require an interactive"
+          Write-Host "Windows desktop session; this CI job only proves build + headless render + markers."
