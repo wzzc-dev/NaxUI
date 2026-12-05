@@ -116,7 +116,7 @@ try {
 
     Export-PfxCertificate -Cert $certificate -FilePath $pfxPath -Password $securePassword | Out-Null
     Export-Certificate -Cert $certificate -FilePath $cerPath | Out-Null
-    & $certutil.Source -addstore -user Root $cerPath | Out-Host
+    & $certutil.Source -f -silent -addstore -user Root $cerPath | Out-Host
     if ($LASTEXITCODE -ne 0) {
         throw 'certutil failed to add the temporary test certificate to CurrentUser\Root.'
     }
