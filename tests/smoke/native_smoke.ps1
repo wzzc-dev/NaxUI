@@ -193,6 +193,7 @@ if (-not $Interactive) {
     Write-Host 'SKIP gui: pass -Interactive from a real desktop to drive window, screenshot, input and resize'
     Write-Host 'SKIP d3d11-present/ime/msaa evidence: requires an interactive Win32 desktop; CI only checks headless render + marker strings'
     Write-Host 'SKIP uia tree: a real UI Automation client needs an interactive Win32 desktop; CI only checks static provider markers'
+    Write-Host 'SKIP uia events: a real UI Automation event client needs an interactive Win32 desktop; CI does not claim event delivery'
     if ($failures.Count -gt 0) { Write-Host "SUMMARY FAIL ($($failures -join '; '))"; Done 1 }
     Write-Host 'SUMMARY PASS'
     Done 0
@@ -463,6 +464,30 @@ try {
     Fail "uia probe failed exit=$uiaExit log=$uiaLog"
   }
 
+  # ---- Real UIA event client over the same live provider -------------------
+  # Subscribes to Invoke/Text/Selection/Structure/PropertyChanged and drives
+  # input, click, SetValue, Toggle, Select and resize. This is the automated
+  # fallback for the screen-reader E2E: it proves the provider raises real UIA
+  # events in Session 1 even when NVDA cannot be run unattended.
+  $uiaEvents = Join-Path $PSScriptRoot 'native_uia_events.ps1'
+  $eventsLog = Join-Path $guiDir 'uia_events.log'
+  $eventsStdout = Join-Path $guiDir 'uia_events.stdout.txt'
+  $eventsStderr = Join-Path $guiDir 'uia_events.stderr.txt'
+  $eventsArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $uiaEvents,
+                  '-Hwnd', [string]($hwnd.ToInt64()), '-LogFile', $eventsLog)
+  if ($RequireUIA) { $eventsArgs += '-RequireEvents' }
+  $eventsProc = Start-Process -FilePath 'powershell.exe' -ArgumentList $eventsArgs -Wait -PassThru `
+    -WindowStyle Hidden -RedirectStandardOutput $eventsStdout -RedirectStandardError $eventsStderr
+  $eventsExit = $eventsProc.ExitCode
+  if ($eventsExit -eq 0) {
+    Pass "uia events Invoke/Text/Selection/Structure/PropertyChanged verified log=$eventsLog"
+  } elseif ($eventsExit -eq 3) {
+    if ($RequireUIA) { Fail 'uia event client skipped a precondition despite -RequireUIA' }
+    else { Write-Host "SKIP uia event client precondition unavailable log=$eventsLog" }
+  } else {
+    Fail "uia event client failed exit=$eventsExit log=$eventsLog"
+  }
+
   # Raw mouse click path must still change the framebuffer after UIA Invoke
   # moved the counter 12 -> 13; this click moves it 13 -> 14.
   Click $hwnd 143 295
@@ -495,7 +520,10 @@ try {
     }
     $value = ''
     try { $value = [string]$acc.accValue(4) } catch {}
-    if ($value.EndsWith($helloText)) {
+    # The UIA event client types extra characters into the first Edit to drive
+    # text/selection events, so assert the IME-committed text is present rather
+    # than requiring it to be the final suffix.
+    if ($value.Contains($helloText)) {
       Pass "msaa value after ime commit=<${value}>"
     } else {
       Fail "msaa value after ime commit unexpected <${value}>"

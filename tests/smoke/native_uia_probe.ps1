@@ -12,6 +12,10 @@
       * at least 8 direct children, each with a ControlType and Name,
       * a textbox Edit and a ProgressBar element with non-empty bounds,
       * the textbox ValuePattern reads back the IME-committed value,
+      * the textbox TextPattern exposes a document range whose GetText matches
+        the ValuePattern and supports document/character movement,
+      * the checkbox TogglePattern reports Off and flips to On,
+      * the ProgressBar RangeValuePattern reports 0..100 and drives SetValue,
       * the +1 button's InvokePattern advances the counter by exactly one.
 
     Exit codes:
@@ -332,6 +336,183 @@ if ($null -ne $committed) {
     Fail ("uia textbox ValuePattern did not end with NaxUI+U+4F60U+597D; values=" + ($values -join ' '))
 } else {
     Write-Host ("INFO uia textbox ValuePattern values=" + ($values -join ' ') + ' (no committed input asserted)')
+}
+
+# ---- TextPattern: document range, text, movement, selection ----------------
+$targetEdit = $null
+foreach ($e in $edits) {
+    try {
+        $v = [string]($e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value)
+        if (($DriveInput -or $ExpectCommitted) -and $v.EndsWith($expectedInput)) { $targetEdit = $e; break }
+    } catch {}
+}
+if ($null -eq $targetEdit -and $edits.Count -gt 0) { $targetEdit = $edits[0] }
+if ($null -eq $targetEdit) {
+    Fail 'TextPattern target textbox missing'
+} else {
+    try {
+        $tp = $targetEdit.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
+        $valueNow = [string]($targetEdit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value)
+        $doc = $tp.DocumentRange
+        $docText = [string]$doc.GetText(-1)
+        if ($docText -eq $valueNow) {
+            Pass ("uia TextPattern DocumentRange.GetText=<{0}> matches ValuePattern" -f $docText)
+        } else {
+            Fail ("uia TextPattern GetText=<{0}> != ValuePattern=<{1}>" -f $docText, $valueNow)
+        }
+        $selKind = $tp.SupportedTextSelection
+        if ($selKind -eq [System.Windows.Automation.SupportedTextSelection]::Single) {
+            Pass 'uia TextPattern SupportedTextSelection=Single'
+        } else {
+            Fail ("uia TextPattern SupportedTextSelection=<{0}>, expected Single" -f $selKind)
+        }
+        $movedEnd = $doc.Move([System.Windows.Automation.Text.TextUnit]::Document, 1)
+        $endText = [string]$doc.GetText(-1)
+        if ($endText -eq '') {
+            Pass ("uia TextPattern Move(Document,+1) collapsed document range")
+        } else {
+            Fail ("uia TextPattern Move(Document,+1) left text=<{0}>" -f $endText)
+        }
+        $movedStart = $doc.Move([System.Windows.Automation.Text.TextUnit]::Document, -1)
+        $doc.ExpandToEnclosingUnit([System.Windows.Automation.Text.TextUnit]::Document)
+        $fullAgain = [string]$doc.GetText(-1)
+        if ($fullAgain -eq $docText) {
+            Pass 'uia TextPattern ExpandToEnclosingUnit(Document) restored full text'
+        } else {
+            Fail ("uia TextPattern ExpandToEnclosingUnit(Document) text=<{0}> != <{1}>" -f $fullAgain, $docText)
+        }
+        $sel = $tp.GetSelection()
+        $selCount = if ($null -eq $sel) { 0 } else { @($sel).Count }
+        Pass ("uia TextPattern GetSelection count={0}" -f $selCount)
+    } catch {
+        Fail ("uia TextPattern failed: " + $_.Exception.Message)
+    }
+}
+
+# Drive the multiline notes box so character and line navigation can be checked
+# against real newline-delimited text (WM_KEYDOWN VK_RETURN inserts "\n").
+$multi = if ($edits.Count -ge 2) { $edits[1] } else { $null }
+if ($null -ne $multi -and ($DriveInput -or $ExpectCommitted)) {
+    try {
+        $rr = ElRect $multi
+        if ($rr.Width -gt 0 -and $rr.Height -gt 0) {
+            $pt = New-Object UiaWin+POINT
+            $pt.X = [int]($rr.X + $rr.Width / 2)
+            $pt.Y = [int]($rr.Y + $rr.Height / 2)
+            [void][UiaWin]::ScreenToClient($hw, [ref]$pt)
+            $lp = [IntPtr]([int]((($pt.Y -shl 16) -bor ($pt.X -band 0xFFFF))))
+            [void][UiaWin]::SendMessageW($hw, 0x0201, [IntPtr]1, $lp)
+            [void][UiaWin]::SendMessageW($hw, 0x0202, [IntPtr]0, $lp)
+            Start-Sleep -Milliseconds 200
+            foreach ($ch in 'ab'.ToCharArray()) { [void][UiaWin]::SendMessageW($hw, 0x0102, [IntPtr][int]$ch, [IntPtr]1) }
+            [void][UiaWin]::SendMessageW($hw, 0x0100, [IntPtr]13, [IntPtr]1)
+            foreach ($ch in 'cd'.ToCharArray()) { [void][UiaWin]::SendMessageW($hw, 0x0102, [IntPtr][int]$ch, [IntPtr]1) }
+            Start-Sleep -Milliseconds 400
+        }
+        $tp2 = $multi.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
+        $doc2 = $tp2.DocumentRange
+        $t2 = [string]$doc2.GetText(-1)
+        if ($t2.Contains("`n") -and $t2.EndsWith('cd')) {
+            Pass ("uia TextPattern multiline text=<{0}>" -f $t2.Replace("`n", '\n'))
+        } else {
+            Fail ("uia TextPattern multiline text=<{0}> did not contain newline+cd" -f $t2.Replace("`n", '\n'))
+        }
+        $doc2.Move([System.Windows.Automation.Text.TextUnit]::Document, -1) | Out-Null
+        $doc2.MoveEndpointByUnit([System.Windows.Automation.Text.TextPatternRangeEndpoint]::End,
+            [System.Windows.Automation.Text.TextUnit]::Line, 1) | Out-Null
+        $firstLine = [string]$doc2.GetText(-1)
+        if ($firstLine -eq "ab`n") {
+            Pass 'uia TextPattern line endpoint navigation covered first line'
+        } else {
+            Fail ("uia TextPattern line endpoint text=<{0}>, expected ab<newline>" -f $firstLine.Replace("`n", '\n'))
+        }
+        $doc3 = $tp2.DocumentRange
+        $doc3.MoveEndpointByUnit([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start,
+            [System.Windows.Automation.Text.TextUnit]::Character, 3) | Out-Null
+        $charText = [string]$doc3.GetText(-1)
+        if ($charText -eq 'cd') {
+            Pass 'uia TextPattern character endpoint navigation selected cd'
+        } else {
+            Fail ("uia TextPattern character endpoint text=<{0}>, expected cd" -f $charText)
+        }
+    } catch {
+        Fail ("uia TextPattern multiline navigation failed: " + $_.Exception.Message)
+    }
+}
+
+# ---- TogglePattern on the checkbox ------------------------------------------
+$checkbox = $null
+foreach ($e in $all) {
+    if ((ElType $e) -eq [System.Windows.Automation.ControlType]::CheckBox) { $checkbox = $e; break }
+}
+if ($null -eq $checkbox) {
+    Fail 'uia TogglePattern checkbox missing'
+} else {
+    try {
+        $tg = $checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+        $state = $tg.Current.ToggleState
+        Pass ("uia TogglePattern present state=<{0}>" -f $state)
+        if ($state -eq [System.Windows.Automation.ToggleState]::Off) {
+            $tg.Toggle()
+            $deadline = [DateTime]::UtcNow.AddSeconds(6)
+            $now = $state
+            while ([DateTime]::UtcNow -lt $deadline) {
+                Start-Sleep -Milliseconds 150
+                $now = $tg.Current.ToggleState
+                if ($now -ne $state) { break }
+            }
+            if ($now -eq [System.Windows.Automation.ToggleState]::On) {
+                Pass 'uia TogglePattern Off -> On'
+            } else {
+                Fail ("uia TogglePattern state <{0}> -> <{1}>, expected On" -f $state, $now)
+            }
+        } elseif ($state -eq [System.Windows.Automation.ToggleState]::On) {
+            Pass 'uia TogglePattern already On (toggle action available)'
+        } else {
+            Fail ("uia TogglePattern indeterminate state=<{0}>" -f $state)
+        }
+    } catch {
+        Fail ("uia TogglePattern failed: " + $_.Exception.Message)
+    }
+}
+
+# ---- RangeValuePattern on the progressbar -----------------------------------
+if ($progress.Count -ge 1) {
+    try {
+        $rv = $progress[0].GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        $rmin = [double]$rv.Current.Minimum
+        $rmax = [double]$rv.Current.Maximum
+        $rval = [double]$rv.Current.Value
+        if ($rmin -eq 0 -and $rmax -eq 100) {
+            Pass ("uia RangeValuePattern min={0} max={1} value={2}" -f $rmin, $rmax, $rval)
+        } else {
+            Fail ("uia RangeValuePattern min={0} max={1}, expected 0..100" -f $rmin, $rmax)
+        }
+        $rv.SetValue(70)
+        $deadline = [DateTime]::UtcNow.AddSeconds(6)
+        $afterRv = $rval
+        while ([DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 150
+            $afterRv = [double]$rv.Current.Value
+            if ([Math]::Abs($afterRv - 70.0) -lt 0.01) { break }
+        }
+        if ([Math]::Abs($afterRv - 70.0) -lt 0.01) {
+            Pass ("uia RangeValuePattern SetValue(70) applied value={0}" -f $afterRv)
+        } else {
+            Fail ("uia RangeValuePattern SetValue(70) left value={0}" -f $afterRv)
+        }
+        try {
+            $pv = [string]($progress[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value)
+            if ($pv -eq '70') { Pass ("uia ProgressBar ValuePattern follows SetValue=<{0}>" -f $pv) }
+            else { Fail ("uia ProgressBar ValuePattern=<{0}> after SetValue, expected 70 (documented overlap)" -f $pv) }
+        } catch {
+            Fail ("uia ProgressBar ValuePattern missing: " + $_.Exception.Message)
+        }
+    } catch {
+        Fail ("uia RangeValuePattern failed: " + $_.Exception.Message)
+    }
+} else {
+    Fail 'uia RangeValuePattern ProgressBar missing'
 }
 
 # ---- InvokePattern advances the counter by one ----------------------------

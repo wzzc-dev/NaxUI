@@ -95,6 +95,13 @@ int nu_event_alt(void) { return 0; }
 void nu_resize(int w, int h) { (void) w; (void) h; }
 
 void nu_set_a11y_json(const char *json) { (void) json; }
+void nu_set_a11y_selection(const char *path, int byte_anchor, int byte_caret,
+                           int active) {
+    (void) path;
+    (void) byte_anchor;
+    (void) byte_caret;
+    (void) active;
+}
 void nu_set_clipboard(const char *text) { (void) text; }
 void nu_request_paste(void) {}
 int nu_preedit_active(void) { return g_preedit_active; }

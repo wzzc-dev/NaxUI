@@ -80,6 +80,9 @@ fn nu_event_alt():int
 #linkid nu_set_a11y_json
 fn nu_set_a11y_json(libc.cstr json)
 
+#linkid nu_set_a11y_selection
+fn nu_set_a11y_selection(libc.cstr path, int byte_anchor, int byte_caret, int active)
+
 #linkid nu_set_clipboard
 fn nu_set_clipboard(libc.cstr text)
 
@@ -369,6 +372,9 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
     publish_a11y(root, box)
 
     for running {
+        var selection_active = 0
+        if focus.len() > 0 { selection_active = 1 }
+        nu_set_a11y_selection(focus.to_cstr(), anchor, caret, selection_active)
         if dirty {
             draw_state(root, win_w, win_h, focus, anchor, caret)
             nu_present()
@@ -381,6 +387,28 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
         }
         if ev == 2 {
             running = false
+            continue
+        }
+        if ev == 9 {
+            var range_path = nu_event_text().to_string()
+            if range_path.len() > 0 {
+                ui.dispatch(root, ui.range_value(range_path, nu_event_key()))
+                root = view()
+                box = layout_root(root, win_w, win_h)
+                hits = ui.hit_test(root, box)
+                publish_a11y(root, box)
+                dirty = true
+            }
+            continue
+        }
+        if ev == 10 {
+            var select_path = nu_event_text().to_string()
+            if select_path.len() > 0 {
+                focus = select_path
+                anchor = nu_event_key()
+                caret = nu_event_scroll()
+                dirty = true
+            }
             continue
         }
         if ev == 8 {

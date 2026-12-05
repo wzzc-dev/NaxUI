@@ -1469,6 +1469,14 @@ void nu_set_a11y_json(const char *json) {
     XFlush(g_dpy);
 }
 
+void nu_set_a11y_selection(const char *path, int byte_anchor, int byte_caret,
+                           int active) {
+    (void) path;
+    (void) byte_anchor;
+    (void) byte_caret;
+    (void) active;
+}
+
 void nu_close(void) {
     if (g_use_gtk) {
         if (g_gtk_area && gtk_gl_area_make_current) {

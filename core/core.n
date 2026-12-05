@@ -192,6 +192,7 @@ pub type node_t = struct {
     vec<fn()> clicks
     vec<fn(string)> inputs
     vec<fn(bool)> changes
+    vec<fn(int)> ranges
     vec<fn(int)> scrolls
 }
 
@@ -211,6 +212,7 @@ fn new_node(kind_t kind):node_t {
         clicks: vec<fn()>.cap_of(0),
         inputs: vec<fn(string)>.cap_of(0),
         changes: vec<fn(bool)>.cap_of(0),
+        ranges: vec<fn(int)>.cap_of(0),
         scrolls: vec<fn(int)>.cap_of(0),
     }
 }
@@ -576,6 +578,13 @@ pub fn node_t.on_change(self, fn(bool) f):node_t {
     return self
 }
 
+pub fn node_t.on_range(self, fn(int) f):node_t {
+    var fs = self.ranges
+    fs.push(f)
+    self.ranges = fs
+    return self
+}
+
 pub fn node_t.on_scroll(self, fn(int) f):node_t {
     var fs = self.scrolls
     fs.push(f)
@@ -648,10 +657,16 @@ pub type scroll_ev_t = struct {
     int delta
 }
 
+pub type range_value_ev_t = struct {
+    string path
+    int value
+}
+
 pub type event_t = union {
     click_ev_t click
     input_ev_t input
     change_ev_t change
+    range_value_ev_t range_value
     scroll_ev_t scroll
 }
 
@@ -660,6 +675,7 @@ pub fn event_path(event_t ev):string {
         is event_t.click c -> c.path
         is event_t.input i -> i.path
         is event_t.change c -> c.path
+        is event_t.range_value r -> r.path
         is event_t.scroll s -> s.path
     }
 }
@@ -746,6 +762,11 @@ fn node_t.fire(self, event_t ev) {
                 f(c.checked)
             }
         }
+        is event_t.range_value r -> {
+            for f in self.ranges {
+                f(r.value)
+            }
+        }
         is event_t.scroll s -> {
             for f in self.scrolls {
                 f(s.delta)
@@ -813,6 +834,10 @@ pub fn change(string path, bool checked):event_t {
     return event_t.change(change_ev_t{path: path, checked: checked})
 }
 
+pub fn range_value(string path, int value):event_t {
+    return event_t.range_value(range_value_ev_t{path: path, value: value})
+}
+
 pub fn scroll(string path, int delta):event_t {
     return event_t.scroll(scroll_ev_t{path: path, delta: delta})
 }
@@ -827,6 +852,10 @@ pub type a11y_node_t = struct {
     string label
     string hint
     string value
+    bool checked
+    bool range_value
+    int min
+    int max
     bool actionable
     bool enabled
     [a11y_node_t] children
@@ -874,10 +903,18 @@ pub fn default_label(node_t n):string {
 
 fn node_t.a11y_build(self, string path):a11y_node_t {
     var current_value = ''
+    var current_checked = false
+    var current_range = false
+    var current_min = 0
+    var current_max = 0
     if self.kind == kind_t.INPUT {
         current_value = self.text
+    } else if self.kind == kind_t.CHECKBOX {
+        current_checked = self.checked
     } else if self.kind == kind_t.PROGRESS {
         current_value = fmt.sprintf('%d', self.value)
+        current_max = 100
+        current_range = self.ranges.len() > 0
     }
     var out = a11y_node_t{
         path: path,
@@ -885,6 +922,10 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
         label: default_label(self),
         hint: self.a11y_hint,
         value: current_value,
+        checked: current_checked,
+        range_value: current_range,
+        min: current_min,
+        max: current_max,
         actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.kind == kind_t.INPUT,
         enabled: !self.disabled,
         children: [],
@@ -934,6 +975,20 @@ fn a11y_node_t.to_json(self):string {
         out += ',"hint":' + json_quote(self.hint)
     }
     out += ',"value":' + json_quote(self.value)
+    out += ',"checked":'
+    if self.checked {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
+    out += ',"rangeValue":'
+    if self.range_value {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
+    out += ',"min":' + fmt.sprintf('%d', self.min)
+    out += ',"max":' + fmt.sprintf('%d', self.max)
     out += ',"actionable":'
     if self.actionable {
         out += 'true'
@@ -984,6 +1039,20 @@ fn a11y_node_t.to_json_with_bounds(self, box_t box):string {
         out += ',"hint":' + json_quote(self.hint)
     }
     out += ',"value":' + json_quote(self.value)
+    out += ',"checked":'
+    if self.checked {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
+    out += ',"rangeValue":'
+    if self.range_value {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
+    out += ',"min":' + fmt.sprintf('%d', self.min)
+    out += ',"max":' + fmt.sprintf('%d', self.max)
     out += ',"actionable":'
     if self.actionable {
         out += 'true'

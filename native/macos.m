@@ -1981,6 +1981,14 @@ void nu_set_a11y_json(const char *json) {
     }
 }
 
+void nu_set_a11y_selection(const char *path, int byte_anchor, int byte_caret,
+                           int active) {
+    (void) path;
+    (void) byte_anchor;
+    (void) byte_caret;
+    (void) active;
+}
+
 int nu_a11y_selftest(void) {
     static const char *json =
         "{\"path\":\"0\",\"role\":\"group\",\"label\":\"根\","

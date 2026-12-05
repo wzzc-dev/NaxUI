@@ -11,12 +11,12 @@ fn greeting(string name):string {
     return fmt.sprintf('你好，%s！', name)
 }
 
-fn make_view(ref<ui.signal_t<int>> count, ref<ui.signal_t<bool>> done, ref<ui.signal_t<string>> name, ref<ui.signal_t<string>> notes):fn():ui.node_t {
+fn make_view(ref<ui.signal_t<int>> count, ref<ui.signal_t<bool>> done, ref<ui.signal_t<string>> name, ref<ui.signal_t<string>> notes, ref<ui.signal_t<int>> progress):fn():ui.node_t {
     return fn():ui.node_t {
-        return ui.column().pad(28).gap(16).fill().with_children([
-            ui.heading('NaxUI · Native'),
-            ui.muted_text(fmt.sprintf('%s 原生窗口，支持 IME、选区与鼠标光标。', native.backend_name())),
-            ui.card().with_children([
+        var rows = vec<ui.node_t>.cap_of(10)
+        rows.push(ui.heading('NaxUI · Native'))
+        rows.push(ui.muted_text(fmt.sprintf('%s 原生窗口，支持 IME、选区与鼠标光标。', native.backend_name())))
+        rows.push(ui.card().with_children([
                 ui.text(fmt.sprintf('%d', count.get())).font(64).bold().center(),
                 ui.row().gap(12).center().with_children([
                     ui.button('−1').on_click(fn() {
@@ -32,17 +32,22 @@ fn make_view(ref<ui.signal_t<int>> count, ref<ui.signal_t<bool>> done, ref<ui.si
                 ui.checkbox('已完成', done.get()).on_change(fn(bool value) {
                     done.set(value)
                 }),
-            ]),
-            ui.input_value('你的名字', name.get()).on_input(fn(string value) {
-                name.set(value)
-            }),
-            ui.input_multiline('备注（支持多行、Ctrl+C/X/V）', notes.get(), 2).on_input(fn(string value) {
-                notes.set(value)
-            }),
-            ui.text(greeting(name.get())).font(14).fg(ui.muted()),
-            ui.text('进度').font(13).fg(ui.muted()),
-            ui.progress(count.get() % 100),
-        ])
+            ]))
+        rows.push(ui.input_value('你的名字', name.get()).on_input(fn(string value) {
+            name.set(value)
+        }))
+        rows.push(ui.input_multiline('备注（支持多行、Ctrl+C/X/V）', notes.get(), 2).on_input(fn(string value) {
+            notes.set(value)
+        }))
+        rows.push(ui.text(greeting(name.get())).font(14).fg(ui.muted()))
+        rows.push(ui.text('进度').font(13).fg(ui.muted()))
+        rows.push(ui.progress(progress.get()).on_range(fn(int value) {
+            progress.set(value)
+        }))
+        if done.get() {
+            rows.push(ui.text('状态：已完成').font(12).fg(ui.muted()))
+        }
+        return ui.column().pad(28).gap(16).fill().with_children(rows)
     }
 }
 
@@ -51,7 +56,8 @@ fn main() {
     var done = ui.signal<bool>(false)
     var name = ui.signal<string>('')
     var notes = ui.signal<string>('')
-    var view = make_view(count, done, name, notes)
+    var progress = ui.signal<int>(25)
+    var view = make_view(count, done, name, notes, progress)
     var ok = native.snapshot(view(), 480, 620, './naxui-native.png')
     if ok {
         println('[NaxUI] wrote ./naxui-native.png')

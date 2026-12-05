@@ -33,6 +33,8 @@
 #define NU_FONT_CACHE 64
 #define NAXUI_TEST_HOOK_PREEDIT 0x4e415850
 #define NAXUI_TEST_HOOK_COMMIT 0x4e415843
+#define NU_WM_RANGE_VALUE (WM_APP + 1)
+#define NU_WM_SELECT (WM_APP + 2)
 
 #define NU_STATE_FOCUSABLE 0x00000010
 #define NU_STATE_FOCUSED 0x00000004
@@ -104,6 +106,10 @@ typedef struct nu_a11y_node {
     char *label;
     char *hint;
     char *value;
+    int checked;
+    int range_value;
+    int min;
+    int max;
     int x;
     int y;
     int w;
@@ -155,6 +161,12 @@ static HGDIOBJ g_metrics_previous;
 static char g_a11y_json[32768];
 static nu_a11y_node_t g_a11y_tree;
 static int g_a11y_tree_valid;
+static nu_a11y_node_t g_a11y_prev_tree;
+static int g_a11y_prev_valid;
+static char g_a11y_sel_path[256];
+static int g_a11y_sel_anchor;
+static int g_a11y_sel_caret;
+static int g_a11y_sel_active;
 static nu_acc_t g_root_acc;
 static int g_preedit_active;
 static char g_preedit_text[512];
@@ -191,6 +203,9 @@ static BSTR (WINAPI *g_sys_alloc_string)(const OLECHAR *);
 
 #define NU_UIA_PATTERN_INVOKE 10000
 #define NU_UIA_PATTERN_VALUE 10002
+#define NU_UIA_PATTERN_RANGE_VALUE 10003
+#define NU_UIA_PATTERN_TEXT 10014
+#define NU_UIA_PATTERN_TOGGLE 10015
 
 #define NU_UIA_PROP_CONTROL_TYPE 30003
 #define NU_UIA_PROP_NAME 30005
@@ -208,6 +223,31 @@ static BSTR (WINAPI *g_sys_alloc_string)(const OLECHAR *);
 #define NU_UIA_PROP_PROCESS_ID 30002
 #define NU_UIA_PROP_VALUE_VALUE 30045
 #define NU_UIA_PROP_VALUE_IS_READ_ONLY 30046
+#define NU_UIA_PROP_IS_RANGE_VALUE_AVAILABLE 30033
+#define NU_UIA_PROP_IS_TEXT_AVAILABLE 30040
+#define NU_UIA_PROP_IS_TOGGLE_AVAILABLE 30041
+#define NU_UIA_PROP_IS_VALUE_AVAILABLE 30043
+#define NU_UIA_PROP_RANGE_VALUE_VALUE 30047
+#define NU_UIA_PROP_RANGE_VALUE_IS_READ_ONLY 30048
+#define NU_UIA_PROP_RANGE_VALUE_MINIMUM 30049
+#define NU_UIA_PROP_RANGE_VALUE_MAXIMUM 30050
+#define NU_UIA_PROP_RANGE_VALUE_LARGE_CHANGE 30051
+#define NU_UIA_PROP_RANGE_VALUE_SMALL_CHANGE 30052
+#define NU_UIA_PROP_TOGGLE_STATE 30086
+
+#define NU_UIA_EVENT_INVOKE_INVOKED 20009
+#define NU_UIA_EVENT_TEXT_SELECTION_CHANGED 20014
+#define NU_UIA_EVENT_TEXT_CHANGED 20015
+#define NU_UIA_EVENT_FOCUS_CHANGED 20005
+
+#define NU_UIA_TEXT_ENDPOINT_START 0
+#define NU_UIA_TEXT_ENDPOINT_END 1
+#define NU_UIA_TEXT_UNIT_CHARACTER 0
+#define NU_UIA_TEXT_UNIT_WORD 2
+#define NU_UIA_TEXT_UNIT_LINE 3
+#define NU_UIA_TEXT_UNIT_PARAGRAPH 4
+#define NU_UIA_TEXT_UNIT_DOCUMENT 6
+#define NU_UIA_TEXT_SELECTION_SINGLE 1
 
 #define NU_UIA_CT_BUTTON 50000
 #define NU_UIA_CT_CHECKBOX 50002
@@ -292,12 +332,97 @@ typedef struct nu_uia_value {
     nu_uia_value_vtbl_t *lpVtbl;
 } nu_uia_value_t;
 
+typedef struct nu_uia_toggle_vtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+    ULONG (STDMETHODCALLTYPE *AddRef)(void *);
+    ULONG (STDMETHODCALLTYPE *Release)(void *);
+    HRESULT (STDMETHODCALLTYPE *Toggle)(void *);
+    HRESULT (STDMETHODCALLTYPE *get_ToggleState)(void *, int *);
+} nu_uia_toggle_vtbl_t;
+
+typedef struct nu_uia_toggle {
+    nu_uia_toggle_vtbl_t *lpVtbl;
+} nu_uia_toggle_t;
+
+typedef struct nu_uia_range_value_vtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+    ULONG (STDMETHODCALLTYPE *AddRef)(void *);
+    ULONG (STDMETHODCALLTYPE *Release)(void *);
+    HRESULT (STDMETHODCALLTYPE *SetValue)(void *, double);
+    HRESULT (STDMETHODCALLTYPE *get_Value)(void *, double *);
+    HRESULT (STDMETHODCALLTYPE *get_IsReadOnly)(void *, BOOL *);
+    HRESULT (STDMETHODCALLTYPE *get_Maximum)(void *, double *);
+    HRESULT (STDMETHODCALLTYPE *get_Minimum)(void *, double *);
+    HRESULT (STDMETHODCALLTYPE *get_LargeChange)(void *, double *);
+    HRESULT (STDMETHODCALLTYPE *get_SmallChange)(void *, double *);
+} nu_uia_range_value_vtbl_t;
+
+typedef struct nu_uia_range_value {
+    nu_uia_range_value_vtbl_t *lpVtbl;
+} nu_uia_range_value_t;
+
+typedef struct nu_uia_point {
+    double x;
+    double y;
+} nu_uia_point_t;
+
+typedef struct nu_uia_text_vtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+    ULONG (STDMETHODCALLTYPE *AddRef)(void *);
+    ULONG (STDMETHODCALLTYPE *Release)(void *);
+    HRESULT (STDMETHODCALLTYPE *GetSelection)(void *, SAFEARRAY **);
+    HRESULT (STDMETHODCALLTYPE *GetVisibleRanges)(void *, SAFEARRAY **);
+    HRESULT (STDMETHODCALLTYPE *RangeFromChild)(void *, void *, void **);
+    HRESULT (STDMETHODCALLTYPE *RangeFromPoint)(void *, nu_uia_point_t, void **);
+    HRESULT (STDMETHODCALLTYPE *get_DocumentRange)(void *, void **);
+    HRESULT (STDMETHODCALLTYPE *get_SupportedTextSelection)(void *, int *);
+} nu_uia_text_vtbl_t;
+
+typedef struct nu_uia_text {
+    nu_uia_text_vtbl_t *lpVtbl;
+} nu_uia_text_t;
+
+typedef struct nu_uia_text_range_vtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+    ULONG (STDMETHODCALLTYPE *AddRef)(void *);
+    ULONG (STDMETHODCALLTYPE *Release)(void *);
+    HRESULT (STDMETHODCALLTYPE *Clone)(void *, void **);
+    HRESULT (STDMETHODCALLTYPE *Compare)(void *, void *, BOOL *);
+    HRESULT (STDMETHODCALLTYPE *CompareEndpoints)(void *, int, void *, int, int *);
+    HRESULT (STDMETHODCALLTYPE *ExpandToEnclosingUnit)(void *, int);
+    HRESULT (STDMETHODCALLTYPE *FindAttribute)(void *, int, VARIANT, BOOL, void **);
+    HRESULT (STDMETHODCALLTYPE *FindText)(void *, BSTR, BOOL, BOOL, void **);
+    HRESULT (STDMETHODCALLTYPE *GetAttributeValue)(void *, int, VARIANT *);
+    HRESULT (STDMETHODCALLTYPE *GetBoundingRectangles)(void *, SAFEARRAY **);
+    HRESULT (STDMETHODCALLTYPE *GetEnclosingElement)(void *, void **);
+    HRESULT (STDMETHODCALLTYPE *GetText)(void *, int, BSTR *);
+    HRESULT (STDMETHODCALLTYPE *Move)(void *, int, int, int *);
+    HRESULT (STDMETHODCALLTYPE *MoveEndpointByUnit)(void *, int, int, int, int *);
+    HRESULT (STDMETHODCALLTYPE *MoveEndpointByRange)(void *, int, void *, int);
+    HRESULT (STDMETHODCALLTYPE *Select)(void *);
+    HRESULT (STDMETHODCALLTYPE *AddToSelection)(void *);
+    HRESULT (STDMETHODCALLTYPE *RemoveFromSelection)(void *);
+    HRESULT (STDMETHODCALLTYPE *ScrollIntoView)(void *, BOOL);
+    HRESULT (STDMETHODCALLTYPE *GetChildren)(void *, SAFEARRAY **);
+} nu_uia_text_range_vtbl_t;
+
+typedef struct nu_uia_text_range {
+    nu_uia_text_range_vtbl_t *lpVtbl;
+    LONG refs;
+    char *path;
+    int start;
+    int end;
+} nu_uia_text_range_t;
+
 typedef struct nu_uia {
     nu_uia_simple_t simple;
     nu_uia_fragment_t fragment;
     nu_uia_fragment_root_t fragment_root;
     nu_uia_invoke_t invoke;
     nu_uia_value_t value;
+    nu_uia_toggle_t toggle;
+    nu_uia_range_value_t range_value;
+    nu_uia_text_t text;
     LONG refs;
     int is_root;
     char *path;
@@ -310,8 +435,13 @@ static int g_uia_loaded;
 static LRESULT (WINAPI *g_uia_return_raw_element_provider)(HWND, WPARAM, LPARAM, void *);
 static HRESULT (WINAPI *g_uia_host_provider_from_hwnd)(HWND, void **);
 static HRESULT (WINAPI *g_uia_raise_structure_changed)(void *, int, int *, int);
+static HRESULT (WINAPI *g_uia_raise_automation_event)(void *, int);
+static HRESULT (WINAPI *g_uia_raise_property_changed)(void *, int, VARIANT, VARIANT);
 static SAFEARRAY *(WINAPI *g_safe_array_create_vector)(VARTYPE, LONG, ULONG);
-static HRESULT (WINAPI *g_safe_array_put_element)(SAFEARRAY *, LONG, void *);
+static HRESULT (WINAPI *g_safe_array_put_element)(SAFEARRAY *, LONG *, void *);
+static HRESULT (WINAPI *g_safe_array_access_data)(SAFEARRAY *, void **);
+static HRESULT (WINAPI *g_safe_array_unaccess_data)(SAFEARRAY *);
+static void (WINAPI *g_sys_free_string)(BSTR);
 static nu_uia_t g_root_uia;
 static int g_uia_root_initialized;
 static SRWLOCK g_a11y_lock = SRWLOCK_INIT;
@@ -483,6 +613,114 @@ static int utf8_to_utf16(const char *text, wchar_t *out, int capacity) {
     return length - 1;
 }
 
+static int utf8_char_width(unsigned char ch) {
+    if (ch < 0x80) return 1;
+    if (ch < 0xc0) return 1;
+    if (ch < 0xe0) return 2;
+    if (ch < 0xf0) return 3;
+    if (ch < 0xf8) return 4;
+    return 1;
+}
+
+static int utf8_codepoint_at(const char *text, int at, int *width) {
+    const unsigned char *p = (const unsigned char *) text + at;
+    unsigned char ch = *p;
+    int codepoint;
+    if (ch < 0x80) {
+        *width = 1;
+        return (int) ch;
+    }
+    if ((ch & 0xe0) == 0xc0) {
+        *width = 2;
+        if (!p[1]) return 0;
+        return ((int) (ch & 0x1f) << 6) | (int) (p[1] & 0x3f);
+    }
+    if ((ch & 0xf0) == 0xe0) {
+        *width = 3;
+        if (!p[1] || !p[2]) return 0;
+        return ((int) (ch & 0x0f) << 12) |
+               ((int) (p[1] & 0x3f) << 6) |
+               (int) (p[2] & 0x3f);
+    }
+    if ((ch & 0xf8) == 0xf0) {
+        *width = 4;
+        if (!p[1] || !p[2] || !p[3]) return 0;
+        return ((int) (ch & 0x07) << 18) |
+               ((int) (p[1] & 0x3f) << 12) |
+               ((int) (p[2] & 0x3f) << 6) |
+               (int) (p[3] & 0x3f);
+    }
+    *width = 1;
+    return (int) ch;
+}
+
+static int utf8_to_utf16_units_between(const char *text, int start, int end) {
+    int length;
+    int at = 0;
+    int units = 0;
+    if (!text) return 0;
+    length = (int) strlen(text);
+    if (start < 0) start = 0;
+    if (end > length) end = length;
+    if (end < start) end = start;
+    while (at < length && at < end) {
+        int width = 1;
+        int codepoint = utf8_codepoint_at(text, at, &width);
+        if (at >= start) units += codepoint >= 0x10000 ? 2 : 1;
+        if (width < 1) width = 1;
+        at += width;
+    }
+    return units;
+}
+
+static int utf16_units_to_utf8_bytes(const char *text, int units) {
+    int length;
+    int at = 0;
+    int seen = 0;
+    if (!text) return 0;
+    length = (int) strlen(text);
+    if (units <= 0) return 0;
+    while (at < length) {
+        int width = 1;
+        int codepoint = utf8_codepoint_at(text, at, &width);
+        int step = codepoint >= 0x10000 ? 2 : 1;
+        if (seen + step > units) return at;
+        seen += step;
+        if (width < 1) width = 1;
+        at += width;
+        if (seen >= units) return at;
+    }
+    return length;
+}
+
+static int utf8_text_utf16_length(const char *text) {
+    if (!text) return 0;
+    return utf8_to_utf16_units_between(text, 0, (int) strlen(text));
+}
+
+static char *utf8_slice_utf16(const char *text, int start_units, int end_units) {
+    int length;
+    int start;
+    int end;
+    char *out;
+    if (!text) {
+        out = (char *) malloc(1U);
+        if (out) out[0] = 0;
+        return out;
+    }
+    length = (int) strlen(text);
+    start = utf16_units_to_utf8_bytes(text, start_units);
+    end = utf16_units_to_utf8_bytes(text, end_units);
+    if (start < 0) start = 0;
+    if (end > length) end = length;
+    if (end < start) end = start;
+    out = (char *) malloc((size_t) (end - start) + 1U);
+    if (!out) return NULL;
+    memcpy(out, text + start, (size_t) (end - start));
+    out[end - start] = 0;
+    return out;
+}
+
 static HFONT font_for(int size, int bold, int wide) {
     int i;
     if (size < 1) size = 14;
@@ -628,6 +866,27 @@ static void event_push_redraw(void) {
 
 static void event_push_preedit(void) {
     event_push_redraw();
+}
+
+static void event_push_range_value(const char *path, int value) {
+    nu_event_t event;
+    event_clear(&event);
+    if (!path || !path[0]) return;
+    snprintf(event.text, sizeof(event.text), "%s", path);
+    event.code = 9;
+    event.key = value;
+    event_push(&event);
+}
+
+static void event_push_selection(const char *path, int start, int end) {
+    nu_event_t event;
+    event_clear(&event);
+    if (!path || !path[0]) return;
+    snprintf(event.text, sizeof(event.text), "%s", path);
+    event.code = 10;
+    event.key = start;
+    event.scroll = end;
+    event_push(&event);
 }
 
 static void imm_load(void) {
@@ -1459,6 +1718,14 @@ static int json_parse_node(const char **cursor, nu_a11y_node_t *node) {
             node->hint = json_parse_string(cursor);
         } else if (strcmp(key, "value") == 0) {
             node->value = json_parse_string(cursor);
+        } else if (strcmp(key, "checked") == 0) {
+            json_parse_bool(cursor, &node->checked);
+        } else if (strcmp(key, "rangeValue") == 0) {
+            json_parse_bool(cursor, &node->range_value);
+        } else if (strcmp(key, "min") == 0) {
+            json_parse_int(cursor, &node->min);
+        } else if (strcmp(key, "max") == 0) {
+            json_parse_int(cursor, &node->max);
         } else if (strcmp(key, "x") == 0) {
             json_parse_int(cursor, &node->x);
         } else if (strcmp(key, "y") == 0) {
@@ -1498,6 +1765,10 @@ static int a11y_node_clone(nu_a11y_node_t *dst, const nu_a11y_node_t *src) {
     dst->label = dup_string(src->label);
     dst->hint = dup_string(src->hint);
     dst->value = dup_string(src->value);
+    dst->checked = src->checked;
+    dst->range_value = src->range_value;
+    dst->min = src->min;
+    dst->max = src->max;
     dst->x = src->x;
     dst->y = src->y;
     dst->w = src->w;
@@ -1520,7 +1791,10 @@ static void a11y_parse_tree(void) {
     const char *cursor;
     nu_a11y_node_t parsed;
     AcquireSRWLockExclusive(&g_a11y_lock);
-    a11y_node_free(&g_a11y_tree);
+    a11y_node_free(&g_a11y_prev_tree);
+    g_a11y_prev_tree = g_a11y_tree;
+    g_a11y_prev_valid = g_a11y_tree_valid;
+    memset(&g_a11y_tree, 0, sizeof(g_a11y_tree));
     g_a11y_tree_valid = 0;
     memset(&parsed, 0, sizeof(parsed));
     cursor = g_a11y_json;
@@ -1546,6 +1820,8 @@ static void acc_load_modules(void) {
     if (g_oleaut32) {
         g_sys_alloc_string = (BSTR (WINAPI *)(const OLECHAR *))
             (void *) GetProcAddress(g_oleaut32, "SysAllocString");
+        g_sys_free_string = (void (WINAPI *)(BSTR))
+            (void *) GetProcAddress(g_oleaut32, "SysFreeString");
     }
 }
 
@@ -1899,6 +2175,14 @@ static const GUID NU_IID_IInvokeProvider =
     {0x54fcb24b, 0xe18e, 0x47a2, {0xb4, 0xd3, 0xec, 0xcb, 0xe7, 0x75, 0x99, 0xa2}};
 static const GUID NU_IID_IValueProvider =
     {0xc7935180, 0x6fb3, 0x4201, {0xb1, 0x74, 0x7d, 0xf7, 0x3a, 0xdb, 0xf6, 0x4a}};
+static const GUID NU_IID_IToggleProvider =
+    {0x56d00bd0, 0xc4f4, 0x433c, {0xa8, 0x36, 0x1a, 0x52, 0xa5, 0x7e, 0x08, 0x92}};
+static const GUID NU_IID_IRangeValueProvider =
+    {0x36dc7aef, 0x33e6, 0x4691, {0xaf, 0xe1, 0x2b, 0xe7, 0x27, 0x4b, 0x3d, 0x33}};
+static const GUID NU_IID_ITextProvider =
+    {0x3589c92c, 0x63f3, 0x4367, {0x99, 0xbb, 0xad, 0xa6, 0x53, 0xb7, 0x7c, 0xf2}};
+static const GUID NU_IID_ITextRangeProvider =
+    {0x5347ad7b, 0xc355, 0x46f8, {0xaf, 0xf5, 0x90, 0x90, 0x33, 0x58, 0x2f, 0x63}};
 
 static void uia_load_modules(void);
 static void uia_ensure_root(void);
@@ -1918,6 +2202,19 @@ static int uia_supports_invoke_node(const nu_a11y_node_t *node) {
 static int uia_supports_value_node(const nu_a11y_node_t *node) {
     return node && (uia_role_is(node, "textbox") || uia_role_is(node, "input") ||
                     uia_role_is(node, "progressbar"));
+}
+
+static int uia_supports_text_node(const nu_a11y_node_t *node) {
+    return node && (uia_role_is(node, "textbox") || uia_role_is(node, "input"));
+}
+
+static int uia_supports_toggle_node(const nu_a11y_node_t *node) {
+    return node && uia_role_is(node, "checkbox");
+}
+
+static int uia_supports_range_value_node(const nu_a11y_node_t *node) {
+    return node && node->range_value &&
+           (uia_role_is(node, "progressbar") || uia_role_is(node, "slider"));
 }
 
 static int uia_is_focusable_node(const nu_a11y_node_t *node) {
@@ -2043,6 +2340,12 @@ static void uia_load_modules(void) {
         g_uia_raise_structure_changed =
             (HRESULT (WINAPI *)(void *, int, int *, int))
             (void *) GetProcAddress(g_uia_core, "UiaRaiseStructureChangedEvent");
+        g_uia_raise_automation_event =
+            (HRESULT (WINAPI *)(void *, int))
+            (void *) GetProcAddress(g_uia_core, "UiaRaiseAutomationEvent");
+        g_uia_raise_property_changed =
+            (HRESULT (WINAPI *)(void *, int, VARIANT, VARIANT))
+            (void *) GetProcAddress(g_uia_core, "UiaRaiseAutomationPropertyChangedEvent");
     }
     oleaut32 = LoadLibraryW(L"oleaut32.dll");
     if (oleaut32) {
@@ -2050,12 +2353,20 @@ static void uia_load_modules(void) {
             (SAFEARRAY *(WINAPI *)(VARTYPE, LONG, ULONG))
             (void *) GetProcAddress(oleaut32, "SafeArrayCreateVector");
         g_safe_array_put_element =
-            (HRESULT (WINAPI *)(SAFEARRAY *, LONG, void *))
+            (HRESULT (WINAPI *)(SAFEARRAY *, LONG *, void *))
             (void *) GetProcAddress(oleaut32, "SafeArrayPutElement");
+        g_safe_array_access_data =
+            (HRESULT (WINAPI *)(SAFEARRAY *, void **))
+            (void *) GetProcAddress(oleaut32, "SafeArrayAccessData");
+        g_safe_array_unaccess_data =
+            (HRESULT (WINAPI *)(SAFEARRAY *))
+            (void *) GetProcAddress(oleaut32, "SafeArrayUnaccessData");
     }
     if (g_uia_return_raw_element_provider) {
         fprintf(stderr,
-                "native: windows-uia UIAutomationCore.dll UiaReturnRawElementProvider ready\n");
+                "native: windows-uia UIAutomationCore.dll UiaReturnRawElementProvider ready"
+                " patterns ITextProvider ITextRangeProvider IToggleProvider IRangeValueProvider"
+                " events UiaRaiseAutomationEvent UiaRaiseStructureChangedEvent\n");
     } else {
         fprintf(stderr, "native: UIAutomationCore.dll unavailable; MSAA remains active\n");
     }
@@ -2084,6 +2395,20 @@ static void uia_variant_bstr(VARIANT *value, const char *text) {
     }
 }
 
+static void uia_variant_r8(VARIANT *value, double number) {
+    memset(value, 0, sizeof(*value));
+    value->vt = VT_R8;
+    value->dblVal = number;
+}
+
+static void uia_variant_clear(VARIANT *value) {
+    if (value && value->vt == VT_BSTR && value->bstrVal) {
+        if (g_sys_free_string) g_sys_free_string(value->bstrVal);
+        value->vt = VT_EMPTY;
+        value->bstrVal = NULL;
+    }
+}
+
 static int uia_supports_invoke_path(const char *path) {
     int supported;
     AcquireSRWLockShared(&g_a11y_lock);
@@ -2096,6 +2421,30 @@ static int uia_supports_value_path(const char *path) {
     int supported;
     AcquireSRWLockShared(&g_a11y_lock);
     supported = uia_supports_value_node(a11y_find_path_locked(path));
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return supported;
+}
+
+static int uia_supports_text_path(const char *path) {
+    int supported;
+    AcquireSRWLockShared(&g_a11y_lock);
+    supported = uia_supports_text_node(a11y_find_path_locked(path));
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return supported;
+}
+
+static int uia_supports_toggle_path(const char *path) {
+    int supported;
+    AcquireSRWLockShared(&g_a11y_lock);
+    supported = uia_supports_toggle_node(a11y_find_path_locked(path));
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return supported;
+}
+
+static int uia_supports_range_value_path(const char *path) {
+    int supported;
+    AcquireSRWLockShared(&g_a11y_lock);
+    supported = uia_supports_range_value_node(a11y_find_path_locked(path));
     ReleaseSRWLockShared(&g_a11y_lock);
     return supported;
 }
@@ -2132,6 +2481,21 @@ static HRESULT uia_query_object(nu_uia_t *object, REFIID riid, void **out) {
         *out = &object->value;
         return S_OK;
     }
+    if (IsEqualGUID(riid, &NU_IID_IToggleProvider) && uia_supports_toggle_path(object->path)) {
+        InterlockedIncrement(&object->refs);
+        *out = &object->toggle;
+        return S_OK;
+    }
+    if (IsEqualGUID(riid, &NU_IID_IRangeValueProvider) && uia_supports_range_value_path(object->path)) {
+        InterlockedIncrement(&object->refs);
+        *out = &object->range_value;
+        return S_OK;
+    }
+    if (IsEqualGUID(riid, &NU_IID_ITextProvider) && uia_supports_text_path(object->path)) {
+        InterlockedIncrement(&object->refs);
+        *out = &object->text;
+        return S_OK;
+    }
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -2165,6 +2529,9 @@ UIA_IUNKNOWN_METHODS(uia_fragment, fragment)
 UIA_IUNKNOWN_METHODS(uia_fragment_root, fragment_root)
 UIA_IUNKNOWN_METHODS(uia_invoke, invoke)
 UIA_IUNKNOWN_METHODS(uia_value, value)
+UIA_IUNKNOWN_METHODS(uia_toggle, toggle)
+UIA_IUNKNOWN_METHODS(uia_range_value, range_value)
+UIA_IUNKNOWN_METHODS(uia_text, text)
 
 static HRESULT STDMETHODCALLTYPE uia_simple_get_ProviderOptions(void *This, int *options) {
     (void) This;
@@ -2177,6 +2544,9 @@ static HRESULT STDMETHODCALLTYPE uia_simple_get_ProviderOptions(void *This, int 
 static int uia_pattern_supported(const char *path, int pattern) {
     if (pattern == NU_UIA_PATTERN_INVOKE) return uia_supports_invoke_path(path);
     if (pattern == NU_UIA_PATTERN_VALUE) return uia_supports_value_path(path);
+    if (pattern == NU_UIA_PATTERN_RANGE_VALUE) return uia_supports_range_value_path(path);
+    if (pattern == NU_UIA_PATTERN_TEXT) return uia_supports_text_path(path);
+    if (pattern == NU_UIA_PATTERN_TOGGLE) return uia_supports_toggle_path(path);
     return 0;
 }
 
@@ -2189,6 +2559,9 @@ static HRESULT STDMETHODCALLTYPE uia_simple_GetPatternProvider(
     InterlockedIncrement(&object->refs);
     if (pattern == NU_UIA_PATTERN_INVOKE) *out = &object->invoke;
     else if (pattern == NU_UIA_PATTERN_VALUE) *out = &object->value;
+    else if (pattern == NU_UIA_PATTERN_RANGE_VALUE) *out = &object->range_value;
+    else if (pattern == NU_UIA_PATTERN_TOGGLE) *out = &object->toggle;
+    else if (pattern == NU_UIA_PATTERN_TEXT) *out = &object->text;
     else {
         InterlockedDecrement(&object->refs);
         return S_OK;
@@ -2231,6 +2604,49 @@ static HRESULT STDMETHODCALLTYPE uia_simple_GetPropertyValue(
         case NU_UIA_PROP_VALUE_IS_READ_ONLY:
             uia_variant_bool(value, 1);
             break;
+        case NU_UIA_PROP_IS_VALUE_AVAILABLE:
+            uia_variant_bool(value, uia_supports_value_node(node));
+            break;
+        case NU_UIA_PROP_IS_TEXT_AVAILABLE:
+            uia_variant_bool(value, uia_supports_text_node(node));
+            break;
+        case NU_UIA_PROP_IS_TOGGLE_AVAILABLE:
+            uia_variant_bool(value, uia_supports_toggle_node(node));
+            break;
+        case NU_UIA_PROP_IS_RANGE_VALUE_AVAILABLE:
+            uia_variant_bool(value, uia_supports_range_value_node(node));
+            break;
+        case NU_UIA_PROP_TOGGLE_STATE:
+            uia_variant_i4(value, node && node->checked ? 1 : 0);
+            break;
+        case NU_UIA_PROP_RANGE_VALUE_VALUE:
+            if (uia_supports_range_value_node(node)) {
+                uia_variant_r8(value, (double) atoi(node->value ? node->value : "0"));
+            }
+            break;
+        case NU_UIA_PROP_RANGE_VALUE_IS_READ_ONLY:
+            uia_variant_bool(value, uia_supports_range_value_node(node) ? 0 : 1);
+            break;
+        case NU_UIA_PROP_RANGE_VALUE_MINIMUM:
+            if (uia_supports_range_value_node(node)) uia_variant_r8(value, (double) node->min);
+            break;
+        case NU_UIA_PROP_RANGE_VALUE_MAXIMUM:
+            if (uia_supports_range_value_node(node)) {
+                int maximum = node->max > node->min ? node->max : node->min + 100;
+                uia_variant_r8(value, (double) maximum);
+            }
+            break;
+        case NU_UIA_PROP_RANGE_VALUE_LARGE_CHANGE:
+            if (uia_supports_range_value_node(node)) {
+                int maximum = node->max > node->min ? node->max : node->min + 100;
+                double change = (double) (maximum - node->min) / 10.0;
+                if (change < 1.0) change = 1.0;
+                uia_variant_r8(value, change);
+            }
+            break;
+        case NU_UIA_PROP_RANGE_VALUE_SMALL_CHANGE:
+            if (uia_supports_range_value_node(node)) uia_variant_r8(value, 1.0);
+            break;
         case NU_UIA_PROP_IS_ENABLED:
             uia_variant_bool(value, node ? node->enabled : 1);
             break;
@@ -2238,7 +2654,9 @@ static HRESULT STDMETHODCALLTYPE uia_simple_GetPropertyValue(
             uia_variant_bool(value, object->is_root ? 1 : uia_is_focusable_node(node));
             break;
         case NU_UIA_PROP_HAS_KEYBOARD_FOCUS:
-            uia_variant_bool(value, 0);
+            uia_variant_bool(value, node && g_a11y_sel_active &&
+                                    g_a11y_sel_path[0] &&
+                                    strcmp(g_a11y_sel_path, object->path) == 0);
             break;
         case NU_UIA_PROP_IS_CONTROL_ELEMENT:
         case NU_UIA_PROP_IS_CONTENT_ELEMENT:
@@ -2353,9 +2771,9 @@ static HRESULT STDMETHODCALLTYPE uia_fragment_GetRuntimeId(void *This, SAFEARRAY
     values[0] = NU_UIA_APPEND_RUNTIME_ID;
     values[1] = (int) uia_hash_path(object->path);
     index = 0;
-    if (FAILED(g_safe_array_put_element(array, index, &values[0]))) return E_FAIL;
+    if (FAILED(g_safe_array_put_element(array, &index, &values[0]))) return E_FAIL;
     index = 1;
-    if (FAILED(g_safe_array_put_element(array, index, &values[1]))) return E_FAIL;
+    if (FAILED(g_safe_array_put_element(array, &index, &values[1]))) return E_FAIL;
     *out = array;
     return S_OK;
 }
@@ -2482,9 +2900,21 @@ static HRESULT STDMETHODCALLTYPE uia_fragment_root_ElementProviderFromPoint(
 }
 
 static HRESULT STDMETHODCALLTYPE uia_fragment_root_GetFocus(void *This, void **out) {
+    nu_uia_t *provider;
+    char path[256];
     (void) This;
     if (!out) return E_POINTER;
     *out = NULL;
+    path[0] = 0;
+    AcquireSRWLockShared(&g_a11y_lock);
+    if (g_a11y_sel_active && g_a11y_sel_path[0]) {
+        snprintf(path, sizeof(path), "%s", g_a11y_sel_path);
+    }
+    ReleaseSRWLockShared(&g_a11y_lock);
+    if (path[0] && (provider = uia_provider_for_path(path)) != NULL) {
+        *out = &provider->fragment;
+        return S_OK;
+    }
     uia_ensure_root();
     InterlockedIncrement(&g_root_uia.refs);
     *out = &g_root_uia.fragment;
@@ -2502,6 +2932,10 @@ static HRESULT STDMETHODCALLTYPE uia_invoke_Invoke(void *This) {
     }
     uia_click_node(node);
     ReleaseSRWLockShared(&g_a11y_lock);
+    if (g_uia_raise_automation_event) {
+        g_uia_raise_automation_event((void *) &object->simple,
+                                     NU_UIA_EVENT_INVOKE_INVOKED);
+    }
     return S_OK;
 }
 
@@ -2530,6 +2964,1077 @@ static HRESULT STDMETHODCALLTYPE uia_value_get_IsReadOnly(void *This, BOOL *out)
     if (!out) return E_POINTER;
     *out = TRUE;
     return S_OK;
+}
+
+// ---------------------------------------------------------------------------
+// UI Automation pattern object model extensions.
+//
+// Toggle: only checkbox nodes. RangeValue: only progressbar/slider nodes that
+// advertise an on_range handler (core sets `rangeValue` for those). Text: only
+// textbox/input nodes; ranges are UTF-16 offsets over the node's UTF-8 value.
+// A pattern that a node cannot honestly support returns no interface.
+// ---------------------------------------------------------------------------
+
+static nu_uia_text_range_t *uia_text_range_new(const char *path, int start, int end);
+static void uia_raise_selection_event(const char *path);
+static void uia_raise_text_changed_event(const char *path);
+
+static int uia_str_differs(const char *a, const char *b) {
+    if (!a && !b) return 0;
+    if (!a) return b && b[0] != 0;
+    if (!b) return a[0] != 0;
+    return strcmp(a, b) != 0;
+}
+
+static int uia_range_text_len_locked(const char *path) {
+    nu_a11y_node_t *node = a11y_find_path_locked(path);
+    return node ? utf8_text_utf16_length(node->value) : 0;
+}
+
+static wchar_t *uia_wide_alloc(const char *text, int *len_out) {
+    int cap;
+    int length;
+    wchar_t *wide;
+    if (!text) text = "";
+    cap = utf8_text_utf16_length(text) + 2;
+    wide = (wchar_t *) malloc((size_t) cap * sizeof(wchar_t));
+    if (!wide) return NULL;
+    length = utf8_to_utf16(text, wide, cap);
+    if (length < 0) length = 0;
+    wide[length] = 0;
+    if (len_out) *len_out = length;
+    return wide;
+}
+
+static int uia_line_start(const wchar_t *wide, int length, int at) {
+    int i = at;
+    if (i < 0) i = 0;
+    if (i > length) i = length;
+    while (i > 0) {
+        if (wide[i - 1] == L'\n') break;
+        i--;
+    }
+    return i;
+}
+
+static int uia_line_end(const wchar_t *wide, int length, int at) {
+    int i = at;
+    if (i < 0) i = 0;
+    if (i > length) i = length;
+    while (i < length) {
+        if (wide[i] == L'\n') return i;
+        i++;
+    }
+    return length;
+}
+
+static int uia_line_step(const wchar_t *wide, int length, int at, int direction) {
+    if (direction > 0) {
+        int i = at;
+        if (i < 0) i = 0;
+        if (i > length) i = length;
+        while (i < length) {
+            if (wide[i] == L'\n') return i + 1;
+            i++;
+        }
+        return length;
+    }
+    if (direction < 0) {
+        int i = at;
+        if (i <= 0) return 0;
+        if (i > length) i = length;
+        i = uia_line_start(wide, length, i);
+        if (i <= 0) return 0;
+        return uia_line_start(wide, length, i - 1);
+    }
+    return at;
+}
+
+static int uia_clamp_units(int value, int length) {
+    if (value < 0) return 0;
+    if (value > length) return length;
+    return value;
+}
+
+// ---- Toggle -----------------------------------------------------------------
+
+static HRESULT STDMETHODCALLTYPE uia_toggle_Toggle(void *This) {
+    nu_uia_t *object = UIA_FROM_THIS(toggle);
+    nu_a11y_node_t *node;
+    int old_state;
+    int new_state;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(object->path);
+    if (!uia_supports_toggle_node(node)) {
+        ReleaseSRWLockShared(&g_a11y_lock);
+        return S_FALSE;
+    }
+    old_state = node->checked ? 1 : 0;
+    new_state = old_state ? 0 : 1;
+    uia_click_node(node);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    if (g_uia_raise_property_changed) {
+        VARIANT before;
+        VARIANT after;
+        uia_variant_i4(&before, old_state);
+        uia_variant_i4(&after, new_state);
+        g_uia_raise_property_changed((void *) &object->simple,
+                                     NU_UIA_PROP_TOGGLE_STATE, before, after);
+    }
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_toggle_get_ToggleState(void *This, int *out) {
+    nu_uia_t *object = UIA_FROM_THIS(toggle);
+    nu_a11y_node_t *node;
+    if (!out) return E_POINTER;
+    *out = 0;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(object->path);
+    if (uia_supports_toggle_node(node)) *out = node->checked ? 1 : 0;
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return S_OK;
+}
+
+// ---- RangeValue -------------------------------------------------------------
+
+static int uia_range_old_value_locked(const nu_a11y_node_t *node) {
+    if (!node || !node->value) return 0;
+    return atoi(node->value);
+}
+
+static HRESULT STDMETHODCALLTYPE uia_range_value_SetValue(void *This, double value) {
+    nu_uia_t *object = UIA_FROM_THIS(range_value);
+    nu_a11y_node_t *node;
+    int minimum;
+    int maximum;
+    int old_value;
+    int new_value;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(object->path);
+    if (!uia_supports_range_value_node(node)) {
+        ReleaseSRWLockShared(&g_a11y_lock);
+        return S_FALSE;
+    }
+    minimum = node->min;
+    maximum = node->max;
+    if (maximum <= minimum) maximum = minimum + 100;
+    old_value = uia_range_old_value_locked(node);
+    new_value = (int) (value < 0 ? value - 0.5 : value + 0.5);
+    if (new_value < minimum) new_value = minimum;
+    if (new_value > maximum) new_value = maximum;
+    event_push_range_value(object->path, new_value);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    if (g_uia_raise_property_changed) {
+        VARIANT before;
+        VARIANT after;
+        uia_variant_r8(&before, (double) old_value);
+        uia_variant_r8(&after, (double) new_value);
+        g_uia_raise_property_changed((void *) &object->simple,
+                                     NU_UIA_PROP_RANGE_VALUE_VALUE, before, after);
+    }
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_range_value_get_Value(void *This, double *out) {
+    nu_uia_t *object = UIA_FROM_THIS(range_value);
+    nu_a11y_node_t *node;
+    if (!out) return E_POINTER;
+    *out = 0;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(object->path);
+    if (uia_supports_range_value_node(node)) *out = (double) uia_range_old_value_locked(node);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_range_value_get_IsReadOnly(void *This, BOOL *out) {
+    nu_uia_t *object = UIA_FROM_THIS(range_value);
+    nu_a11y_node_t *node;
+    if (!out) return E_POINTER;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(object->path);
+    *out = uia_supports_range_value_node(node) ? FALSE : TRUE;
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_range_value_get_Maximum(void *This, double *out) {
+    nu_uia_t *object = UIA_FROM_THIS(range_value);
+    nu_a11y_node_t *node;
+    if (!out) return E_POINTER;
+    *out = 0;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(object->path);
+    if (uia_supports_range_value_node(node)) {
+        *out = (double) (node->max > node->min ? node->max : node->min + 100);
+    }
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_range_value_get_Minimum(void *This, double *out) {
+    nu_uia_t *object = UIA_FROM_THIS(range_value);
+    nu_a11y_node_t *node;
+    if (!out) return E_POINTER;
+    *out = 0;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(object->path);
+    if (uia_supports_range_value_node(node)) *out = (double) node->min;
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_range_value_get_LargeChange(void *This, double *out) {
+    double minimum = 0;
+    double maximum = 0;
+    uia_range_value_get_Minimum(This, &minimum);
+    uia_range_value_get_Maximum(This, &maximum);
+    if (!out) return E_POINTER;
+    *out = (maximum - minimum) / 10.0;
+    if (*out < 1.0) *out = 1.0;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_range_value_get_SmallChange(void *This, double *out) {
+    (void) This;
+    if (!out) return E_POINTER;
+    *out = 1.0;
+    return S_OK;
+}
+
+// ---- Text range -------------------------------------------------------------
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_QueryInterface(
+        void *This, REFIID riid, void **out) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID(riid, &NU_IID_IUnknown) ||
+        IsEqualGUID(riid, &NU_IID_ITextRangeProvider)) {
+        InterlockedIncrement(&range->refs);
+        *out = This;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG STDMETHODCALLTYPE uia_text_range_AddRef(void *This) {
+    return (ULONG) InterlockedIncrement(&((nu_uia_text_range_t *) This)->refs);
+}
+
+static ULONG STDMETHODCALLTYPE uia_text_range_Release(void *This) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    ULONG refs = (ULONG) InterlockedDecrement(&range->refs);
+    if (refs == 0) {
+        free(range->path);
+        free(range);
+    }
+    return refs;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_Clone(void *This, void **out) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    nu_uia_text_range_t *clone;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    clone = uia_text_range_new(range->path, range->start, range->end);
+    if (!clone) return E_OUTOFMEMORY;
+    *out = clone;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_Compare(
+        void *This, void *other, BOOL *out) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    nu_uia_text_range_t *peer = (nu_uia_text_range_t *) other;
+    if (!out) return E_POINTER;
+    if (!peer || strcmp(range->path, peer->path) != 0) return E_INVALIDARG;
+    *out = (range->start == peer->start && range->end == peer->end) ? TRUE : FALSE;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_CompareEndpoints(
+        void *This, int endpoint, void *other, int other_endpoint, int *out) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    nu_uia_text_range_t *peer = (nu_uia_text_range_t *) other;
+    int value;
+    int peer_value;
+    if (!out) return E_POINTER;
+    if (!peer || strcmp(range->path, peer->path) != 0) return E_INVALIDARG;
+    value = endpoint == NU_UIA_TEXT_ENDPOINT_END ? range->end : range->start;
+    peer_value = other_endpoint == NU_UIA_TEXT_ENDPOINT_END ? peer->end : peer->start;
+    *out = value - peer_value;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_ExpandToEnclosingUnit(
+        void *This, int unit) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    nu_a11y_node_t *node;
+    wchar_t *wide = NULL;
+    int length = 0;
+    int start;
+    int end;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(range->path);
+    length = node ? utf8_text_utf16_length(node->value) : 0;
+    start = uia_clamp_units(range->start, length);
+    end = uia_clamp_units(range->end, length);
+    if (end < start) {
+        int swap = start;
+        start = end;
+        end = swap;
+    }
+    if (unit == NU_UIA_TEXT_UNIT_DOCUMENT) {
+        start = 0;
+        end = length;
+    } else if (unit == NU_UIA_TEXT_UNIT_CHARACTER) {
+        if (start < length) {
+            if (end <= start) end = start + 1;
+            else end = start + 1;
+        } else {
+            start = length;
+            end = length;
+        }
+    } else if (unit == NU_UIA_TEXT_UNIT_LINE) {
+        wide = uia_wide_alloc(node ? node->value : "", &length);
+        if (wide) {
+            int line_start = uia_line_start(wide, length, start);
+            int line_end = end > start ? uia_line_end(wide, length, end - 1)
+                                       : uia_line_end(wide, length, start);
+            start = line_start;
+            end = line_end < start ? start : line_end;
+        }
+    } else {
+        ReleaseSRWLockShared(&g_a11y_lock);
+        return E_INVALIDARG;
+    }
+    range->start = start;
+    range->end = end;
+    free(wide);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_FindAttribute(
+        void *This, int attribute, VARIANT value, BOOL backward, void **out) {
+    (void) This;
+    (void) attribute;
+    (void) value;
+    (void) backward;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    return S_FALSE;
+}
+
+static int uia_wide_equal_nocase(wchar_t a, wchar_t b) {
+    if (a >= L'A' && a <= L'Z') a = (wchar_t) (a - L'A' + L'a');
+    if (b >= L'A' && b <= L'Z') b = (wchar_t) (b - L'A' + L'a');
+    return a == b;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_FindText(
+        void *This, BSTR text, BOOL backward, BOOL ignore_case, void **out) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    nu_a11y_node_t *node;
+    wchar_t *wide = NULL;
+    int length = 0;
+    int needle_len;
+    int found = -1;
+    int i;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!text || !text[0]) return S_FALSE;
+    needle_len = 0;
+    while (needle_len < 4096 && text[needle_len]) needle_len++;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(range->path);
+    wide = uia_wide_alloc(node ? node->value : "", &length);
+    if (wide && needle_len <= length) {
+        if (backward) {
+            int limit = uia_clamp_units(range->start, length);
+            for (i = limit - needle_len; i >= 0; i--) {
+                int k;
+                int match = 1;
+                for (k = 0; k < needle_len; k++) {
+                    if (ignore_case ? !uia_wide_equal_nocase(wide[i + k], text[k])
+                                    : wide[i + k] != text[k]) {
+                        match = 0;
+                        break;
+                    }
+                }
+                if (match) { found = i; break; }
+            }
+        } else {
+            int limit = uia_clamp_units(range->end, length);
+            for (i = limit; i + needle_len <= length; i++) {
+                int k;
+                int match = 1;
+                for (k = 0; k < needle_len; k++) {
+                    if (ignore_case ? !uia_wide_equal_nocase(wide[i + k], text[k])
+                                    : wide[i + k] != text[k]) {
+                        match = 0;
+                        break;
+                    }
+                }
+                if (match) { found = i; break; }
+            }
+        }
+    }
+    free(wide);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    if (found < 0) return S_FALSE;
+    {
+        nu_uia_text_range_t *result = uia_text_range_new(range->path, found,
+                                                        found + needle_len);
+        if (!result) return E_OUTOFMEMORY;
+        *out = result;
+    }
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_GetAttributeValue(
+        void *This, int attribute, VARIANT *out) {
+    (void) This;
+    (void) attribute;
+    if (!out) return E_POINTER;
+    memset(out, 0, sizeof(*out));
+    out->vt = VT_EMPTY;
+    return S_FALSE;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_GetBoundingRectangles(
+        void *This, SAFEARRAY **out) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    nu_a11y_node_t *node;
+    SAFEARRAY *array;
+    int length = 0;
+    int whole = 0;
+    double rect[4];
+    POINT origin;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!g_safe_array_create_vector || !g_safe_array_put_element) return E_FAIL;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(range->path);
+    length = node ? utf8_text_utf16_length(node->value) : 0;
+    whole = node && range->start <= 0 && range->end >= length;
+    if (whole) {
+        rect[0] = (double) node->x;
+        rect[1] = (double) node->y;
+        rect[2] = (double) node->w;
+        rect[3] = (double) node->h;
+    }
+    ReleaseSRWLockShared(&g_a11y_lock);
+    if (!whole) {
+        array = g_safe_array_create_vector(VT_R8, 0, 0);
+        if (!array) return E_OUTOFMEMORY;
+        *out = array;
+        return S_OK;
+    }
+    origin.x = (LONG) rect[0];
+    origin.y = (LONG) rect[1];
+    if (g_hwnd && ClientToScreen(g_hwnd, &origin)) {
+        rect[0] = (double) origin.x;
+        rect[1] = (double) origin.y;
+    }
+    array = g_safe_array_create_vector(VT_R8, 0, 4);
+    if (!array) return E_OUTOFMEMORY;
+    {
+        LONG index = 0;
+        int k;
+        for (k = 0; k < 4; k++) {
+            index = k;
+            if (FAILED(g_safe_array_put_element(array, &index, &rect[k]))) {
+                return E_FAIL;
+            }
+        }
+    }
+    *out = array;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_GetEnclosingElement(
+        void *This, void **out) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    nu_uia_t *provider;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    provider = uia_provider_for_path(range->path);
+    if (!provider) return E_OUTOFMEMORY;
+    *out = &provider->simple;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_GetText(
+        void *This, int max_length, BSTR *out) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    nu_a11y_node_t *node;
+    char *slice = NULL;
+    int length = 0;
+    int start;
+    int end;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(range->path);
+    length = node ? utf8_text_utf16_length(node->value) : 0;
+    start = uia_clamp_units(range->start, length);
+    end = uia_clamp_units(range->end, length);
+    if (end < start) {
+        int swap = start;
+        start = end;
+        end = swap;
+    }
+    if (max_length >= 0 && start + max_length < end) end = start + max_length;
+    if (end > start) {
+        slice = utf8_slice_utf16(node ? node->value : "", start, end);
+        if (slice) *out = utf8_bstr(slice);
+        free(slice);
+    } else {
+        *out = utf8_bstr("");
+    }
+    ReleaseSRWLockShared(&g_a11y_lock);
+    return *out ? S_OK : E_OUTOFMEMORY;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_Move(
+        void *This, int unit, int count, int *out) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    nu_a11y_node_t *node;
+    wchar_t *wide = NULL;
+    int length = 0;
+    int start;
+    int end;
+    int moved = 0;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(range->path);
+    length = node ? utf8_text_utf16_length(node->value) : 0;
+    start = uia_clamp_units(range->start, length);
+    end = uia_clamp_units(range->end, length);
+    if (unit == NU_UIA_TEXT_UNIT_DOCUMENT) {
+        if (count > 0) {
+            if (start != length || end != length) {
+                start = length;
+                end = length;
+                moved = 1;
+            }
+        } else if (count < 0) {
+            if (start != 0 || end != 0) {
+                start = 0;
+                end = 0;
+                moved = -1;
+            }
+        }
+    } else if (unit == NU_UIA_TEXT_UNIT_CHARACTER) {
+        int next_start = uia_clamp_units(start + count, length);
+        int next_end = uia_clamp_units(end + count, length);
+        moved = next_start - start;
+        start = next_start;
+        end = next_end < start ? start : next_end;
+    } else if (unit == NU_UIA_TEXT_UNIT_LINE) {
+        int remaining;
+        wide = uia_wide_alloc(node ? node->value : "", &length);
+        if (wide) {
+            remaining = count;
+            while (remaining > 0) { start = uia_line_step(wide, length, start, 1); remaining--; }
+            while (remaining < 0) { start = uia_line_step(wide, length, start, -1); remaining++; }
+            remaining = count;
+            while (remaining > 0) { end = uia_line_step(wide, length, end, 1); remaining--; }
+            while (remaining < 0) { end = uia_line_step(wide, length, end, -1); remaining++; }
+            moved = count;
+            if (end < start) end = start;
+        }
+    } else {
+        free(wide);
+        ReleaseSRWLockShared(&g_a11y_lock);
+        if (out) *out = 0;
+        return E_INVALIDARG;
+    }
+    range->start = start;
+    range->end = end;
+    free(wide);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    if (out) *out = moved;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_MoveEndpointByUnit(
+        void *This, int endpoint, int unit, int count, int *out) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    nu_a11y_node_t *node;
+    wchar_t *wide = NULL;
+    int length = 0;
+    int *target;
+    int original;
+    int moved = 0;
+    target = endpoint == NU_UIA_TEXT_ENDPOINT_END ? &range->end : &range->start;
+    AcquireSRWLockShared(&g_a11y_lock);
+    node = a11y_find_path_locked(range->path);
+    length = node ? utf8_text_utf16_length(node->value) : 0;
+    original = uia_clamp_units(*target, length);
+    if (unit == NU_UIA_TEXT_UNIT_DOCUMENT) {
+        if (count > 0) { *target = length; moved = original == length ? 0 : 1; }
+        else if (count < 0) { *target = 0; moved = original == 0 ? 0 : -1; }
+    } else if (unit == NU_UIA_TEXT_UNIT_CHARACTER) {
+        *target = uia_clamp_units(original + count, length);
+        moved = *target - original;
+    } else if (unit == NU_UIA_TEXT_UNIT_LINE) {
+        wide = uia_wide_alloc(node ? node->value : "", &length);
+        if (wide) {
+            int value = original;
+            int remaining = count;
+            while (remaining > 0) { value = uia_line_step(wide, length, value, 1); remaining--; }
+            while (remaining < 0) { value = uia_line_step(wide, length, value, -1); remaining++; }
+            *target = value;
+            moved = value - original;
+        }
+    } else {
+        free(wide);
+        ReleaseSRWLockShared(&g_a11y_lock);
+        if (out) *out = 0;
+        return E_INVALIDARG;
+    }
+    free(wide);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    if (out) *out = moved;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_MoveEndpointByRange(
+        void *This, int endpoint, void *other, int other_endpoint) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    nu_uia_text_range_t *peer = (nu_uia_text_range_t *) other;
+    int value;
+    if (!peer || strcmp(range->path, peer->path) != 0) return E_INVALIDARG;
+    value = other_endpoint == NU_UIA_TEXT_ENDPOINT_END ? peer->end : peer->start;
+    if (endpoint == NU_UIA_TEXT_ENDPOINT_END) range->end = value;
+    else range->start = value;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_Select(void *This) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    nu_a11y_node_t *node;
+    int length = 0;
+    int start;
+    int end;
+    int byte_start;
+    int byte_end;
+    char path[256];
+    AcquireSRWLockExclusive(&g_a11y_lock);
+    node = a11y_find_path_locked(range->path);
+    length = node ? utf8_text_utf16_length(node->value) : 0;
+    start = uia_clamp_units(range->start, length);
+    end = uia_clamp_units(range->end, length);
+    if (end < start) {
+        int swap = start;
+        start = end;
+        end = swap;
+    }
+    byte_start = node ? utf16_units_to_utf8_bytes(node->value, start) : 0;
+    byte_end = node ? utf16_units_to_utf8_bytes(node->value, end) : 0;
+    snprintf(g_a11y_sel_path, sizeof(g_a11y_sel_path), "%s", range->path);
+    g_a11y_sel_anchor = start;
+    g_a11y_sel_caret = end;
+    g_a11y_sel_active = 1;
+    snprintf(path, sizeof(path), "%s", range->path);
+    ReleaseSRWLockExclusive(&g_a11y_lock);
+    event_push_selection(path, byte_start, byte_end);
+    uia_raise_selection_event(path);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_AddToSelection(void *This) {
+    return uia_text_range_Select(This);
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_RemoveFromSelection(void *This) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) This;
+    int byte_start;
+    int byte_end;
+    char path[256];
+    AcquireSRWLockExclusive(&g_a11y_lock);
+    snprintf(path, sizeof(path), "%s", range->path);
+    if (g_a11y_sel_active && strcmp(g_a11y_sel_path, range->path) == 0) {
+        g_a11y_sel_active = 0;
+        byte_start = g_a11y_sel_caret;
+        byte_end = g_a11y_sel_caret;
+    } else {
+        byte_start = 0;
+        byte_end = 0;
+    }
+    ReleaseSRWLockExclusive(&g_a11y_lock);
+    event_push_selection(path, byte_start, byte_end);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_ScrollIntoView(void *This, BOOL align) {
+    (void) This;
+    (void) align;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_range_GetChildren(void *This, SAFEARRAY **out) {
+    (void) This;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!g_safe_array_create_vector) return E_FAIL;
+    *out = g_safe_array_create_vector(VT_UNKNOWN, 0, 0);
+    return *out ? S_OK : E_OUTOFMEMORY;
+}
+
+// ---- Text provider ----------------------------------------------------------
+
+// SafeArrayPutElement faults (AV inside oleaut32) for VT_UNKNOWN arrays on this
+// Windows build, so unknown-element arrays are filled via SafeArrayAccessData.
+// The array then owns exactly one reference to each element: SafeArrayDestroy
+// releases it, and we must not Release the creation ref separately.
+static HRESULT uia_safe_array_put_unknown(SAFEARRAY *array, LONG index, void *iface) {
+    IUnknown **slots = NULL;
+    HRESULT hr;
+    if (!array) return E_POINTER;
+    if (!g_safe_array_access_data || !g_safe_array_unaccess_data) return E_FAIL;
+    hr = g_safe_array_access_data(array, (void **) &slots);
+    if (FAILED(hr)) return hr;
+    slots[index] = (IUnknown *) iface;
+    g_safe_array_unaccess_data(array);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_GetSelection(void *This, SAFEARRAY **out) {
+    nu_uia_t *object = UIA_FROM_THIS(text);
+    SAFEARRAY *array;
+    int count = 0;
+    int start = 0;
+    int end = 0;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!g_safe_array_create_vector) return E_FAIL;
+    AcquireSRWLockShared(&g_a11y_lock);
+    if (g_a11y_sel_active && strcmp(g_a11y_sel_path, object->path) == 0) {
+        count = 1;
+        start = g_a11y_sel_anchor;
+        end = g_a11y_sel_caret;
+        if (end < start) {
+            int swap = start;
+            start = end;
+            end = swap;
+        }
+    }
+    ReleaseSRWLockShared(&g_a11y_lock);
+    array = g_safe_array_create_vector(VT_UNKNOWN, 0, count);
+    if (!array) return E_OUTOFMEMORY;
+    if (count == 1) {
+        nu_uia_text_range_t *range = uia_text_range_new(object->path, start, end);
+        LONG index = 0;
+        void *iface;
+        if (!range) return E_OUTOFMEMORY;
+        iface = (void *) range;
+        // The array takes ownership of the single creation reference; it is
+        // released when the array is destroyed (see uia_safe_array_put_unknown).
+        if (FAILED(uia_safe_array_put_unknown(array, index, iface))) {
+            uia_text_range_Release(range);
+            return E_FAIL;
+        }
+    }
+    *out = array;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_GetVisibleRanges(void *This, SAFEARRAY **out) {
+    nu_uia_t *object = UIA_FROM_THIS(text);
+    SAFEARRAY *array;
+    nu_uia_text_range_t *range;
+    int length;
+    LONG index = 0;
+    void *iface;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!g_safe_array_create_vector) return E_FAIL;
+    AcquireSRWLockShared(&g_a11y_lock);
+    length = uia_range_text_len_locked(object->path);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    array = g_safe_array_create_vector(VT_UNKNOWN, 0, 1);
+    if (!array) return E_OUTOFMEMORY;
+    range = uia_text_range_new(object->path, 0, length);
+    if (!range) return E_OUTOFMEMORY;
+    iface = (void *) range;
+    if (FAILED(uia_safe_array_put_unknown(array, index, iface))) {
+        uia_text_range_Release(range);
+        return E_FAIL;
+    }
+    *out = array;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_RangeFromChild(
+        void *This, void *child, void **out) {
+    nu_uia_t *object = UIA_FROM_THIS(text);
+    nu_uia_text_range_t *range;
+    int length;
+    (void) child;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    AcquireSRWLockShared(&g_a11y_lock);
+    length = uia_range_text_len_locked(object->path);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    range = uia_text_range_new(object->path, 0, length);
+    if (!range) return E_OUTOFMEMORY;
+    *out = range;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_RangeFromPoint(
+        void *This, nu_uia_point_t point, void **out) {
+    nu_uia_t *object = UIA_FROM_THIS(text);
+    nu_uia_text_range_t *range;
+    int length;
+    (void) point;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    AcquireSRWLockShared(&g_a11y_lock);
+    length = uia_range_text_len_locked(object->path);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    range = uia_text_range_new(object->path, 0, length);
+    if (!range) return E_OUTOFMEMORY;
+    *out = range;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_get_DocumentRange(void *This, void **out) {
+    nu_uia_t *object = UIA_FROM_THIS(text);
+    nu_uia_text_range_t *range;
+    int length;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    AcquireSRWLockShared(&g_a11y_lock);
+    length = uia_range_text_len_locked(object->path);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    range = uia_text_range_new(object->path, 0, length);
+    if (!range) return E_OUTOFMEMORY;
+    *out = range;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE uia_text_get_SupportedTextSelection(void *This, int *out) {
+    (void) This;
+    if (!out) return E_POINTER;
+    *out = NU_UIA_TEXT_SELECTION_SINGLE;
+    return S_OK;
+}
+
+static void uia_raise_selection_event(const char *path) {
+    nu_uia_t *provider;
+    if (!g_uia_loaded || !g_uia_raise_automation_event || !path || !path[0]) return;
+    provider = uia_provider_for_path(path);
+    if (!provider) return;
+    g_uia_raise_automation_event((void *) &provider->simple,
+                                 NU_UIA_EVENT_TEXT_SELECTION_CHANGED);
+    uia_release_object(provider);
+}
+
+static void uia_raise_text_changed_event(const char *path) {
+    nu_uia_t *provider;
+    if (!g_uia_loaded || !g_uia_raise_automation_event || !path || !path[0]) return;
+    provider = uia_provider_for_path(path);
+    if (!provider) return;
+    g_uia_raise_automation_event((void *) &provider->simple,
+                                 NU_UIA_EVENT_TEXT_CHANGED);
+    uia_release_object(provider);
+}
+
+// Diff the previous and current a11y trees so StructureChanged and
+// PropertyChanged are only raised for real changes, then raise them outside
+// the a11y lock.
+#define NU_UIA_PENDING_MAX 24
+#define NU_UIA_PEND_NAME 1
+#define NU_UIA_PEND_VALUE 2
+#define NU_UIA_PEND_TOGGLE 3
+#define NU_UIA_PEND_RANGE 4
+#define NU_UIA_PEND_TEXT_CHANGED 5
+
+typedef struct {
+    int kind;
+    char path[256];
+    char old_text[512];
+    char new_text[512];
+    int old_int;
+    int new_int;
+} nu_uia_pending_t;
+
+static nu_uia_pending_t g_uia_pending[NU_UIA_PENDING_MAX];
+static int g_uia_pending_count;
+
+static void uia_pending_reset(void) {
+    g_uia_pending_count = 0;
+}
+
+static void uia_pending_add(int kind, const char *path, const char *before,
+                            const char *after, int before_int, int after_int) {
+    nu_uia_pending_t *entry;
+    if (g_uia_pending_count >= NU_UIA_PENDING_MAX) return;
+    entry = &g_uia_pending[g_uia_pending_count++];
+    memset(entry, 0, sizeof(*entry));
+    entry->kind = kind;
+    snprintf(entry->path, sizeof(entry->path), "%s", path ? path : "");
+    snprintf(entry->old_text, sizeof(entry->old_text), "%s", before ? before : "");
+    snprintf(entry->new_text, sizeof(entry->new_text), "%s", after ? after : "");
+    entry->old_int = before_int;
+    entry->new_int = after_int;
+}
+
+static void uia_diff_walk(const nu_a11y_node_t *before, const nu_a11y_node_t *after,
+                          int *structure_changed) {
+    int i;
+    if (!before || !after) return;
+    if (before->child_count != after->child_count) *structure_changed = 1;
+    if (uia_str_differs(before->role, after->role)) *structure_changed = 1;
+    if (uia_str_differs(before->path, after->path)) *structure_changed = 1;
+    if (uia_str_differs(before->label, after->label)) {
+        uia_pending_add(NU_UIA_PEND_NAME, after->path, before->label,
+                        after->label, 0, 0);
+    }
+    if (uia_str_differs(before->value, after->value)) {
+        if (uia_supports_text_node(after)) {
+            uia_pending_add(NU_UIA_PEND_TEXT_CHANGED, after->path, NULL, NULL, 0, 0);
+            uia_pending_add(NU_UIA_PEND_VALUE, after->path, before->value,
+                            after->value, 0, 0);
+        } else if (uia_supports_range_value_node(after)) {
+            uia_pending_add(NU_UIA_PEND_RANGE, after->path, NULL, NULL,
+                            atoi(before->value ? before->value : "0"),
+                            atoi(after->value ? after->value : "0"));
+        } else {
+            uia_pending_add(NU_UIA_PEND_VALUE, after->path, before->value,
+                            after->value, 0, 0);
+        }
+    }
+    if (before->checked != after->checked) {
+        uia_pending_add(NU_UIA_PEND_TOGGLE, after->path, NULL, NULL,
+                        before->checked, after->checked);
+    }
+    for (i = 0; i < before->child_count && i < after->child_count; i++) {
+        uia_diff_walk(&before->children[i], &after->children[i], structure_changed);
+    }
+}
+
+static void uia_raise_pending(void) {
+    int i;
+    if (!g_uia_loaded) return;
+    for (i = 0; i < g_uia_pending_count; i++) {
+        nu_uia_pending_t *entry = &g_uia_pending[i];
+        nu_uia_t *provider;
+        if (!entry->path[0]) continue;
+        if (entry->kind == NU_UIA_PEND_TEXT_CHANGED) {
+            uia_raise_text_changed_event(entry->path);
+            continue;
+        }
+        if (!g_uia_raise_property_changed) continue;
+        provider = uia_provider_for_path(entry->path);
+        if (!provider) continue;
+        if (entry->kind == NU_UIA_PEND_NAME || entry->kind == NU_UIA_PEND_VALUE) {
+            VARIANT before;
+            VARIANT after;
+            int property = entry->kind == NU_UIA_PEND_NAME
+                               ? NU_UIA_PROP_NAME : NU_UIA_PROP_VALUE_VALUE;
+            uia_variant_bstr(&before, entry->old_text);
+            uia_variant_bstr(&after, entry->new_text);
+            g_uia_raise_property_changed((void *) &provider->simple, property,
+                                         before, after);
+            uia_variant_clear(&before);
+            uia_variant_clear(&after);
+        } else if (entry->kind == NU_UIA_PEND_TOGGLE) {
+            VARIANT before;
+            VARIANT after;
+            uia_variant_i4(&before, entry->old_int);
+            uia_variant_i4(&after, entry->new_int);
+            g_uia_raise_property_changed((void *) &provider->simple,
+                                         NU_UIA_PROP_TOGGLE_STATE, before, after);
+        } else if (entry->kind == NU_UIA_PEND_RANGE) {
+            VARIANT before;
+            VARIANT after;
+            uia_variant_r8(&before, (double) entry->old_int);
+            uia_variant_r8(&after, (double) entry->new_int);
+            g_uia_raise_property_changed((void *) &provider->simple,
+                                         NU_UIA_PROP_RANGE_VALUE_VALUE, before, after);
+        }
+        uia_release_object(provider);
+    }
+}
+
+static nu_uia_toggle_vtbl_t g_uia_toggle_vtbl = {
+    uia_toggle_QueryInterface,
+    uia_toggle_AddRef,
+    uia_toggle_Release,
+    uia_toggle_Toggle,
+    uia_toggle_get_ToggleState,
+};
+
+static nu_uia_range_value_vtbl_t g_uia_range_value_vtbl = {
+    uia_range_value_QueryInterface,
+    uia_range_value_AddRef,
+    uia_range_value_Release,
+    uia_range_value_SetValue,
+    uia_range_value_get_Value,
+    uia_range_value_get_IsReadOnly,
+    uia_range_value_get_Maximum,
+    uia_range_value_get_Minimum,
+    uia_range_value_get_LargeChange,
+    uia_range_value_get_SmallChange,
+};
+
+static nu_uia_text_vtbl_t g_uia_text_vtbl = {
+    uia_text_QueryInterface,
+    uia_text_AddRef,
+    uia_text_Release,
+    uia_text_GetSelection,
+    uia_text_GetVisibleRanges,
+    uia_text_RangeFromChild,
+    uia_text_RangeFromPoint,
+    uia_text_get_DocumentRange,
+    uia_text_get_SupportedTextSelection,
+};
+
+static nu_uia_text_range_vtbl_t g_uia_text_range_vtbl = {
+    uia_text_range_QueryInterface,
+    uia_text_range_AddRef,
+    uia_text_range_Release,
+    uia_text_range_Clone,
+    uia_text_range_Compare,
+    uia_text_range_CompareEndpoints,
+    uia_text_range_ExpandToEnclosingUnit,
+    uia_text_range_FindAttribute,
+    uia_text_range_FindText,
+    uia_text_range_GetAttributeValue,
+    uia_text_range_GetBoundingRectangles,
+    uia_text_range_GetEnclosingElement,
+    uia_text_range_GetText,
+    uia_text_range_Move,
+    uia_text_range_MoveEndpointByUnit,
+    uia_text_range_MoveEndpointByRange,
+    uia_text_range_Select,
+    uia_text_range_AddToSelection,
+    uia_text_range_RemoveFromSelection,
+    uia_text_range_ScrollIntoView,
+    uia_text_range_GetChildren,
+};
+
+static nu_uia_text_range_t *uia_text_range_new(const char *path, int start, int end) {
+    nu_uia_text_range_t *range = (nu_uia_text_range_t *) calloc(1, sizeof(*range));
+    if (!range) return NULL;
+    range->lpVtbl = &g_uia_text_range_vtbl;
+    range->refs = 1;
+    range->path = dup_string(path ? path : "");
+    if (!range->path) {
+        free(range);
+        return NULL;
+    }
+    if (start < 0) start = 0;
+    if (end < start) end = start;
+    range->start = start;
+    range->end = end;
+    return range;
 }
 
 static nu_uia_simple_vtbl_t g_uia_simple_vtbl = {
@@ -2584,6 +4089,9 @@ static void uia_set_vtables(nu_uia_t *object, int is_root) {
     object->fragment_root.lpVtbl = &g_uia_fragment_root_vtbl;
     object->invoke.lpVtbl = &g_uia_invoke_vtbl;
     object->value.lpVtbl = &g_uia_value_vtbl;
+    object->toggle.lpVtbl = &g_uia_toggle_vtbl;
+    object->range_value.lpVtbl = &g_uia_range_value_vtbl;
+    object->text.lpVtbl = &g_uia_text_vtbl;
     object->is_root = is_root;
 }
 
@@ -2609,16 +4117,37 @@ static LRESULT a11y_uia_getobject(WPARAM wparam, LPARAM lparam) {
 }
 
 static void uia_notify_structure_changed(void) {
-    int runtime_id[2];
+    int structure_changed = 0;
     if (!g_uia_loaded || !g_uia_root_initialized || !g_uia_raise_structure_changed ||
-        !g_a11y_tree_valid) {
+        !g_a11y_tree_valid || !g_a11y_prev_valid) {
         return;
     }
-    runtime_id[0] = NU_UIA_APPEND_RUNTIME_ID;
-    runtime_id[1] = (int) uia_hash_path("0");
-    g_uia_raise_structure_changed((void *) &g_root_uia.simple,
-                                  NU_UIA_STRUCTURE_CHILDREN_INVALIDATED,
-                                  runtime_id, 2);
+    AcquireSRWLockShared(&g_a11y_lock);
+    uia_pending_reset();
+    uia_diff_walk(&g_a11y_prev_tree, &g_a11y_tree, &structure_changed);
+    ReleaseSRWLockShared(&g_a11y_lock);
+    if (getenv("NAXUI_TRACE_UIA")) {
+        fprintf(stderr, "native: uia diff structure_changed=%d pending=%d\n",
+                structure_changed, g_uia_pending_count);
+        fflush(stderr);
+    }
+    if (structure_changed) {
+        if (getenv("NAXUI_TRACE_UIA")) {
+            fprintf(stderr, "native: uia raising StructureChanged (root)\n");
+            fflush(stderr);
+        }
+        {
+            HRESULT hr = g_uia_raise_structure_changed(
+                (void *) &g_root_uia.simple,
+                NU_UIA_STRUCTURE_CHILDREN_INVALIDATED, NULL, 0);
+            if (getenv("NAXUI_TRACE_UIA")) {
+                fprintf(stderr, "native: uia StructureChanged hr=0x%08lx\n",
+                        (unsigned long) hr);
+                fflush(stderr);
+            }
+        }
+    }
+    uia_raise_pending();
 }
 
 static LRESULT a11y_getobject(WPARAM wparam) {
@@ -3420,6 +4949,53 @@ void nu_set_a11y_json(const char *json) {
                 (unsigned long) strlen(g_a11y_json),
                 value ? value : "(none)");
         fflush(stderr);
+    }
+}
+
+// Called by the Nax event loop whenever focus/anchor/caret change. Offsets are
+// UTF-8 byte offsets (Nax's caret model); they are converted to UTF-16 units
+// here because ITextRangeProvider addresses text in UTF-16 code units.
+void nu_set_a11y_selection(const char *path, int byte_anchor, int byte_caret,
+                           int active) {
+    char current_path[256];
+    char previous_path[256];
+    int new_anchor = 0;
+    int new_caret = 0;
+    int changed = 0;
+    int focus_changed = 0;
+    nu_a11y_node_t *node;
+    current_path[0] = 0;
+    if (path) snprintf(current_path, sizeof(current_path), "%s", path);
+    AcquireSRWLockExclusive(&g_a11y_lock);
+    snprintf(previous_path, sizeof(previous_path), "%s", g_a11y_sel_path);
+    node = a11y_find_path_locked(current_path);
+    if (node) {
+        new_anchor = utf8_to_utf16_units_between(node->value, 0, byte_anchor);
+        new_caret = utf8_to_utf16_units_between(node->value, 0, byte_caret);
+    }
+    if (active && current_path[0] && strcmp(previous_path, current_path) != 0) {
+        focus_changed = 1;
+    }
+    if ((active ? 1 : 0) != g_a11y_sel_active ||
+        strcmp(previous_path, current_path) != 0 ||
+        new_anchor != g_a11y_sel_anchor || new_caret != g_a11y_sel_caret) {
+        changed = 1;
+    }
+    snprintf(g_a11y_sel_path, sizeof(g_a11y_sel_path), "%s", current_path);
+    g_a11y_sel_anchor = new_anchor;
+    g_a11y_sel_caret = new_caret;
+    g_a11y_sel_active = active ? 1 : 0;
+    ReleaseSRWLockExclusive(&g_a11y_lock);
+    if (focus_changed && g_uia_loaded && g_uia_raise_automation_event) {
+        nu_uia_t *provider = uia_provider_for_path(current_path);
+        if (provider) {
+            g_uia_raise_automation_event((void *) &provider->simple,
+                                         NU_UIA_EVENT_FOCUS_CHANGED);
+            uia_release_object(provider);
+        }
+    }
+    if (changed && current_path[0] && uia_supports_text_path(current_path)) {
+        uia_raise_selection_event(current_path);
     }
 }
 
