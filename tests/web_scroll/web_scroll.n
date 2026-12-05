@@ -25,9 +25,17 @@ fn make_session():fn():ui.node_t {
 
 fn main() {
     var port = 8090
+    var secure = false
     var args = os.args()
     if args.len() > 1 {
         port = ui.int_value(args[1])
     }
-    web.serve_sessions(make_session, port, 'NaxUI scroll smoke')
+    if args.len() > 2 && args[2] == 'secure' {
+        secure = true
+    }
+    if secure {
+        web.serve_sessions_secure(make_session, port, 'NaxUI scroll smoke')
+    } else {
+        web.serve_sessions(make_session, port, 'NaxUI scroll smoke')
+    }
 }

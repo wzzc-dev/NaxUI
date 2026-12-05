@@ -19,7 +19,8 @@ test.beforeAll(async () => {
     todo: await startServer("todo", BIN_DIR),
     scroll: await startServer("web_scroll", BIN_DIR),
     fixture: await startServer("web_e2e", BIN_DIR),
-    expiry: await startServer("web_e2e", BIN_DIR, ["1"]),
+    expiry: await startServer("web_e2e", BIN_DIR, ["5"]),
+    secure: await startServer("web_e2e", BIN_DIR, ["1800", "secure"]),
   };
   urls = {
     counter: servers.counter.url,
@@ -27,6 +28,7 @@ test.beforeAll(async () => {
     scroll: servers.scroll.url,
     fixture: servers.fixture.url,
     expiry: servers.expiry.url,
+    secure: servers.secure.url,
   };
 });
 
@@ -81,6 +83,82 @@ async function sessionCookieFor(context, url) {
   return cookies.find((cookie) => cookie.name === "naxui_session")?.value;
 }
 
+function sessionCookieFromHeaders(response) {
+  const setCookie = response.headers.get("set-cookie") || "";
+  return setCookie.match(/naxui_session=([0-9a-f]{64})/)?.[1];
+}
+
+function csrfTokenFromHtml(html) {
+  return html.match(
+    /<meta name="naxui-csrf-token" content="([0-9a-f]{64})">/,
+  )?.[1];
+}
+
+async function openSession(server) {
+  const response = await fetch(server.url);
+  const html = await response.text();
+  return {
+    cookie: sessionCookieFromHeaders(response),
+    csrf: csrfTokenFromHtml(html),
+    setCookie: response.headers.get("set-cookie") || "",
+  };
+}
+
+async function sessionPage(server, cookie) {
+  const response = await fetch(server.url, {
+    headers: { Cookie: `naxui_session=${cookie}` },
+  });
+  const html = await response.text();
+  return {
+    html,
+    csrf: csrfTokenFromHtml(html),
+    setCookie: response.headers.get("set-cookie") || "",
+  };
+}
+
+async function sessionCount(server, cookie) {
+  const page = await sessionPage(server, cookie);
+  const match = page.html.match(/count (\d+)/);
+  return match ? Number(match[1]) : NaN;
+}
+
+function stateChangeHeaders(cookie, csrf, { origin, referer } = {}) {
+  const headers = {
+    "Content-Type": "application/x-www-form-urlencoded",
+    Cookie: `naxui_session=${cookie}`,
+  };
+  if (csrf !== null) headers["X-CSRF-Token"] = csrf;
+  if (origin !== undefined) headers.Origin = origin;
+  if (referer !== undefined) headers.Referer = referer;
+  return headers;
+}
+
+async function postEvent(server, cookie, csrf, options = {}) {
+  const response = await fetch(new URL("/event", server.url), {
+    method: "POST",
+    headers: stateChangeHeaders(cookie, csrf, options),
+    body: options.body || "path=0.2.1.0&event=click&value=",
+  });
+  return {
+    status: response.status,
+    body: await response.text(),
+    setCookie: response.headers.get("set-cookie") || "",
+  };
+}
+
+async function resetSession(server, cookie, csrf, { origin, referer } = {}) {
+  const response = await fetch(new URL("/session/reset", server.url), {
+    method: "POST",
+    headers: stateChangeHeaders(cookie, csrf, { origin, referer }),
+  });
+  return {
+    status: response.status,
+    body: await response.text(),
+    setCookie: response.headers.get("set-cookie") || "",
+    cookie: sessionCookieFromHeaders(response),
+  };
+}
+
 async function expectRendered(page, title) {
   await expect(page).toHaveTitle(title);
   await expect(page.locator("#naxui-root")).toHaveCount(1);
@@ -88,6 +166,218 @@ async function expectRendered(page, title) {
   expect(body.length, "blank page").toBeGreaterThan(80);
   return body;
 }
+
+test("security: CSRF, same-origin checks, rotation, secure cookie", async () => {
+  const origin = new URL(urls.fixture).origin;
+  const defaults = await openSession(servers.fixture);
+  expect(defaults.cookie).toMatch(/^[0-9a-f]{64}$/);
+  expect(defaults.csrf).toMatch(/^[0-9a-f]{64}$/);
+  expect(defaults.setCookie).toContain("Path=/");
+  expect(defaults.setCookie).toContain("HttpOnly");
+  expect(defaults.setCookie).toContain("SameSite=Lax");
+  expect(defaults.setCookie).not.toContain("Secure");
+  expect(defaults.setCookie).toContain("Max-Age=1800");
+
+  const health = await fetch(new URL("/health", servers.fixture.url));
+  expect(health.status).toBe(200);
+  expect(await health.text()).toBe("ok");
+  expect(health.headers.get("set-cookie")).toBeNull();
+
+  const legal = await openSession(servers.fixture);
+  const legalResponse = await postEvent(
+    servers.fixture,
+    legal.cookie,
+    legal.csrf,
+    { origin },
+  );
+  expect(legalResponse.status).toBe(200);
+  expect(legalResponse.body).toContain("count 1");
+  expect(legalResponse.setCookie).toBe("");
+  expect(await sessionCount(servers.fixture, legal.cookie)).toBe(1);
+
+  const missingSession = await openSession(servers.fixture);
+  const missing = await postEvent(
+    servers.fixture,
+    missingSession.cookie,
+    null,
+    { origin },
+  );
+  expect(missing.status).toBe(403);
+  expect(missing.body).toBe("forbidden: missing CSRF token");
+  expect(missing.setCookie).toBe("");
+  expect(await sessionCount(servers.fixture, missingSession.cookie)).toBe(0);
+
+  const missingResetSession = await openSession(servers.fixture);
+  const missingReset = await resetSession(
+    servers.fixture,
+    missingResetSession.cookie,
+    null,
+    { origin },
+  );
+  expect(missingReset.status).toBe(403);
+  expect(missingReset.body).toBe("forbidden: missing CSRF token");
+  expect(missingReset.setCookie).toBe("");
+  expect(await sessionCount(servers.fixture, missingResetSession.cookie)).toBe(
+    0,
+  );
+
+  const forged = await openSession(servers.fixture);
+  const forgedToken =
+    forged.csrf === "a".repeat(64) ? "b".repeat(64) : "a".repeat(64);
+  const forgedResponse = await postEvent(
+    servers.fixture,
+    forged.cookie,
+    forgedToken,
+    { origin },
+  );
+  expect(forgedResponse.status).toBe(403);
+  expect(forgedResponse.body).toBe("forbidden: invalid CSRF token");
+  expect(await sessionCount(servers.fixture, forged.cookie)).toBe(0);
+
+  const sessionA = await openSession(servers.fixture);
+  const sessionB = await openSession(servers.fixture);
+  expect(sessionA.csrf).not.toBe(sessionB.csrf);
+  const crossed = await postEvent(
+    servers.fixture,
+    sessionA.cookie,
+    sessionB.csrf,
+    { origin },
+  );
+  expect(crossed.status).toBe(403);
+  expect(crossed.body).toBe("forbidden: invalid CSRF token");
+  expect(crossed.setCookie).toBe("");
+  expect(await sessionCount(servers.fixture, sessionA.cookie)).toBe(0);
+  expect(await sessionCount(servers.fixture, sessionB.cookie)).toBe(0);
+
+  const resetCrossA = await openSession(servers.fixture);
+  const resetCrossB = await openSession(servers.fixture);
+  const crossedReset = await resetSession(
+    servers.fixture,
+    resetCrossA.cookie,
+    resetCrossB.csrf,
+    { origin },
+  );
+  expect(crossedReset.status).toBe(403);
+  expect(crossedReset.body).toBe("forbidden: invalid CSRF token");
+  expect(crossedReset.setCookie).toBe("");
+  expect(await sessionCount(servers.fixture, resetCrossA.cookie)).toBe(0);
+  expect(await sessionCount(servers.fixture, resetCrossB.cookie)).toBe(0);
+
+  const crossOrigin = await openSession(servers.fixture);
+  const crossOrigins = [
+    "http://evil.example",
+    `https://127.0.0.1:${servers.fixture.port}`,
+    `http://127.0.0.1:${servers.fixture.port + 1}`,
+  ];
+  for (const candidate of crossOrigins) {
+    const response = await postEvent(
+      servers.fixture,
+      crossOrigin.cookie,
+      crossOrigin.csrf,
+      { origin: candidate },
+    );
+    expect(response.status, candidate).toBe(403);
+    expect(response.body, candidate).toBe(
+      "forbidden: cross-origin state-changing request",
+    );
+  }
+  expect(await sessionCount(servers.fixture, crossOrigin.cookie)).toBe(0);
+
+  const refererSession = await openSession(servers.fixture);
+  const forbiddenReferer = await postEvent(
+    servers.fixture,
+    refererSession.cookie,
+    refererSession.csrf,
+    { referer: "http://evil.example/attack" },
+  );
+  expect(forbiddenReferer.status).toBe(403);
+  expect(forbiddenReferer.body).toBe(
+    "forbidden: cross-origin state-changing request",
+  );
+  const allowedReferer = await postEvent(
+    servers.fixture,
+    refererSession.cookie,
+    refererSession.csrf,
+    { referer: `${origin}/fixture` },
+  );
+  expect(allowedReferer.status).toBe(200);
+  expect(allowedReferer.body).toContain("count 1");
+
+  const noOriginSession = await openSession(servers.fixture);
+  const noOrigin = await postEvent(
+    servers.fixture,
+    noOriginSession.cookie,
+    noOriginSession.csrf,
+  );
+  expect(noOrigin.status).toBe(200);
+  expect(noOrigin.body).toContain("count 1");
+
+  const beforeReset = await openSession(servers.fixture);
+  const reset = await resetSession(
+    servers.fixture,
+    beforeReset.cookie,
+    beforeReset.csrf,
+    { origin },
+  );
+  expect(reset.status).toBe(200);
+  expect(reset.body).toContain("count 0");
+  expect(reset.cookie).toMatch(/^[0-9a-f]{64}$/);
+  expect(reset.cookie).not.toBe(beforeReset.cookie);
+  const rotated = await sessionPage(servers.fixture, reset.cookie);
+  expect(rotated.csrf).toMatch(/^[0-9a-f]{64}$/);
+  expect(rotated.csrf).not.toBe(beforeReset.csrf);
+
+  const staleToken = await postEvent(
+    servers.fixture,
+    reset.cookie,
+    beforeReset.csrf,
+    { origin },
+  );
+  expect(staleToken.status).toBe(403);
+  expect(staleToken.body).toBe("forbidden: invalid CSRF token");
+  expect(await sessionCount(servers.fixture, reset.cookie)).toBe(0);
+
+  const staleReset = await resetSession(
+    servers.fixture,
+    beforeReset.cookie,
+    beforeReset.csrf,
+    { origin },
+  );
+  expect(staleReset.status).toBe(403);
+  expect(staleReset.body).toBe("forbidden: unknown or expired session");
+  expect(staleReset.setCookie).toBe("");
+  expect(await sessionCount(servers.fixture, reset.cookie)).toBe(0);
+
+  const secure = await openSession(servers.secure);
+  expect(secure.cookie).toMatch(/^[0-9a-f]{64}$/);
+  expect(secure.csrf).toMatch(/^[0-9a-f]{64}$/);
+  expect(secure.setCookie).toMatch(
+    /^naxui_session=[0-9a-f]{64}; Path=\/; HttpOnly; SameSite=Lax; Secure; Max-Age=1800$/,
+  );
+  const secureOrigin = `https://127.0.0.1:${servers.secure.port}`;
+  const securePost = await postEvent(
+    servers.secure,
+    secure.cookie,
+    secure.csrf,
+    { origin: secureOrigin },
+  );
+  expect(securePost.status).toBe(200);
+  expect(securePost.body).toContain("count 1");
+
+  const secureReset = await resetSession(
+    servers.secure,
+    secure.cookie,
+    secure.csrf,
+    { origin: secureOrigin },
+  );
+  expect(secureReset.status).toBe(200);
+  expect(secureReset.body).toContain("count 0");
+  expect(secureReset.setCookie).toMatch(
+    /^naxui_session=[0-9a-f]{64}; Path=\/; HttpOnly; SameSite=Lax; Secure; Max-Age=1800$/,
+  );
+  expect(secureReset.cookie).toMatch(/^[0-9a-f]{64}$/);
+  expect(secureReset.cookie).not.toBe(secure.cookie);
+});
 
 test("counter: click, controlled input, focus/caret, centering", async ({
   page,
@@ -243,10 +533,19 @@ test("fixture: disabled, checkbox, scroll, a11y, multiline, alignment", async ({
   const scrollCard = page.locator('[data-key="scroll-card"]');
   const scroll = scrollCard.locator("[data-scroll]");
   const scrollPath = await scroll.getAttribute("data-path");
+  const csrfToken = await page
+    .locator('meta[name="naxui-csrf-token"]')
+    .getAttribute("content");
+  expect(csrfToken).toMatch(/^[0-9a-f]{64}$/);
   const scrollRequests = [];
+  const scrollCsrfTokens = [];
   page.on("request", (request) => {
     if (request.method() === "POST" && request.url().endsWith("/event")) {
       scrollRequests.push(request.postData());
+      const headers = request.headers();
+      scrollCsrfTokens.push(
+        headers["x-csrf-token"] || headers["X-CSRF-Token"],
+      );
     }
   });
   await scroll.evaluate((el) => {
@@ -259,6 +558,7 @@ test("fixture: disabled, checkbox, scroll, a11y, multiline, alignment", async ({
   expect(scrollRequests).toEqual([
     `path=${scrollPath}&event=scroll&value=40`,
   ]);
+  expect(scrollCsrfTokens).toEqual([csrfToken]);
   await expect
     .poll(() => scroll.evaluate((el) => el.scrollTop))
     .toBe(40);
@@ -272,6 +572,7 @@ test("fixture: disabled, checkbox, scroll, a11y, multiline, alignment", async ({
   await page.waitForTimeout(500);
   expect(scrollRequests).toHaveLength(2);
   expect(scrollRequests[1]).toBe(`path=${scrollPath}&event=scroll&value=40`);
+  expect(scrollCsrfTokens).toEqual([csrfToken, csrfToken]);
   await expect
     .poll(() => scroll.evaluate((el) => el.scrollTop))
     .toBe(80);
@@ -368,15 +669,21 @@ test("session: independent clients, reload persistence, reset, expiry", async ({
     expect(fixtureCookie).toBeTruthy();
     expect(fixtureCookie.httpOnly).toBe(true);
     expect(fixtureCookie.sameSite).toBe("Lax");
+    expect(fixtureCookie.secure).toBe(false);
     const fixtureCookieBeforeReset = fixtureCookie.value;
-    const resetStatus = await pageA.evaluate(async () => {
+    const csrfBeforeReset = await pageA
+      .locator('meta[name="naxui-csrf-token"]')
+      .getAttribute("content");
+    expect(csrfBeforeReset).toMatch(/^[0-9a-f]{64}$/);
+    const resetStatus = await pageA.evaluate(async (csrfToken) => {
       const response = await fetch("/session/reset", {
         method: "POST",
         credentials: "same-origin",
+        headers: { "X-CSRF-Token": csrfToken },
       });
       await response.text();
       return response.status;
-    });
+    }, csrfBeforeReset);
     expect(resetStatus).toBe(200);
     const fixtureCookieAfterReset = await sessionCookieFor(
       contextA,
@@ -398,6 +705,11 @@ test("session: independent clients, reload persistence, reset, expiry", async ({
         .locator('[data-key="counter-card"]')
         .getByText("count 0", { exact: true }),
     ).toBeVisible();
+    const csrfAfterReset = await pageA
+      .locator('meta[name="naxui-csrf-token"]')
+      .getAttribute("content");
+    expect(csrfAfterReset).toMatch(/^[0-9a-f]{64}$/);
+    expect(csrfAfterReset).not.toBe(csrfBeforeReset);
     await pageB.reload({ waitUntil: "networkidle" });
     await expect(
       pageB
@@ -428,7 +740,7 @@ test("session: independent clients, reload persistence, reset, expiry", async ({
       await expect(
         expiryCounter.getByText("count 1", { exact: true }),
       ).toBeVisible();
-      await expiryPage.waitForTimeout(1_300);
+      await expiryPage.waitForTimeout(5_300);
       const expiredResponse = await fetch(urls.expiry, {
         headers: { Cookie: `naxui_session=${expiryCookieBefore}` },
       });

@@ -413,6 +413,16 @@ body{padding:16px;}
 const BASE_JS = `(function(){
 let seq=0;
 let sendQueue=Promise.resolve();
+function csrfToken(){
+const meta=document.querySelector('meta[name="naxui-csrf-token"]');
+return meta?meta.getAttribute("content"):"";
+}
+function postHeaders(){
+const headers={"Content-Type":"application/x-www-form-urlencoded"};
+const token=csrfToken();
+if(token){headers["X-CSRF-Token"]=token;}
+return headers;
+}
 function rememberScrolling(){
 const scrolls={};
 document.querySelectorAll("[data-scroll]").forEach(function(el){
@@ -442,7 +452,7 @@ const scrolls=rememberScrolling();
 const my=++seq;
 const body="path="+encodeURIComponent(path)+"&event="+kind+"&value="+encodeURIComponent(value||"");
 sendQueue=sendQueue.then(async function(){
-const res=await fetch("/event",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:body});
+const res=await fetch("/event",{method:"POST",credentials:"same-origin",headers:postHeaders(),body:body});
 if(my!==seq){return;}
 if(!res.ok){console.error("NaxUI event request failed: "+res.status);return;}
 const root=document.getElementById("naxui-root");
@@ -488,8 +498,15 @@ restoreScrolling({});
 })();`
 
 pub fn page(string title, ui.node_t root):string {
+    return page_with_csrf(title, root, '')
+}
+
+pub fn page_with_csrf(string title, ui.node_t root, string csrf_token):string {
     var out = '<!doctype html><html lang="zh"><head><meta charset="utf-8">'
     out += '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    if csrf_token.len() > 0 {
+        out += '<meta name="naxui-csrf-token" content="' + escape(csrf_token) + '">'
+    }
     out += '<link rel="icon" href="data:,">'
     out += '<title>' + escape(title) + '</title>'
     out += '<style>' + BASE_CSS + '</style></head><body>'

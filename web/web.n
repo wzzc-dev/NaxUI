@@ -12,17 +12,32 @@ import naxui.web.html
 pub const DEFAULT_SESSION_TTL_SECS = 1800
 pub const MAX_SESSIONS = 512
 const SESSION_COOKIE = 'naxui_session'
-const SESSION_TOKEN_BYTES = 32
+const CSRF_HEADER = 'X-CSRF-Token'
+const TOKEN_BYTES = 32
 
 type session_t = struct {
     fn():ui.node_t view
     u64 last_seen
+    string csrf_token
 }
 
 type session_result_t = struct {
     string token
+    string csrf_token
     fn():ui.node_t view
     bool fresh
+}
+
+type authority_t = struct {
+    bool ok
+    string host
+    int port
+}
+
+type origin_parts_t = struct {
+    bool ok
+    string scheme
+    string authority
 }
 
 fn form_value(string body, string key):string {
@@ -66,8 +81,8 @@ fn cookie_value(http.request_t req, string name):string {
     return ''
 }
 
-fn valid_session_token(string token):bool {
-    if token.len() != SESSION_TOKEN_BYTES * 2 {
+fn valid_hex_token(string token):bool {
+    if token.len() != TOKEN_BYTES * 2 {
         return false
     }
     var i = 0
@@ -83,11 +98,11 @@ fn valid_session_token(string token):bool {
     return true
 }
 
-fn random_session_token():string {
-    var bytes = vec<u8>.new(0, SESSION_TOKEN_BYTES)
-    var rc = libc.getentropy(bytes.ref(), SESSION_TOKEN_BYTES as u64)
+fn random_token():string {
+    var bytes = vec<u8>.new(0, TOKEN_BYTES)
+    var rc = libc.getentropy(bytes.ref(), TOKEN_BYTES as u64)
     if rc != 0 {
-        panic('getentropy failed for Web session token')
+        panic('getentropy failed for Web security token')
     }
     return utils.to_hex(bytes)
 }
@@ -96,9 +111,12 @@ fn now_seconds():u64 {
     return libc.uv_hrtime() / 1000000000
 }
 
-fn session_cookie(string token, int ttl_secs):string {
+fn session_cookie(string token, int ttl_secs, bool secure_cookie):string {
     var out = SESSION_COOKIE + '=' + token
     out += '; Path=/; HttpOnly; SameSite=Lax'
+    if secure_cookie {
+        out += '; Secure'
+    }
     out += '; Max-Age=' + fmt.sprintf('%d', ttl_secs)
     return out
 }
@@ -109,11 +127,218 @@ fn no_store_headers(ref<http.response_t> res) {
     res.headers['X-Content-Type-Options'] = 'nosniff'
 }
 
-pub fn serve_sessions(fn():fn():ui.node_t make_view, int port, string title):void! {
-    serve_sessions_with_ttl(make_view, port, title, DEFAULT_SESSION_TTL_SECS)
+fn ascii_digit(u8 ch):bool {
+    return ch >= 48 && ch <= 57
 }
 
-pub fn serve_sessions_with_ttl(fn():fn():ui.node_t make_view, int port, string title, int ttl_secs):void! {
+fn parse_port(string text):int {
+    if text.len() == 0 {
+        return -1
+    }
+    var value = 0
+    var i = 0
+    for i < text.len() {
+        var ch = text[i]
+        if !ascii_digit(ch) {
+            return -1
+        }
+        value = value * 10 + (ch as int - 48)
+        if value > 65535 {
+            return -1
+        }
+        i += 1
+    }
+    if value < 1 {
+        return -1
+    }
+    return value
+}
+
+fn parse_authority(string raw):authority_t {
+    var value = raw.trim([' ', '\t'])
+    if value.len() == 0 || value.find('@') >= 0 {
+        return authority_t{ok: false, host: '', port: 0}
+    }
+
+    var host = ''
+    var port_text = ''
+    var has_port = false
+    if value[0] == '['[0] {
+        var close = -1
+        var i = 0
+        for i < value.len() {
+            if value[i] == ']'[0] {
+                close = i
+                break
+            }
+            i += 1
+        }
+        if close < 0 {
+            return authority_t{ok: false, host: '', port: 0}
+        }
+        host = value.slice(0, close + 1)
+        if close + 1 < value.len() {
+            if value[close + 1] != ':'[0] {
+                return authority_t{ok: false, host: '', port: 0}
+            }
+            has_port = true
+            port_text = value.slice(close + 2, value.len())
+        }
+    } else {
+        var colon = -1
+        var i = 0
+        for i < value.len() {
+            var ch = value[i]
+            if ch == ':'[0] {
+                if colon >= 0 {
+                    return authority_t{ok: false, host: '', port: 0}
+                }
+                colon = i
+            }
+            i += 1
+        }
+        if colon >= 0 {
+            host = value.slice(0, colon)
+            port_text = value.slice(colon + 1, value.len())
+            has_port = true
+        } else {
+            host = value
+        }
+    }
+
+    if host.len() == 0 {
+        return authority_t{ok: false, host: '', port: 0}
+    }
+    var i = 0
+    for i < host.len() {
+        var ch = host[i]
+        if ch <= 32 {
+            return authority_t{ok: false, host: '', port: 0}
+        }
+        i += 1
+    }
+
+    var port = 0
+    if has_port {
+        port = parse_port(port_text)
+        if port < 0 {
+            return authority_t{ok: false, host: '', port: 0}
+        }
+    }
+    return authority_t{ok: true, host: host.to_lower(), port: port}
+}
+
+fn scheme_separator(string value):int {
+    var i = 0
+    for i + 2 < value.len() {
+        if value[i] == ':'[0] && value[i + 1] == '/'[0] && value[i + 2] == '/'[0] {
+            return i
+        }
+        i += 1
+    }
+    return -1
+}
+
+fn parse_origin_parts(string raw, bool allow_path):origin_parts_t {
+    var value = raw.trim([' ', '\t'])
+    if value.len() == 0 || value == 'null' {
+        return origin_parts_t{ok: false, scheme: '', authority: ''}
+    }
+    var separator = scheme_separator(value)
+    if separator <= 0 {
+        return origin_parts_t{ok: false, scheme: '', authority: ''}
+    }
+    var scheme = value.slice(0, separator).to_lower()
+    if scheme != 'http' && scheme != 'https' {
+        return origin_parts_t{ok: false, scheme: '', authority: ''}
+    }
+
+    var rest = value.slice(separator + 3, value.len())
+    var authority_end = rest.len()
+    var i = 0
+    for i < rest.len() {
+        var ch = rest[i]
+        if ch == '/'[0] || ch == '?'[0] || ch == '#'[0] {
+            authority_end = i
+            break
+        }
+        i += 1
+    }
+    if !allow_path && authority_end != rest.len() {
+        return origin_parts_t{ok: false, scheme: '', authority: ''}
+    }
+    var authority = rest.slice(0, authority_end)
+    var parsed = parse_authority(authority)
+    if !parsed.ok {
+        return origin_parts_t{ok: false, scheme: '', authority: ''}
+    }
+    return origin_parts_t{ok: true, scheme: scheme, authority: authority}
+}
+
+fn default_port(string scheme):int {
+    if scheme == 'https' {
+        return 443
+    }
+    return 80
+}
+
+fn normalized_authority(authority_t authority, string scheme):string {
+    var port = authority.port
+    if port == 0 {
+        port = default_port(scheme)
+    }
+    return authority.host + ':' + fmt.sprintf('%d', port)
+}
+
+fn authority_matches(string origin_authority, string request_host, string scheme):bool {
+    var origin = parse_authority(origin_authority)
+    var host = parse_authority(request_host)
+    if !origin.ok || !host.ok {
+        return false
+    }
+    return normalized_authority(origin, scheme) == normalized_authority(host, scheme)
+}
+
+fn request_same_origin(http.request_t req, string expected_scheme):bool {
+    var request_host = req.host.trim([' ', '\t'])
+    if request_host.len() == 0 {
+        request_host = header_value(req, 'Host')
+    }
+    if request_host.len() == 0 {
+        return false
+    }
+
+    var origin = header_value(req, 'Origin')
+    if origin.len() > 0 {
+        var parsed = parse_origin_parts(origin, false)
+        if !parsed.ok || parsed.scheme != expected_scheme {
+            return false
+        }
+        return authority_matches(parsed.authority, request_host, expected_scheme)
+    }
+
+    var referer = header_value(req, 'Referer')
+    if referer.len() > 0 {
+        var parsed = parse_origin_parts(referer, true)
+        if !parsed.ok || parsed.scheme != expected_scheme {
+            return false
+        }
+        return authority_matches(parsed.authority, request_host, expected_scheme)
+    }
+
+    // Non-browser clients may omit Origin and Referer. They never bypass
+    // authentication: authorize_post still requires the owning session's CSRF
+    // token before any state-changing route can proceed.
+    return true
+}
+
+fn reject_state_change(ref<http.response_t> res, string message) {
+    no_store_headers(res)
+    res.status = 403
+    res.send(message)
+}
+
+fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, int ttl_secs, bool secure_cookie, string expected_scheme):void! {
     var app = http.server()
     {string:session_t} sessions = {}
     var lock = m.mutex_t.new()
@@ -150,16 +375,17 @@ pub fn serve_sessions_with_ttl(fn():fn():ui.node_t make_view, int port, string t
                 sessions.del(oldest_key)
             }
         }
-        var token = random_session_token()
+        var token = random_token()
         for true {
             if !sessions.contains(token) {
                 break
             }
-            token = random_session_token()
+            token = random_token()
         }
-        var state = session_t{view: make_view(), last_seen: now}
+        var csrf_token = random_token()
+        var state = session_t{view: make_view(), last_seen: now, csrf_token: csrf_token}
         sessions[token] = state
-        return session_result_t{token: token, view: state.view, fresh: true}
+        return session_result_t{token: token, csrf_token: csrf_token, view: state.view, fresh: true}
     }
 
     var acquire_session = fn(http.request_t req):session_result_t {
@@ -167,24 +393,47 @@ pub fn serve_sessions_with_ttl(fn():fn():ui.node_t make_view, int port, string t
         purge_expired(now)
 
         var token = cookie_value(req, SESSION_COOKIE)
-        if valid_session_token(token) && sessions.contains(token) {
+        if valid_hex_token(token) && sessions.contains(token) {
             var state = sessions[token]
             state.last_seen = now
             sessions[token] = state
-            return session_result_t{token: token, view: state.view, fresh: false}
+            return session_result_t{token: token, csrf_token: state.csrf_token, view: state.view, fresh: false}
         }
 
         return create_session()
+    }
+
+    var authorize_post = fn(http.request_t req):string {
+        if !request_same_origin(req, expected_scheme) {
+            return 'forbidden: cross-origin state-changing request'
+        }
+
+        var submitted = header_value(req, CSRF_HEADER).trim([' ', '\t'])
+        if submitted.len() == 0 {
+            return 'forbidden: missing CSRF token'
+        }
+
+        var now = now_seconds()
+        purge_expired(now)
+        var token = cookie_value(req, SESSION_COOKIE)
+        if !valid_hex_token(token) || !sessions.contains(token) {
+            return 'forbidden: unknown or expired session'
+        }
+        var state = sessions[token]
+        if submitted != state.csrf_token {
+            return 'forbidden: invalid CSRF token'
+        }
+        return ''
     }
 
     app.get('/', fn(http.request_t req, ref<http.response_t> res):void! {
         lock.lock()
         var session = acquire_session(req)
         if session.fresh {
-            res.headers['Set-Cookie'] = session_cookie(session.token, idle_ttl)
+            res.headers['Set-Cookie'] = session_cookie(session.token, idle_ttl, secure_cookie)
         }
         no_store_headers(res)
-        var body = html.page(title, session.view())
+        var body = html.page_with_csrf(title, session.view(), session.csrf_token)
         lock.unlock()
         content_html(res, body)
     })
@@ -195,21 +444,29 @@ pub fn serve_sessions_with_ttl(fn():fn():ui.node_t make_view, int port, string t
     })
 
     app.post('/event', fn(http.request_t req, ref<http.response_t> res):void! {
+        lock.lock()
+        var auth_error = authorize_post(req)
+        if auth_error.len() > 0 {
+            reject_state_change(res, auth_error)
+            lock.unlock()
+            return
+        }
+
         var path = form_value(req.body, 'path')
         var kind = form_value(req.body, 'event')
         var value = form_value(req.body, 'value')
         if path.len() == 0 {
+            lock.unlock()
             res.status = 400
             res.send('missing path')
             return
         }
 
-        lock.lock()
-        var session = acquire_session(req)
-        if session.fresh {
-            res.headers['Set-Cookie'] = session_cookie(session.token, idle_ttl)
-        }
-        var root = session.view()
+        var token = cookie_value(req, SESSION_COOKIE)
+        var state = sessions[token]
+        state.last_seen = now_seconds()
+        sessions[token] = state
+        var root = state.view()
         if kind == 'click' {
             ui.dispatch(root, ui.click(path, 0, 0))
         } else if kind == 'input' {
@@ -219,7 +476,7 @@ pub fn serve_sessions_with_ttl(fn():fn():ui.node_t make_view, int port, string t
         } else if kind == 'scroll' {
             ui.dispatch(root, ui.scroll(path, ui.int_value(value)))
         }
-        var body = html.render_root(session.view())
+        var body = html.render_root(state.view())
         lock.unlock()
         no_store_headers(res)
         content_html(res, body)
@@ -227,6 +484,13 @@ pub fn serve_sessions_with_ttl(fn():fn():ui.node_t make_view, int port, string t
 
     app.post('/session/reset', fn(http.request_t req, ref<http.response_t> res):void! {
         lock.lock()
+        var auth_error = authorize_post(req)
+        if auth_error.len() > 0 {
+            reject_state_change(res, auth_error)
+            lock.unlock()
+            return
+        }
+
         var old_token = cookie_value(req, SESSION_COOKIE)
         if old_token.len() > 0 {
             sessions.del(old_token)
@@ -235,13 +499,36 @@ pub fn serve_sessions_with_ttl(fn():fn():ui.node_t make_view, int port, string t
         var body = html.render_root(session.view())
         lock.unlock()
 
-        res.headers['Set-Cookie'] = session_cookie(session.token, idle_ttl)
+        res.headers['Set-Cookie'] = session_cookie(session.token, idle_ttl, secure_cookie)
         no_store_headers(res)
         content_html(res, body)
     })
 
-    println(fmt.sprintf('[NaxUI] web backend listening on http://127.0.0.1:%d', port))
+    if secure_cookie {
+        println(fmt.sprintf(
+            '[NaxUI] web backend listening on http://127.0.0.1:%d (Secure cookies; terminate TLS in a reverse proxy)',
+            port,
+        ))
+    } else {
+        println(fmt.sprintf('[NaxUI] web backend listening on http://127.0.0.1:%d', port))
+    }
     app.listen(port)
+}
+
+pub fn serve_sessions(fn():fn():ui.node_t make_view, int port, string title):void! {
+    serve_sessions_with_ttl(make_view, port, title, DEFAULT_SESSION_TTL_SECS)
+}
+
+pub fn serve_sessions_with_ttl(fn():fn():ui.node_t make_view, int port, string title, int ttl_secs):void! {
+    serve_sessions_config(make_view, port, title, ttl_secs, false, 'http')
+}
+
+pub fn serve_sessions_secure(fn():fn():ui.node_t make_view, int port, string title):void! {
+    serve_sessions_with_ttl_secure(make_view, port, title, DEFAULT_SESSION_TTL_SECS)
+}
+
+pub fn serve_sessions_with_ttl_secure(fn():fn():ui.node_t make_view, int port, string title, int ttl_secs):void! {
+    serve_sessions_config(make_view, port, title, ttl_secs, true, 'https')
 }
 
 pub fn serve(fn():ui.node_t view, int port, string title):void! {

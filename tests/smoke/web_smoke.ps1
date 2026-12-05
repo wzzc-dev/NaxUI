@@ -5,9 +5,10 @@
 .DESCRIPTION
     Builds the shared web_scroll fixture with the Windows Nax target, starts the
     real HTTP server, then verifies the rendered document, single charset
-    Content-Type, scroll listener, and POST /event round trips.  This is the
-    deterministic smoke that can run in a CI service session; the real-browser
-    interaction and a11y checks live in web_browser_smoke.ps1.
+    Content-Type, scroll listener, and CSRF-authenticated POST /event round
+    trips.  This is the deterministic smoke that can run in a CI service
+    session; the real-browser interaction and a11y checks live in
+    web_browser_smoke.ps1.
 #>
 param(
     [string]$BinDir,
@@ -89,13 +90,20 @@ try {
     if ($html.Contains('addEventListener("scroll"')) { Pass 'scroll listener present' } else { Fail 'scroll listener missing' }
     if ($html.Contains('scroll-total 0')) { Pass 'initial scroll-total 0' } else { Fail 'initial scroll-total marker missing' }
 
+    $csrfMatch = [regex]::Match($html, '<meta name="naxui-csrf-token" content="([0-9a-f]{64})">')
+    if (-not $csrfMatch.Success) { Fail 'session CSRF meta tag missing' }
+    $csrfToken = $csrfMatch.Groups[1].Value
+    $origin = "http://127.0.0.1:$Port"
+
     $after40 = Join-Path $OutDir 'after40.html'
-    & $curl -s -b $cookies -X POST --data 'path=0.1&event=scroll&value=40' "http://127.0.0.1:$Port/event" -o $after40
+    & $curl -s -b $cookies -X POST -H "Origin: $origin" -H "X-CSRF-Token: $csrfToken" `
+        --data 'path=0.1&event=scroll&value=40' "http://127.0.0.1:$Port/event" -o $after40
     $html40 = [System.IO.File]::ReadAllText($after40, [System.Text.Encoding]::UTF8)
     if ($html40.Contains('scroll-total 40')) { Pass 'scroll event 0 -> 40' } else { Fail 'scroll 40 did not reach on_scroll' }
 
     $after50 = Join-Path $OutDir 'after50.html'
-    & $curl -s -b $cookies -X POST --data 'path=0.1&event=scroll&value=-10' "http://127.0.0.1:$Port/event" -o $after50
+    & $curl -s -b $cookies -X POST -H "Origin: $origin" -H "X-CSRF-Token: $csrfToken" `
+        --data 'path=0.1&event=scroll&value=-10' "http://127.0.0.1:$Port/event" -o $after50
     $html50 = [System.IO.File]::ReadAllText($after50, [System.Text.Encoding]::UTF8)
     if ($html50.Contains('scroll-total 50')) { Pass 'negative scroll delta 40 -> 50' } else { Fail 'negative scroll delta did not reach on_scroll' }
 } finally {

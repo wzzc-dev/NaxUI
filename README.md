@@ -140,6 +140,12 @@ Todo 示例使用 8081 端口：
 
 每个浏览器首次访问会收到 `naxui_session` Cookie，示例通过
 `web.serve_sessions` 为该会话创建独立的 counter/todo/输入/滚动状态。
+页面同时内嵌该会话的 CSRF token，事件 POST 必须携带
+`X-CSRF-Token`；`POST /event` 和 `POST /session/reset` 还拒绝跨源请求。
+默认 HTTP 模式的 Cookie 不带 `Secure`。生产部署可改用
+`web.serve_sessions_secure` / `web.serve_sessions_with_ttl_secure`，让
+`naxui_session` 带 `Secure`；Web 后端本身不提供 TLS，必须放在 HTTPS
+反向代理后面。
 旧入口 `web.serve(view, ...)` 仍保留，但所有客户端共享同一视图。
 
 `scripts/build-web.sh` 的默认源文件是 `examples/web_counter/web_counter.n`，也可以传入源文件和输出路径构建其他 Web 示例。
@@ -156,9 +162,10 @@ npx playwright install chromium firefox webkit
 
 本项目固定使用 `@playwright/test 1.65.2`。CI 在 Ubuntu 上运行
 Chromium、Firefox 和 WebKit 三套项目；测试失败于空白页、控制台错误、
-页面异常、失败请求、HTTP 4xx/5xx 或交互状态不一致。三引擎各跑五个场景：
-counter、todo、fixture、两个独立 Cookie 的会话隔离/重置/过期，以及
-390×844 窄视口的布局、输入、滚动和 a11y 检查。
+页面异常、失败请求、HTTP 4xx/5xx 或交互状态不一致。三引擎各跑六个场景：
+counter、todo、fixture、CSRF/同源/Secure Cookie 服务端边界、两个独立
+Cookie 的会话隔离/重置/过期，以及 390×844 窄视口的布局、输入、滚动和
+a11y 检查。
 
 macOS 本机还可以直接驱动已安装的 Chrome/Edge：
 
@@ -507,6 +514,7 @@ var field = ui.input_value('你的名字', name.get()).on_input(fn(string value)
 ```nax
 import naxui.web
 web.serve_sessions(make_session, 8080, 'Title')
+web.serve_sessions_secure(make_session, 8443, 'Title')  // HTTPS 反向代理后
 web.serve(view, 8080, 'Single shared view')  // 兼容旧代码
 ```
 
@@ -715,11 +723,28 @@ NSGo 的“组件只运行一次 + 细粒度 signal”在超大型界面上更�
 ### Web 事件协议
 
 - 初始 `GET /` 返回完整 HTML；
+- `GET /` 在 `<meta name="naxui-csrf-token">` 中返回当前会话的 32 字节
+  （64 hex）CSRF token；创建会话和 `POST /session/reset` 都会轮换 session ID
+  与 CSRF token；
 - 可交互节点带 `data-path`、`data-click`/`data-input`/`data-change`；
-- 页面脚本用事件委托监听点击、逐键 `input`、复选框 `change`，`fetch POST /event` 发送 `path`、`event`、`value`；
+- 页面脚本用事件委托监听点击、逐键 `input`、复选框 `change`，`fetch POST /event` 发送 `path`、`event`、`value`，并携带当前会话的 `X-CSRF-Token`；
 - 滚动容器输出 `data-scroll`，滚轮增量通过同一 `POST /event` 发送 `scroll` 事件；
 - 服务端解析表单（`net.url.decode`）、重新执行视图函数、`ui.dispatch` 触发闭包，再返回 `#naxui-root` 片段；
-- 首次请求设置 `naxui_session` Cookie（`HttpOnly; SameSite=Lax`，默认 30 分钟空闲过期），后续请求按 Cookie 选择独立会话；`POST /session/reset` 删除旧会话并轮换 Cookie；
+- 首次请求设置 `naxui_session` Cookie（`Path=/; HttpOnly; SameSite=Lax`，
+  默认 30 分钟空闲过期），后续请求按 Cookie 选择独立会话；`POST
+  /session/reset` 删除旧会话并轮换 Cookie 和 CSRF token；
+- `POST /event` 和 `POST /session/reset` 缺失 token 返回 `403 forbidden:
+  missing CSRF token`，token 伪造、属于另一会话或 reset 后失效返回 `403
+  forbidden: invalid CSRF token`，未知/过期会话返回 `403 forbidden: unknown
+  or expired session`；失败请求不修改目标会话；
+- 请求带 `Origin`（优先）或 `Referer` 时，其 scheme/host/port 必须与请求
+  Host 完全同源；跨源返回 `403 forbidden: cross-origin state-changing
+  request`。两者都缺失时允许非浏览器客户端继续，但仍强制校验会话自己的
+  CSRF token，不因缺头关闭保护；
+- `serve_sessions_secure` / `serve_sessions_with_ttl_secure` 输出
+  `naxui_session=<64 hex>; Path=/; HttpOnly; SameSite=Lax; Secure;
+  Max-Age=<ttl>`；默认 API 保持非 Secure，Secure 模式需要 HTTPS 反向代理，
+  后端不内置 TLS。CSRF 防跨站请求伪造，不是身份认证；
 - 前端用 `outerHTML` 替换根节点，事件监听器挂在 `document` 上，因此不需要重新绑定；重渲染后按 `data-path` 恢复输入焦点、光标和选区。
 - 可访问性输出包括 `aria-label`、`aria-description`/`role`、`aria-valuenow` 和 `:focus-visible` 焦点环；Native 侧生成同源的语义树。
 
@@ -824,7 +849,7 @@ WebKit 链接、arm64 Mach-O 和 marker；真实 Aqua 窗口、JS eval、双向�
 - 没有动画、主题系统、SVG/图标、图片、富文本和 glyph atlas；
 - macOS 已提供 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）真实窗口后端，并接入 `NSTextInputClient` IME 和最小 `NSAccessibility` 桥接；已在 macOS 26.3 arm64 验证 first-frame、resize、截图和输入。Metal 路径不是全 GPU 文本光栅；Windows 已提供 Win32 + D3D11/DXGI flip-model 真实窗口后端（GDI/DIB 回退），均在目标机验证；
 - 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器和自动更新；Linux/macOS tar.gz 与 Windows zip 打包已可用，可选签名钩子见 `docs/packaging.md`；
-- Web 后端使用单进程内存会话表（默认 30 分钟空闲过期、最多 512 个），支持多个独立浏览器 Cookie，但没有持久化、跨进程共享、TLS、身份认证或 CSRF 防护；
+- Web 后端使用单进程内存会话表（默认 30 分钟空闲过期、最多 512 个），支持多个独立浏览器 Cookie、每会话 CSRF token、同源 POST 校验和可选 Secure Cookie；但仍没有 TLS、身份认证、持久化或跨进程会话协调。CSRF 不是 auth，Secure 模式必须由 HTTPS 反向代理终止 TLS，缺 `Origin`/`Referer` 时仍由 token 兜底；移动证据仍只是 390×844 viewport，不是真实触控、软键盘或 IME 验证；
 - 本轮原生后端在 Linux x86_64 的 Xvfb/X11 与 Weston 嵌套 Wayland 验证 GTK3 + GtkGLArea，在 Windows 11 验证 Win32 + D3D11/DXGI（GDI/DIB 回退），并在 macOS 26.3 arm64 验证 Cocoa + Metal present/CoreGraphics fallback 与 WKWebView WebView 载体；硬件 Wayland/GPU、EGL/Cairo 回退和 macOS 全 GPU 文本仍未验证。Windows WebView2 与 macOS 的真实窗口和双向消息证据分别见 `docs/windows-bringup.md` 和 `docs/macos-bringup.md`。
 
 路线图优先级：
