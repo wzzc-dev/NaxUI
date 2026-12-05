@@ -9,9 +9,9 @@
     timestamping, verifies the Authenticode signature and timestamp, and checks
     that a missing-certificate, NAXUI_REQUIRE_SIGNING=1 run produces no zip.
 
-    The test requires Windows, signtool.exe, certutil.exe, access to an RFC 3161
-    timestamp service, and an existing build-win/native_counter.exe when
-    -SkipBuild is used.
+    The test requires Windows, signtool.exe, access to an RFC 3161 timestamp
+    service, and an existing build-win/native_counter.exe when -SkipBuild is
+    used.
 #>
 param(
     [switch]$SkipBuild,
@@ -27,10 +27,6 @@ if ($env:OS -ne 'Windows_NT' -and -not $IsWindows) {
     throw "this self-signed signtool test requires Windows; current host is '$(hostname)'"
 }
 
-$certutil = Get-Command certutil.exe -ErrorAction SilentlyContinue
-if (-not $certutil) {
-    throw 'certutil.exe is required to trust the temporary self-signed code-signing certificate.'
-}
 $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue
 if (-not $signtool) {
     $kitsRoots = @()
@@ -116,10 +112,7 @@ try {
 
     Export-PfxCertificate -Cert $certificate -FilePath $pfxPath -Password $securePassword | Out-Null
     Export-Certificate -Cert $certificate -FilePath $cerPath | Out-Null
-    & $certutil.Source -f -silent -addstore -user Root $cerPath | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        throw 'certutil failed to add the temporary test certificate to CurrentUser\Root.'
-    }
+    Import-Certificate -FilePath $cerPath -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
 
     $env:NAXUI_REQUIRE_SIGNING = '1'
     $env:NAXUI_WINDOWS_SIGNING_CERT = $pfxPath
