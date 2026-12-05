@@ -44,22 +44,74 @@ $failures = @()
 function Pass([string]$m) { Write-Host "PASS $m" }
 function Fail([string]$m) { Write-Host "FAIL $m"; $script:failures += $m }
 
+# A PNG is only complete once its IEND chunk is on disk. Waiting for the
+# path alone can race the snapshot writer and kill native_counter mid-flush.
+function Test-CompletePng([string]$path) {
+    if (-not (Test-Path -LiteralPath $path)) { return $false }
+    $signature = $null
+    $iend = $null
+    try {
+        $stream = [System.IO.File]::Open(
+            $path,
+            [System.IO.FileMode]::Open,
+            [System.IO.FileAccess]::Read,
+            [System.IO.FileShare]::ReadWrite)
+        try {
+            if ($stream.Length -lt 1000) { return $false }
+            $signature = New-Object byte[] 8
+            [void]$stream.Read($signature, 0, $signature.Length)
+            $iend = New-Object byte[] 12
+            [void]$stream.Seek(-12, [System.IO.SeekOrigin]::End)
+            [void]$stream.Read($iend, 0, $iend.Length)
+        } finally {
+            $stream.Dispose()
+        }
+    } catch {
+        return $false
+    }
+    $sigOk = $signature[0] -eq 0x89 -and $signature[1] -eq 0x50 -and
+        $signature[2] -eq 0x4e -and $signature[3] -eq 0x47 -and
+        $signature[4] -eq 0x0d -and $signature[5] -eq 0x0a -and
+        $signature[6] -eq 0x1a -and $signature[7] -eq 0x0a
+    $iendOk = $iend[4] -eq 0x49 -and $iend[5] -eq 0x45 -and
+        $iend[6] -eq 0x4e -and $iend[7] -eq 0x44 -and
+        $iend[8] -eq 0xae -and $iend[9] -eq 0x42 -and
+        $iend[10] -eq 0x60 -and $iend[11] -eq 0x82
+    return $sigOk -and $iendOk
+}
+
 # ---- Headless snapshot: real GDI rendering written straight to a PNG. ----
 $snapDir = Join-Path $OutDir 'snapshot'
 New-Item -ItemType Directory -Force -Path $snapDir | Out-Null
 $png = Join-Path $snapDir 'naxui-native.png'
-if (Test-Path $png) { Remove-Item -LiteralPath $png -Force }
-$snap = Start-Process -FilePath $Exe -WorkingDirectory $snapDir -PassThru `
-    -RedirectStandardOutput (Join-Path $snapDir 'stdout.txt') `
-    -RedirectStandardError (Join-Path $snapDir 'stderr.txt')
-$deadline = [DateTime]::UtcNow.AddSeconds(20)
-while (-not (Test-Path $png) -and [DateTime]::UtcNow -lt $deadline) {
-    Start-Sleep -Milliseconds 200
-    if ($snap.HasExited -and -not (Test-Path $png)) { break }
+$complete = $false
+for ($attempt = 1; $attempt -le 2 -and -not $complete; $attempt++) {
+    $attemptDir = Join-Path $snapDir "attempt-$attempt"
+    New-Item -ItemType Directory -Force -Path $attemptDir | Out-Null
+    $stdout = Join-Path $attemptDir 'stdout.txt'
+    $stderr = Join-Path $attemptDir 'stderr.txt'
+    if (Test-Path $png) { Remove-Item -LiteralPath $png -Force }
+    $snap = Start-Process -FilePath $Exe -WorkingDirectory $snapDir -PassThru `
+        -RedirectStandardOutput $stdout `
+        -RedirectStandardError $stderr
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    while (-not (Test-CompletePng $png) -and [DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 200
+        if ($snap.HasExited) { break }
+    }
+    $complete = Test-CompletePng $png
+    if (-not $snap.HasExited) {
+        try { $snap.Kill(); $snap.WaitForExit(5000) } catch {}
+    }
+    if (-not $complete) {
+        Write-Host "INFO snapshot attempt $attempt did not produce a complete PNG"
+        if (Test-Path $stdout) { Write-Host "--- stdout attempt $attempt"; Get-Content $stdout }
+        if (Test-Path $stderr) { Write-Host "--- stderr attempt $attempt"; Get-Content $stderr }
+        if ($attempt -lt 2) { Start-Sleep -Milliseconds 500 }
+    }
 }
-if (-not $snap.HasExited) { try { $snap.Kill() } catch {} }
-if (-not (Test-Path $png)) {
-    Fail 'snapshot png was not written'
+if (-not $complete) {
+    Fail 'snapshot png was not written to completion (two attempts)'
 } else {
     $bytes = [System.IO.File]::ReadAllBytes($png)
     $signature = ($bytes.Length -ge 24) -and

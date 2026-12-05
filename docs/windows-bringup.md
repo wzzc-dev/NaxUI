@@ -19,7 +19,7 @@ macOS、Wayland、WebKitGTK 和 Linux 上的行为不能从本文的 Windows 结
 | MSYS2 UCRT64 | GCC `16.2.0` (Rev7)，CMake `4.5.1`，Ninja `1.13.2`，Git `2.56.1` |
 | MSVC Build Tools | `cl 19.44.35228`（只用于额外语法编译检查，不参与最终链接） |
 | Windows SDK | `10.0.26100.0`，提供 `Gdi32.Lib` |
-| 仓库 | `wzzc-dev/NaxUI`，分支 `naxui-windows-bringup`，基线 `8ac2c92d` |
+| 仓库 | `wzzc-dev/NaxUI`，分支 `naxui-win-webview-p1`，基线 `aed7ed8c` |
 
 最终产物是 Nax 自带内部 COFF linker 直接写出的原生 x86_64 Windows PE，
 输入是 GNU ABI 的 `.obj` 和 GDI import library。没有使用 WSL、Linux runner 或
@@ -124,8 +124,8 @@ resize 复用 Linux 的教训：`WM_SIZE` 触发 Nax `run()` 里的 relayout，�
 | 命令 | Windows 环境 | 实际结果 | 验证类型 |
 | --- | --- | --- | --- |
 | `pwsh -File scripts/bootstrap-nax.ps1` | Win11 + MSYS2 UCRT64 + Zig 0.14.1 | 固定 commit 复现，产出 `nax v0.7.4` 和 `libruntime.a` | 构建 |
-| `pwsh -File scripts/test-nax.ps1` | Win11 原生进程 | `tests/tests.n` 40/40；`tests/alignment/alignment.n` 9/9 | 运行 |
-| `pwsh -File scripts/build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成约 1.49 MB（本机实测 1,489,408 字节）x64 PE；导入 `GDI32.dll`/`USER32.dll`/`KERNEL32.dll`；含 `windows-win32-gdi` 标记 | 构建 |
+| `pwsh -File scripts/test-nax.ps1` | Win11 原生进程 | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 | 运行 |
+| `pwsh -File scripts/build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成约 1.49 MB（本机实测 1,490,432 字节）x64 PE；导入 `GDI32.dll`/`USER32.dll`/`KERNEL32.dll`；含 `windows-win32-gdi` 标记 | 构建 |
 | `native_counter.exe`（无桌面） | Win11 | 写出 `build-win/run/naxui-native.png`，PNG 480×620、1,191,178 字节 | 运行 + 截图 |
 | `pwsh -File tests/smoke/native_smoke.ps1` | Win11，无桌面分支 | `PASS snapshot png size=480x620`；GUI 步骤明确 SKIP | 运行 |
 | `pwsh -File tests/smoke/native_smoke.ps1 -Interactive` | Win11 Console Session 1 真实桌面 | 找到 `NaxUIWin32` 窗口；初始 502×676；键盘、点击、resize 620×420、WM_CLOSE 全部 PASS | 窗口运行 + 截图 + 输入 |
@@ -337,7 +337,7 @@ Actual evidence from the Session 1 desktop:
 | Page → native | `hello from page` |
 | JS evaluation | `eval:42` round trip; `ExecuteScript` result JSON `42` |
 | Native → page | `ack:native -> page` round trip |
-| Screenshot | client area 936×661, 32,425 B PNG, 103 sampled colors: `docs/windows-webview2-window.png` |
+| Screenshot | client area 936×661, 32,418 B PNG, 103 sampled colors: `docs/windows-webview2-window.png` |
 
 `docs/windows-webview2-window.png` is a real `CopyFromScreen` capture of the
 WebView2 client area, not a mock or a Playwright page.  The 640×480 logical
