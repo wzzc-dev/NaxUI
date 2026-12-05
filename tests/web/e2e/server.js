@@ -16,7 +16,11 @@ function findFreePort() {
 }
 
 async function startServer(name, binDir, extraArgs = []) {
-  const binary = path.join(binDir, name);
+  let binary = path.join(binDir, name);
+  if (!fs.existsSync(binary) && process.platform === "win32") {
+    const withExe = `${binary}.exe`;
+    if (fs.existsSync(withExe)) binary = withExe;
+  }
   if (!fs.existsSync(binary)) {
     throw new Error(`missing Web server binary: ${binary}`);
   }

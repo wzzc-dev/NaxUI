@@ -43,6 +43,17 @@ jobs:
         with:
           version: 0.14.1
 
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install Playwright package
+        shell: pwsh
+        run: npm ci
+
       - name: Bootstrap pinned Nax
         run: pwsh -NoProfile -File scripts/bootstrap-nax.ps1
 
@@ -54,6 +65,22 @@ jobs:
 
       - name: Windows headless snapshot smoke
         run: pwsh -NoProfile -File tests/smoke/native_smoke.ps1
+
+      - name: Web HTTP smoke (Windows)
+        shell: pwsh
+        run: ./tests/smoke/web_smoke.ps1
+
+      - name: Web browser E2E (installed Edge, headless)
+        shell: pwsh
+        run: ./tests/smoke/web_browser_smoke.ps1
+
+      - name: Build WebView2 backend
+        shell: pwsh
+        run: ./scripts/build-webview.ps1
+
+      - name: WebView2 runtime probe
+        shell: pwsh
+        run: ./tests/smoke/webview_smoke.ps1 -AllowUnverifiedRuntime
 
       - name: Verify PE output and backend identity
         shell: pwsh
@@ -69,3 +96,40 @@ jobs:
             throw 'windows-win32-gdi backend marker is missing'
           }
           Write-Host "PE $($bytes.Length) bytes with windows-win32-gdi marker"
+
+      - name: Verify Web and WebView2 artifacts
+        shell: pwsh
+        run: |
+          $required = @(
+            'build-win/web/web_counter.exe',
+            'build-win/web/todo.exe',
+            'build-win/web/web_scroll.exe',
+            'build-win/web/web_e2e.exe',
+            'build-win/webview_smoke.exe',
+            'build-win/WebView2Loader.dll'
+          )
+          foreach ($path in $required) {
+            if (-not (Test-Path $path)) { throw "missing $path" }
+          }
+          foreach ($exe in @('build-win/web/web_counter.exe', 'build-win/web/web_scroll.exe', 'build-win/webview_smoke.exe')) {
+            $bytes = [System.IO.File]::ReadAllBytes($exe)
+            if ($bytes.Length -lt 2 -or $bytes[0] -ne 0x4d -or $bytes[1] -ne 0x5a) {
+              throw "$exe is not an MZ/PE image"
+            }
+          }
+          $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes('build-win/webview_smoke.exe'))
+          if (-not $text.Contains('WebView2Loader.dll')) { throw 'WebView2 loader diagnostic marker is missing' }
+          if (-not $text.Contains('NaxUIWebView2')) { throw 'NaxUIWebView2 window class marker is missing' }
+          Write-Host 'Windows Web servers and WebView2 host artifacts verified'
+
+      - name: Upload Web/WebView evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-web-webview-evidence
+          path: |
+            build-win/smoke/web
+            build-win/smoke/web-browser
+            build-win/smoke/webview
+            test-results/screenshots
+          if-no-files-found: warn

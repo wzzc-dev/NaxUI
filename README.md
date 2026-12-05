@@ -8,7 +8,7 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的 GUI 框架。它不是
 - `naxui.native`：Linux 默认通过 GTK3 + `GtkGLArea` 打开窗口，X11 和 Wayland 设计上共用同一套 GL 渲染（本轮只验证 X11/Xvfb），GTK3 不可用时回退 X11 + EGL/GLES2，再回退 X11 + Cairo；Windows 使用 Win32 + GDI/DIB；macOS 使用 Cocoa + Metal present，并保留 CoreGraphics/CoreText 光栅与回退。各平台都可以离屏渲染 PNG，便于 CI/无头环境。
 - `naxui.headless`：不创建 DOM、不打开窗口，直接输出节点树和布局盒，供测试、截图流水线或代码代理检查界面。
 - `naxui.gpu`：EGL/GLES2 离屏渲染后端，矩形/线段走 GPU，文字用 Cairo 合成；没有 EGL 时自动回退 Cairo。
-- `naxui.webview`：仓库内的 WebKitGTK 4.1 适配器，把 `web.html` 的页面装进原生窗口；不是另一个仓库。
+- `naxui.webview`：仓库内的原生 WebView 适配器，把 `web.html` 的页面装进原生窗口；Linux 使用 WebKitGTK 4.1，Windows 使用 WebView2，不是另一个仓库。
 
 框架本身是一个 Nax library package（checkout 根目录的 `package.toml`），示例放在同一个 package 的 `examples/` 下。
 

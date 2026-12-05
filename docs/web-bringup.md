@@ -256,3 +256,33 @@ Playwright WebKit 当作 Safari 证据，也不能声称 macOS CI 覆盖了 Safa
 - 后续接手时先运行 `npm ci`、`npx playwright install chromium firefox webkit`
   和 `./scripts/test-web-e2e.sh`；只有需要声明 Safari 支持时才运行
   `./scripts/test-web-real-browser.sh safari` 并保留上述 GUI 前置条件。
+
+## 8. Windows addendum (2026-12-05)
+
+Windows Web is now verified on the Windows host, so the old "Windows Web
+unverified" matrix entries are superseded.  Full host/toolchain detail and the
+WebView2 evidence are in `docs/windows-bringup.md` sections 10 and 11.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/smoke/web_smoke.ps1
+npm ci
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/smoke/web_browser_smoke.ps1
+```
+
+Observed on Windows 11 `10.0.26300` with the pinned Nax and installed Edge
+`158.0.4370.45`:
+
+- four real x86_64 server binaries built (`web_counter`, `todo`, `web_scroll`,
+  `web_e2e`);
+- HTTP smoke passed: 200, one `text/html; charset=utf-8`, scroll listener and
+  `0→40→50` event round trips;
+- Playwright `edge-real` passed 3/3 in 7.1 s: counter/todo/form input, scroll,
+  disabled controls, alignment and ARIA attributes;
+- screenshots: `docs/screenshots/web/edge-real-windows-counter.png` and
+  `docs/screenshots/web/edge-real-windows-fixture.png`.
+
+Limits: Windows only exercises the installed Edge channel here; Firefox/WebKit
+remain Linux CI coverage.  a11y is DOM/ARIA evidence, not a screen-reader
+session.  The Windows WebView2 carrier is covered separately in
+`docs/windows-bringup.md`; its real window/JS/message evidence required a
+Session 1 console launch, not the CI service session.

@@ -6,6 +6,8 @@
 
 # Example binaries built from this repository
 /main
+/main.exe
+/main.map
 /web_counter
 /todo
 /native_counter

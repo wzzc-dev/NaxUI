@@ -1,0 +1,99 @@
+<#
+.SYNOPSIS
+    Real-browser interaction and a11y smoke for the Windows Web target.
+
+.DESCRIPTION
+    Builds web_counter, todo, web_scroll and web_e2e for Windows, starts each
+    real Nax HTTP server through the shared Playwright fixture, and drives the
+    installed Microsoft Edge through Playwright's msedge channel in headless
+    mode.  The spec verifies page load, counter/todo interaction, controlled
+    and multiline form input, focus/caret, scroll POSTs, sizing/alignment and
+    ARIA attributes.
+
+    It fails closed with the exact missing prerequisite when Node, Playwright or
+    Edge is absent; it never substitutes a mock browser.
+#>
+param(
+    [string]$BinDir,
+    [string]$OutDir,
+    [string]$Project = 'edge-real'
+)
+
+$ErrorActionPreference = 'Stop'
+$Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+Set-Location $Root
+if (-not $BinDir) { $BinDir = Join-Path $Root 'build-win\web' }
+if (-not $OutDir) { $OutDir = Join-Path $Root 'build-win\smoke\web-browser' }
+New-Item -ItemType Directory -Force -Path $BinDir, $OutDir | Out-Null
+
+$node = Get-Command node -ErrorAction SilentlyContinue
+if (-not $node) {
+    Write-Host 'SKIP Web browser E2E: Node.js is required; install Node 20+ and rerun.'
+    exit 2
+}
+$npm = Get-Command npm -ErrorAction SilentlyContinue
+if (-not $npm) {
+    Write-Host 'SKIP Web browser E2E: npm is required; install Node 20+ and rerun.'
+    exit 2
+}
+if (-not (Test-Path -LiteralPath (Join-Path $Root 'node_modules\.bin\playwright.cmd'))) {
+    Write-Host 'SKIP Web browser E2E: Playwright is not installed; run "npm ci" from the repo root.'
+    exit 2
+}
+
+$edgeCandidates = @()
+if ($env:NAXUI_EDGE_PATH) { $edgeCandidates += $env:NAXUI_EDGE_PATH }
+$programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+if ($programFilesX86) { $edgeCandidates += (Join-Path $programFilesX86 'Microsoft\Edge\Application\msedge.exe') }
+if ($env:ProgramFiles) { $edgeCandidates += (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe') }
+$edge = $edgeCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+if (-not $edge) {
+    Write-Host 'SKIP Web browser E2E: Microsoft Edge was not found; install Edge or set NAXUI_EDGE_PATH to msedge.exe.'
+    exit 2
+}
+
+$builds = @(
+    @('examples/web_counter/web_counter.n', 'web_counter.exe'),
+    @('examples/todo/todo.n', 'todo.exe'),
+    @('tests/web_scroll/web_scroll.n', 'web_scroll.exe'),
+    @('tests/web_e2e/web_e2e.n', 'web_e2e.exe')
+)
+foreach ($build in $builds) {
+    $out = Join-Path $BinDir $build[1]
+    & (Join-Path $Root 'scripts\build-web.ps1') -Source $build[0] -Output $out
+    if ($LASTEXITCODE -ne 0) { throw "failed to build $($build[0])" }
+}
+
+$env:NAXUI_REAL_CHROMIUM = '1'
+$env:NAXUI_WEB_BIN_DIR = (Resolve-Path -LiteralPath $BinDir).Path
+$log = Join-Path $OutDir 'playwright.log'
+$pwOut = Join-Path $OutDir 'playwright.out.txt'
+$pwErr = Join-Path $OutDir 'playwright.err.txt'
+$env:FORCE_COLOR = $null
+$env:NO_COLOR = $null
+$cli = Join-Path $Root 'node_modules\@playwright\test\cli.js'
+Write-Host "== Playwright project $Project using Edge at $edge =="
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = $node.Source
+$psi.Arguments = "`"$cli`" test --project $Project"
+$psi.WorkingDirectory = $Root
+$psi.UseShellExecute = $false
+$psi.RedirectStandardOutput = $true
+$psi.RedirectStandardError = $true
+$pw = [System.Diagnostics.Process]::Start($psi)
+$stdout = $pw.StandardOutput.ReadToEnd()
+$stderr = $pw.StandardError.ReadToEnd()
+$pw.WaitForExit()
+$exitCode = $pw.ExitCode
+$text = $stdout + $stderr
+Set-Content -LiteralPath $pwOut -Value $stdout -Encoding UTF8
+Set-Content -LiteralPath $pwErr -Value $stderr -Encoding UTF8
+Set-Content -LiteralPath $log -Value $text -Encoding UTF8
+Write-Host $text
+Write-Host "Playwright exit code: $exitCode"
+if ($exitCode -ne 0) {
+    Write-Host "SUMMARY FAIL (see $log)"
+    exit 1
+}
+Write-Host 'SUMMARY PASS: Edge loaded the real Nax HTTP servers and all interaction/a11y assertions passed'
+exit 0

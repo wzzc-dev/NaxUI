@@ -138,6 +138,33 @@ int webview_available(void) {
     return load_libs();
 }
 
+const char *webview_diagnostic(void) {
+    if (g_gtk && g_webkit && g_gobject && g_glib && g_jsc) {
+        return "WebKitGTK 4.1 runtime available";
+    }
+    if (!load_libs()) {
+        return "WebKitGTK 4.1 runtime unavailable: need libgtk-3.so.0, "
+               "libwebkit2gtk-4.1.so.0, libgobject-2.0.so.0, libglib-2.0.so.0, "
+               "and libjavascriptcoregtk-4.1.so.0";
+    }
+    return "WebKitGTK 4.1 runtime available";
+}
+
+int webview_ready(webview_t *w) {
+    (void) w;
+    return 1;
+}
+
+const char *webview_last_eval(webview_t *w) {
+    (void) w;
+    return "";
+}
+
+int webview_window_visible(webview_t *w) {
+    (void) w;
+    return 1;
+}
+
 // debug is accepted for API compatibility; the inspector needs extra GTK
 // settings and is left for a later iteration.
 webview_t *webview_create(int debug, void *parent) {

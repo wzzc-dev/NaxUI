@@ -1,0 +1,115 @@
+mod webview_smoke
+
+import fmt
+import co
+import naxui.webview as webview
+
+fn wait_for(webview.handle_t handle, string needle, int attempts):string {
+    var i = 0
+    for i < attempts {
+        webview.pump(handle)
+        var next = webview.poll(handle)
+        if next.len() > 0 {
+            println(fmt.sprintf('[webview-smoke] page -> native: %s', next))
+            if next.contains(needle) {
+                return next
+            }
+        }
+        co.sleep(10)
+        i += 1
+    }
+    return ''
+}
+
+fn main() {
+    var diag = webview.diagnostic()
+    println(fmt.sprintf('[webview-smoke] diagnostic: %s', diag))
+    if !webview.available() {
+        println('[webview-smoke] UNAVAILABLE')
+        return
+    }
+
+    var view = webview.create('NaxUI WebView2 Smoke', 640, 480)
+    if view == null {
+        println(fmt.sprintf('[webview-smoke] CREATE-FAIL diagnostic: %s',
+                            webview.diagnostic()))
+        return
+    }
+
+    var page = '<!doctype html><html><head><meta charset="utf-8"><title>WebView2 smoke</title><style>body{margin:0;padding:32px;background:#e8f1ff;color:#123a6b;font-family:Segoe UI,Arial,sans-serif}h1{color:#123a6b}p{background:#ffffff;border:3px solid #3d7bd6;border-radius:10px;padding:16px}</style></head><body><h1>WebView2 smoke</h1><p>JS to native to JS</p><script>window.addEventListener("load",function(){window.naxui.post("hello from page");});window.naxui.receive=function(s){window.naxui.post("ack:"+s);};</script></body></html>'
+    webview.set_html(view, page)
+
+    var ready = false
+    var i = 0
+    for i < 500 {
+        webview.pump(view)
+        if webview.ready(view) {
+            ready = true
+            break
+        }
+        co.sleep(10)
+        i += 1
+    }
+    println(fmt.sprintf('[webview-smoke] ready=%v visible=%v',
+                        webview.ready(view), webview.window_visible(view)))
+    if !ready {
+        println(fmt.sprintf('[webview-smoke] NOT-READY diagnostic: %s',
+                            webview.diagnostic()))
+        webview.destroy(view)
+        return
+    }
+
+    var hello = wait_for(view, 'hello from page', 600)
+    if hello.len() == 0 {
+        println('[webview-smoke] FAIL no page load message')
+        webview.destroy(view)
+        return
+    }
+
+    webview.eval(view, 'window.__naxuiSmoke = 6 * 7; window.naxui.post("eval:" + window.__naxuiSmoke); window.__naxuiSmoke;')
+    var eval_msg = wait_for(view, 'eval:42', 400)
+    if eval_msg.len() == 0 {
+        println('[webview-smoke] FAIL JavaScript evaluation did not round-trip')
+        webview.destroy(view)
+        return
+    }
+
+    webview.post(view, 'native -> page')
+    var ack = wait_for(view, 'ack:native -> page', 400)
+    if ack.len() == 0 {
+        println('[webview-smoke] FAIL native to page message did not round-trip')
+        webview.destroy(view)
+        return
+    }
+
+    var eval_result = ''
+    var eval_attempts = 0
+    for eval_attempts < 200 {
+        webview.pump(view)
+        eval_result = webview.last_eval(view)
+        if eval_result.contains('42') {
+            break
+        }
+        co.sleep(10)
+        eval_attempts += 1
+    }
+    println(fmt.sprintf('[webview-smoke] eval result json: %s', eval_result))
+    if !eval_result.contains('42') {
+        println('[webview-smoke] FAIL ExecuteScript result did not return 42')
+        webview.destroy(view)
+        return
+    }
+    println(fmt.sprintf('[webview-smoke] window visible: %v',
+                        webview.window_visible(view)))
+    println('[webview-smoke] PASS')
+
+    // Keep the real window on screen briefly so an interactive desktop runner
+    // can capture a screenshot without racing process teardown.
+    var hold = 0
+    for hold < 600 {
+        webview.pump(view)
+        co.sleep(10)
+        hold += 1
+    }
+    webview.destroy(view)
+}
