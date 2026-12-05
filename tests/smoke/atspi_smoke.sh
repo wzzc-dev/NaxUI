@@ -36,6 +36,7 @@ if ! command -v /usr/libexec/at-spi-bus-launcher >/dev/null 2>&1; then
 fi
 
 mkdir -p "$ARTIFACT_DIR"
+ARTIFACT_DIR="$(cd "$ARTIFACT_DIR" && pwd)"
 gcc -O2 -Wall -Wextra -o "$CAPTURE" \
     "$ROOT/tests/smoke/x11_capture.c" -lX11 -lpng
 bash "$ROOT/scripts/build-native.sh" \

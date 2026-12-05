@@ -24,6 +24,7 @@ for command in xvfb-run dbus-run-session ibus-daemon ibus xdotool jq gcc; do
 done
 
 mkdir -p "$ARTIFACT_DIR"
+ARTIFACT_DIR="$(cd "$ARTIFACT_DIR" && pwd)"
 gcc -O2 -Wall -Wextra -o "$CTL" "$ROOT/tests/smoke/x11_ctl.c" -lX11
 gcc -O2 -Wall -Wextra -o "$CAPTURE" \
     "$ROOT/tests/smoke/x11_capture.c" -lX11 -lpng
