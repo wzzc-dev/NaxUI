@@ -305,12 +305,12 @@ Playwright WebKit 当作 Safari 证据，也不能声称 macOS CI 覆盖了 Safa
 - Windows Web 已在 Windows 主机验证，见第 8 节；该证据来自 P1。P2 的 HTTP
   smoke 已改为携带 CSRF 头和同源 Origin，Windows Edge 的 security 场景由 CI
   实际运行验证；Firefox/WebKit 仍由 Linux CI 覆盖。
-- 会话是单进程内存表：默认 30 分钟空闲过期、最多 512 个，进程重启、崩溃或
-  多进程部署都不会共享状态。默认 Cookie 不带 `Secure`；可选 Secure 模式
-  仍要求外部 HTTPS 反向代理。当前有每会话 CSRF token 和同源 POST 校验，
-  但没有分布式会话协调。P3 已加入认证、磁盘持久化和外部 TLS terminator，
-  具体边界见第 10 节；CSRF 仍不是 auth；缺 `Origin`/`Referer` 时仍强制
-  token；移动证据仍只是 390×844 viewport。
+- 兼容入口 `serve_sessions` 仍是单进程内存表：默认 30 分钟空闲过期、最多
+  512 个，进程重启、崩溃或多进程部署都不会共享其状态。默认 Cookie 不带
+  `Secure`；可选 Secure 模式仍要求外部 HTTPS 反向代理。P3 认证入口增加了
+  磁盘用户库和会话恢复，但仍是单进程单写者，具体边界见第 10 节。当前没有
+  分布式会话协调；CSRF 仍不是 auth；缺 `Origin`/`Referer` 时仍强制 token；
+  移动证据仍只是 390×844 viewport。
 - `web.serve(view, ...)` 仍是共享视图兼容入口；需要隔离的示例必须使用
   `serve_sessions`。
 
@@ -373,8 +373,9 @@ not by this local historical run.
 
 Limits: Windows only exercises the installed Edge channel here; Firefox/WebKit
 remain Linux CI coverage.  a11y is DOM/ARIA evidence, not a screen-reader
-session.  CSRF is not authentication, the backend has no TLS, and Secure mode
-requires an HTTPS reverse proxy.  The Windows WebView2 carrier is covered separately in
+session.  CSRF is not authentication, the Nax backend terminates no TLS itself,
+and Secure mode requires the bundled TLS terminator or another HTTPS reverse
+proxy.  The Windows WebView2 carrier is covered separately in
 `docs/windows-bringup.md`; its real window/JS/message evidence required a
 Session 1 console launch, not the CI service session.
 

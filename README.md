@@ -896,7 +896,7 @@ WebKit 链接、arm64 Mach-O 和 marker；真实 Aqua 窗口、JS eval、双向�
 - 没有动画、主题系统、SVG/图标、图片、富文本和 glyph atlas；
 - macOS 已提供 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）真实窗口后端，并接入 `NSTextInputClient` IME 和最小 `NSAccessibility` 桥接；已在 macOS 26.3 arm64 验证 first-frame、resize、截图和输入。Metal 路径不是全 GPU 文本光栅；Windows 已提供 Win32 + D3D11/DXGI flip-model 真实窗口后端（GDI/DIB 回退），均在目标机验证；
 - 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器和自动更新；Linux/macOS tar.gz 与 Windows zip 打包已可用，可选签名钩子见 `docs/packaging.md`；
-- Web 后端使用单进程内存会话表（默认 30 分钟空闲过期、最多 512 个），支持多个独立浏览器 Cookie、每会话 CSRF token、同源 POST 校验和可选 Secure Cookie；但仍没有 TLS、身份认证、持久化或跨进程会话协调。CSRF 不是 auth，Secure 模式必须由 HTTPS 反向代理终止 TLS，缺 `Origin`/`Referer` 时仍由 token 兜底；移动证据仍只是 390×844 viewport，不是真实触控、软键盘或 IME 验证；
+- Web 的 `serve_sessions` 兼容入口仍使用单进程内存会话表（默认 30 分钟空闲过期、最多 512 个）；P3 认证入口增加 PBKDF2 用户库、磁盘会话恢复和登录/登出，但仍是单进程存储，没有跨进程锁或分布式会话协调。TLS 由仓库内置 terminator 终止，生产证书、外部 IdP/OIDC/SAML、MFA、密码重置、限速和审计不在当前范围内；CSRF 不是 auth，缺 `Origin`/`Referer` 时仍由 token 兜底；移动证据仍只是 390×844 viewport，不是真实触控、软键盘或 IME 验证；
 - 本轮原生后端在 Linux x86_64 的 Xvfb/X11 与 Weston 嵌套 Wayland 验证 GTK3 + GtkGLArea，在 Windows 11 验证 Win32 + D3D11/DXGI（GDI/DIB 回退），并在 macOS 26.3 arm64 验证 Cocoa + Metal present/CoreGraphics fallback 与 WKWebView WebView 载体；硬件 Wayland/GPU、EGL/Cairo 回退和 macOS 全 GPU 文本仍未验证。Windows WebView2 与 macOS 的真实窗口和双向消息证据分别见 `docs/windows-bringup.md` 和 `docs/macos-bringup.md`。
 
 路线图优先级：
