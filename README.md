@@ -88,7 +88,7 @@ sudo apt-get install -y --no-install-recommends \
   libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk
 ```
 
-- Web 后端只依赖 Nax 标准库 `std/http`；Windows Web 目标用 `web/win32_entropy.c` 提供 `getentropy`；WebView 运行时 Linux 需要 `libwebkit2gtk-4.1-0`，Windows 需要 Evergreen WebView2 Runtime 和 `WebView2Loader.dll`，macOS 使用系统 WebKit framework。
+- Web 后端只依赖 Nax 标准库 `std/http`；Windows Web 目标用 `web/win32_entropy.c` 提供 pinned runtime 缺失的 `getentropy` 和 `fsync`；WebView 运行时 Linux 需要 `libwebkit2gtk-4.1-0`，Windows 需要 Evergreen WebView2 Runtime 和 `WebView2Loader.dll`，macOS 使用系统 WebKit framework。
 - Native 默认使用 GTK3 + `GtkGLArea`，GTK3 不可用时回退 X11；X11 路径需要 `libX11`、`libxcb`、`libcairo`，GL 快照需要 `libEGL.so.1`、`libGLESv2.so.2`（Mesa）。
 - Native 的 GTK3、Pango、EGL/GLES2 和 GPU 后端用 `dlopen` 加载，不需要开发头文件；构建 shim 需要 `gcc`、`ar`。
 - WebView 后端在 Linux 需要 GTK3 与 WebKitGTK 4.1 运行库，已通过 Xvfb/X11 与 Weston 嵌套 Wayland 的真实窗口、JS eval、双向消息和非空截图 smoke；Windows 的 Session 1 真实窗口、`ExecuteScript`、双向消息和截图也已验证；macOS arm64 使用系统 WebKit framework，已在 macOS 26.3 真实 Aqua 窗口验证同一组能力。CI 只对 Linux/Windows 运行 fail-closed 的 runtime probe，对 macOS 只做构建和静态检查。

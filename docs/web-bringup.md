@@ -361,9 +361,9 @@ Observed on Windows 11 `10.0.26300` with the pinned Nax and installed Edge
   `docs/screenshots/web/edge-real-windows-fixture.png`.
 
 Windows Web targets link `web/win32_entropy.c` because the pinned Nax Windows
-runtime does not provide POSIX `libc.getentropy` for session tokens.  The shim
-implements `getentropy` with `BCryptGenRandom`; Linux and macOS keep their
-native libc implementations.
+runtime does not provide POSIX `libc.getentropy` or `fsync`.  The shim
+implements `getentropy` with `BCryptGenRandom` and `fsync` with `_commit`;
+Linux and macOS keep their native libc implementations.
 
 The P2 Windows HTTP smoke still needs the session CSRF meta value for every
 `POST /event`; the script now does that and sends the matching `Origin`.  The
