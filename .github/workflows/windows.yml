@@ -99,16 +99,20 @@ jobs:
           $text = [System.Text.Encoding]::ASCII.GetString($bytes)
           $markers = @('windows-d3d11', 'windows-d3d11-warp', 'windows-win32-gdi',
                        'NAXUI_WINDOWS_BACKEND', 'flip-model', 'no GDI fallback',
-                       'windows-uia', 'UiaReturnRawElementProvider', 'UIAutomationCore.dll')
+                       'windows-uia', 'UiaReturnRawElementProvider', 'UIAutomationCore.dll',
+                       'ITextProvider', 'ITextRangeProvider', 'IToggleProvider',
+                       'IRangeValueProvider', 'UiaRaiseAutomationEvent',
+                       'UiaRaiseStructureChangedEvent')
           foreach ($marker in $markers) {
             if (-not $text.Contains($marker)) { throw "backend marker is missing: $marker" }
           }
           $wide = [System.Text.Encoding]::Unicode.GetString($bytes, 0, ($bytes.Length - ($bytes.Length % 2)))
           if (-not $wide.Contains('UIAutomationCore.dll')) { throw 'UIA loader wide-string marker is missing' }
           Write-Host "PE $($bytes.Length) bytes with D3D11/GDI backend markers, fail-closed diagnostics, and UIA provider markers"
-          Write-Host "NOTE: d3d11 presentation, IMM32 preedit, MSAA, and the real UI Automation tree/Invoke/Value"
-          Write-Host "probe require an interactive Windows desktop session; this CI job only proves build +"
-          Write-Host "headless render + static provider markers. It does NOT run a real UIA client or window tree."
+          Write-Host "NOTE: d3d11 presentation, IMM32 preedit, MSAA, and the real UI Automation"
+          Write-Host "Text/Toggle/RangeValue patterns and events require an interactive Windows desktop"
+          Write-Host "session; this CI job only proves build + headless render + static pattern/event"
+          Write-Host "markers. It does NOT run a real UIA client, window tree, event client, or screen reader."
 
       - name: Verify Web and WebView2 artifacts
         shell: pwsh

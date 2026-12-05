@@ -234,9 +234,12 @@ PASS msaa value after ime commit=<NaxUI你好>
 ```
 
 上述 MSAA `OBJID_CLIENT` 路径继续保留；同一棵 a11y 树现在另有一个真实的
-`UIAutomationCore` provider（见 6.1）。它不是“完整 UIA 覆盖”：没有
-`ITextPattern`、Selection/Toggle/RangeValue 等其余 pattern，也没有屏幕阅读器
-端到端验证；这些仍列为后续工作，不能从本文推断已完成。
+`UIAutomationCore` provider（见 6.1）。它不是“完整 UIA 覆盖”：已实现
+TextPattern/ITextRangeProvider（仅 textbox/edit，单选区）、Toggle（仅
+checkbox）、RangeValue（仅 progressbar，以及带 `rangeValue` 的 slider）和真实
+UIA 事件；仍不支持 word/paragraph 文本单位、多选区、完整 AutomationPeer 和
+屏幕阅读器的无人值守播报。NVDA E2E 是 fail-closed 记录（见 6.4），不能从本文
+推断已完成。
 
 ### 6.1 真实 UI AutomationCore provider
 
@@ -251,7 +254,10 @@ MinGW/Zig 链接行增加 `UIAutomationCore.lib`；构建仍只链接
   `UiaRootObjectId`（`-25`）走 `UiaReturnRawElementProvider`，返回 root
   fragment provider。
 - provider 实现 `IRawElementProviderSimple`、`IRawElementProviderFragment`、
-  `IRawElementProviderFragmentRoot`、`IInvokeProvider` 和 `IValueProvider`。
+  `IRawElementProviderFragmentRoot`、`IInvokeProvider`、`IValueProvider`、
+  `ITextProvider`/`ITextRangeProvider`、`IToggleProvider` 和
+  `IRangeValueProvider`。`GetPatternProvider` 只对真正能支持的控件返回接口，
+  其它控件返回 `NULL`/unsupported，不伪造 pattern。
 - root + child 暴露 ControlType、Name、Value（适用控件）、BoundingRectangle、
   IsEnabled、IsKeyboardFocusable、IsControlElement/IsContentElement、
   AutomationId(=path)、ClassName(`NaxUIWin32`)、FrameworkId(`NaxUI`)、
@@ -261,11 +267,29 @@ MinGW/Zig 链接行增加 `UIAutomationCore.lib`；构建仍只链接
   `WM_LBUTTONDOWN`/`WM_LBUTTONUP`，复用真实点击链路；`textbox/input/
   progressbar` 实现只读 ValuePattern（`SetValue` 返回 `E_ACCESSDENIED`）。
   不能诚实实现的 pattern 由 `GetPatternProvider` 返回 NULL。
+- `textbox/input` 实现 TextPattern 和 ITextRangeProvider：`DocumentRange` 的
+  `GetText` 与 ValuePattern 一致；支持 document/character/line 的 `Move`、
+  `MoveEndpointByUnit`、`ExpandToEnclosingUnit`、`FindText`，以及
+  `GetSelection`/`Select` 的单选区。选区来自 `native.n` 每轮通过
+  `nu_set_a11y_selection(focus, anchor, caret)` 传入的真实焦点/anchor/caret，
+  `SupportedTextSelection` 为 `Single`。word/paragraph 文本单位和多选区没有
+  实现，对应 `Move`/`ExpandToEnclosingUnit` 返回失败，不伪装成功。
+- `checkbox` 实现 TogglePattern：`ToggleState` 映射 a11y 树的 `checked`，
+  `Toggle` 通过真实点击/事件链路翻转状态。示例新增“已完成”复选框，因此
+  Off→On、属性和结构变化都可以由真实 UIA 客户端验证。
+- `progressbar`（以及带 `rangeValue` 的 `slider`）实现 RangeValuePattern：
+  `Minimum`/`Maximum`/`Value`/`IsReadOnly` 来自 a11y 模型，`SetValue` 先
+  clamp 到 `[min,max]`，再通过 `event_push_range_value`（队列 code 9）异步
+  交给 app 的 `on_range`。示例进度条为 0..100；ValuePattern 仍只读，但 app
+  更新后会读到同一数值，这一 pattern overlap 在 probe 中显式断言。
 - 逐节点 bounds 来自 `box_at_path` 布局矩形，再用 `ClientToScreen` 转屏幕坐标；
   root bounds 是客户区。MSAA 的 `accLocation` 仍返回窗口矩形，UIA 才有逐节点矩形。
-- `nu_set_a11y_json` 解析新树后调用 `UiaRaiseStructureChangedEvent`
-  (`StructureChangeType_ChildrenInvalidated`)；已接入事件调用，但没有屏幕阅读器
-  端到端验证。
+- `nu_set_a11y_json` 解析新树后比较前后树，只在真实变化时发出
+  `UiaRaiseStructureChangedEvent`（`ChildrenInvalidated`/`ChildRemoved`）和
+  Name/Value/ToggleState/RangeValue 属性变化；`native.n` 的 focus/anchor/caret
+  变化发出 `UIA_AutomationFocusChangedEventId` 和 TextSelectionChanged；
+  Invoke 与文本变化分别发 Invoke/TextChanged。这些事件由真实 UIA 事件客户端
+  验证（6.3），不是屏幕阅读器 E2E。
 
 真实 UIA 客户端 probe 是 `tests/smoke/native_uia_probe.ps1`，使用系统内置
 `UIAutomationClient`/`UIAutomationTypes`（不是 MSAA/oleacc）。`-RequireUIA`
@@ -277,7 +301,8 @@ MinGW/Zig 链接行增加 `UIAutomationCore.lib`；构建仍只链接
 在同一台 Windows 11 Console Session 1 上运行
 `native_uia_probe.ps1 -DriveInput -RequireUIA`（probe 自己启动
 `native_counter.exe`，点击输入框、输入 `NaxUI`、经 `NAXUI_TEST_HOOKS`
-提交 `你好`，再读 ValuePattern 并 Invoke `+1`）：
+提交 `你好`，再读 ValuePattern/TextPattern、切换复选框、设置 RangeValue，
+并 Invoke `+1`）：
 
 ```text
 uia root framework=<NaxUI> class=<NaxUIWin32> name=<NaxUI Native Counter [windows-d3d11]> controlType=<ControlType.Window>
@@ -287,10 +312,24 @@ PASS uia root children=8 (>=8)
   [2] type=<ControlType.Group> ...
   [3] type=<ControlType.Edit> ...
   [7] type=<ControlType.ProgressBar> ...
+uia descendants=14
 PASS uia textbox Edit present count=2
 PASS uia ProgressBar present count=1
 PASS uia +1 button present rect=...
 PASS uia textbox ValuePattern=<NaxUI你好> codepoints=004E00610078005500494F60597D
+PASS uia TextPattern DocumentRange.GetText=<NaxUI你好> matches ValuePattern
+PASS uia TextPattern SupportedTextSelection=Single
+PASS uia TextPattern Move(Document,+1) collapsed document range
+PASS uia TextPattern ExpandToEnclosingUnit(Document) restored full text
+PASS uia TextPattern GetSelection count=1
+PASS uia TextPattern multiline text=<ab\ncd>
+PASS uia TextPattern line endpoint navigation covered first line
+PASS uia TextPattern character endpoint navigation selected cd
+PASS uia TogglePattern present state=<Off>
+PASS uia TogglePattern Off -> On
+PASS uia RangeValuePattern min=0 max=100 value=25
+PASS uia RangeValuePattern SetValue(70) applied value=70
+PASS uia ProgressBar ValuePattern follows SetValue=<70>
 uia counter before=<12>
 PASS uia +1 InvokePattern.Invoke returned
 PASS uia InvokePattern counter 12 -> 13
@@ -299,9 +338,93 @@ PASS uia InvokePattern counter 12 -> 13
 probe 退出码为 0（`SUMMARY PASS` 在 transcript 停止后打印，不在上面日志里）；
 `native_smoke.ps1 -Interactive -RequireUIA` 汇总输出为 `SUMMARY PASS`。
 
-限制：没有 TextPattern/TextRange、Selection/Toggle/RangeValue pattern；Invoke 是
-合成鼠标消息而不是 AutomationPeer；ValuePattern 只读；structure-changed 事件
-已发出但没有屏幕阅读器 E2E；逐节点 bounds 是布局矩形而非文本行/字形精确 bounds。
+限制：TextPattern 没有 word/paragraph 文本单位和多选区；`GetSelection` 是
+app 的单一 focus/anchor/caret 选区；RangeValue 的 `SetValue` 是异步的并 clamp
+到示例的 0..100；ValuePattern 仍只读；Invoke 是合成鼠标消息而不是
+AutomationPeer；逐节点 bounds 是布局矩形而非文本行/字形精确 bounds。NVDA
+无人值守 name/value 播报仍未通过，记录在 6.4。
+
+### 6.3 Session 1 UIA 事件客户端
+
+`tests/smoke/native_uia_events.ps1 -RequireEvents` 使用系统内置的
+`UIAutomationClient`/`UIAutomationTypes`，向真实的 `NaxUIWin32` 窗口注册
+Subtree 级 StructureChanged、PropertyChanged、Invoke、TextChanged 和
+TextSelectionChanged 处理器，然后在同一 Session 1 桌面上驱动：
+
+- `WM_CHAR` 文本输入；
+- `RangeValuePattern.SetValue(63)`；
+- `+1` 按钮的 `InvokePattern.Invoke()`；
+- 复选框的 `TogglePattern.Toggle()`；
+- TextPattern range 的 `Select()`；
+- 窗口 resize 后恢复。
+
+实际 transcript（`evidence/uia_events.transcript.txt`）记录到 28 个事件：
+
+```text
+EVENT AutomationElementIdentifiers.NameProperty count=7
+EVENT InvokePatternIdentifiers.InvokedEvent count=1
+EVENT RangeValuePatternIdentifiers.ValueProperty count=2
+EVENT StructureChanged:ChildRemoved count=1
+EVENT StructureChanged:ChildrenInvalidated count=2
+EVENT TextPatternIdentifiers.TextChangedEvent count=3
+EVENT TextPatternIdentifiers.TextSelectionChangedEvent count=5
+EVENT TogglePatternIdentifiers.ToggleStateProperty count=4
+EVENT ValuePatternIdentifiers.ValueProperty count=3
+```
+
+六类必需事件（StructureChanged、PropertyChanged、Invoke、TextChanged/
+ValueProperty、Toggle、RangeValue）全部非零，脚本退出码 0。这个客户端是
+自动化 fallback；它不是屏幕阅读器，不能替代 6.4 的 SR E2E 结果。
+
+### 6.4 NVDA 屏幕阅读器 E2E（fail-closed blocker）
+
+本节是手动/可复现的 NVDA runbook，并记录本轮真实 blocker。NVDA `2026.3`
+安装在 `C:\Program Files\NVDA\nvda.exe`；脚本确实在 Session 1 启动它、打开
+Speech Viewer，并从 `nvda.log`/Speech Viewer 读取真实语音。命令示例（`$Repo`
+替换为 checkout 根目录；`-OutLog` 必须与内层 `-LogFile` 不同）：
+
+```powershell
+$Repo = 'C:\Users\chuang\code\NaxUI'
+$env:NAX_SRC = Join-Path $Repo '.toolchain\git-src'
+$env:NAX_ROOT = (Resolve-Path $env:NAX_SRC).Path
+$env:ZIG = Join-Path $Repo '.toolchain\zigwheel\ziglang\zig.exe'
+$env:PATH = 'C:\msys64\ucrt64\bin;' + $env:PATH
+powershell.exe -NoProfile -File scripts\build-native.ps1
+powershell.exe -NoProfile -File tests\smoke\session1_exec.ps1 `
+  -Script tests\smoke\nvda_sr_e2e.ps1 `
+  -OutLog "$Repo\evidence\nvda_sr.transcript.txt" `
+  -WorkingDirectory $Repo `
+  -ScriptArgs " -Exe $Repo\build-win\native_counter.exe -WorkDir $Repo\evidence\nvda-e2e -LogFile $Repo\evidence\nvda_sr.log"
+```
+
+脚本使用隔离的 `--config-path`，关闭欢迎/更新/统计，打开 Speech Viewer，
+以真实鼠标点击聚焦文本框并点击复选框，再用 `NVDA+Tab` 报告当前焦点。只有
+同时捕获到至少一个控件 name/value 和一次控件激活播报时才退出 0；否则退出 1。
+
+本轮的精确 blocker：
+
+```text
+BLOCKER NVDA did not announce the textbox name/value: its report-focus
+(NVDA+Tab) still described the top-level window as focused, so this NVDA build
+does not track the fragment FocusChanged event that a standard UIA client does
+receive. Unattended screen-reader name/value speech cannot be verified; use the
+manual runbook in docs/windows-bringup.md and the UIA event client as the
+automated fallback.
+```
+
+NVDA 的语音是 `'NaxUI Native Counter [windows-d3d11]'` 和
+`'NaxUI Native Counter [windows-d3d11]', '未知', '已聚焦'`，即它把顶层窗口
+当作焦点，没有播报 `你的名字`。但标准 UIA 客户端确实收到 provider 发出的
+FocusChanged：`evidence/diag_focus.transcript.txt` 记录
+`FOCUSEVENT ControlType.Edit|你的名字`。因此 provider 的焦点事件是正确的，
+缺口在 NVDA 这一版本对该 fragment provider 的焦点跟踪；脚本 fail-closed
+退出 1，绝不算作 SR E2E 通过。自动化的 UIA 事件客户端（6.3）是 fallback。
+
+手动复验步骤：在 Session 1 启动 `native_counter.exe`，启动 NVDA 并打开
+Speech Viewer；鼠标点击 `你的名字` 输入框，按 `NVDA+Tab`，确认播报控件
+name/value；再点击 `已完成` 复选框，确认播报名称和勾选状态。把 Speech
+Viewer 文本与 `nvda.log` 一起归档。只有这些真实播报出现后，才能把 SR E2E
+标为通过。
 
 ## 7. 实际证据
 
@@ -312,11 +435,13 @@ probe 退出码为 0（`SUMMARY PASS` 在 transcript 停止后打印，不在上
 | 命令 | Windows 环境 | 实际结果 | 验证类型 |
 | --- | --- | --- | --- |
 | `powershell.exe -File scripts\test-nax.ps1` | Win11 原生进程 | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 | 运行 |
-| `powershell.exe -File scripts\build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成 1,606,656 字节 x64 PE；含 D3D11/GDI marker、UIA provider marker 和 fail-closed 诊断 | 构建 |
+| `powershell.exe -File scripts\build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成 1,704,448 字节 x64 PE；含 D3D11/GDI marker、UIA pattern/event marker 和 fail-closed 诊断 | 构建 |
 | `native_counter.exe`（无桌面） | Win11 | 写出 `naxui-native.png`，PNG 480×620、1,191,178 字节 | 运行 + 截图 |
 | `powershell.exe -File tests\smoke\native_smoke.ps1` | Win11，无桌面分支 | PASS，含 D3D11/GDI/UIA marker 和注入式 fail-closed 检查；GUI/IME/MSAA/真实 UIA tree 明确 SKIP | 运行 |
-| `powershell.exe -File tests\smoke\native_smoke.ps1 -Interactive -RequireD3D -RequireUIA` | Win11 Console Session 1 真实桌面 | D3D11 首帧、resize、点击、键盘、IME preedit/commit、MSAA、真实 UIA tree/ValuePattern/InvokePattern、WM_CLOSE 全部 PASS | 窗口运行 + 截图 + 输入 + MSAA + UIA |
-| `powershell.exe -File tests\smoke\native_uia_probe.ps1 -DriveInput -RequireUIA` | Win11 Console Session 1 真实桌面 | 8 children、Edit/ProgressBar/Button、ValuePattern `NaxUI你好`、Invoke `12 -> 13` 全部 PASS | 真实 UIA 客户端 |
+| `powershell.exe -File tests\smoke\native_smoke.ps1 -Interactive -RequireD3D -RequireUIA` | Win11 Console Session 1 真实桌面 | D3D11 首帧、resize、点击、键盘、IME preedit/commit、MSAA、UIA probe、UIA event client、WM_CLOSE 全部 PASS | 窗口运行 + 截图 + 输入 + MSAA + UIA |
+| `powershell.exe -File tests\smoke\native_uia_probe.ps1 -DriveInput -RequireUIA` | Win11 Console Session 1 真实桌面 | 8 children、Edit/ProgressBar/Button、TextPattern/TextRange、Toggle Off→On、RangeValue 0..100/SetValue(70)、Invoke `12 -> 13` 全部 PASS | 真实 UIA 客户端 |
+| `powershell.exe -File tests\smoke\native_uia_events.ps1 -RequireEvents` | Win11 Console Session 1 真实桌面 | 28 个事件；StructureChanged/PropertyChanged/Invoke/TextChanged/Selection/Toggle/RangeValue 全部非零，退出 0 | 真实 UIA 事件客户端 |
+| `powershell.exe -File tests\smoke\nvda_sr_e2e.ps1 ...` | Win11 Console Session 1 真实桌面 | NVDA 2026.3 启动并真实播报窗口标题，但不播报 textbox name/value；fail-closed 退出 1，记录 blocker，不声称 SR E2E 通过 | 真实 NVDA + Speech Viewer/log |
 | `.github/workflows/windows.yml` | `windows-latest` | 本机未运行 GitHub Actions；推送后的 CI 状态以 PR checks 为准 | CI |
 
 Session 1 的实际输出（`native_smoke.ps1 -Interactive -RequireD3D -RequireUIA`）：
@@ -335,15 +460,16 @@ PASS uia loader marker present (UTF-16): UIAutomationCore.dll
 PASS fail-closed diagnostic present: no GDI fallback
 PASS fail-closed: NAXUI_WINDOWS_BACKEND=d3d11 refused the GDI fallback
 PASS backend marker NaxUI Native Counter [windows-d3d11]
-PASS gui render 502x676 colors=171 shot=...\build-win\smoke\gui\shot_initial.png
+PASS gui render 502x676 colors=... shot=...\build-win\smoke\gui\shot_initial.png
 PASS gui client screenshot 480x620 shot=...\build-win\smoke\gui\shot_initial_client.png
 PASS gui keyboard changed framebuffer shot=...\build-win\smoke\gui\shot_keyboard.png
 PASS ime preedit rendered marked text shot=...\build-win\smoke\gui\shot_preedit.png
 PASS ime commit rendered text shot=...\build-win\smoke\gui\shot_commit.png
 PASS uia tree/value/invoke verified log=...\build-win\smoke\gui\uia_probe.log
+PASS uia events Invoke/Text/Selection/Structure/PropertyChanged verified log=...\build-win\smoke\gui\uia_events.log
 PASS gui click changed framebuffer shot=...\build-win\smoke\gui\shot_click.png
-PASS msaa root children=8 textbox(42)=2 progressbar(48)=1
-PASS msaa value after ime commit=<NaxUI你好>
+PASS msaa root children=9 textbox(42)=2 progressbar(48)=1
+PASS msaa value after ime commit=<NaxUI你好Nax>
 PASS gui resize 620x420 repainted shot=...\build-win\smoke\gui\shot_resize.png
 PASS gui WM_CLOSE exited the event loop
 SUMMARY PASS
@@ -351,9 +477,11 @@ SUMMARY PASS
 
 这里的 `uia` 行由 `native_uia_probe.ps1` 输出：root FrameworkId=`NaxUI`、8 个
 child、2 个 Edit、1 个 ProgressBar、`+1` button、ValuePattern=`NaxUI你好`、
-InvokePattern `12 -> 13`；完整 probe 输出见 6.2 和
-`build-win/smoke/gui/uia_probe.log`。`colors` 会随窗口背后可见的桌面背景略有
-波动；smoke 只要求 `unique > 50`。
+TextPattern/TextRange、Toggle 和 RangeValue 断言，以及 Invoke `12 -> 13`；
+完整 probe 输出见 6.2 和 `build-win/smoke/gui/uia_probe.log`。随后的事件客户端
+会再输入 `Nax` 并切换复选框，所以 smoke 的 MSAA 快照会看到 9 个 child 和
+`NaxUI你好Nax`。`colors` 会随窗口背后可见的桌面背景略有波动；smoke 只要求
+`unique > 50`。
 
 GDI 回退另外在 Session 1 用 `NAXUI_WINDOWS_BACKEND=gdi` 直接启动
 `native_counter.exe` 验证：窗口标题为 `[windows-win32-gdi]`，stderr 为
@@ -422,13 +550,15 @@ All 9 tests passed.
   `windows-win32-gdi`、`NAXUI_WINDOWS_BACKEND`、`flip-model` 和
   `no GDI fallback` marker，以及 `windows-uia`、
   `UiaReturnRawElementProvider`、`UIAutomationCore.dll`（ASCII/UTF-16）
-  静态 provider marker。
+  静态 provider marker；还检查 `ITextProvider`、`ITextRangeProvider`、
+  `IToggleProvider`、`IRangeValueProvider`、`UiaRaiseAutomationEvent` 和
+  `UiaRaiseStructureChangedEvent` 的静态 marker。
 
 CI 是服务会话，不跑 `-Interactive`，因此 CI 的绿勾只代表构建、无桌面渲染和
-静态 marker，**不代表** D3D11 present、IME、MSAA 或真实 UIA tree。
-`native_uia_probe.ps1` 不在 CI 中运行；真实 UIA 客户端只有在 Console Session 1
-真实桌面上才有意义。窗口/输入/preedit/MSAA/UIA 证据以本文第 6.2、7 节的真实
-桌面结果为准；工作流里也显式打印了这一限制。
+静态 marker，**不代表** D3D11 present、IME、MSAA、真实 UIA tree、UIA 事件
+客户端或屏幕阅读器。`native_uia_probe.ps1`、`native_uia_events.ps1` 和
+`nvda_sr_e2e.ps1` 都不在 CI 中运行；真实 UIA/SR 证据以本文第 6.2–6.4、7 节的
+Console Session 1 桌面结果为准；工作流里也显式打印了这一限制。
 
 ## 10. 已知限制与交接
 
@@ -438,11 +568,21 @@ CI 是服务会话，不跑 `-Interactive`，因此 CI 的绿勾只代表构建�
   和 commit，但真实中文输入法仍建议在交互桌面手工复验。`WM_IME_CHAR` 被消费，
   依赖 `GCS_RESULTSTR` 提供最终文本。
 - Windows a11y 同时提供真实 MSAA `IAccessible` 和真实 `UIAutomationCore`
-  fragment provider（InvokePattern/ValuePattern、逐节点 bounds）；仍没有
-  UIA TextPattern/Selection/Toggle/RangeValue、屏幕阅读器端到端验证；
-  structure-changed 事件已接入但没有 SR E2E。
+  fragment provider（Invoke/Value、TextPattern/ITextRangeProvider、Toggle、
+  RangeValue、逐节点 bounds），并发出 Focus/Invoke/Text/Selection/Structure/
+  Name/Value/ToggleState/RangeValue 事件。
+- UIA 的已知限制：TextPattern 只支持 document/character/line 和单选区，
+  没有 word/paragraph、多选区或 AutomationPeer；RangeValue 的 `SetValue`
+  异步且示例 clamp 到 0..100；ValuePattern 仍只读；Invoke 是合成鼠标消息；
+  bounds 是布局矩形而不是文本行/字形精确矩形。
+- NVDA `2026.3` 在 Session 1 真实启动并能播报窗口标题，但不播报 textbox
+  name/value；标准 UIA 客户端能收到同一个 FocusChanged，因此这是 NVDA 侧
+  的 fragment 焦点跟踪缺口。`nvda_sr_e2e.ps1` fail-closed 退出 1，绝不声称
+  SR E2E 通过；手动 runbook 和 blocker 见 6.4，UIA 事件客户端是自动化
+  fallback。
 - `windows-latest` CI 只验证构建 + 无桌面 PNG + marker；真实窗口/截图/输入是
-  另一条桌面会话验证，不能由 CI 绿勾替代。
+  另一条桌面会话验证，不能由 CI 绿勾替代；CI 也不运行真实 UIA 事件客户端或
+  屏幕阅读器。
 - legacy bitblt swap chain 在本机可能持续 `DXGI_STATUS_OCCLUDED`；正式路径已
   优先 flip-model。远程/间接显示驱动的行为可能随主机不同，需以实际
   `windows-d3d11` 标题和截图确认。
