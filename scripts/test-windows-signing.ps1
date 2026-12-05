@@ -4,10 +4,11 @@
     Exercise the Windows signtool hook with a reproducible self-signed certificate.
 
 .DESCRIPTION
-    Creates a temporary code-signing certificate, imports its public certificate
-    into CurrentUser\Root, signs a packaged Windows artifact with RFC 3161
-    timestamping, verifies the Authenticode signature and timestamp, and checks
-    that a missing-certificate, NAXUI_REQUIRE_SIGNING=1 run produces no zip.
+    Creates a temporary code-signing certificate, trusts its public certificate
+    in CurrentUser\TrustedPublisher, signs a packaged Windows artifact with RFC
+    3161 timestamping, verifies the Authenticode signature and timestamp, and
+    checks that a missing-certificate, NAXUI_REQUIRE_SIGNING=1 run produces no
+    zip.
 
     The test requires Windows, signtool.exe, access to an RFC 3161 timestamp
     service, and an existing build-win/native_counter.exe when -SkipBuild is
@@ -113,15 +114,15 @@ try {
 
     Export-PfxCertificate -Cert $certificate -FilePath $pfxPath -Password $securePassword | Out-Null
     Export-Certificate -Cert $certificate -FilePath $cerPath | Out-Null
-    Write-Host 'windows-signing-self-test: trusting certificate in CurrentUser\Root'
-    $rootStore = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root', 'CurrentUser')
+    Write-Host 'windows-signing-self-test: trusting certificate in CurrentUser\TrustedPublisher'
+    $publisherStore = [System.Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'CurrentUser')
     try {
-        $rootStore.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
-        $rootStore.Add(
+        $publisherStore.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+        $publisherStore.Add(
             [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($cerPath)
         )
     } finally {
-        $rootStore.Close()
+        $publisherStore.Close()
     }
 
     $env:NAXUI_REQUIRE_SIGNING = '1'
@@ -205,7 +206,7 @@ try {
         }
     }
     if ($thumbprint) {
-        foreach ($store in @('Cert:\CurrentUser\My', 'Cert:\CurrentUser\Root')) {
+        foreach ($store in @('Cert:\CurrentUser\My', 'Cert:\CurrentUser\TrustedPublisher', 'Cert:\CurrentUser\Root')) {
             Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue |
                 Where-Object { $_.Thumbprint -eq $thumbprint } |
                 ForEach-Object { Remove-Item -LiteralPath $_.PSPath -Force -ErrorAction SilentlyContinue }
