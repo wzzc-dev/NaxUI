@@ -68,12 +68,13 @@ jobs:
 
       - name: Build desktop services example
         run: |
-          ./scripts/build-native.sh examples/desktop/desktop.n desktop
-          test -x desktop
-          file desktop
-          file desktop | grep -F "ELF 64-bit" >/dev/null
-          strings desktop | grep -F "Linux GTK menu bars and context menus are not implemented" >/dev/null
-          strings desktop | grep -F "Wayland global shortcuts require an XDG Desktop Portal" >/dev/null
+          mkdir -p build-linux
+          ./scripts/build-native.sh examples/desktop/desktop.n build-linux/desktop
+          test -x build-linux/desktop
+          file build-linux/desktop
+          file build-linux/desktop | grep -F "ELF 64-bit" >/dev/null
+          strings build-linux/desktop | grep -F "Linux GTK menu bars and context menus are not implemented" >/dev/null
+          strings build-linux/desktop | grep -F "Wayland global shortcuts require an XDG Desktop Portal" >/dev/null
           echo "CI covers the Linux desktop example build and explicit menu/Wayland shortcut blockers."
           echo "GTK dialogs and X11 XGrabKey are compiled but this CI step makes no interactive runtime claim."
 

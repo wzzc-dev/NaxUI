@@ -67,9 +67,10 @@ jobs:
             file "$binary" | grep -F "Mach-O 64-bit executable arm64"
             strings "$binary" | grep -F "macos-cocoa-metal-coregraphics" >/dev/null
             for marker in NSOpenPanel NSSavePanel NSAlert RegisterEventHotKey \
-                          UNUserNotificationCenter CFBundleIdentifier; do
+                          UNUserNotificationCenter; do
               nm -u "$binary" | grep -F "$marker" >/dev/null
             done
+            strings "$binary" | grep -F "CFBundleIdentifier" >/dev/null
             otool -L "$binary" | grep -F "Carbon.framework" >/dev/null
             otool -L "$binary" | grep -F "UserNotifications.framework" >/dev/null
           done
