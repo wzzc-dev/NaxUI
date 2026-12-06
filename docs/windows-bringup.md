@@ -454,8 +454,8 @@ Viewer 文本与 `nvda.log` 一起归档。该流程没有新增 NVDA add-on 或
 
 | 命令 | Windows 环境 | 实际结果 | 验证类型 |
 | --- | --- | --- | --- |
-| `powershell.exe -File scripts\test-nax.ps1` | Win11 原生进程 | `tests/tests.n` 42/42；`tests/alignment/alignment.n` 9/9；`tests/widgets/widgets.n` 7/7；accessibility labels 1/1 | 运行 |
-| `powershell.exe -File scripts\build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成 1,997,824 字节 x64 PE；含 D3D11/GDI marker、UIA pattern/event marker 和 fail-closed 诊断 | 构建 |
+| `powershell.exe -File scripts\test-nax.ps1` | Win11 原生进程 | `tests/tests.n` 42/42；`tests/alignment/alignment.n` 9/9；`tests/widgets/widgets.n` 7/7；`tests/visuals/visuals.n` 9/9；accessibility labels 1/1 | 运行 |
+| `powershell.exe -File scripts\build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成 2,473,472 字节 x64 PE；含 D3D11/GDI marker、UIA pattern/event marker 和 fail-closed 诊断 | 构建 |
 | `native_counter.exe`（无桌面） | Win11 | 写出 `naxui-native.png`，PNG 480×620、1,191,178 字节 | 运行 + 截图 |
 | `powershell.exe -File tests\smoke\native_smoke.ps1` | Win11，无桌面分支 | PASS，含 D3D11/GDI/UIA marker 和注入式 fail-closed 检查；GUI/IME/MSAA/真实 UIA tree 明确 SKIP | 运行 |
 | `powershell.exe -File tests\smoke\native_smoke.ps1 -Interactive -RequireD3D -RequireUIA` | Win11 Console Session 1 真实桌面 | D3D11 首帧、resize、点击、键盘、IME preedit/commit、MSAA、UIA probe、UIA event client、WM_CLOSE 全部 PASS | 窗口运行 + 截图 + 输入 + MSAA + UIA |
@@ -658,7 +658,7 @@ Actual evidence on this host:
 
 | Check | Observed result | Evidence type |
 | --- | --- | --- |
-| `scripts/test-nax.ps1` | `tests/tests.n` 42/42; `tests/alignment/alignment.n` 9/9; `tests/widgets/widgets.n` 7/7; accessibility labels 1/1 | run |
+| `scripts/test-nax.ps1` | `tests/tests.n` 42/42; `tests/alignment/alignment.n` 9/9; `tests/widgets/widgets.n` 7/7; `tests/visuals/visuals.n` 9/9; accessibility labels 1/1 | run |
 | `scripts/build-web.ps1` × 4 | `web_counter.exe` 1,645,568 B; `todo.exe` 1,684,992 B; `web_scroll.exe` 1,592,320 B; `web_e2e.exe` 1,767,936 B | build |
 | `tests/smoke/web_smoke.ps1` | health 200; single `Content-Type: text/html; charset=utf-8`; one `HttpOnly; SameSite=Lax` `naxui_session` cookie; `data-scroll` and scroll listener present; `scroll-total 0`; POST `0→40`; negative delta `40→50` with the same cookie jar | real local HTTP server |
 | `tests/smoke/web_browser_smoke.ps1` | Playwright `edge-real` 5/5 passed in 15.9 s: counter click/reset/controlled input/focus/caret/centering; todo checked/add/remove/labels; disabled/checkbox/scroll/a11y/multiline/alignment; independent sessions/reload/expiry; 390x844 mobile viewport | installed Edge, headless, real Nax servers |
