@@ -4286,6 +4286,8 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
                 case VK_END: event_push_key(1004); return 0;
                 case VK_UP: event_push_key(1005); return 0;
                 case VK_DOWN: event_push_key(1006); return 0;
+                case VK_PRIOR: event_push_key(1008); return 0;
+                case VK_NEXT: event_push_key(1009); return 0;
                 case VK_DELETE: event_push_key(1007); return 0;
                 default: return 0;
             }

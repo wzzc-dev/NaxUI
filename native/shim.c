@@ -442,6 +442,8 @@ static gboolean gtk_key_cb(void *widget, void *event, void *data) {
     else if (key == 0xff57) g_event_key = 1004;
     else if (key == 0xff52) g_event_key = 1005;
     else if (key == 0xff54) g_event_key = 1006;
+    else if (key == 0xff55) g_event_key = 1008;
+    else if (key == 0xff56) g_event_key = 1009;
     else if (key == 0xffff) g_event_key = 1007;
     else if (key == 0xff08) g_event_key = 8;
     else if (key == 0xff09) g_event_key = 9;
@@ -1341,6 +1343,8 @@ int nu_poll(void) {
             else if (sym == XK_End) g_event_key = 1004;
             else if (sym == XK_Up) g_event_key = 1005;
             else if (sym == XK_Down) g_event_key = 1006;
+            else if (sym == XK_Page_Up) g_event_key = 1008;
+            else if (sym == XK_Page_Down) g_event_key = 1009;
             else if (sym == XK_Delete) g_event_key = 1007;
             else if (sym == XK_BackSpace) g_event_key = 8;
             else if (sym == XK_Tab) g_event_key = 9;

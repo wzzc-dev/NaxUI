@@ -149,6 +149,13 @@ pub fn paint_root(node_t n, box_t b, canvas_t c, int w, int h) {
     paint(n, b, c)
 }
 
+pub fn paint_root_viewport(node_t n, box_t b, canvas_t c, int w, int h, int x, int y, int vw, int vh) {
+    c.clear(w, h, paper())
+    c.push_clip(x, y, vw, vh)
+    paint(n, b, c)
+    c.pop_clip()
+}
+
 pub fn paint_focus(box_t b, canvas_t c, string path) {
     match box_at_path(b, path) {
         is box_t bb -> {

@@ -99,6 +99,12 @@ type fake_canvas_t:ui.canvas_t = struct {
     int last_text_x
     int last_text_y
     int last_rect_y
+    int clips
+    int pops
+    int last_clip_x
+    int last_clip_y
+    int last_clip_w
+    int last_clip_h
 }
 
 fn fake_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
@@ -124,9 +130,15 @@ fn fake_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.col
 }
 
 fn fake_canvas_t.push_clip(&self, int x, int y, int w, int h) {
+    self.clips += 1
+    self.last_clip_x = x
+    self.last_clip_y = y
+    self.last_clip_w = w
+    self.last_clip_h = h
 }
 
 fn fake_canvas_t.pop_clip(&self) {
+    self.pops += 1
 }
 
 test 'paint through canvas interface' {
@@ -405,6 +417,35 @@ test 'scroll event reaches the container' {
     })
     ui.dispatch(root, ui.scroll('0', 40))
     testing.assert(got.get() == 40)
+}
+
+test 'window viewport scroll shifts the root and clips painting and hit testing' {
+    var root = ui.column().w(200).with_children([
+        ui.button('a').h(60).on_click(fn() {}),
+        ui.button('b').h(60).on_click(fn() {}),
+    ])
+    var base = ui.layout(root, 0, 0, 200)
+    var scrolled = ui.layout_scrolled(root, 0, 0, 200, 30)
+    testing.assert(scrolled.y == base.y - 30)
+    testing.assert(scrolled.h == base.h)
+    testing.assert(scrolled.children[0].y == base.children[0].y - 30)
+    var hits = ui.hit_test_viewport(root, scrolled, 0, 0, 200, 80)
+    testing.assert(ui.hit_at(hits, 10, 5) == '0.0')
+    testing.assert(ui.hit_at(hits, 10, 35) == '0.1')
+    testing.assert(ui.hit_at(hits, 10, 85) == '')
+    var card = ui.card().with_children([
+        ui.text('NaxUI'),
+    ])
+    var b = ui.layout(card, 24, 24, 320)
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+    ui.paint_root_viewport(card, b, canvas, 400, 300, 24, 24, 352, 252)
+    testing.assert(fake.clips == 1)
+    testing.assert(fake.pops == 1)
+    testing.assert(fake.last_clip_x == 24)
+    testing.assert(fake.last_clip_y == 24)
+    testing.assert(fake.last_clip_w == 352)
+    testing.assert(fake.last_clip_h == 252)
 }
 
 test 'utf8 editing helpers stay on boundaries' {

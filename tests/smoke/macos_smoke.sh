@@ -198,6 +198,86 @@ fi
 CHROME_PX=$((INITIAL_SHOT_H - CONTENT_H * SCALE))
 echo "PASS initial screenshot $INITIAL_SHOT chrome=${CHROME_PX}px"
 
+control "scroll 240 300 -480"
+wait_log "SMOKE action=scroll x=240 y=300 amount=-480"
+sleep 0.25
+control "state after-scroll"
+wait_log "SMOKE state label=after-scroll"
+AFTER_SCROLL_STATE="$(state_line after-scroll)"
+AFTER_SCROLL_HASH="$(state_field framebuffer "$AFTER_SCROLL_STATE")"
+if [[ "$AFTER_SCROLL_HASH" == "$INITIAL_HASH" ]]; then
+    fail "wheel scroll did not move the tall window content"
+fi
+AFTER_SCROLL_SHOT="$(shot after-scroll)"
+echo "PASS scroll moved content framebuffer=$AFTER_SCROLL_HASH shot=$AFTER_SCROLL_SHOT"
+
+control "scroll 240 300 480"
+wait_log "SMOKE action=scroll x=240 y=300 amount=480"
+sleep 0.25
+control "state after-scroll-back"
+wait_log "SMOKE state label=after-scroll-back"
+AFTER_SCROLL_BACK_HASH="$(state_field framebuffer "$(state_line after-scroll-back)")"
+if [[ "$AFTER_SCROLL_BACK_HASH" != "$INITIAL_HASH" ]]; then
+    fail "wheel scroll did not return the window content to the top"
+fi
+echo "PASS scroll restored top framebuffer=$AFTER_SCROLL_BACK_HASH"
+
+control "key down"
+wait_log "SMOKE action=key name=down"
+sleep 0.25
+control "state after-key-down"
+wait_log "SMOKE state label=after-key-down"
+AFTER_KEY_DOWN_HASH="$(state_field framebuffer "$(state_line after-key-down)")"
+if [[ "$AFTER_KEY_DOWN_HASH" == "$INITIAL_HASH" ]]; then
+    fail "down arrow did not scroll the tall window content"
+fi
+echo "PASS down arrow moved content framebuffer=$AFTER_KEY_DOWN_HASH"
+
+control "key end"
+wait_log "SMOKE action=key name=end"
+sleep 0.25
+control "state after-key-end"
+wait_log "SMOKE state label=after-key-end"
+AFTER_KEY_END_HASH="$(state_field framebuffer "$(state_line after-key-end)")"
+if [[ "$AFTER_KEY_END_HASH" == "$INITIAL_HASH" ||
+      "$AFTER_KEY_END_HASH" == "$AFTER_KEY_DOWN_HASH" ]]; then
+    fail "end key did not scroll to the bottom of the tall window content"
+fi
+echo "PASS end key moved to bottom framebuffer=$AFTER_KEY_END_HASH"
+
+control "key pageup"
+wait_log "SMOKE action=key name=pageup"
+sleep 0.25
+control "state after-key-pageup"
+wait_log "SMOKE state label=after-key-pageup"
+AFTER_KEY_PAGEUP_HASH="$(state_field framebuffer "$(state_line after-key-pageup)")"
+if [[ "$AFTER_KEY_PAGEUP_HASH" != "$INITIAL_HASH" ]]; then
+    fail "page up did not return the window content to the top"
+fi
+echo "PASS page up restored top framebuffer=$AFTER_KEY_PAGEUP_HASH"
+
+control "key pagedown"
+wait_log "SMOKE action=key name=pagedown"
+sleep 0.25
+control "state after-key-pagedown"
+wait_log "SMOKE state label=after-key-pagedown"
+AFTER_KEY_PAGEDOWN_HASH="$(state_field framebuffer "$(state_line after-key-pagedown)")"
+if [[ "$AFTER_KEY_PAGEDOWN_HASH" == "$INITIAL_HASH" ]]; then
+    fail "page down did not scroll the tall window content"
+fi
+echo "PASS page down moved content framebuffer=$AFTER_KEY_PAGEDOWN_HASH"
+
+control "key home"
+wait_log "SMOKE action=key name=home"
+sleep 0.25
+control "state after-key-home"
+wait_log "SMOKE state label=after-key-home"
+AFTER_KEY_HOME_HASH="$(state_field framebuffer "$(state_line after-key-home)")"
+if [[ "$AFTER_KEY_HOME_HASH" != "$INITIAL_HASH" ]]; then
+    fail "home key did not return the window content to the top"
+fi
+echo "PASS home key restored top framebuffer=$AFTER_KEY_HOME_HASH"
+
 BLUE_LINE="$(grep '^blue=' "$OUTDIR/initial.stats.txt")"
 INPUT_LINE="$(grep '^input=' "$OUTDIR/initial.stats.txt")"
 IFS=, read -r BLUE_CX BLUE_CY _ _ _ _ _ <<<"${BLUE_LINE#blue=}"

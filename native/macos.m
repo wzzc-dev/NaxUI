@@ -1366,11 +1366,19 @@ static void nui_publish_frame(void) {
         shift = 1;
     } else if ([name isEqualToString:@"moveUp:"]) key = 1005;
     else if ([name isEqualToString:@"moveDown:"]) key = 1006;
+    else if ([name isEqualToString:@"scrollPageUp:"] ||
+             [name isEqualToString:@"pageUp:"])
+        key = 1008;
+    else if ([name isEqualToString:@"scrollPageDown:"] ||
+             [name isEqualToString:@"pageDown:"])
+        key = 1009;
     else if ([name isEqualToString:@"moveToBeginningOfDocument:"] ||
-             [name isEqualToString:@"moveToBeginningOfLine:"])
+             [name isEqualToString:@"moveToBeginningOfLine:"] ||
+             [name isEqualToString:@"scrollToBeginningOfDocument:"])
         key = 1003;
     else if ([name isEqualToString:@"moveToEndOfDocument:"] ||
-             [name isEqualToString:@"moveToEndOfLine:"])
+             [name isEqualToString:@"moveToEndOfLine:"] ||
+             [name isEqualToString:@"scrollToEndOfDocument:"])
         key = 1004;
     else if ([name isEqualToString:@"cancelOperation:"]) {
         if (g_preedit_active) {
@@ -1649,6 +1657,12 @@ static void nui_handle_key_event(NSEvent *event) {
             return;
         case 125:
             nui_event_push_key(1006, shift, ctrl, alt);
+            return;
+        case 116:
+            nui_event_push_key(1008, shift, ctrl, alt);
+            return;
+        case 121:
+            nui_event_push_key(1009, shift, ctrl, alt);
             return;
         default:
             break;
@@ -2336,6 +2350,10 @@ static void nui_test_post_named_key(const char *name) {
         key_code = 126;
     } else if (strcmp(name, "down") == 0) {
         key_code = 125;
+    } else if (strcmp(name, "pageup") == 0) {
+        key_code = 116;
+    } else if (strcmp(name, "pagedown") == 0) {
+        key_code = 121;
     } else {
         return;
     }
@@ -2438,6 +2456,16 @@ static void nui_test_pump(void) {
             if (sscanf(line + 6, "%d %d", &x, &y) == 2) {
                 nui_test_post_mouse_click(x, y);
                 printf("SMOKE action=click x=%d y=%d\n", x, y);
+                fflush(stdout);
+            }
+        } else if (strncmp(line, "scroll ", 7) == 0) {
+            int x = 0;
+            int y = 0;
+            int amount = 0;
+            if (sscanf(line + 7, "%d %d %d", &x, &y, &amount) == 3) {
+                nui_event_push_scroll(x, y, amount);
+                printf("SMOKE action=scroll x=%d y=%d amount=%d\n",
+                       x, y, amount);
                 fflush(stdout);
             }
         } else if (strncmp(line, "type ", 5) == 0) {

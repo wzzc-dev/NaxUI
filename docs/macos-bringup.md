@@ -225,7 +225,10 @@ VoiceOver 会话审计，因此本文不声称 VoiceOver parity。
   `NSWindowDelegate` 的 resize/close 回调和手动 `nu_open`/`nu_close`；
 - 事件循环：`nu_poll` 从 `NSApplication` 抽取并分发 Cocoa 事件，再消费
   后端事件队列；关闭按钮先投递 `close`，由共享循环退出而不是直接终止进程；
-- 输入：鼠标点击、滚轮、IME 文本、编辑键、Command/Ctrl+A/C/X/V；
+- 输入：鼠标点击、滚轮（优先滚动指针下的滚动容器，否则滚动窗口内容）、
+  IME 文本、编辑键、Command/Ctrl+A/C/X/V；
+- 窗口视口：超过窗口高度的根内容可用滚轮或方向键/PageUp/PageDown/Home/End
+  滚动，绘制和命中测试都裁剪到内容视口，不会滚出 24 px 外边距；
 - 平台服务：NSPasteboard 剪贴板、PNG 快照、裁剪栈、a11y JSON 缓冲区；
 - resize：`windowDidResize` → `nu_event_push_resize` → Nax 重新布局/命中
   测试/重绘，帧缓冲按新内容尺寸重新分配，不保留初始尺寸；

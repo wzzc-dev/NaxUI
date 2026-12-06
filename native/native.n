@@ -57,7 +57,7 @@ fn nu_event_key():int
 fn nu_event_text():libc.cstr
 
 #linkid nu_event_scroll
-fn nu_event_scroll():int
+fn nu_event_scroll():i32
 
 #linkid nu_event_width
 fn nu_event_width():int
@@ -184,8 +184,38 @@ fn surface_t.pop_clip(&self) {
     nu_pop_clip()
 }
 
-fn layout_root(ui.node_t node, int w, int h):ui.box_t {
-    return ui.layout(node, 24, 24, w - 48)
+fn layout_root_scrolled(ui.node_t node, int w, int h, int scroll_y):ui.box_t {
+    var avail = w - 48
+    if avail < 1 { avail = 1 }
+    return ui.layout_scrolled(node, 24, 24, avail, scroll_y)
+}
+
+fn viewport_width(int w):int {
+    var vw = w - 48
+    if vw < 1 { vw = 1 }
+    return vw
+}
+
+fn viewport_height(int h):int {
+    var vh = h - 48
+    if vh < 1 { vh = 1 }
+    return vh
+}
+
+fn scroll_limit(ui.box_t box, int h):int {
+    var limit = box.h - viewport_height(h)
+    if limit < 0 { limit = 0 }
+    return limit
+}
+
+fn clamp_scroll(int y, int limit):int {
+    if y < 0 { return 0 }
+    if y > limit { return limit }
+    return y
+}
+
+fn hit_root(ui.node_t node, ui.box_t box, int w, int h):[ui.hit_t] {
+    return ui.hit_test_viewport(node, box, 24, 24, viewport_width(w), viewport_height(h))
 }
 
 fn native_measure(string s, int size, bool bold):int {
@@ -200,18 +230,20 @@ fn use_native_metrics() {
     ui.set_text_measure(native_measure)
 }
 
-fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret) {
-    var box = layout_root(node, w, h)
+fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret, int scroll_y) {
+    var box = layout_root_scrolled(node, w, h, scroll_y)
     var surface = new surface_t()
     ui.canvas_t canvas = surface
-    ui.paint_root(node, box, canvas, w, h)
+    ui.paint_root_viewport(node, box, canvas, w, h, 24, 24, viewport_width(w), viewport_height(h))
     if focus.len() > 0 {
+        canvas.push_clip(24, 24, viewport_width(w), viewport_height(h))
         ui.paint_focus(box, canvas, focus)
         if caret >= 0 {
             var style = ui.style_at(node, focus)
             var value = ui.node_text_at(node, focus)
             ui.paint_editing_rows(box, canvas, focus, value, style.font_size, style.padding_x, style.padding_y, anchor, caret, style.rows, style.bold)
         }
+        canvas.pop_clip()
     }
     if focus.len() > 0 && caret >= 0 {
         var style = ui.style_at(node, focus)
@@ -253,7 +285,7 @@ fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret)
 }
 
 fn draw_plain(ui.node_t node, int w, int h, string focus) {
-    draw_state(node, w, h, focus, 0, -1)
+    draw_state(node, w, h, focus, 0, -1, 0)
 }
 
 fn publish_a11y(ui.node_t node, ui.box_t box) {
@@ -367,8 +399,9 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
     var anchor = 0
     var caret = 0
     var root = view()
-    var box = layout_root(root, win_w, win_h)
-    var hits = ui.hit_test(root, box)
+    var scroll_y = 0
+    var box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+    var hits = hit_root(root, box, win_w, win_h)
     publish_a11y(root, box)
 
     for running {
@@ -376,7 +409,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
         if focus.len() > 0 { selection_active = 1 }
         nu_set_a11y_selection(focus.to_cstr(), anchor, caret, selection_active)
         if dirty {
-            draw_state(root, win_w, win_h, focus, anchor, caret)
+            draw_state(root, win_w, win_h, focus, anchor, caret, scroll_y)
             nu_present()
             dirty = false
         }
@@ -394,8 +427,8 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             if range_path.len() > 0 {
                 ui.dispatch(root, ui.range_value(range_path, nu_event_key()))
                 root = view()
-                box = layout_root(root, win_w, win_h)
-                hits = ui.hit_test(root, box)
+                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                hits = hit_root(root, box, win_w, win_h)
                 publish_a11y(root, box)
                 dirty = true
             }
@@ -406,7 +439,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             if select_path.len() > 0 {
                 focus = select_path
                 anchor = nu_event_key()
-                caret = nu_event_scroll()
+                caret = nu_event_scroll() as int
                 dirty = true
             }
             continue
@@ -422,8 +455,10 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                 win_w = next_w
                 win_h = next_h
                 nu_resize(win_w, win_h)
-                box = layout_root(root, win_w, win_h)
-                hits = ui.hit_test(root, box)
+                var probe = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                scroll_y = clamp_scroll(scroll_y, scroll_limit(probe, win_h))
+                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                hits = hit_root(root, box, win_w, win_h)
                 publish_a11y(root, box)
                 dirty = true
             }
@@ -436,14 +471,24 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
         if ev == 5 {
             var px = nu_event_x()
             var py = nu_event_y()
+            var delta = 0 - (nu_event_scroll() as int)
             var target = ui.scroll_at(hits, px, py)
             if target.len() > 0 {
-                ui.dispatch(root, ui.scroll(target, nu_event_scroll()))
+                ui.dispatch(root, ui.scroll(target, delta))
                 root = view()
-                box = layout_root(root, win_w, win_h)
-                hits = ui.hit_test(root, box)
+                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                hits = hit_root(root, box, win_w, win_h)
                 publish_a11y(root, box)
                 dirty = true
+            } else {
+                var next_scroll = clamp_scroll(scroll_y + delta, scroll_limit(box, win_h))
+                if next_scroll != scroll_y {
+                    scroll_y = next_scroll
+                    box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                    hits = hit_root(root, box, win_w, win_h)
+                    publish_a11y(root, box)
+                    dirty = true
+                }
             }
             continue
         }
@@ -472,8 +517,8 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                         focus = ''
                         ui.tap(root, hit.path)
                         root = view()
-                        box = layout_root(root, win_w, win_h)
-                        hits = ui.hit_test(root, box)
+                        box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                        hits = hit_root(root, box, win_w, win_h)
                         publish_a11y(root, box)
                         dirty = true
                     }
@@ -506,8 +551,8 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             var next_caret = start + committed.len()
             ui.dispatch(root, ui.input_event(focus, next))
             root = view()
-            box = layout_root(root, win_w, win_h)
-            hits = ui.hit_test(root, box)
+            box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+            hits = hit_root(root, box, win_w, win_h)
             publish_a11y(root, box)
             var refreshed = ui.node_text_at(root, focus)
             caret = caret_clamp(refreshed, next_caret)
@@ -533,8 +578,8 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             var next_caret = start + pasted.len()
             ui.dispatch(root, ui.input_event(focus, next))
             root = view()
-            box = layout_root(root, win_w, win_h)
-            hits = ui.hit_test(root, box)
+            box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+            hits = hit_root(root, box, win_w, win_h)
             publish_a11y(root, box)
             var refreshed = ui.node_text_at(root, focus)
             caret = caret_clamp(refreshed, next_caret)
@@ -563,6 +608,24 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                 continue
             }
             if focus.len() == 0 {
+                var limit = scroll_limit(box, win_h)
+                var page = viewport_height(win_h) - 40
+                if page < 40 { page = 40 }
+                var next_scroll = scroll_y
+                if key == 1005 { next_scroll = scroll_y - 40 }
+                if key == 1006 { next_scroll = scroll_y + 40 }
+                if key == 1008 { next_scroll = scroll_y - page }
+                if key == 1009 { next_scroll = scroll_y + page }
+                if key == 1003 { next_scroll = 0 }
+                if key == 1004 { next_scroll = limit }
+                next_scroll = clamp_scroll(next_scroll, limit)
+                if next_scroll != scroll_y {
+                    scroll_y = next_scroll
+                    box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                    hits = hit_root(root, box, win_w, win_h)
+                    publish_a11y(root, box)
+                    dirty = true
+                }
                 continue
             }
             var current = ui.node_text_at(root, focus)
@@ -590,8 +653,8 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                         var next = ui.remove_range(current, start, end)
                         ui.dispatch(root, ui.input_event(focus, next))
                         root = view()
-                        box = layout_root(root, win_w, win_h)
-                        hits = ui.hit_test(root, box)
+                        box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                        hits = hit_root(root, box, win_w, win_h)
                         publish_a11y(root, box)
                         var refreshed = ui.node_text_at(root, focus)
                         caret = caret_clamp(refreshed, start)
@@ -688,8 +751,8 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             if edited {
                 ui.dispatch(root, ui.input_event(focus, next))
                 root = view()
-                box = layout_root(root, win_w, win_h)
-                hits = ui.hit_test(root, box)
+                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                hits = hit_root(root, box, win_w, win_h)
                 publish_a11y(root, box)
                 var refreshed = ui.node_text_at(root, focus)
                 caret = caret_clamp(refreshed, next_caret)

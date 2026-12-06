@@ -685,6 +685,11 @@ pub fn layout(node_t root, int x, int y, int avail):box_t {
     return root.arrange('0', x, y, ms.w, ms.h)
 }
 
+pub fn layout_scrolled(node_t root, int x, int y, int avail, int scroll_y):box_t {
+    var ms = root.measure(avail)
+    return root.arrange('0', x, y - scroll_y, ms.w, ms.h)
+}
+
 pub fn layout_width(node_t root, int avail):box_t {
     return layout(root, 0, 0, avail)
 }
@@ -793,6 +798,10 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
 
 pub fn hit_test(node_t root, box_t b):[hit_t] {
     return root.collect_hits(b, no_clip())
+}
+
+pub fn hit_test_viewport(node_t root, box_t b, int x, int y, int w, int h):[hit_t] {
+    return root.collect_hits(b, clip_t{x: x, y: y, w: w, h: h, active: true})
 }
 
 pub fn hit_at([hit_t] hits, int px, int py):string {
