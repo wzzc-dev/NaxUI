@@ -12,6 +12,7 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的声明式原生 UI 框�
 ## 目录
 
 - [概览](#概览)
+- [截图](#截图)
 - [核心概念](#核心概念)
 - [核心能力](#核心能力)
 - [平台支持](#平台支持)
@@ -31,6 +32,33 @@ NaxUI 的设计目标是让界面代码保持 Nax 的值语义：视图函数返
 - **Web**：同一棵节点树序列化为 HTML，由 Nax `std/http` 服务端渲染，浏览器事件 `POST` 回服务端后重新执行视图；支持会话、CSRF、认证、持久化和 TLS termination。
 - **WebView**：仓库内的原生 WebView 适配器分别使用 GTK3/WebKitGTK 4.1、Win32/WebView2 和 Cocoa/WKWebView，并共享双向消息 API。
 - **辅助目标**：`headless` 输出节点树和布局盒，`gpu` 提供 EGL/GLES2 离屏快照，`portable` 在缺少桌面运行时的情况下保留 `nu_*` ABI 脚手架。
+
+## 截图
+
+以下截图均来自仓库自身示例的真实构建与运行结果；Native 图由 Cocoa/CoreGraphics 离屏快照生成，Web 图由 Playwright Chromium 访问真实 Nax `std/http` 服务捕获。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/readme/native-showcase.png"><img src="docs/screenshots/readme/native-showcase.png" alt="NaxUI Showcase 示例截图" width="100%"></a><br>
+      <sub><a href="examples/showcase/showcase.n"><code>examples/showcase/showcase.n</code></a>：按钮、表单、grid/wrap/scroll 与样式组合。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/readme/native-counter.png"><img src="docs/screenshots/readme/native-counter.png" alt="NaxUI Native Counter 示例截图" width="100%"></a><br>
+      <sub><a href="examples/native_counter/native_counter.n"><code>examples/native_counter/native_counter.n</code></a>：原生计数器、复选框和单行/多行输入。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/web/playwright-chromium-counter.png"><img src="docs/screenshots/web/playwright-chromium-counter.png" alt="NaxUI Web Counter 示例截图" width="100%"></a><br>
+      <sub><a href="examples/web_counter/web_counter.n"><code>examples/web_counter/web_counter.n</code></a>：服务端渲染的计数器与受控逐键输入。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/web/playwright-chromium-todo.png"><img src="docs/screenshots/web/playwright-chromium-todo.png" alt="NaxUI Todo 示例截图" width="100%"></a><br>
+      <sub><a href="examples/todo/todo.n"><code>examples/todo/todo.n</code></a>：Todo 清单、复选框状态和删除操作。</sub>
+    </td>
+  </tr>
+</table>
 
 ## 核心概念
 
