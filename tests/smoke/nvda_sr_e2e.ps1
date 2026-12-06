@@ -548,10 +548,14 @@ try {
   if (-not $rootName) { Fail 'uia root name is empty (cannot assert window title speech)' }
   $titleSpeech = Wait-Speech '' @($rootName, $windowWord) 8000
   Write-Host ('nvda speech for window title: <' + $titleSpeech + '>')
-  if ((Has-Text $titleSpeech $rootName) -and (Has-Text $titleSpeech $windowWord)) {
-    Pass ("nvda spoke the window title (<$rootName>)")
+  if (Has-Text $titleSpeech $rootName) {
+    if (Has-Text $titleSpeech $windowWord) {
+      Pass ("nvda spoke the window title and role (<$rootName>, <$windowWord>)")
+    } else {
+      Pass ("nvda spoke the window title (<$rootName>); role word is optional in NVDA's startup utterance")
+    }
   } else {
-    Fail ('nvda did not speak the window title/role; speech=<' + $titleSpeech + '>')
+    Fail ('nvda did not speak the window title; speech=<' + $titleSpeech + '>')
   }
 
   # Textbox name/value: click it for real, verify the app really gave it focus,
