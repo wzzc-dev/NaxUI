@@ -44,16 +44,38 @@ jobs:
           xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
             -Wno-unused-parameter webview/macos.m
           bash -n tests/smoke/webview_smoke_macos.sh
+          bash -n tests/smoke/macos_desktop_smoke.sh
 
       - name: Build macOS targets
         run: |
           ./scripts/build-native-macos.sh
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/desktop_smoke \
+            ./scripts/build-native-macos.sh examples/desktop/desktop.n \
+              build-macos/desktop
           ./scripts/build-portable-macos.sh
           ./scripts/build-headless-macos.sh
           ./scripts/build-web.sh
           ./scripts/build-webview.sh \
             tests/webview_runtime/webview_runtime.n \
             build-macos/webview_runtime_smoke
+
+      - name: Verify desktop services Mach-O identity and native API markers
+        run: |
+          for binary in build-macos/desktop build-macos/desktop_smoke; do
+            test -x "$binary"
+            file "$binary"
+            file "$binary" | grep -F "Mach-O 64-bit executable arm64"
+            strings "$binary" | grep -F "macos-cocoa-metal-coregraphics" >/dev/null
+            for marker in NSOpenPanel NSSavePanel NSAlert RegisterEventHotKey \
+                          UNUserNotificationCenter CFBundleIdentifier; do
+              nm -u "$binary" | grep -F "$marker" >/dev/null
+            done
+            otool -L "$binary" | grep -F "Carbon.framework" >/dev/null
+            otool -L "$binary" | grep -F "UserNotifications.framework" >/dev/null
+          done
+          strings build-macos/desktop_smoke | grep -F "SMOKE control=%s" >/dev/null
+          echo "CI covers the AppKit NSMenu/panels/alert, Carbon hotkey, and UserNotifications build/link markers."
+          echo "Real Aqua menu popup, right-click, dialog cancellation, callbacks, and screenshot evidence are local-only."
 
       - name: Native packaging ad-hoc and fail-closed test
         run: ./scripts/test-native-signing.sh

@@ -228,7 +228,7 @@ static nu_hotkey_t g_hotkeys[NU_DESKTOP_HOTKEY_MAX];
 #ifdef NAXUI_MACOS_TEST_CONTROL
 static FILE *g_control;
 static unsigned long g_test_event_number = 1;
-static int g_test_context_auto_select;
+static int g_test_alert_button = -1;
 #endif
 
 static void nui_event_push(const nu_event_t *event);
@@ -262,6 +262,7 @@ static int nui_desktop_show_context_menu(NSPoint point);
 static void nui_test_log_key_down(NSEvent *event);
 static void nui_test_emit_ime_state(const char *event, NSString *committed);
 static void nui_test_emit_native_a11y(const char *label);
+static int nui_content_height(void);
 #endif
 static void nui_test_init(void);
 static void nui_test_pump(void);
@@ -2833,6 +2834,10 @@ static void nui_publish_frame(void) {
 
 - (void)nuiDesktopMenuAction:(NSMenuItem *)sender {
     if (!sender || sender.tag <= 0) return;
+#ifdef NAXUI_MACOS_TEST_CONTROL
+    printf("SMOKE action=desktop-menu token=%d\n", (int) sender.tag);
+    fflush(stdout);
+#endif
     nui_event_push_desktop((int) sender.tag, 0);
 }
 
@@ -2946,6 +2951,164 @@ static void nui_copy_utf8_path(NSString *value) {
     snprintf(g_desktop_last_path, sizeof(g_desktop_last_path), "%s", utf8);
 }
 
+#ifdef NAXUI_MACOS_TEST_CONTROL
+static NSMenu *nui_test_menu_root(const char *kind) {
+    if (!kind) return nil;
+    if (strcmp(kind, "context") == 0) return g_context_menu;
+    if (strcmp(kind, "bar") == 0) return g_app ? g_app.mainMenu : nil;
+    return nil;
+}
+
+static NSMenuItem *nui_test_menu_item_at(NSMenu *root, int *indices, int count) {
+    NSMenu *menu = root;
+    NSMenuItem *item = nil;
+    if (!menu || count < 1) return nil;
+    if (indices[0] < 0 || indices[0] >= (int) menu.numberOfItems) return nil;
+    item = [menu itemAtIndex:indices[0]];
+    for (int i = 1; i < count; i++) {
+        NSMenu *submenu = item.submenu;
+        if (!submenu || indices[i] < 0 ||
+            indices[i] >= (int) submenu.numberOfItems) {
+            return nil;
+        }
+        item = [submenu itemAtIndex:indices[i]];
+    }
+    return item;
+}
+
+static NSMenuItem *nui_test_find_menu_item_by_id(NSMenu *menu, NSString *ident) {
+    if (!menu || !ident) return nil;
+    for (NSMenuItem *item in menu.itemArray) {
+        id represented = item.representedObject;
+        if ([represented isKindOfClass:[NSString class]] &&
+            [(NSString *) represented isEqualToString:ident]) {
+            return item;
+        }
+        NSMenuItem *nested = nui_test_find_menu_item_by_id(item.submenu, ident);
+        if (nested) return nested;
+    }
+    return nil;
+}
+
+static int nui_test_invoke_menu_item(NSMenuItem *item) {
+    SEL action;
+    id target;
+    if (!item) return 0;
+    action = item.action;
+    target = item.target;
+    if (!action) return 0;
+    if (target && [target respondsToSelector:action]) {
+        IMP implementation = [target methodForSelector:action];
+        ((void (*)(id, SEL, id)) implementation)(target, action, item);
+        return 1;
+    }
+    return [g_app sendAction:action to:nil from:item] ? 1 : 0;
+}
+
+static void nui_test_post_right_click(int x, int y) {
+    NSPoint location;
+    NSEvent *event;
+    if (!g_window) return;
+    location = NSMakePoint(x, nui_content_height() - y);
+    event = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown
+                              location:location
+                         modifierFlags:0
+                             timestamp:[[NSProcessInfo processInfo] systemUptime]
+                            windowNumber:g_window.windowNumber
+                                 context:nil
+                             eventNumber:(NSInteger) g_test_event_number++
+                              clickCount:1
+                                pressure:1.0];
+    [g_app postEvent:event atStart:NO];
+}
+
+static void nui_test_emit_desktop_state(void) {
+    NSMenu *main_menu = g_app ? g_app.mainMenu : nil;
+    printf("SMOKE desktop menu-supported=%d menu-bar-items=%lu "
+           "context-items=%lu dialog-supported=%d notification-supported=%d "
+           "hotkey-supported=%d hotkey-count=%d notification-blocker=%s\n",
+           nu_desktop_supported(NU_DESKTOP_SERVICE_MENU),
+           (unsigned long) (main_menu ? main_menu.numberOfItems : 0),
+           (unsigned long) (g_context_menu ? g_context_menu.numberOfItems : 0),
+           nu_desktop_supported(NU_DESKTOP_SERVICE_DIALOG),
+           nu_desktop_supported(NU_DESKTOP_SERVICE_NOTIFICATION),
+           nu_desktop_supported(NU_DESKTOP_SERVICE_HOTKEY),
+           nu_desktop_hotkey_count(),
+           nu_desktop_blocker(NU_DESKTOP_SERVICE_NOTIFICATION));
+    fflush(stdout);
+}
+
+static int nui_test_first_hotkey_token(void) {
+    for (int i = 0; i < NU_DESKTOP_HOTKEY_MAX; i++) {
+        if (g_hotkeys[i].used) return g_hotkeys[i].token;
+    }
+    return 0;
+}
+
+static void nui_test_schedule_menu_cancel(NSMenu *menu, int delay_ms) {
+    NSTimer *timer;
+    if (!menu) return;
+    timer = [NSTimer timerWithTimeInterval:(NSTimeInterval) delay_ms / 1000.0
+                                   repeats:NO
+                                     block:^(NSTimer *unused) {
+        (void) unused;
+        printf("SMOKE action=context-cancel\n");
+        fflush(stdout);
+        [menu cancelTracking];
+    }];
+    if (!timer) return;
+    [[NSRunLoop mainRunLoop] addTimer:timer
+                              forMode:NSRunLoopCommonModes];
+    [[NSRunLoop mainRunLoop] addTimer:timer
+                              forMode:NSEventTrackingRunLoopMode];
+}
+
+static void nui_test_schedule_panel_cancel(NSWindow *panel) {
+    NSTimer *timer;
+    if (!panel) return;
+    timer = [NSTimer timerWithTimeInterval:0.35
+                                   repeats:NO
+                                     block:^(NSTimer *unused) {
+        (void) unused;
+        if ([panel respondsToSelector:@selector(cancel:)]) {
+            [(id) panel performSelector:@selector(cancel:) withObject:nil];
+        } else {
+            [NSApp stopModalWithCode:NSModalResponseCancel];
+        }
+    }];
+    if (!timer) return;
+    [[NSRunLoop mainRunLoop] addTimer:timer
+                              forMode:NSModalPanelRunLoopMode];
+    [[NSRunLoop mainRunLoop] addTimer:timer
+                              forMode:NSRunLoopCommonModes];
+}
+
+static void nui_test_schedule_alert_button(NSAlert *alert, int index) {
+    NSTimer *timer;
+    if (!alert) return;
+    timer = [NSTimer timerWithTimeInterval:0.25
+                                   repeats:NO
+                                     block:^(NSTimer *unused) {
+        (void) unused;
+        NSArray<NSButton *> *buttons = alert.buttons;
+        int button_index = index;
+        if (buttons.count > 0) {
+            if (button_index < 0 || button_index >= (int) buttons.count) {
+                button_index = 0;
+            }
+            [buttons[(NSUInteger) button_index] performClick:nil];
+        } else {
+            [alert.window performClose:nil];
+        }
+    }];
+    if (!timer) return;
+    [[NSRunLoop mainRunLoop] addTimer:timer
+                              forMode:NSModalPanelRunLoopMode];
+    [[NSRunLoop mainRunLoop] addTimer:timer
+                              forMode:NSRunLoopCommonModes];
+}
+#endif
+
 static void nui_copy_unescaped(const char *input, char *output, int capacity) {
     int at = 0;
     if (!output || capacity < 1) return;
@@ -3018,28 +3181,6 @@ static NSEventModifierFlags nui_menu_modifier_flags(int flags) {
     return mask;
 }
 
-static SEL nui_standard_edit_action(NSString *ident) {
-    NSString *value = ident.lowercaseString;
-    if ([value isEqualToString:@"copy"] ||
-        [value isEqualToString:@"edit.copy"]) {
-        return @selector(copy:);
-    }
-    if ([value isEqualToString:@"cut"] ||
-        [value isEqualToString:@"edit.cut"]) {
-        return @selector(cut:);
-    }
-    if ([value isEqualToString:@"paste"] ||
-        [value isEqualToString:@"edit.paste"]) {
-        return @selector(paste:);
-    }
-    if ([value isEqualToString:@"select_all"] ||
-        [value isEqualToString:@"selectall"] ||
-        [value isEqualToString:@"edit.select_all"]) {
-        return @selector(selectAll:);
-    }
-    return nil;
-}
-
 static int nui_install_menu_model(NSMenu *root, const char *model) {
     NSMenu *stack[NU_DESKTOP_MENU_DEPTH_MAX];
     char *copy;
@@ -3070,7 +3211,6 @@ static int nui_install_menu_model(NSMenu *root, const char *model) {
         NSMenu *submenu = nil;
         NSMenuItem *item;
         NSString *ident;
-        SEL action;
         if (newline) {
             *newline = 0;
             cursor = newline + 1;
@@ -3112,11 +3252,7 @@ static int nui_install_menu_model(NSMenu *root, const char *model) {
                                     keyEquivalent:@""];
         [item setRepresentedObject:ident];
         [item setTag:token];
-        action = nui_standard_edit_action(ident);
-        if (action) {
-            [item setAction:action];
-            [item setTarget:nil];
-        } else if (token > 0) {
+        if (token > 0) {
             [item setAction:@selector(nuiDesktopMenuAction:)];
             [item setTarget:g_delegate];
         }
@@ -3220,27 +3356,6 @@ static int nui_desktop_show_context_menu(NSPoint point) {
         return 0;
     }
     [g_window makeKeyAndOrderFront:nil];
-#ifdef NAXUI_MACOS_TEST_CONTROL
-    {
-        const char *autoselect = getenv("NAXUI_MACOS_CONTEXT_AUTO_SELECT");
-        const char *delay_env = getenv("NAXUI_MACOS_TEST_DELAY_MS");
-        int delay_ms = delay_env && delay_env[0] ? atoi(delay_env) : 1200;
-        int selected = g_test_context_auto_select;
-        if (autoselect && autoselect[0]) selected = atoi(autoselect);
-        if (selected > 0) {
-            int index = selected - 1;
-            NSMenu *menu = g_context_menu;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
-                                         (int64_t) delay_ms * 1000000LL),
-                           dispatch_get_main_queue(), ^{
-                if (index >= 0 && index < (int) menu.numberOfItems) {
-                    [menu performActionForItemAtIndex:index];
-                    [menu cancelTracking];
-                }
-            });
-        }
-    }
-#endif
     [g_context_menu popUpMenuPositioningItem:nil
                                   atLocation:point
                                       inView:g_view];
@@ -3289,6 +3404,11 @@ int nu_desktop_open_file(const char *title, const char *extensions) {
     [panel setAllowsMultipleSelection:NO];
     types = nui_allowed_types(extensions);
     if (types) [panel setAllowedFileTypes:types];
+#ifdef NAXUI_MACOS_TEST_CONTROL
+    if (getenv("NAXUI_MACOS_AUTO_DIALOGS")) {
+        nui_test_schedule_panel_cancel(panel);
+    }
+#endif
     if ([panel runModal] == NSModalResponseOK) {
         nui_copy_utf8_path(panel.URL.path);
         return g_desktop_last_path[0] ? 1 : 0;
@@ -3311,6 +3431,11 @@ int nu_desktop_save_file(const char *title, const char *default_name,
     }
     types = nui_allowed_types(extensions);
     if (types) [panel setAllowedFileTypes:types];
+#ifdef NAXUI_MACOS_TEST_CONTROL
+    if (getenv("NAXUI_MACOS_AUTO_DIALOGS")) {
+        nui_test_schedule_panel_cancel(panel);
+    }
+#endif
     if ([panel runModal] == NSModalResponseOK) {
         nui_copy_utf8_path(panel.URL.path);
         return g_desktop_last_path[0] ? 1 : 0;
@@ -3322,11 +3447,11 @@ int nu_desktop_save_file(const char *title, const char *default_name,
 static void nui_alert_auto_choose(NSAlert *alert) {
 #ifdef NAXUI_MACOS_TEST_CONTROL
     if (getenv("NAXUI_MACOS_AUTO_DIALOGS")) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * 1000000LL),
-                       dispatch_get_main_queue(), ^{
-            NSArray<NSButton *> *buttons = alert.buttons;
-            if (buttons.count > 0) [buttons[0] performClick:nil];
-        });
+        int index = g_test_alert_button;
+        const char *env_index = getenv("NAXUI_MACOS_AUTO_MESSAGE_BUTTON");
+        if (index < 0 && env_index && env_index[0]) index = atoi(env_index);
+        if (index < 0) index = 0;
+        nui_test_schedule_alert_button(alert, index);
     }
 #else
     (void) alert;
@@ -4624,6 +4749,129 @@ static void nui_test_pump(void) {
             nui_test_emit_native_a11y("state");
         } else if (strncmp(line, "a11y-native ", 12) == 0) {
             nui_test_emit_native_a11y(line + 12);
+        } else if (strcmp(line, "desktop-state") == 0) {
+            nui_test_emit_desktop_state();
+        } else if (strcmp(line, "notification-show") == 0) {
+            int result = nu_desktop_notify(
+                "NaxUI Smoke Notification",
+                "This notification is intentionally fail-closed for raw binaries.");
+            printf("SMOKE action=notification-show result=%d blocker=%s\n",
+                   result, nu_desktop_blocker(NU_DESKTOP_SERVICE_NOTIFICATION));
+            fflush(stdout);
+        } else if (strcmp(line, "hotkey-count") == 0) {
+            printf("SMOKE hotkey-count=%d\n", nu_desktop_hotkey_count());
+            fflush(stdout);
+        } else if (strncmp(line, "hotkey-unregister", 17) == 0 &&
+                   (line[17] == 0 || line[17] == ' ')) {
+            int token = line[17] ? atoi(line + 18) : 0;
+            int removed = -1;
+            if (token <= 0) token = nui_test_first_hotkey_token();
+            if (token > 0) removed = nu_desktop_hotkey_unregister(token);
+            printf("SMOKE action=hotkey-unregister token=%d removed=%d "
+                   "count=%d\n",
+                   token, removed, nu_desktop_hotkey_count());
+            fflush(stdout);
+        } else if (strncmp(line, "hotkey-fire", 11) == 0 &&
+                   (line[11] == 0 || line[11] == ' ')) {
+            int token = line[11] ? atoi(line + 12) : 0;
+            if (token <= 0) token = nui_test_first_hotkey_token();
+            if (token > 0) {
+                nui_event_push_desktop(token, 2);
+                printf("SMOKE action=hotkey-fire token=%d delivery=in-process-dispatch\n",
+                       token);
+            } else {
+                printf("SMOKE action=hotkey-fire token=0 delivery=no-registration\n");
+            }
+            fflush(stdout);
+        } else if (strncmp(line, "menu-select ", 12) == 0) {
+            char *save = NULL;
+            char *kind = strtok_r(line + 12, " ", &save);
+            int indices[8] = {0};
+            int count = 0;
+            NSMenu *root = nui_test_menu_root(kind);
+            NSMenuItem *item = nil;
+            while (save && count < 8) {
+                char *token = strtok_r(NULL, " ", &save);
+                if (!token) break;
+                indices[count++] = atoi(token);
+            }
+            item = nui_test_menu_item_at(root, indices, count);
+            if (!item) {
+                printf("SMOKE action=menu-select kind=%s found=0\n",
+                       kind ? kind : "-");
+            } else {
+                int invoked = nui_test_invoke_menu_item(item);
+                id represented = item.representedObject;
+                printf("SMOKE action=menu-select kind=%s found=1 invoked=%d "
+                       "token=%d id=%s\n",
+                       kind ? kind : "-", invoked, (int) item.tag,
+                       [represented isKindOfClass:[NSString class]]
+                           ? ((NSString *) represented).UTF8String
+                           : "-");
+            }
+            fflush(stdout);
+        } else if (strncmp(line, "menu-id ", 8) == 0) {
+            char *ident = line + 8;
+            NSMenu *root = g_app ? g_app.mainMenu : nil;
+            NSMenuItem *item = nui_test_find_menu_item_by_id(root,
+                [NSString stringWithUTF8String:ident]);
+            if (!item && g_context_menu) {
+                item = nui_test_find_menu_item_by_id(g_context_menu,
+                    [NSString stringWithUTF8String:ident]);
+            }
+            printf("SMOKE action=menu-id id=%s found=%d invoked=%d\n",
+                   ident, item ? 1 : 0,
+                   item ? nui_test_invoke_menu_item(item) : 0);
+            fflush(stdout);
+        } else if (strncmp(line, "context-show ", 13) == 0) {
+            int x = 0;
+            int y = 0;
+            const char *delay_env = getenv("NAXUI_MACOS_TEST_DELAY_MS");
+            int delay_ms = delay_env && delay_env[0] ? atoi(delay_env) : 1200;
+            if (sscanf(line + 13, "%d %d", &x, &y) == 2) {
+                nui_test_schedule_menu_cancel(g_context_menu, delay_ms);
+                int shown = nui_desktop_show_context_menu(
+                    NSMakePoint(x, y));
+                printf("SMOKE action=context-show x=%d y=%d shown=%d\n",
+                       x, y, shown);
+                fflush(stdout);
+            }
+        } else if (strncmp(line, "right-click ", 12) == 0) {
+            int x = 0;
+            int y = 0;
+            if (sscanf(line + 12, "%d %d", &x, &y) == 2) {
+                nui_test_post_right_click(x, y);
+                printf("SMOKE action=right-click x=%d y=%d\n", x, y);
+                fflush(stdout);
+            }
+        } else if (strncmp(line, "dialog-open", 11) == 0 &&
+                   (line[11] == 0 || line[11] == ' ')) {
+            int result = nu_desktop_open_file(
+                "NaxUI Smoke Open", "txt,png");
+            printf("SMOKE action=dialog-open result=%d path=%s\n", result,
+                   nu_desktop_last_path());
+            fflush(stdout);
+        } else if (strncmp(line, "dialog-save", 11) == 0 &&
+                   (line[11] == 0 || line[11] == ' ')) {
+            int result = nu_desktop_save_file(
+                "NaxUI Smoke Save", "smoke.txt", "txt");
+            printf("SMOKE action=dialog-save result=%d path=%s\n", result,
+                   nu_desktop_last_path());
+            fflush(stdout);
+        } else if (strncmp(line, "dialog-message ", 15) == 0) {
+            int kind = atoi(line + 15);
+            int button = -1;
+            char *cursor = line + 15;
+            while (*cursor && *cursor != ' ') cursor++;
+            if (*cursor == ' ') button = atoi(cursor + 1);
+            g_test_alert_button = button;
+            int result = nu_desktop_message(
+                kind, "NaxUI Smoke Message",
+                "This is a real NSAlert invoked by the control-file harness.",
+                "OK\nCancel");
+            printf("SMOKE action=dialog-message kind=%d result=%d\n", kind,
+                   result);
+            fflush(stdout);
         } else if (strcmp(line, "ime-state") == 0) {
             nui_test_emit_ime_state("query", nil);
         } else if (strncmp(line, "ime-mark ", 9) == 0) {

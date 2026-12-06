@@ -16,3 +16,5 @@ echo "== tests/visuals/visuals.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/visuals/visuals.n
 echo "== tests/accessibility_labels/accessibility_labels.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/accessibility_labels/accessibility_labels.n
+echo "== tests/desktop/desktop.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/desktop/desktop.n

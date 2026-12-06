@@ -751,3 +751,72 @@ navigation-filter, permission-UI, or IME bridge yet.  CI runs only the
 unverified-runtime probe because GitHub's service session has no visible
 desktop; the PASS above is Session 1 desktop evidence.  Linux WebKitGTK
 behavior is not revalidated by this work.
+
+## 13. Win32 desktop services (2026-12-07)
+
+This addendum records the Windows-side disposition for the new
+`naxui.desktop` module. It is deliberately narrower than the macOS Aqua
+evidence: the dispatch worker can cross-compile and inspect the Win32 PE, but
+it cannot run an interactive Win32 window, so this section does not claim a
+menu, dialog, or global-hotkey runtime PASS.
+
+### 13.1 Implementation
+
+`native/win32.c` implements the same `nu_desktop_*` ABI used by macOS and
+Linux. The Nax side serializes the menu value model; Windows maps stable
+tokens to `WM_COMMAND` IDs and dispatches them back through event code `11`.
+
+- `set_menu_bar` builds a real `HMENU` with the standard App menu
+  (`About`/`Quit`) and Edit menu (`Cut`/`Copy`/`Paste`/`Select All`), then
+  appends the custom model. `set_context_menu` and `WM_RBUTTONUP` use
+  `TrackPopupMenu`; submenu, separator, checked/disabled state and displayed
+  accelerators are real Win32 menu state.
+- `open_file`/`save_file` use `GetOpenFileNameW`/`GetSaveFileNameW` with the
+  owner window and native filters. `message` dynamically loads
+  `TaskDialogIndirect` from comctl32; standard button sets fall back to
+  `MessageBoxW` only when TaskDialog is unavailable. A custom button set
+  without TaskDialog returns `-1` and an explicit blocker rather than printing
+  a console-only dialog.
+- `RegisterHotKey`/`UnregisterHotKey` are tied to the native window handle;
+  `WM_HOTKEY` pushes event code `11` with the callback token. The Carbon
+  equivalent is covered by the macOS smoke, but Windows registration and
+  callback lifetime are not interactively exercised on this host.
+- Notifications are explicitly unsupported:
+  `nu_desktop_supported(NOTIFICATION)` returns `0`, and the blocker says that
+  Win32 toasts require a packaged app identity plus WinRT/AppUserModelID
+  integration. No `notify-send`/PowerShell/console fallback is used.
+
+### 13.2 Build and CI evidence
+
+Reproduction commands:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-nax.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build-native.ps1
+```
+
+The build script now links `comdlg32.lib` in addition to `gdi32.lib` and builds
+both `native_counter.exe` and `desktop.exe` under `build-win`. The Windows
+workflow performs an MZ/PE check and asserts the static markers
+`GetOpenFileNameW`, `GetSaveFileNameW`, `RegisterHotKey`, `TrackPopupMenu`,
+`TaskDialogIndirect` and the fail-closed packaged-identity notification
+message. It runs in a service session; it does not open an interactive window,
+right-click a menu, cancel a file dialog, choose an alert button, register a
+physical hotkey, or observe `WM_HOTKEY`.
+
+The cross-compilation syntax check used during development was:
+
+```bash
+zig cc -target x86_64-windows-gnu -O2 -Wall -Wextra -c native/win32.c -o /tmp/win32.obj
+```
+
+### 13.3 Honest limits
+
+- Windows menu, file/message dialog and hotkey paths are implemented and
+  build/static-marker checked, but this PR has no interactive Win32 runtime
+  evidence. Treat the corresponding cells in the README matrix as
+  implementation/build status, not as GUI runtime proof.
+- Notifications remain unsupported without a packaged app identity and
+  WinRT/AppUserModelID integration; a raw `desktop.exe` cannot deliver toasts.
+- There is no tray, multi-window, deep-link, recent-documents or start-at-login
+  support in this single-window desktop-services scope.

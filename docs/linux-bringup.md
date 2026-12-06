@@ -478,3 +478,65 @@ Wayland。完整探测记录见
   check 为准。
 - Playwright Chromium/Firefox/WebKit 浏览器 E2E 由独立的
   `.github/workflows/web.yml` 运行，不能与本文的 GTK/WebKitGTK 结果混为一谈。
+
+## 7. Linux desktop services (2026-12-07)
+
+This addendum records the Linux disposition for `naxui.desktop`. The Linux CI
+compiles the GTK/X11 shim and checks the resulting desktop ELF and blocker
+strings, but does not run the new interactive dialogs or a physical global
+shortcut. The existing Linux runtime evidence above remains the source for GTK
+window, IME, WebView and AT-SPI behavior; it does not become desktop-services
+evidence by association.
+
+### 7.1 Implementation boundary
+
+`native/shim.c` implements the same `nu_desktop_*` ABI with the following
+dispositions:
+
+- Menus are explicitly unsupported. `nu_desktop_supported(MENU)` returns `0`,
+  `nu_desktop_set_menu` and `nu_desktop_popup_context_menu` return `0`, and
+  the blocker says that this GTK shim does not implement a native menu bar or
+  context menu. There is no fake GTK menu or console fallback.
+- `open_file` and `save_file` use GTK3
+  `GtkFileChooserDialog` (`GTK_FILE_CHOOSER_ACTION_OPEN/SAVE`) when the GTK
+  window path is active. They are single-selection dialogs, set an extension
+  filter, and treat `GTK_RESPONSE_CANCEL` (`-6`) as no selection and
+  `GTK_RESPONSE_ACCEPT` (`-3`) as the chosen path.
+- `message` uses `GtkMessageDialog` with the caller's button labels and
+  returns the 0-based button index. If the GTK3 window backend is not active,
+  `dialog_supported` is false and the API returns an explicit blocker.
+- Notifications are explicitly unsupported. The blocker names the missing
+  `org.freedesktop.Notifications` D-Bus client and portal/permission
+  integration; no `notify-send` or console substitute is used.
+- Global shortcuts use X11 `XGrabKey`/`XUngrabKey` on the root window when an
+  X11 display is available, including NumLock/CapsLock variants. On Wayland
+  `hotkey_supported` is false and the blocker requires an XDG Desktop Portal
+  GlobalShortcuts implementation because `XGrabKey` is X11-only.
+
+### 7.2 Build and CI evidence
+
+Reproduction command:
+
+```bash
+./scripts/build-native.sh examples/desktop/desktop.n desktop
+```
+
+The Linux workflow builds `desktop`, requires it to be an ELF 64-bit
+executable, and asserts the explicit GTK menu blocker and Wayland
+`XDG Desktop Portal` shortcut blocker in the binary. It does not launch a
+window, open a GTK file chooser, show a message dialog, call
+`XGrabKey`, or inject a global key event. Those remain implementation/build
+status, not Linux runtime proof.
+
+### 7.3 Honest limits
+
+- Linux menus and notifications are unsupported by design; the APIs fail
+  closed with the blockers above.
+- GTK file/message dialogs and X11 global shortcuts are implemented but have
+  no new interactive runtime evidence in this PR. The desktop model tests and
+  CI marker checks cannot prove a visible GTK dialog or a physical hotkey.
+- Wayland global shortcuts remain blocked until an XDG Desktop Portal
+  GlobalShortcuts client is implemented; X11 `XGrabKey` must not be presented
+  as a Wayland solution.
+- The scope remains single-window; tray, multi-window, deep links, recent
+  documents and start-at-login are not implemented.

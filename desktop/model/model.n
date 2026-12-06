@@ -106,13 +106,13 @@ pub fn menu_item_t.accel(self, string accelerator):menu_item_t {
     return item
 }
 
-pub fn menu_item_t.checked(self, bool checked):menu_item_t {
+pub fn menu_item_t.set_checked(self, bool checked):menu_item_t {
     var item = self
     item.checked = checked
     return item
 }
 
-pub fn menu_item_t.disabled(self, bool disabled):menu_item_t {
+pub fn menu_item_t.set_disabled(self, bool disabled):menu_item_t {
     var item = self
     item.disabled = disabled
     return item
@@ -406,11 +406,11 @@ fn kind_number(menu_kind_t kind):int {
     }
 }
 
-fn flatten_item(menu_item_t item, int depth, int menu_kind, ref<token_list_t> tokens):string {
+fn flatten_item(menu_item_t item, int depth, ref<token_list_t> tokens):string {
     var token = 0
     if item.kind != menu_kind_t.SEPARATOR &&
         item.kind != menu_kind_t.SUBMENU {
-        token = register_callback(item.callback, menu_kind)
+        token = register_callback(item.callback, 0)
         tokens.values.push(token)
     }
     var parsed = parse_accelerator(item.accelerator)
@@ -438,7 +438,7 @@ fn flatten_item(menu_item_t item, int depth, int menu_kind, ref<token_list_t> to
     )
     if item.kind == menu_kind_t.SUBMENU {
         for child in item.children {
-            line += flatten_item(child, depth + 1, menu_kind, tokens)
+            line += flatten_item(child, depth + 1, tokens)
         }
     }
     return line
@@ -457,7 +457,7 @@ pub fn menu_model(menu_t menu, bool supported, string blocker):install_result_t 
     tokens.values = vec<int>.cap_of(menu.items.len())
     var body = ''
     for item in menu.items {
-        body += flatten_item(item, 0, menu.kind, tokens)
+        body += flatten_item(item, 0, tokens)
     }
     if menu.kind == 0 {
         var current = state()

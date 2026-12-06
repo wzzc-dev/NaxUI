@@ -41,6 +41,7 @@ test 'accelerator parsing supports primary and function keys' {
 
 test 'menu model serializes a nested tree and dispatches callbacks' {
     var hits = 0
+    var context_hits = 0
     var menu = model.menu_bar([
         model.menu_item('file.new', 'New').accel('CmdOrCtrl+N').action(fn() {
             hits += 1
@@ -63,6 +64,20 @@ test 'menu model serializes a nested tree and dispatches callbacks' {
     testing.assert(model.dispatch_action(first_id, 0))
     testing.assert(hits == 1)
     testing.assert(!model.dispatch_action(first_id, 2))
+
+    var context = model.context_menu([
+        model.menu_item('edit.copy', 'Copy').action(fn() {
+            context_hits += 1
+        }),
+    ])
+    var context_model = model.menu_model(context, true, '')
+    testing.assert(context_model.ok)
+    var context_line = context_model.model.split('\n')[0]
+    var context_fields = context_line.split('\t')
+    var context_id = atoi(context_fields[2])
+    testing.assert(context_id > 0)
+    testing.assert(model.dispatch_action(context_id, 0))
+    testing.assert(context_hits == 1)
 }
 
 test 'unsupported menu returns an explicit blocker' {

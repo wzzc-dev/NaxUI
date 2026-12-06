@@ -15,6 +15,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <commdlg.h>
+#include <commctrl.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <dxgi.h>
@@ -178,7 +179,7 @@ static ACCEL g_desktop_accels[NU_DESKTOP_ACCEL_MAX];
 static int g_desktop_accel_count;
 static char g_desktop_last_path[NU_DESKTOP_PATH_MAX];
 static int g_desktop_message_result = -1;
-static wchar_t g_desktop_title[512];
+static char g_desktop_dialog_blocker[512];
 
 typedef struct {
     int token;
@@ -988,21 +989,6 @@ static int nui_split_tabs(char *line, char **fields, int max_fields) {
     return count;
 }
 
-static int nui_standard_edit_command(const char *ident) {
-    if (!ident) return 0;
-    if (_stricmp(ident, "cut") == 0 || _stricmp(ident, "edit.cut") == 0)
-        return NU_DESKTOP_CMD_EDIT_CUT;
-    if (_stricmp(ident, "copy") == 0 || _stricmp(ident, "edit.copy") == 0)
-        return NU_DESKTOP_CMD_EDIT_COPY;
-    if (_stricmp(ident, "paste") == 0 || _stricmp(ident, "edit.paste") == 0)
-        return NU_DESKTOP_CMD_EDIT_PASTE;
-    if (_stricmp(ident, "select_all") == 0 ||
-        _stricmp(ident, "selectall") == 0 ||
-        _stricmp(ident, "edit.select_all") == 0)
-        return NU_DESKTOP_CMD_EDIT_SELECT_ALL;
-    return 0;
-}
-
 static UINT nui_win_vk(int key_code) {
     if (key_code >= 'a' && key_code <= 'z') return (UINT) (key_code - 32);
     if (key_code >= 'A' && key_code <= 'Z') return (UINT) key_code;
@@ -1150,7 +1136,6 @@ static int nui_append_menu_model(HMENU root, const char *model) {
         UINT menu_flags = MF_STRING;
         HMENU parent;
         HMENU submenu = NULL;
-        int standard;
 
         if (newline) {
             *newline = 0;
@@ -1186,10 +1171,7 @@ static int nui_append_menu_model(HMENU root, const char *model) {
             AppendMenuW(parent, MF_SEPARATOR, 0, NULL);
             continue;
         }
-        standard = nui_standard_edit_command(id);
-        if (standard) {
-            command = (UINT) standard;
-        } else if (token > 0) {
+        if (token > 0) {
             command = (UINT) (NU_DESKTOP_CMD_BASE + token);
         }
         if (!utf8_to_utf16(label, wide_label, 1200)) {
@@ -1295,7 +1277,8 @@ const char *nu_desktop_blocker(int service) {
         case NU_DESKTOP_SERVICE_MENU:
             return g_hwnd ? "" : "Win32 menus require an open native window";
         case NU_DESKTOP_SERVICE_DIALOG:
-            return g_hwnd ? "" : "Win32 dialogs require an open native window";
+            if (!g_hwnd) return "Win32 dialogs require an open native window";
+            return g_desktop_dialog_blocker;
         case NU_DESKTOP_SERVICE_HOTKEY:
             return g_hwnd ? "" : "RegisterHotKey requires a Win32 window handle";
         case NU_DESKTOP_SERVICE_NOTIFICATION:
@@ -1416,12 +1399,20 @@ static void nui_wide_title(const char *title, const wchar_t *fallback,
     }
 }
 
+static void nui_dialog_clear_error(void);
+static void nui_dialog_set_error(const char *message);
+
 int nu_desktop_open_file(const char *title, const char *extensions) {
     OPENFILENAMEW ofn;
     wchar_t path[NU_DESKTOP_PATH_MAX];
     wchar_t filter[2048];
     wchar_t title_wide[512];
-    if (!g_hwnd) return 0;
+    DWORD error;
+    nui_dialog_clear_error();
+    if (!g_hwnd) {
+        nui_dialog_set_error("Win32 file dialogs require an open window");
+        return 0;
+    }
     memset(&ofn, 0, sizeof(ofn));
     memset(path, 0, sizeof(path));
     nui_filter_from_extensions(extensions, filter, 2048);
@@ -1436,6 +1427,14 @@ int nu_desktop_open_file(const char *title, const char *extensions) {
                 OFN_EXPLORER;
     if (!GetOpenFileNameW(&ofn)) {
         g_desktop_last_path[0] = 0;
+        error = CommDlgExtendedError();
+        if (error) {
+            char message[160];
+            snprintf(message, sizeof(message),
+                     "GetOpenFileNameW failed with CommDlgExtendedError=0x%lx",
+                     (unsigned long) error);
+            nui_dialog_set_error(message);
+        }
         return 0;
     }
     nui_copy_wide_path(path);
@@ -1449,7 +1448,12 @@ int nu_desktop_save_file(const char *title, const char *default_name,
     wchar_t filter[2048];
     wchar_t title_wide[512];
     int filter_len;
-    if (!g_hwnd) return 0;
+    DWORD error;
+    nui_dialog_clear_error();
+    if (!g_hwnd) {
+        nui_dialog_set_error("Win32 file dialogs require an open window");
+        return 0;
+    }
     memset(&ofn, 0, sizeof(ofn));
     memset(path, 0, sizeof(path));
     nui_filter_from_extensions(extensions, filter, 2048);
@@ -1467,51 +1471,191 @@ int nu_desktop_save_file(const char *title, const char *default_name,
     (void) filter_len;
     if (!GetSaveFileNameW(&ofn)) {
         g_desktop_last_path[0] = 0;
+        error = CommDlgExtendedError();
+        if (error) {
+            char message[160];
+            snprintf(message, sizeof(message),
+                     "GetSaveFileNameW failed with CommDlgExtendedError=0x%lx",
+                     (unsigned long) error);
+            nui_dialog_set_error(message);
+        }
         return 0;
     }
     nui_copy_wide_path(path);
     return g_desktop_last_path[0] ? 1 : 0;
 }
 
+static void nui_dialog_clear_error(void) {
+    g_desktop_dialog_blocker[0] = 0;
+}
+
+static void nui_dialog_set_error(const char *message) {
+    snprintf(g_desktop_dialog_blocker, sizeof(g_desktop_dialog_blocker), "%s",
+             message && message[0] ? message : "native message dialog failed");
+}
+
+static int nui_split_button_lines(const char *buttons, wchar_t labels[][128],
+                                  int max_labels) {
+    const char *at = buttons ? buttons : "";
+    int count = 0;
+    while (at && *at && count < max_labels) {
+        const char *end = strchr(at, '\n');
+        const char *start = at;
+        const char *finish = end ? end : at + strlen(at);
+        while (start < finish && (*start == ' ' || *start == '\t')) start++;
+        while (finish > start &&
+               (finish[-1] == ' ' || finish[-1] == '\t')) {
+            finish--;
+        }
+        if (finish > start) {
+            char label[256];
+            int length = (int) (finish - start);
+            if (length > 255) length = 255;
+            memcpy(label, start, (size_t) length);
+            label[length] = 0;
+            if (!utf8_to_utf16(label, labels[count], 128)) {
+                labels[count][0] = 0;
+            }
+            if (labels[count][0]) count++;
+        }
+        at = end ? end + 1 : NULL;
+    }
+    if (count == 0) {
+        wcscpy(labels[0], L"OK");
+        count = 1;
+    }
+    return count;
+}
+
+typedef HRESULT (WINAPI *nui_taskdialog_indirect_fn)(
+    const TASKDIALOGCONFIG *, int *, int *, BOOL *);
+
+static nui_taskdialog_indirect_fn nui_taskdialog_indirect(void) {
+    static int loaded;
+    static nui_taskdialog_indirect_fn fn;
+    HMODULE module;
+    if (!loaded) {
+        loaded = 1;
+        module = LoadLibraryW(L"comctl32.dll");
+        if (module) {
+            fn = (nui_taskdialog_indirect_fn) (void *) GetProcAddress(
+                module, "TaskDialogIndirect");
+        }
+    }
+    return fn;
+}
+
+static int nui_message_with_task_dialog(int kind, const wchar_t *title,
+                                        const wchar_t *message,
+                                        wchar_t labels[][128], int count) {
+    TASKDIALOGCONFIG config;
+    TASKDIALOG_BUTTON buttons[8];
+    nui_taskdialog_indirect_fn task_dialog = nui_taskdialog_indirect();
+    int selected = 0;
+    int i;
+    if (!task_dialog || count < 1 || count > 8) return -1;
+    memset(&config, 0, sizeof(config));
+    memset(buttons, 0, sizeof(buttons));
+    config.cbSize = sizeof(config);
+    config.hwndParent = g_hwnd;
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION |
+                     TDF_POSITION_RELATIVE_TO_WINDOW |
+                     TDF_SIZE_TO_CONTENT;
+    config.pszWindowTitle = title;
+    config.pszMainInstruction = title;
+    config.pszContent = message;
+    config.pszMainIcon = kind == 2 ? TD_ERROR_ICON :
+                         kind == 1 ? TD_WARNING_ICON : TD_INFORMATION_ICON;
+    config.pButtons = buttons;
+    config.cButtons = (UINT) count;
+    config.nDefaultButton = 100;
+    for (i = 0; i < count; i++) {
+        buttons[i].nButtonID = 100 + i;
+        buttons[i].pszButtonText = labels[i];
+    }
+    if (FAILED(task_dialog(&config, &selected, NULL, NULL))) {
+        nui_dialog_set_error(
+            "TaskDialogIndirect failed while displaying the message dialog");
+        return -1;
+    }
+    if (selected >= 100 && selected < 100 + count) return selected - 100;
+    return -1;
+}
+
+static int nui_message_with_message_box(const wchar_t *title,
+                                        const wchar_t *message,
+                                        wchar_t labels[][128], int count) {
+    UINT flags;
+    int result;
+    if (count == 1 && wcscmp(labels[0], L"OK") == 0) {
+        flags = MB_OK;
+    } else if (count == 2 && wcscmp(labels[0], L"OK") == 0 &&
+               wcscmp(labels[1], L"Cancel") == 0) {
+        flags = MB_OKCANCEL;
+    } else if (count == 2 && wcscmp(labels[0], L"Yes") == 0 &&
+               wcscmp(labels[1], L"No") == 0) {
+        flags = MB_YESNO;
+    } else if (count == 3 && wcscmp(labels[0], L"Yes") == 0 &&
+               wcscmp(labels[1], L"No") == 0 &&
+               wcscmp(labels[2], L"Cancel") == 0) {
+        flags = MB_YESNOCANCEL;
+    } else if (count == 2 && wcscmp(labels[0], L"Retry") == 0 &&
+               wcscmp(labels[1], L"Cancel") == 0) {
+        flags = MB_RETRYCANCEL;
+    } else if (count == 3 && wcscmp(labels[0], L"Abort") == 0 &&
+               wcscmp(labels[1], L"Retry") == 0 &&
+               wcscmp(labels[2], L"Ignore") == 0) {
+        flags = MB_ABORTRETRYIGNORE;
+    } else {
+        nui_dialog_set_error(
+            "custom message buttons require TaskDialogIndirect from "
+            "comctl32 v6; this process loaded a comctl32 without it");
+        return -1;
+    }
+    result = MessageBoxW(g_hwnd, message, title, flags);
+    if (result == 0) return -1;
+    if (flags == MB_OK) return 0;
+    if (flags == MB_OKCANCEL) return result == IDOK ? 0 : 1;
+    if (flags == MB_YESNO) return result == IDYES ? 0 : 1;
+    if (flags == MB_YESNOCANCEL) {
+        if (result == IDYES) return 0;
+        if (result == IDNO) return 1;
+        return 2;
+    }
+    if (flags == MB_RETRYCANCEL) return result == IDRETRY ? 0 : 1;
+    if (flags == MB_ABORTRETRYIGNORE) {
+        if (result == IDABORT) return 0;
+        if (result == IDRETRY) return 1;
+        if (result == IDIGNORE) return 2;
+    }
+    return -1;
+}
+
 int nu_desktop_message(int kind, const char *title, const char *message,
                        const char *buttons) {
     wchar_t title_wide[512];
     wchar_t message_wide[4096];
-    UINT flags = MB_OK;
-    int result;
-    const char *newline;
-    int button_count = 1;
-    (void) buttons;
-    if (!g_hwnd) return -1;
+    wchar_t labels[8][128];
+    int count;
+    nui_dialog_clear_error();
+    if (!g_hwnd) {
+        nui_dialog_set_error("Win32 message dialogs require an open window");
+        return -1;
+    }
     nui_wide_title(title, L"NaxUI", title_wide, 512);
     if (!message || !message[0]) {
         message_wide[0] = 0;
     } else {
         utf8_to_utf16(message, message_wide, 4096);
     }
-    if (kind == 1) flags |= MB_ICONWARNING;
-    else if (kind == 2) flags |= MB_ICONERROR;
-    else flags |= MB_ICONINFORMATION;
-    if (buttons && buttons[0]) {
-        for (newline = buttons; *newline; newline++) {
-            if (*newline == '\n') button_count++;
-        }
+    count = nui_split_button_lines(buttons, labels, 8);
+    g_desktop_message_result = nui_message_with_task_dialog(
+        kind, title_wide, message_wide, labels, count);
+    if (g_desktop_message_result < 0) {
+        g_desktop_dialog_blocker[0] = 0;
+        g_desktop_message_result = nui_message_with_message_box(
+            title_wide, message_wide, labels, count);
     }
-    if (button_count >= 2) {
-        if (strstr(buttons, "Cancel") || strstr(buttons, "cancel"))
-            flags = (flags & ~0x7U) | MB_OKCANCEL;
-        else if (strstr(buttons, "No") || strstr(buttons, "no"))
-            flags = (flags & ~0x7U) | MB_YESNO;
-    }
-    result = MessageBoxW(g_hwnd, message_wide, title_wide, flags);
-    if (result == 0) {
-        g_desktop_message_result = -1;
-        return -1;
-    }
-    if (result == IDCANCEL) g_desktop_message_result = 1;
-    else if (result == IDNO) g_desktop_message_result = 1;
-    else if (result == IDABORT) g_desktop_message_result = 2;
-    else g_desktop_message_result = 0;
     return g_desktop_message_result;
 }
 

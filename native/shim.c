@@ -17,6 +17,7 @@
 #include <locale.h>
 
 #include "image.h"
+#include "platform.h"
 
 typedef struct _cairo cairo_t;
 typedef struct _cairo_surface cairo_surface_t;
@@ -205,6 +206,21 @@ typedef void (*PFN_g_signal_emit_by_name)(void *, const char *, ...);
 #endif
 typedef void (*PFN_g_free)(void *);
 typedef void (*PFN_g_object_unref)(void *);
+typedef void *(*PFN_gtk_file_chooser_dialog_new)(const char *, void *, int,
+                                                  const char *, ...);
+typedef int (*PFN_gtk_dialog_run)(void *);
+typedef char *(*PFN_gtk_file_chooser_get_filename)(void *);
+typedef void (*PFN_gtk_file_chooser_set_current_name)(void *, const char *);
+typedef void (*PFN_gtk_file_chooser_set_do_overwrite_confirmation)(void *, int);
+typedef void (*PFN_gtk_file_chooser_set_select_multiple)(void *, int);
+typedef void *(*PFN_gtk_file_filter_new)(void);
+typedef void (*PFN_gtk_file_filter_set_name)(void *, const char *);
+typedef void (*PFN_gtk_file_filter_add_pattern)(void *, const char *);
+typedef void (*PFN_gtk_file_chooser_add_filter)(void *, void *);
+typedef void (*PFN_gtk_file_chooser_set_filter)(void *, void *);
+typedef void *(*PFN_gtk_message_dialog_new)(void *, int, int, int,
+                                             const char *, ...);
+typedef void *(*PFN_gtk_dialog_add_button)(void *, const char *, int);
 
 static void *g_gtk_lib = NULL;
 static void *g_gdk_lib = NULL;
@@ -261,6 +277,21 @@ static PFN_g_signal_emit_by_name g_signal_emit_by_name;
 #endif
 static PFN_g_free g_free;
 static PFN_g_object_unref g_object_unref;
+static PFN_gtk_file_chooser_dialog_new gtk_file_chooser_dialog_new;
+static PFN_gtk_dialog_run gtk_dialog_run;
+static PFN_gtk_file_chooser_get_filename gtk_file_chooser_get_filename;
+static PFN_gtk_file_chooser_set_current_name gtk_file_chooser_set_current_name;
+static PFN_gtk_file_chooser_set_do_overwrite_confirmation
+    gtk_file_chooser_set_do_overwrite_confirmation;
+static PFN_gtk_file_chooser_set_select_multiple
+    gtk_file_chooser_set_select_multiple;
+static PFN_gtk_file_filter_new gtk_file_filter_new;
+static PFN_gtk_file_filter_set_name gtk_file_filter_set_name;
+static PFN_gtk_file_filter_add_pattern gtk_file_filter_add_pattern;
+static PFN_gtk_file_chooser_add_filter gtk_file_chooser_add_filter;
+static PFN_gtk_file_chooser_set_filter gtk_file_chooser_set_filter;
+static PFN_gtk_message_dialog_new gtk_message_dialog_new;
+static PFN_gtk_dialog_add_button gtk_dialog_add_button;
 
 static int g_gtk_active = 0;
 static void *g_gtk_window = NULL;
@@ -268,6 +299,30 @@ static void *g_gtk_area = NULL;
 static void *g_gtk_im = NULL;
 static GdkAtom g_gtk_clipboard_atom = NULL;
 static char g_a11y_json[65536];
+
+#define NU_DESKTOP_PATH_MAX 4096
+#define NU_DESKTOP_HOTKEY_MAX 16
+
+typedef struct {
+    int token;
+    int used;
+    unsigned int keycode;
+    unsigned int modifiers;
+} nu_desktop_hotkey_t;
+
+static char g_desktop_last_path[NU_DESKTOP_PATH_MAX];
+static int g_desktop_message_result = -1;
+static nu_desktop_hotkey_t g_desktop_hotkeys[NU_DESKTOP_HOTKEY_MAX];
+static Display *g_hotkey_dpy = NULL;
+static Window g_hotkey_root = 0;
+static int g_x_error = 0;
+
+static int nax_x_error_handler(Display *display, XErrorEvent *event) {
+    (void) display;
+    (void) event;
+    g_x_error = 1;
+    return 1;
+}
 
 static int gtk_load_libs(void) {
     if (g_gtk_lib && g_gdk_lib && g_gobject_lib && g_glib_lib) return 1;
@@ -325,6 +380,19 @@ static int gtk_load_libs(void) {
     GTK_SYM(g_gobject_lib, g_signal_connect_data);
     GTK_SYM(g_gobject_lib, g_object_unref);
     GTK_SYM(g_glib_lib, g_free);
+    GTK_SYM(g_gtk_lib, gtk_file_chooser_dialog_new);
+    GTK_SYM(g_gtk_lib, gtk_dialog_run);
+    GTK_SYM(g_gtk_lib, gtk_file_chooser_get_filename);
+    GTK_SYM(g_gtk_lib, gtk_file_chooser_set_current_name);
+    GTK_SYM(g_gtk_lib, gtk_file_chooser_set_do_overwrite_confirmation);
+    GTK_SYM(g_gtk_lib, gtk_file_chooser_set_select_multiple);
+    GTK_SYM(g_gtk_lib, gtk_file_filter_new);
+    GTK_SYM(g_gtk_lib, gtk_file_filter_set_name);
+    GTK_SYM(g_gtk_lib, gtk_file_filter_add_pattern);
+    GTK_SYM(g_gtk_lib, gtk_file_chooser_add_filter);
+    GTK_SYM(g_gtk_lib, gtk_file_chooser_set_filter);
+    GTK_SYM(g_gtk_lib, gtk_message_dialog_new);
+    GTK_SYM(g_gtk_lib, gtk_dialog_add_button);
 #undef GTK_SYM
     // X11-only GDK symbols are optional so Wayland-only GTK builds still load.
     g_type_check_instance_is_a =
@@ -342,6 +410,479 @@ static int gtk_load_libs(void) {
         (PFN_g_signal_emit_by_name) dlsym(g_gobject_lib, "g_signal_emit_by_name");
 #endif
     return 1;
+}
+
+static int nax_wayland_session(void) {
+    const char *display = getenv("WAYLAND_DISPLAY");
+    const char *session = getenv("XDG_SESSION_TYPE");
+    if (display && display[0]) return 1;
+    if (session && strcmp(session, "wayland") == 0) return 1;
+    return 0;
+}
+
+static int nax_gtk_on_x11(void) {
+    void *display;
+    if (!g_gtk_active || !gdk_display_get_default || !g_type_check_instance_is_a ||
+        !gdk_x11_display_get_type) {
+        return 0;
+    }
+    display = gdk_display_get_default();
+    if (!display) return 0;
+    return g_type_check_instance_is_a(display, gdk_x11_display_get_type()) ? 1 : 0;
+}
+
+static int nax_hotkey_display_available(void) {
+    Display *display;
+    if (nax_wayland_session()) return 0;
+    if (g_gtk_active && !nax_gtk_on_x11()) return 0;
+    if (g_hotkey_dpy || g_dpy) return 1;
+    display = XOpenDisplay(NULL);
+    if (!display) return 0;
+    XCloseDisplay(display);
+    return 1;
+}
+
+static const char *nax_hotkey_blocker(void) {
+    if (nax_wayland_session()) {
+        return "Wayland global shortcuts require an XDG Desktop Portal "
+               "GlobalShortcuts implementation; XGrabKey is X11-only";
+    }
+    if (g_gtk_active && !nax_gtk_on_x11()) {
+        return "the GTK window is running on Wayland; XGrabKey is X11-only";
+    }
+    if (!nax_hotkey_display_available()) {
+        return "X11 global shortcuts require an available DISPLAY";
+    }
+    return "";
+}
+
+static KeySym nax_hotkey_keysym(int key_code) {
+    if (key_code >= 'a' && key_code <= 'z') {
+        return XK_a + (key_code - 'a');
+    }
+    if (key_code >= 'A' && key_code <= 'Z') {
+        return XK_a + (key_code - 'A');
+    }
+    if (key_code >= '0' && key_code <= '9') {
+        return XK_0 + (key_code - '0');
+    }
+    switch (key_code) {
+        case 1000: return XK_Left;
+        case 1001: return XK_Right;
+        case 1002: return XK_Up;
+        case 1003: return XK_Down;
+        case 1004: return XK_Home;
+        case 1005: return XK_End;
+        case 1006: return XK_Page_Up;
+        case 1007: return XK_Page_Down;
+        case 1008: return XK_Delete;
+        case 1009: return XK_Escape;
+        case 1010: return XK_Tab;
+        case 1011: return XK_Return;
+        case 1012: return XK_space;
+        case 1013: return XK_BackSpace;
+        default:
+            break;
+    }
+    if (key_code >= 1100 && key_code <= 1119) {
+        return XK_F1 + (key_code - 1100);
+    }
+    return 0;
+}
+
+static unsigned int nax_hotkey_modifiers(int primary, int ctrl, int alt,
+                                          int shift, int command) {
+    unsigned int modifiers = 0;
+    if (primary || ctrl) modifiers |= ControlMask;
+    if (command) modifiers |= Mod4Mask;
+    if (alt) modifiers |= Mod1Mask;
+    if (shift) modifiers |= ShiftMask;
+    return modifiers;
+}
+
+static unsigned int nax_hotkey_state_mask(void) {
+    return ShiftMask | ControlMask | Mod1Mask | Mod4Mask;
+}
+
+static void nax_hotkey_ungrab_variants(Display *display, Window root,
+                                       unsigned int keycode,
+                                       unsigned int modifiers) {
+    static const unsigned int locks[] = {0, LockMask, Mod2Mask,
+                                         LockMask | Mod2Mask};
+    int i;
+    for (i = 0; i < 4; i++) {
+        XUngrabKey(display, (int) keycode, modifiers | locks[i], root);
+    }
+    XSync(display, False);
+}
+
+static void nax_hotkey_shutdown(void) {
+    int i;
+    if (g_hotkey_dpy) {
+        for (i = 0; i < NU_DESKTOP_HOTKEY_MAX; i++) {
+            if (g_desktop_hotkeys[i].used) {
+                nax_hotkey_ungrab_variants(
+                    g_hotkey_dpy, g_hotkey_root,
+                    g_desktop_hotkeys[i].keycode,
+                    g_desktop_hotkeys[i].modifiers);
+                g_desktop_hotkeys[i].used = 0;
+            }
+        }
+        XCloseDisplay(g_hotkey_dpy);
+        g_hotkey_dpy = NULL;
+    }
+    g_hotkey_root = 0;
+}
+
+static int nax_hotkey_display(void) {
+    if (g_hotkey_dpy) return 1;
+    if (nax_wayland_session()) return 0;
+    if (g_gtk_active && !nax_gtk_on_x11()) return 0;
+    g_hotkey_dpy = XOpenDisplay(NULL);
+    if (!g_hotkey_dpy) return 0;
+    g_hotkey_root = DefaultRootWindow(g_hotkey_dpy);
+    return 1;
+}
+
+static int nax_poll_hotkey_event(void) {
+    if (!g_hotkey_dpy) return 0;
+    while (XPending(g_hotkey_dpy) > 0) {
+        XEvent event;
+        unsigned int state;
+        int i;
+        XNextEvent(g_hotkey_dpy, &event);
+        if (event.type != KeyPress) continue;
+        state = event.xkey.state & nax_hotkey_state_mask();
+        for (i = 0; i < NU_DESKTOP_HOTKEY_MAX; i++) {
+            if (g_desktop_hotkeys[i].used &&
+                g_desktop_hotkeys[i].keycode == event.xkey.keycode &&
+                g_desktop_hotkeys[i].modifiers == state) {
+                g_event_key = g_desktop_hotkeys[i].token;
+                g_event_scroll = 2;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static const char *nax_desktop_safe_text(const char *text,
+                                          const char *fallback) {
+    return text && text[0] ? text : fallback;
+}
+
+static void nax_gtk_add_extension_filter(void *dialog, const char *extensions) {
+    void *filter;
+    const char *at = extensions ? extensions : "";
+    int added = 0;
+    filter = gtk_file_filter_new();
+    if (!filter) return;
+    gtk_file_filter_set_name(filter, "Supported files");
+    while (*at) {
+        const char *start = at;
+        const char *end;
+        char pattern[256];
+        int length;
+        while (*at && *at != ',' && *at != ';' && *at != ' ') at++;
+        end = at;
+        while (start < end &&
+               (*start == '.' || *start == '*' || *start == ' ')) {
+            start++;
+        }
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t')) end--;
+        if (end > start) {
+            length = (int) (end - start);
+            if (length > 200) length = 200;
+            snprintf(pattern, sizeof(pattern), "*.%.*s", length, start);
+            gtk_file_filter_add_pattern(filter, pattern);
+            added = 1;
+        }
+        while (*at == ',' || *at == ';' || *at == ' ') at++;
+    }
+    if (!added) gtk_file_filter_add_pattern(filter, "*.*");
+    gtk_file_chooser_add_filter(dialog, filter);
+    gtk_file_chooser_set_filter(dialog, filter);
+}
+
+static void nax_gtk_set_dialog_title(void *dialog, const char *title,
+                                      const char *fallback) {
+    if (!dialog) return;
+    gtk_window_set_title(dialog, nax_desktop_safe_text(title, fallback));
+}
+
+static int nax_gtk_dialog_available(void) {
+    return g_gtk_active && g_gtk_window && gtk_file_chooser_dialog_new &&
+           gtk_dialog_run && gtk_file_chooser_get_filename &&
+           gtk_file_chooser_set_current_name &&
+           gtk_file_chooser_set_do_overwrite_confirmation &&
+           gtk_file_chooser_set_select_multiple && gtk_file_filter_new &&
+           gtk_file_filter_set_name && gtk_file_filter_add_pattern &&
+           gtk_file_chooser_add_filter && gtk_file_chooser_set_filter &&
+           gtk_message_dialog_new && gtk_dialog_add_button &&
+           gtk_widget_destroy && gtk_window_set_title;
+}
+
+static char *nax_trim_copy(const char *text) {
+    char *copy;
+    char *start;
+    char *end;
+    if (!text) return NULL;
+    copy = strdup(text);
+    if (!copy) return NULL;
+    start = copy;
+    while (*start == ' ' || *start == '\t' || *start == '\r' ||
+           *start == '\n') {
+        start++;
+    }
+    if (start != copy) memmove(copy, start, strlen(start) + 1);
+    end = copy + strlen(copy);
+    while (end > copy && (end[-1] == ' ' || end[-1] == '\t' ||
+                           end[-1] == '\r' || end[-1] == '\n')) {
+        *--end = 0;
+    }
+    return copy;
+}
+
+int nu_desktop_supported(int service) {
+    switch (service) {
+        case NU_DESKTOP_SERVICE_MENU:
+            return 0;
+        case NU_DESKTOP_SERVICE_DIALOG:
+            return nax_gtk_dialog_available() ? 1 : 0;
+        case NU_DESKTOP_SERVICE_NOTIFICATION:
+            return 0;
+        case NU_DESKTOP_SERVICE_HOTKEY:
+            return nax_hotkey_display_available() ? 1 : 0;
+        default:
+            return 0;
+    }
+}
+
+const char *nu_desktop_blocker(int service) {
+    switch (service) {
+        case NU_DESKTOP_SERVICE_MENU:
+            return "Linux GTK menu bars and context menus are not implemented "
+                   "in this backend; menu requests fail closed";
+        case NU_DESKTOP_SERVICE_DIALOG:
+            if (nax_gtk_dialog_available()) return "";
+            return "GTK3 file and message dialogs require the GTK3 window "
+                   "backend with an open native window";
+        case NU_DESKTOP_SERVICE_NOTIFICATION:
+            return "Linux notifications require an org.freedesktop.Notifications "
+                   "D-Bus client and a portal/permission integration; this "
+                   "shim does not implement that backend";
+        case NU_DESKTOP_SERVICE_HOTKEY:
+            return nax_hotkey_blocker();
+        default:
+            return "unknown desktop service";
+    }
+}
+
+int nu_desktop_set_menu(int menu_kind, const char *model) {
+    (void) menu_kind;
+    (void) model;
+    return 0;
+}
+
+int nu_desktop_popup_context_menu(int x, int y) {
+    (void) x;
+    (void) y;
+    return 0;
+}
+
+int nu_desktop_open_file(const char *title, const char *extensions) {
+    void *dialog;
+    char *filename;
+    int result = 0;
+    if (!nax_gtk_dialog_available()) return 0;
+    dialog = gtk_file_chooser_dialog_new(
+        nax_desktop_safe_text(title, "Open File"), g_gtk_window,
+        0 /* GTK_FILE_CHOOSER_ACTION_OPEN */,
+        "Cancel", -6 /* GTK_RESPONSE_CANCEL */,
+        "Open", -3 /* GTK_RESPONSE_ACCEPT */, NULL);
+    if (!dialog) return 0;
+    nax_gtk_set_dialog_title(dialog, title, "Open File");
+    gtk_file_chooser_set_select_multiple(dialog, 0);
+    nax_gtk_add_extension_filter(dialog, extensions);
+    if (gtk_dialog_run(dialog) == -3 /* GTK_RESPONSE_ACCEPT */) {
+        filename = gtk_file_chooser_get_filename(dialog);
+        if (filename && filename[0]) {
+            snprintf(g_desktop_last_path, sizeof(g_desktop_last_path), "%s",
+                     filename);
+            result = 1;
+        }
+        if (filename && g_free) g_free(filename);
+    }
+    if (!result) g_desktop_last_path[0] = 0;
+    gtk_widget_destroy(dialog);
+    return result;
+}
+
+int nu_desktop_save_file(const char *title, const char *default_name,
+                         const char *extensions) {
+    void *dialog;
+    char *filename;
+    int result = 0;
+    if (!nax_gtk_dialog_available()) return 0;
+    dialog = gtk_file_chooser_dialog_new(
+        nax_desktop_safe_text(title, "Save File"), g_gtk_window,
+        1 /* GTK_FILE_CHOOSER_ACTION_SAVE */,
+        "Cancel", -6 /* GTK_RESPONSE_CANCEL */,
+        "Save", -3 /* GTK_RESPONSE_ACCEPT */, NULL);
+    if (!dialog) return 0;
+    nax_gtk_set_dialog_title(dialog, title, "Save File");
+    gtk_file_chooser_set_select_multiple(dialog, 0);
+    gtk_file_chooser_set_do_overwrite_confirmation(dialog, 1);
+    if (default_name && default_name[0]) {
+        gtk_file_chooser_set_current_name(dialog, default_name);
+    }
+    nax_gtk_add_extension_filter(dialog, extensions);
+    if (gtk_dialog_run(dialog) == -3 /* GTK_RESPONSE_ACCEPT */) {
+        filename = gtk_file_chooser_get_filename(dialog);
+        if (filename && filename[0]) {
+            snprintf(g_desktop_last_path, sizeof(g_desktop_last_path), "%s",
+                     filename);
+            result = 1;
+        }
+        if (filename && g_free) g_free(filename);
+    }
+    if (!result) g_desktop_last_path[0] = 0;
+    gtk_widget_destroy(dialog);
+    return result;
+}
+
+const char *nu_desktop_last_path(void) {
+    return g_desktop_last_path;
+}
+
+int nu_desktop_message(int kind, const char *title, const char *message,
+                       const char *buttons) {
+    void *dialog;
+    char *copy;
+    char *cursor;
+    int count = 0;
+    int response;
+    int result = -1;
+    int message_type = 0;
+    if (!nax_gtk_dialog_available()) return -1;
+    if (kind == 1) message_type = 1;
+    else if (kind == 2) message_type = 3;
+    else if (kind == 3) message_type = 2;
+    dialog = gtk_message_dialog_new(
+        g_gtk_window, 0, message_type,
+        0 /* GTK_BUTTONS_NONE */, "%s",
+        nax_desktop_safe_text(message, ""));
+    if (!dialog) return -1;
+    nax_gtk_set_dialog_title(dialog, title, "NaxUI");
+    copy = strdup(buttons ? buttons : "");
+    cursor = copy;
+    while (copy && cursor) {
+        char *newline = strchr(cursor, '\n');
+        char *line;
+        if (newline) *newline = 0;
+        line = nax_trim_copy(cursor);
+        if (line && line[0]) {
+            gtk_dialog_add_button(dialog, line, 100 + count);
+            count++;
+        }
+        if (line) free(line);
+        cursor = newline ? newline + 1 : NULL;
+    }
+    if (copy) free(copy);
+    if (count == 0) {
+        gtk_dialog_add_button(dialog, "OK", 100);
+        count = 1;
+    }
+    response = gtk_dialog_run(dialog);
+    if (response >= 100 && response < 100 + count) {
+        result = response - 100;
+    }
+    gtk_widget_destroy(dialog);
+    g_desktop_message_result = result;
+    return result;
+}
+
+int nu_desktop_message_result(void) {
+    return g_desktop_message_result;
+}
+
+int nu_desktop_notify(const char *title, const char *body) {
+    (void) title;
+    (void) body;
+    return 0;
+}
+
+int nu_desktop_hotkey_register(int primary, int ctrl, int alt, int shift,
+                               int command, int key_code, int token) {
+    KeySym keysym;
+    unsigned int keycode;
+    unsigned int modifiers;
+    unsigned int locks[4] = {0, LockMask, Mod2Mask, LockMask | Mod2Mask};
+    XErrorHandler old_handler;
+    int i;
+    int slot = -1;
+    int grabbed = 0;
+    if (token <= 0 || !nax_hotkey_display()) return 0;
+    keysym = nax_hotkey_keysym(key_code);
+    if (!keysym) return 0;
+    keycode = XKeysymToKeycode(g_hotkey_dpy, keysym);
+    if (!keycode) return 0;
+    modifiers = nax_hotkey_modifiers(primary, ctrl, alt, shift, command);
+    for (i = 0; i < NU_DESKTOP_HOTKEY_MAX; i++) {
+        if (g_desktop_hotkeys[i].used &&
+            g_desktop_hotkeys[i].token == token) {
+            nax_hotkey_ungrab_variants(g_hotkey_dpy, g_hotkey_root,
+                                       g_desktop_hotkeys[i].keycode,
+                                       g_desktop_hotkeys[i].modifiers);
+            g_desktop_hotkeys[i].used = 0;
+        }
+        if (!g_desktop_hotkeys[i].used && slot < 0) slot = i;
+    }
+    if (slot < 0) return 0;
+    old_handler = XSetErrorHandler(nax_x_error_handler);
+    g_x_error = 0;
+    for (i = 0; i < 4; i++) {
+        XGrabKey(g_hotkey_dpy, (int) keycode, modifiers | locks[i],
+                 g_hotkey_root, False, GrabModeAsync, GrabModeAsync);
+        XSync(g_hotkey_dpy, False);
+        if (g_x_error) break;
+        grabbed++;
+    }
+    XSetErrorHandler(old_handler);
+    if (grabbed != 4) {
+        nax_hotkey_ungrab_variants(g_hotkey_dpy, g_hotkey_root, keycode,
+                                   modifiers);
+        return 0;
+    }
+    g_desktop_hotkeys[slot].token = token;
+    g_desktop_hotkeys[slot].used = 1;
+    g_desktop_hotkeys[slot].keycode = keycode;
+    g_desktop_hotkeys[slot].modifiers = modifiers;
+    return 1;
+}
+
+int nu_desktop_hotkey_unregister(int token) {
+    int i;
+    for (i = 0; i < NU_DESKTOP_HOTKEY_MAX; i++) {
+        if (g_desktop_hotkeys[i].used &&
+            g_desktop_hotkeys[i].token == token) {
+            nax_hotkey_ungrab_variants(g_hotkey_dpy, g_hotkey_root,
+                                       g_desktop_hotkeys[i].keycode,
+                                       g_desktop_hotkeys[i].modifiers);
+            g_desktop_hotkeys[i].used = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int nu_desktop_hotkey_count(void) {
+    int i;
+    int count = 0;
+    for (i = 0; i < NU_DESKTOP_HOTKEY_MAX; i++) {
+        if (g_desktop_hotkeys[i].used) count++;
+    }
+    return count;
 }
 
 static void gtk_copy_event_text(const char *text) {
@@ -1311,6 +1852,7 @@ int nu_poll(void) {
             g_event = 0;
             return pending;
         }
+        if (nax_poll_hotkey_event()) return 11;
         g_event = 0;
         int guard = 0;
         while (gtk_events_pending && gtk_main_iteration_do &&
@@ -1326,6 +1868,7 @@ int nu_poll(void) {
         return 0;
     }
     if (!g_dpy) return 0;
+    if (nax_poll_hotkey_event()) return 11;
     g_event = 0;
     if (g_pending_paste) {
         g_pending_paste = 0;
@@ -1544,6 +2087,7 @@ void nu_set_a11y_selection(const char *path, int byte_anchor, int byte_caret,
 }
 
 void nu_close(void) {
+    nax_hotkey_shutdown();
     if (g_use_gtk) {
         if (g_gtk_area && gtk_gl_area_make_current) {
             gtk_gl_area_make_current(g_gtk_area);

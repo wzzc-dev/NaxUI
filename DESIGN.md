@@ -158,6 +158,38 @@ MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango�
 
 从 MyGo 借来的方向是“视图是状态的函数”、flex/grid 布局、受控输入、select/radio/switch/slider/tree、WebView 和可访问性语义；0.2.5/0.2.6 先实现其中能在 Nax 值语义和多种后端上保持一致的部分。macOS Metal 已实现 glyph atlas，Linux/Windows 原生窗口仍是软件文字路径；Native 的表单控件是自己绘制而不是平台原生控件，Linux 仍缺 slider 连续拖动事件；Web 已覆盖这些控件的语义 HTML 和核心键盘路径，但仍缺完整桌面读屏器审计。
 
+### 8.1 单窗口桌面服务
+
+`desktop/model/model.n` 把菜单定义为纯 Nax 值：`menu_item_t` 有稳定 `id`、`label`、
+`accelerator`、`normal/checkbox/radio/separator/submenu` 类型、`checked`、
+`disabled`、children 和 Nax callback。平台菜单对象是短生命周期的 native 资源，
+不能安全保存 Nax 闭包，因此模型安装时只序列化值（depth、kind、稳定 ID、token、
+状态、accelerator），把回调登记在进程内的 Nax callback 表。native 侧选中菜单项时
+只投递事件码 `11` 和 token；`native.run` 重建视图后调用对应 callback。回调 token
+在菜单替换时失效，避免旧菜单操作新视图。
+
+公开 API 是 `menu_bar`、`context_menu`、`set_menu_bar`、`set_context_menu`、
+`popup_context_menu`、`open_file`/`save_file`、`message`、
+`notification.show`、`hotkey.register`/`unregister`，以及对应的
+`*_supported()`/`*_blocker()`。平台不支持或身份/权限不足时返回 `false`、
+空路径、`-1` 或显式 blocker；没有 console-only 对话框，也没有把 unsupported
+伪装成成功。原生窗口仍保持单窗口、单线程模型，事件泵只增加 `11`，现有
+click/close/IME/scroll/resize/focus 编码和路径不变。
+
+| 平台 | 菜单 | 文件/消息对话框 | 通知 | 全局快捷键 |
+| --- | --- | --- | --- | --- |
+| macOS arm64 | 真实 `NSMenu`/`NSMenuItem`；App/Edit 标准角色、custom、嵌套 submenu、separator、checkbox/radio 和 Command accelerator；右键与显式 popup | 主线程 `NSOpenPanel`/`NSSavePanel`/`NSAlert` | `UNUserNotificationCenter` 路径，但 raw 非 bundle 二进制没有身份，返回 unsupported 并 fail-closed | Carbon `RegisterEventHotKey`/`UnregisterEventHotKey` |
+| Windows x86_64 | Win32 `HMENU` 菜单栏/右键菜单、accelerator table | `GetOpenFileNameW`/`GetSaveFileNameW`、`TaskDialogIndirect`（受限按钮集回退 `MessageBoxW`） | 明确 unsupported：需要 packaged app identity 和 WinRT/AppUserModelID toast | `RegisterHotKey`/`UnregisterHotKey` |
+| Linux x86_64 | GTK shim 明确 unsupported | GTK3 file chooser/message dialog（需要打开的 GTK 窗口） | 明确 unsupported：没有 `org.freedesktop.Notifications`/portal 客户端 | X11 `XGrabKey`；Wayland 明确 blocked（需要 XDG Desktop Portal GlobalShortcuts） |
+| Web/portable | unsupported | unsupported | unsupported | unsupported |
+
+macOS 的 Aqua smoke 证明真实菜单栏、右键 popup 截图、嵌套/checkbox/context
+callback、三种 panel/alert 和 hotkey 注册/注销；它不合成右键菜单选择，因此
+真实右键选择和物理 `Cmd+Shift+K` 的剩余验证写在
+[`docs/macos-bringup.md`](docs/macos-bringup.md) 的手册 runbook 中。Windows/Linux
+CI 只做构建和静态 marker，不声称交互式 GUI 运行时。通知和 Wayland 的精确
+blocker 见对应 bring-up 文档。
+
 ## 9. 已知取舍
 
 - Native/GPU 文本宽度来自 Pango advance，Web/headless 仍是估算值；跨后端比较布局时要预期几像素差异；
@@ -168,6 +200,7 @@ MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango�
 - WebView 覆盖 Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2 和 macOS arm64 Cocoa/WKWebView，三者共享 `window.naxui.post`/`receive` 双向桥接；macOS WKWebView 已在 matching-host Aqua 会话验证，CI 只做构建/静态检查；
 - macOS 已提供 Cocoa + Metal present、CoreText 逐字形 glyph atlas 文本、CoreGraphics 非文字图元与强制回退、`NSTextInputClient` IME、最小 NSAccessibility 桥接和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 图元和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端、WebView2 载体并在目标机验证，GPU 文本仍未实现，分别见 `docs/macos-bringup.md` 和 `docs/windows-bringup.md`；
 - 表单控件没有平台原生主题/弹层：select 是 NaxUI 绘制的紧凑按钮 + option list，slider 在 macOS/Windows 有连续拖动，Linux shim 只支持点击和键盘；tree 没有虚拟化、多选、typeahead 或拖放；radio group 的 NaxUI 自绘路径没有 roving focus；
+- 桌面服务是单窗口能力：macOS 有真实 NSMenu/panel/alert/Carbon hotkey，Windows 有 Win32 menu/dialog/hotkey，Linux 有 GTK dialog/X11 hotkey；Linux GTK 菜单/通知、Windows 通知和 raw macOS 二进制通知均显式 unsupported，Wayland 全局快捷键 blocked。没有托盘、多窗口、深链接、最近文档或 start-at-login；macOS 的自动化菜单选择不作为通过证据，真实右键和物理全局快捷键仍需 bring-up runbook 手测；
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；
 - 没有并发渲染锁；Native 单窗口单线程，Web 由 `std/http` 协程调度；
 - `signal_t<T>` 的订阅是同步调用，没有批处理/去重。

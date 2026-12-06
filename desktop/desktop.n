@@ -184,7 +184,7 @@ pub fn open_file_result(string title, string extensions):dialog_result_t {
         return dialog_result_t{ok: false, path: '', blocker: dialog_blocker()}
     }
     if nu_desktop_open_file(title.to_cstr(), extensions.to_cstr()) != 1 {
-        return dialog_result_t{ok: false, path: '', blocker: ''}
+        return dialog_result_t{ok: false, path: '', blocker: dialog_blocker()}
     }
     var path = nu_desktop_last_path().to_string()
     return dialog_result_t{ok: path.len() > 0, path: path, blocker: ''}
@@ -199,7 +199,7 @@ pub fn save_file_result(string title, string default_name, string extensions):di
         return dialog_result_t{ok: false, path: '', blocker: dialog_blocker()}
     }
     if nu_desktop_save_file(title.to_cstr(), default_name.to_cstr(), extensions.to_cstr()) != 1 {
-        return dialog_result_t{ok: false, path: '', blocker: ''}
+        return dialog_result_t{ok: false, path: '', blocker: dialog_blocker()}
     }
     var path = nu_desktop_last_path().to_string()
     return dialog_result_t{ok: path.len() > 0, path: path, blocker: ''}
@@ -233,7 +233,7 @@ pub fn message_details(int kind, string title, string message, [string] buttons)
         join_buttons(buttons).to_cstr(),
     )
     if value < 0 {
-        return message_result_t{ok: false, index: -1, blocker: ''}
+        return message_result_t{ok: false, index: -1, blocker: dialog_blocker()}
     }
     return message_result_t{ok: true, index: value, blocker: ''}
 }
@@ -325,38 +325,42 @@ pub fn handle_desktop_event():bool {
     return model.dispatch_action(desktop_event_key(), desktop_event_scroll() as int)
 }
 
-pub type notification_api_t = struct {}
+pub type notification_api_t = struct {
+    int reserved
+}
 
-pub fn notification_api_t.supported(&self):bool {
+pub fn notification_api_t.supported(self):bool {
     return notification_supported()
 }
 
-pub fn notification_api_t.blocker(&self):string {
+pub fn notification_api_t.blocker(self):string {
     return notification_blocker()
 }
 
-pub fn notification_api_t.show(&self, string title, string body):service_result_t {
+pub fn notification_api_t.show(self, string title, string body):service_result_t {
     return notification_show(title, body)
 }
 
-pub var notification = notification_api_t{}
+pub var notification = notification_api_t{reserved: 0}
 
-pub type hotkey_api_t = struct {}
+pub type hotkey_api_t = struct {
+    int reserved
+}
 
-pub fn hotkey_api_t.supported(&self):bool {
+pub fn hotkey_api_t.supported(self):bool {
     return hotkey_supported()
 }
 
-pub fn hotkey_api_t.blocker(&self):string {
+pub fn hotkey_api_t.blocker(self):string {
     return hotkey_blocker()
 }
 
-pub fn hotkey_api_t.register(&self, string accelerator, fn() callback):model.hotkey_registration_t {
+pub fn hotkey_api_t.register(self, string accelerator, fn() callback):model.hotkey_registration_t {
     return hotkey_register(accelerator, callback)
 }
 
-pub fn hotkey_api_t.unregister(&self, model.hotkey_registration_t registration):bool {
+pub fn hotkey_api_t.unregister(self, model.hotkey_registration_t registration):bool {
     return hotkey_unregister(registration)
 }
 
-pub var hotkey = hotkey_api_t{}
+pub var hotkey = hotkey_api_t{reserved: 0}

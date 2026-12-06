@@ -39,6 +39,7 @@ jobs:
 
       - name: C shim syntax checks
         run: |
+          bash -n tests/smoke/macos_desktop_smoke.sh
           for file in native/shim.c native/gl.c native/image.c native/portable.c \
                       native/platform.c native/text.c gpu/shim.c \
                       webview/shim.c tests/smoke/x11_ctl.c \
@@ -64,6 +65,17 @@ jobs:
           ./scripts/build-web.sh
           ./scripts/build-webview.sh
           ./scripts/build-headless.sh
+
+      - name: Build desktop services example
+        run: |
+          ./scripts/build-native.sh examples/desktop/desktop.n desktop
+          test -x desktop
+          file desktop
+          file desktop | grep -F "ELF 64-bit" >/dev/null
+          strings desktop | grep -F "Linux GTK menu bars and context menus are not implemented" >/dev/null
+          strings desktop | grep -F "Wayland global shortcuts require an XDG Desktop Portal" >/dev/null
+          echo "CI covers the Linux desktop example build and explicit menu/Wayland shortcut blockers."
+          echo "GTK dialogs and X11 XGrabKey are compiled but this CI step makes no interactive runtime claim."
 
       - name: Headless snapshot
         run: |

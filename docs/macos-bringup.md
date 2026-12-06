@@ -64,12 +64,15 @@ xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
 ./scripts/build-portable-macos.sh
 ./scripts/build-headless-macos.sh
 ./scripts/build-web.sh
+NAXUI_MACOS_SMOKE_OUTPUT="$PWD/build-macos/desktop_smoke" \
+  ./scripts/build-native-macos.sh examples/desktop/desktop.n build-macos/desktop
+./tests/smoke/macos_desktop_smoke.sh
 ```
 
 `build-native-macos.sh` 用 `-fobjc-arc -fblocks` 编译 `native/macos.m`，同时
 编译一份启用 `NAXUI_MACOS_TEST_CONTROL` 的 smoke 二进制；两者都链接
-`Cocoa`、`CoreText`、`ImageIO`、`Metal` 和 `QuartzCore`。headless 快照也由
-同一份 Cocoa + CoreGraphics 后端生成，只是调用
+`Cocoa`、`CoreText`、`ImageIO`、`Metal`、`QuartzCore`、`Carbon` 和
+`UserNotifications`。headless 快照也由同一份 Cocoa + CoreGraphics 后端生成，只是调用
 `nu_snapshot_begin`/`nu_snapshot_end`，不创建窗口。P2 的
 `build-webview.sh` 在 Darwin arm64 上编译 `webview/macos.m`，并通过 pinned
 Nax 链接 `Cocoa`、`Foundation`、`WebKit`、`CoreGraphics` 和 `-lobjc`。
@@ -263,6 +266,43 @@ VoiceOver 会话审计，因此本文不声称 VoiceOver parity。
 - 回退：`NAXUI_MACOS_RENDER=coregraphics` 或 Metal 初始化/提交失败时，
   通过 `NSImage` 走 CoreGraphics 绘制，并保留相同的 `nu_*` ABI。
 
+### 3.5 Desktop services：NSMenu、panel、alert 与 Carbon hotkey
+
+`desktop/desktop.n` 把菜单模型序列化为 native 可消费的稳定值，并把 Nax
+callback 登记在进程内 callback 表；`native/macos.m` 不为自定义菜单项保存
+Nax 闭包，只在选中时把 token 投递成事件码 `11`。`native.run` 收到事件后
+重建视图并调用对应 callback，因此菜单操作仍进入同一个 immediate-mode
+循环，没有另建 native UI 生命周期。
+
+- `set_menu_bar` 创建真实 `NSMenu`，先放标准 App 菜单（About/Quit）和
+  Edit 菜单（Cut/Copy/Paste/Select All 的系统 selector），再把 Nax 菜单模型
+  追加为 custom top-level menu。submenu、separator、checkbox/radio、
+  `checked`/`disabled` 和 Command accelerator 都由 `NSMenuItem` 的
+  `keyEquivalent`/modifier mask 表达；自定义 item 不映射到系统编辑 action，
+  选中时只投递自己的 callback token。
+- `set_context_menu` 创建真实右键 `NSMenu`；窗口原生 `rightMouseDown` 和显式
+  `popup_context_menu(x, y)` 都走同一条 `popUpMenuPositioningItem:` 路径。
+  smoke 的 `context-show` 使用显式 API，因为合成右键/菜单项选择在本机
+  `NSMenu` 事件跟踪循环里不稳定；它不是通过条件。
+- `open_file`/`save_file` 在 AppKit 主线程调用 `NSOpenPanel`/`NSSavePanel`，
+  只允许单文件，取消返回空路径。`message` 用真实 `NSAlert`，返回值是
+  0-based button index（0 表示第一个按钮）。测试控制只在
+  `NAXUI_MACOS_TEST_CONTROL` 构建中调度 panel 取消或选择指定 alert 按钮。
+- `notification.show` 实现 `UNUserNotificationCenter` 路径，但
+  `nu_desktop_supported(NOTIFICATION)` 先检查 main bundle 的
+  `CFBundleIdentifier`。raw 可执行文件没有 bundle identity，因此
+  `notification_supported=false`，调用返回 `0` 并给出包含 `.app` 和
+  `CFBundleIdentifier` 的 blocker；本 PR 没有创建 `.app` 来声称通知投递成功。
+  可投递的 bundle 仍需要 bundle identity、UserNotifications 可见性/授权和
+  用户 grant；这些运行时条件尚未在这里验证。
+- `hotkey.register` 用 Carbon `RegisterEventHotKey` 注册，`CmdOrCtrl` 在 macOS
+  映射为 Command，`unregister` 调用 `UnregisterEventHotKey`。注册成功只证明
+  OS 接受热键表和进程内 callback；smoke 的 `hotkey-fire` 是 test-control
+  进程内投递，不是物理键盘端到端事件。
+- 原有 `nu_poll()` 的 click/close/IME/scroll/resize 编码保持 1..10，桌面事件
+  只新增 `11`；右键、菜单 callback 和 hotkey callback 都经
+  `nui_event_push_desktop` 进入同一队列。
+
 ## 4. 实际证据
 
 “构建”只表示编译/链接；“运行”表示进程真的启动；“窗口运行”表示
@@ -273,7 +313,7 @@ VoiceOver 会话审计，因此本文不声称 VoiceOver parity。
 | 命令 | macOS 环境 | 实际结果 | 验证类型 |
 | --- | --- | --- | --- |
 | `./scripts/bootstrap-nax.sh` | macOS 26.3 arm64 + Xcode 26.3 + CMake 4.2.1 + libuv 1.53.0 | SHA-256 校验通过；构建 `nax v0.7.4` 和 `darwin_arm64/libruntime.a` | 工具链构建 |
-| `./scripts/test-nax-macos.sh` | 无窗口，pinned Nax | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 | 运行（单元测试） |
+| `./scripts/test-nax-macos.sh` | 无窗口，pinned Nax | `tests/tests.n` 42/42；`tests/alignment/alignment.n` 9/9；`tests/widgets/widgets.n` 7/7；`tests/visuals/visuals.n` 9/9；accessibility labels 1/1；`tests/desktop/desktop.n` 4/4 | 运行（单元测试） |
 | 两次 `xcrun clang -fsyntax-only ... native/macos.m` | Apple clang 17；普通和 `-DNAXUI_MACOS_TEST_CONTROL` 变体 | 两份语法检查均通过，无警告/错误 | 编译检查 |
 | `./scripts/build-native-macos.sh` | Apple clang 17 + Nax Darwin linker | `native_counter`、`native_counter_smoke`、`macos_snapshot`、`macos_protocols` 均为 Mach-O 64-bit arm64，含 `macos-cocoa-metal-coregraphics` 标记；本次分别 1,839,504 / 1,900,528 / 1,603,504 / 743,920 字节 | 仅构建 |
 | `./scripts/build-portable-macos.sh` + `./build-macos/native_counter_portable` | 无窗口 | 构建成功；打印 `portable-stub` 和 no-window 消息，退出 0 | 无头运行 |
@@ -289,6 +329,8 @@ VoiceOver 会话审计，因此本文不声称 VoiceOver parity。
 | 同一 smoke 的 resize | 真实窗口 | 480×620 → 620×420；像素 1240×840；`render=metal`；截图 1240×904、554 色 | 窗口运行 + Metal resize + 截图 |
 | 同一 smoke 的 forced fallback | 真实窗口，`NAXUI_MACOS_RENDER=coregraphics` | `render=coregraphics reason=forced-by-env`；截图 960×1304、426 色 | 窗口运行 + 回退 |
 | 同一 smoke 的 close | 真实窗口 | 事件循环退出码 0；窗口从 `CGWindowList` 消失 | 窗口运行 + 关闭 |
+| `NAXUI_MACOS_SMOKE_OUTPUT=... ./scripts/build-native-macos.sh examples/desktop/desktop.n build-macos/desktop` | Apple clang 17 + Nax Darwin linker | `build-macos/desktop` 2,976,592 B、`desktop_smoke` 3,041,312 B，均为 Mach-O 64-bit arm64；`otool -L` 含 Cocoa/Carbon/UserNotifications | 仅构建 |
+| `./tests/smoke/macos_desktop_smoke.sh` | 当前登录用户的 Aqua 桌面 | Metal first-frame 1440×1240 Apple M4；menu-supported=1、menu-bar-items=4、context-items=4、dialog-supported=1、notification-supported=0、hotkey-supported=1、hotkey-count=1；真实菜单 callback 和 explicit context popup 截图 | 窗口运行 + 截图 |
 | `.github/workflows/macos.yml` | `macos-latest` arm64 | CI 新增语法检查、协议测试、条件 Metal probe、marker 和无头快照检查；不启动 GUI | CI |
 
 ### Metal 首帧、状态和截图
@@ -402,19 +444,109 @@ SMOKE a11y-native child7 role=AXProgressIndicator label=progressbar ...
 这是 Cocoa `accessibilityChildren` 的直接查询结果；没有运行 VoiceOver 会话，
 因此只声称最小 NSAccessibility 桥接，不声称 VoiceOver parity。
 
+### Desktop services smoke（2026-12-07）
+
+构建和运行：
+
+```bash
+export NAX_ROOT=/Users/zc/orca/workspaces/NaxUI/naxui-showcase-window/.toolchain/nax-src
+export NAX_BIN="$NAX_ROOT/build/nax"
+NAXUI_MACOS_SMOKE_OUTPUT="$PWD/build-macos/desktop_smoke" \
+  ./scripts/build-native-macos.sh examples/desktop/desktop.n build-macos/desktop
+./tests/smoke/macos_desktop_smoke.sh
+```
+
+本次实际输出（Aqua 会话，Apple M4）：
+
+```text
+RENDER backend=metal first-frame=1 frames=1 drawable=1440x1240 device=Apple M4 \
+text=glyph-atlas glyphs=16 quads=453 atlas=1024x1024 atlas-glyphs=140
+SMOKE desktop menu-supported=1 menu-bar-items=4 context-items=4 \
+dialog-supported=1 notification-supported=0 hotkey-supported=1 hotkey-count=1 \
+notification-blocker=macOS notifications require an .app bundle with a \
+CFBundleIdentifier and a UserNotifications authorization grant; a raw Nax \
+executable has no notification identity
+SMOKE action=desktop-menu token=4
+SMOKE action=menu-id id=demo.about found=1 invoked=1
+SMOKE state label=after-menu-about ... framehash=9a6437c19d4f804d
+SMOKE action=menu-id id=demo.auto found=1 invoked=1
+SMOKE state label=after-menu-auto ... framehash=424d9eea10b5a962
+SMOKE action=context-cancel
+SMOKE action=context-show x=200 y=220 shown=1
+SMOKE action=menu-id id=context.refresh found=1 invoked=1
+SMOKE state label=after-context ... framehash=8f9164a4f0e8c96f
+SMOKE action=dialog-open result=0 path=
+SMOKE action=dialog-save result=0 path=
+SMOKE action=dialog-message kind=1 result=1
+SMOKE action=hotkey-fire token=11 delivery=in-process-dispatch
+SMOKE state label=after-hotkey ... framehash=3745c592a5418ece
+SMOKE action=hotkey-unregister token=11 removed=1 count=0
+SMOKE action=hotkey-fire token=0 delivery=no-registration
+PASS close event-loop exit=0 window-removed
+```
+
+截图和 artifact 位于 gitignored 的 `build-macos/desktop-smoke/`：
+
+- `initial.png`：真实窗口 1440×1304，177,506 B，676 色，
+  SHA-256 `ab48bbd19a0602df99bf500d29c3df38553d12bac8c5a94bc2b4aa79f79f6950`；
+- `context-live.png`：显式 right-click popup 后的全屏截图 3840×2160，
+  4,352,859 B，12,473 色，
+  SHA-256 `c328ff153357f4da391e836a5fed1c3ed900233ec6b76d05134c81056c147068`；
+- `app.log` 保留上面的菜单/context panel/alert/hotkey 日志，`summary.txt`
+  保留 artifact 路径和手工 runbook。
+
+`demo.about` 是嵌套 submenu item，`demo.auto` 是 checkbox item；两者的
+`menu-id` 调用都通过真实 `NSMenuItem` target/action 投递事件码 `11`，对应
+framebuffer/framehash 均发生变化。explicit `popup_context_menu` 返回
+`shown=1`，截图证明菜单栏/菜单窗口已真实显示；随后 `context.refresh` 的
+menu-id 调用进入同一 callback 路径。
+
+限制和手工 runbook：
+
+- 自动化不合成 context menu item selection。NSMenu 的 tracking loop 在无
+  交互 Aqua 会话中不能可靠选择菜单项，且合成选择不改变 framebuffer，因此
+  不作为通过条件；`menu-id` 的 target/action 日志和 explicit popup 截图是
+  本机证据，真实右键选择需要手工确认。
+- 通知的 raw executable 路径是 fail-closed：`notification-supported=0`，
+  `notification-show` 返回 `0` 并打印 `.app`/`CFBundleIdentifier` blocker。
+  可投递的 `.app` 仍需要 bundle identity、用户授权和实际投递验证；本 PR
+  没有声称该 bundle 路径已经成功。
+- `hotkey-fire` 是 test-control 进程内投递，只证明 Carbon 注册成功和 callback
+  生命周期；物理键盘 `Cmd+Shift+K` 需要在真实交互桌面手工复验，也可能被
+  系统级快捷键占用。
+
+手工右键/全局快捷键 runbook：
+
+```bash
+./build-macos/desktop
+```
+
+1. 在窗口内右键，选择 `Refresh`；状态必须变成 `Context: Refresh`。
+2. 使用菜单栏 `Demo > More > About this demo`；状态必须变成
+   `Menu: About this demo`。
+3. 让窗口获得焦点，按 `Cmd+Shift+K`；状态必须变成
+   `Global shortcut fired 1 time(s)`（若系统占用了该组合，先换一个未占用的
+   Command 组合再注册）。
+
 ## 5. CI
 
 `.github/workflows/macos.yml` 与 Linux/Windows 工作流并行：
 
 - `macos-latest` arm64；安装 Homebrew `cmake`/`libuv`，运行固定版本
   bootstrap；
-- 运行两个 Nax 测试套件；
+- 运行 `./scripts/test-nax-macos.sh` 的全部 Nax 测试（core、alignment、
+  widgets、visuals、accessibility labels 和 desktop model）；
 - 编译普通和 `NAXUI_MACOS_TEST_CONTROL` 两份 Objective-C 后端，并对
   `native/glyph_atlas.c` 做 `-Wall -Wextra` 语法检查；
-- 编译 `webview/macos.m`，并检查 `tests/smoke/webview_smoke_macos.sh` 的
-  shell 语法；
-- 构建 native/portable/headless/protocol targets、headless snapshot 和
-  `webview_runtime_smoke` WebView target；
+- 编译 `webview/macos.m`，并检查 `tests/smoke/webview_smoke_macos.sh` 和
+  `tests/smoke/macos_desktop_smoke.sh` 的 shell 语法；
+- 构建 native/portable/headless/protocol targets、headless snapshot、
+  `webview_runtime_smoke` WebView target，以及 `examples/desktop/desktop.n`
+  的 `build-macos/desktop` 和 `desktop_smoke`；
+- 断言 `build-macos/desktop`/`desktop_smoke` 是 arm64 Mach-O，包含
+  `NSOpenPanel`、`NSSavePanel`、`NSAlert`、`RegisterEventHotKey`、
+  `UNUserNotificationCenter`、`CFBundleIdentifier` 和 test-control marker，
+  `otool -L` 含 Carbon/UserNotifications framework；
 - 运行 `macos_protocols`，断言 IME=1、A11Y=1、atlas=1、benchmark=1；
   检查 800×120 atlas/old PNG 和 benchmark 输出；Metal device 可用时断言
   offscreen Metal=1、128×128 四色 PNG；不可用时接受并明确输出
@@ -426,11 +558,12 @@ SMOKE a11y-native child7 role=AXProgressIndicator label=progressbar ...
   `webview-macos-wkwebview` marker；
 - 不启动 GUI 窗口、不调用 `screencapture`、不注入键盘，也不运行 VoiceOver。
 
-因此 CI 绿勾只代表构建、core/alignment 测试、确定性 IME/a11y/Metal/atlas
-探针、上传字节基准、无头渲染、Web HTTP 和 WebView 构建/静态检查，不代表
-真实 WKWebView 窗口、JS eval、双向消息、窗口截图、System Events 输入、
-Metal drawable resize、VoiceOver 或完整输入法矩阵。真实窗口 atlas 证据只
-在本文第 4 节和第 8 节的 Aqua 会话结果中成立。
+因此 CI 绿勾只代表构建、完整 Nax 单元测试、确定性 IME/a11y/Metal/atlas
+探针、上传字节基准、无头渲染、Web HTTP、WebView 构建/静态检查和 desktop
+二进制/API marker 检查，不代表真实 desktop GUI、Aqua 菜单 popup、右键选择、
+dialog cancellation、hotkey callback、窗口截图、WKWebView GUI/JS eval、
+System Events 输入、Metal drawable resize、VoiceOver 或完整输入法矩阵。
+真实 desktop services 证据只在本文第 4 节的 Aqua smoke 中成立。
 
 ## 6. 后端状态
 
@@ -438,6 +571,7 @@ Metal drawable resize、VoiceOver 或完整输入法矩阵。真实窗口 atlas 
 | --- | --- | --- | --- |
 | `naxui.native`（macOS Cocoa + Metal present） | 是 | 是 | 真实窗口、Metal first-frame、CoreText R8 glyph atlas 文本、resize、点击、IME、键盘、截图、Cocoa a11y；本机目标验证 |
 | `naxui.native`（macOS CoreGraphics fallback） | 是 | 是 | `NAXUI_MACOS_RENDER=coregraphics` 强制真实窗口路径；截图非空 |
+| `naxui.desktop`（macOS） | 是 | 是（Aqua smoke） | 真实 NSMenu/NSMenuItem、标准 App/Edit 角色、右键/显式 popup、`NSOpenPanel`/`NSSavePanel`/`NSAlert`、Carbon hotkey 注册/注销；raw 非 bundle 通知 fail-closed |
 | `naxui.native`（Linux GTK3） | Linux 基线 | Linux 历史验证 | 本轮新增跨后端 ABI stub，未重新执行 Linux GUI |
 | `naxui.native`（Windows Win32 + GDI） | Windows 基线 | Windows 历史验证 | 本轮新增跨后端 ABI stub，未重新执行 Windows GUI |
 | portable ABI | 是 | 不是窗口后端 | `portable-stub` |
@@ -459,6 +593,18 @@ Metal drawable resize、VoiceOver 或完整输入法矩阵。真实窗口 atlas 
 - NSAccessibility 是 JSON → `NSAccessibilityElement` 的最小桥接；子元素 frame
   由父 frame 的纵向切分近似，不是 Nax 布局盒的精确映射，也没有 VoiceOver
   会话审计。
+- Desktop services smoke 不使用合成右键菜单选择作为通过条件。explicit
+  `popup_context_menu` 的 `shown=1`、全屏 popup 截图和 `menu-id` 的
+  `found=1 invoked=1` 是自动化证据；真实右键选择、物理 `Cmd+Shift+K` 和
+  dialog 的交互式按钮点击仍需按 3.5/4 节 runbook 手工复验。
+- 通知只有 raw executable 的 fail-closed 证据：本机返回 unsupported 并打印
+  `.app`/`CFBundleIdentifier` blocker。可识别的 `.app` bundle、用户
+  authorization grant 和实际 notification delivery 尚未验证，不能把
+  `UNUserNotificationCenter` 链接存在当作投递成功。
+- `naxui.desktop` 只覆盖单窗口菜单/对话框/通知/hotkey façade；托盘、
+  菜单栏常驻应用、多窗口、深链接、最近文档和 start-at-login 不在本轮范围。
+  Windows 通知 unsupported，Linux GTK 菜单/通知 unsupported，Wayland 全局
+  快捷键 blocked，详见各自 bring-up 文档。
 - CI 不执行 GUI、截图、System Events 输入或 VoiceOver；这些证据只在本机
   Aqua 会话成立。
 - System Events 键盘 smoke 需要 Automation/Accessibility 权限；不可用时
@@ -470,9 +616,9 @@ Metal drawable resize、VoiceOver 或完整输入法矩阵。真实窗口 atlas 
 - pinned Nax 的内部 Darwin linker 只接受 arm64，因此 Intel Mac 和 x86_64
   `macos-latest-large` 不在本轮支持范围；需要使用 arm64 runner。
 - 打包脚本支持可选 `codesign`（配置 `NAXUI_MACOS_SIGNING_IDENTITY` 时），但
-  没有 notarization、Hardened Runtime/entitlements、安装器、菜单栏应用打包、
-  多窗口或崩溃恢复；未配置签名时产物记录 `signing: skipped`。本轮提交的是
-  源码、测试和本机证据。
+  没有 notarization、Hardened Runtime/entitlements、安装器、菜单栏常驻应用/
+  托盘打包、多窗口或崩溃恢复；未配置签名时产物记录 `signing: skipped`。本轮
+  提交的是源码、测试和本机证据。
 
 ## 8. macOS WebView P2 addendum (2026-12-05)
 

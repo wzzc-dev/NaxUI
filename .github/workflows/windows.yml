@@ -137,8 +137,28 @@ jobs:
           $wide = [System.Text.Encoding]::Unicode.GetString($bytes, 0, ($bytes.Length - ($bytes.Length % 2)))
           if (-not $wide.Contains('UIAutomationCore.dll')) { throw 'UIA loader wide-string marker is missing' }
           Write-Host "PE $($bytes.Length) bytes with D3D11/GDI backend markers, fail-closed diagnostics, and UIA provider markers"
+          $desktop = 'build-win/desktop.exe'
+          if (-not (Test-Path $desktop)) { throw "missing $desktop" }
+          $desktopBytes = [System.IO.File]::ReadAllBytes($desktop)
+          if ($desktopBytes.Length -lt 2 -or $desktopBytes[0] -ne 0x4d -or
+              $desktopBytes[1] -ne 0x5a) {
+            throw 'desktop.exe is not an MZ/PE image'
+          }
+          $desktopText = [System.Text.Encoding]::ASCII.GetString($desktopBytes)
+          $desktopMarkers = @('GetOpenFileNameW', 'GetSaveFileNameW',
+                              'RegisterHotKey', 'TrackPopupMenu',
+                              'TaskDialogIndirect',
+                              'Win32 toast notifications require a packaged app identity')
+          foreach ($marker in $desktopMarkers) {
+            if (-not $desktopText.Contains($marker)) {
+              throw "desktop service marker is missing: $marker"
+            }
+          }
+          Write-Host "desktop.exe PE $($desktopBytes.Length) bytes with Win32 menu/dialog/hotkey markers and fail-closed notification blocker"
           Write-Host "NOTE: d3d11 presentation, IMM32 preedit, MSAA, and the real UI Automation"
           Write-Host "Text/Toggle/RangeValue patterns and events require an interactive Windows desktop"
+          Write-Host "Desktop menus, dialogs, and hotkeys likewise are build/static-marker checked here;"
+          Write-Host "this service-session CI job does not claim an interactive Win32 desktop run."
           Write-Host "session; this CI job only proves build + headless render + static pattern/event"
           Write-Host "markers. It does NOT run a real UIA client, window tree, event client, or screen reader."
 

@@ -1,0 +1,233 @@
+mod desktop
+
+import fmt
+import libc
+import naxui.core as ui
+import naxui.desktop as shell
+import naxui.desktop.model as model
+import naxui.native as native
+
+type demo_state_t = struct {
+    bool menu_ready
+    bool context_ready
+    bool hotkey_active
+    int menu_hits
+    int hotkey_hits
+    string last_event
+    string dialog_status
+    model.hotkey_registration_t hotkey
+}
+
+fn mark(ref<demo_state_t> state, ref<ui.signal_t<string>> status, string text) {
+    state.last_event = text
+    status.set(text)
+}
+
+fn demo_menu(ref<demo_state_t> state, ref<ui.signal_t<string>> status):model.menu_t {
+    return shell.menu_bar([
+        shell.submenu('demo.actions', 'Demo', [
+            shell.menu_item('demo.new', 'New Counter')
+                .accel('CmdOrCtrl+N')
+                .action(fn() {
+                    state.menu_hits += 1
+                    mark(state, status, 'Menu: New Counter')
+                }),
+            shell.separator(),
+            shell.checkbox_item('demo.auto', 'Auto Save', true)
+                .accel('CmdOrCtrl+Shift+S')
+                .action(fn() {
+                    state.menu_hits += 1
+                    mark(state, status, 'Menu: Auto Save')
+                }),
+            shell.radio_item('demo.mode', 'Demo Mode', true)
+                .action(fn() {
+                    state.menu_hits += 1
+                    mark(state, status, 'Menu: Demo Mode')
+                }),
+            shell.submenu('demo.more', 'More', [
+                shell.menu_item('demo.about', 'About this demo')
+                    .action(fn() {
+                        state.menu_hits += 1
+                        mark(state, status, 'Menu: About this demo')
+                    }),
+                shell.menu_item('demo.hidden', 'Disabled item')
+                    .set_disabled(true),
+            ]),
+        ]),
+        shell.submenu('demo.edit', 'Demo Edit', [
+            shell.menu_item('demo.inspect', 'Inspect window')
+                .accel('CmdOrCtrl+Shift+I')
+                .action(fn() {
+                    mark(state, status, 'Menu: Inspect window')
+                }),
+            shell.menu_item('demo.clear', 'Clear status')
+                .accel('CmdOrCtrl+Shift+L')
+                .action(fn() {
+                    mark(state, status, 'Menu: Clear status')
+                }),
+        ]),
+    ])
+}
+
+fn demo_context_menu(ref<demo_state_t> state, ref<ui.signal_t<string>> status):model.menu_t {
+    return shell.context_menu([
+        shell.menu_item('context.refresh', 'Refresh')
+            .action(fn() {
+                mark(state, status, 'Context: Refresh')
+            }),
+        shell.separator(),
+        shell.menu_item('context.copy', 'Copy')
+            .action(fn() {
+                mark(state, status, 'Context: Copy')
+            }),
+        shell.menu_item('context.clear', 'Clear status')
+            .action(fn() {
+                mark(state, status, 'Context: Clear status')
+            }),
+    ])
+}
+
+fn install_services(ref<demo_state_t> state, ref<ui.signal_t<string>> status) {
+    if !state.menu_ready {
+        state.menu_ready = true
+        var menu = shell.set_menu_bar(demo_menu(state, status))
+        if !menu.ok {
+            status.set(fmt.sprintf('Menu unavailable: %s', menu.blocker))
+        }
+    }
+    if !state.context_ready {
+        state.context_ready = true
+        var context = shell.set_context_menu(demo_context_menu(state, status))
+        if !context.ok {
+            state.dialog_status = fmt.sprintf('Context unavailable: %s', context.blocker)
+        }
+    }
+    if !state.hotkey_active {
+        var registration = shell.hotkey.register('CmdOrCtrl+Shift+K', fn() {
+            state.hotkey_hits += 1
+            mark(state, status, fmt.sprintf('Global shortcut fired %d time(s)', state.hotkey_hits))
+        })
+        if registration.active {
+            state.hotkey = registration
+            state.hotkey_active = true
+        } else {
+            state.dialog_status = fmt.sprintf('Hotkey unavailable: %s', registration.blocker)
+        }
+    }
+}
+
+fn make_view(ref<demo_state_t> state, ref<ui.signal_t<string>> status):fn():ui.node_t {
+    return fn():ui.node_t {
+        install_services(state, status)
+        var hotkey_line = 'Global shortcut: not registered'
+        if state.hotkey_active {
+            hotkey_line = fmt.sprintf('Global shortcut registered (token %d)', state.hotkey.token)
+        }
+        var dialog_line = state.dialog_status
+        if dialog_line.len() == 0 {
+            dialog_line = 'Dialogs use native NSOpenPanel/NSSavePanel/NSAlert on macOS.'
+        }
+        var notification_status = 'unsupported / fail-closed'
+        if shell.notification.supported() {
+            notification_status = 'supported'
+        }
+        return ui.column().pad(28).gap(14).fill().with_children([
+            ui.heading('NaxUI · Desktop Services'),
+            ui.muted_text('Menu bar, context menu, native file/message dialogs, notifications, and global shortcuts.'),
+            ui.text(fmt.sprintf('Native backend: %s', native.backend_name())),
+            ui.card().pad(16).gap(10).with_children([
+                ui.text(fmt.sprintf('Last event: %s', status.get())).font(15).bold(),
+                ui.text(fmt.sprintf('Menu callbacks: %d', state.menu_hits)).font(13),
+                ui.text(hotkey_line).font(13),
+                ui.text(fmt.sprintf('Desktop notifications: %s', notification_status)).font(13),
+                ui.text(dialog_line).font(12).fg(ui.muted()),
+            ]),
+            ui.row().gap(10).wrap().with_children([
+                ui.primary_button('Open file').on_click(fn() {
+                    var result = shell.open_file_result('Open a Nax file', 'nax,txt')
+                    if result.ok {
+                        state.dialog_status = fmt.sprintf('Open: %s', result.path)
+                    } else if result.blocker.len() > 0 {
+                        state.dialog_status = result.blocker
+                    } else {
+                        state.dialog_status = 'Open dialog cancelled'
+                    }
+                    status.set(state.dialog_status)
+                }),
+                ui.button('Save file').on_click(fn() {
+                    var result = shell.save_file_result('Save a Nax file', 'desktop-demo.txt', 'txt')
+                    if result.ok {
+                        state.dialog_status = fmt.sprintf('Save: %s', result.path)
+                    } else if result.blocker.len() > 0 {
+                        state.dialog_status = result.blocker
+                    } else {
+                        state.dialog_status = 'Save dialog cancelled'
+                    }
+                    status.set(state.dialog_status)
+                }),
+                ui.button('Message').on_click(fn() {
+                    var result = shell.message_details(
+                        1,
+                        'NaxUI Desktop',
+                        'This is a native message dialog.',
+                        ['OK', 'Cancel'],
+                    )
+                    if result.ok {
+                        state.dialog_status = fmt.sprintf('Message button index: %d', result.index)
+                    } else {
+                        state.dialog_status = result.blocker
+                    }
+                    status.set(state.dialog_status)
+                }),
+                ui.button('Notify').on_click(fn() {
+                    var result = shell.notification.show(
+                        'NaxUI Desktop',
+                        'A notification button was activated.',
+                    )
+                    if result.ok {
+                        state.dialog_status = 'Notification delivered'
+                    } else {
+                        state.dialog_status = result.blocker
+                    }
+                    status.set(state.dialog_status)
+                }),
+            ]),
+            ui.row().gap(10).with_children([
+                ui.button('Unregister hotkey').on_click(fn() {
+                    if state.hotkey_active {
+                        if shell.hotkey.unregister(state.hotkey) {
+                            state.hotkey_active = false
+                            state.dialog_status = 'Global shortcut unregistered'
+                        } else {
+                            state.dialog_status = 'Global shortcut unregister failed'
+                        }
+                    } else {
+                        state.dialog_status = 'Global shortcut was not registered'
+                    }
+                    status.set(state.dialog_status)
+                }),
+                ui.button('Show context menu').on_click(fn() {
+                    var popup = shell.popup_context_menu(
+                        demo_context_menu(state, status), 180, 180)
+                    if popup.ok {
+                        status.set('Context menu requested')
+                    } else {
+                        status.set(popup.blocker)
+                    }
+                }),
+            ]),
+            ui.text('Right-click the window for the NSMenu-backed context menu.').font(12).fg(ui.muted()),
+            ui.text('The smoke harness uses test-control actions for deterministic menu, dialog, and shortcut evidence.').font(12).fg(ui.muted()),
+        ])
+    }
+}
+
+fn main() {
+    var state = new demo_state_t()
+    state.dialog_status = 'Ready'
+    state.hotkey_active = false
+    var status = ui.signal<string>('Ready')
+    if !native.run('NaxUI Desktop Services', 720, 620, make_view(state, status)) {
+        libc.exit(1)
+    }
+}

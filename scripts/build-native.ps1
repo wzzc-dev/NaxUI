@@ -43,8 +43,8 @@ function Resolve-Zig {
     throw 'Zig was not found. Run scripts/bootstrap-nax.ps1 or set ZIG to zig.exe.'
 }
 
-function Find-Gdi32Lib {
-    $cached = Join-Path $Root '.toolchain\sdk\gdi32.lib'
+function Find-SdkLib([string]$Name) {
+    $cached = Join-Path $Root (Join-Path '.toolchain\sdk' $Name.ToLowerInvariant())
     if (Test-Path $cached) { return (Resolve-Path $cached).Path }
     $roots = @()
     if ($env:ProgramFiles) { $roots += Join-Path $env:ProgramFiles 'Windows Kits\10\Lib' }
@@ -54,11 +54,11 @@ function Find-Gdi32Lib {
     foreach ($root in $roots) {
         if (Test-Path $root) {
             $found += Get-ChildItem -Path $root -Directory |
-                ForEach-Object { Join-Path $_.FullName 'um\x64\Gdi32.Lib' } |
+                ForEach-Object { Join-Path $_.FullName "um\x64\$Name" } |
                 Where-Object { Test-Path $_ }
         }
     }
-    if ($found.Count -eq 0) { throw 'Gdi32.Lib was not found in the installed Windows SDK.' }
+    if ($found.Count -eq 0) { throw "$Name was not found in the installed Windows SDK." }
     # Newest SDK version first.
     return ($found | Sort-Object -Descending | Select-Object -First 1)
 }
@@ -85,9 +85,14 @@ New-Item -ItemType Directory -Force -Path $objDir | Out-Null
 $sdkDir = Join-Path $Root '.toolchain\sdk'
 New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
 $gdi = Join-Path $sdkDir 'gdi32.lib'
-$gdiSource = Find-Gdi32Lib
+$gdiSource = Find-SdkLib 'Gdi32.Lib'
 if ([System.IO.Path]::GetFullPath($gdiSource) -ne [System.IO.Path]::GetFullPath($gdi)) {
     Copy-Item -LiteralPath $gdiSource -Destination $gdi -Force
+}
+$comdlg = Join-Path $sdkDir 'comdlg32.lib'
+$comdlgSource = Find-SdkLib 'ComDlg32.Lib'
+if ([System.IO.Path]::GetFullPath($comdlgSource) -ne [System.IO.Path]::GetFullPath($comdlg)) {
+    Copy-Item -LiteralPath $comdlgSource -Destination $comdlg -Force
 }
 
 $flags = @('-target', 'x86_64-windows-gnu', '-O2', '-c')
@@ -108,7 +113,7 @@ $runDir = Join-Path $Root (Join-Path $OutDir 'run')
 New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 $exe = Join-Path (Join-Path $Root $OutDir) 'native_counter.exe'
 
-$ldflags = 'native/lib/win32/gnu/win32.obj native/lib/win32/gnu/image.obj native/lib/win32/gnu/platform.obj .toolchain/sdk/gdi32.lib'
+$ldflags = 'native/lib/win32/gnu/win32.obj native/lib/win32/gnu/image.obj native/lib/win32/gnu/platform.obj .toolchain/sdk/gdi32.lib .toolchain/sdk/comdlg32.lib'
 Write-Host "== link native_counter =="
 & $nax build --target windows_amd64 -o $exe --verbose --ldflags $ldflags `
     examples/native_counter/native_counter.n
@@ -118,3 +123,11 @@ Copy-Item -LiteralPath $exe -Destination (Join-Path $runDir 'native_counter.exe'
 $size = (Get-Item $exe).Length
 Write-Host "built $exe ($size bytes)"
 Write-Host "run copy at $(Join-Path $runDir 'native_counter.exe')"
+
+$desktopExe = Join-Path (Join-Path $Root $OutDir) 'desktop.exe'
+Write-Host "== link desktop services example =="
+& $nax build --target windows_amd64 -o $desktopExe --verbose --ldflags $ldflags `
+    examples/desktop/desktop.n
+if ($LASTEXITCODE -ne 0) { throw 'nax build failed for examples/desktop/desktop.n' }
+Copy-Item -LiteralPath $desktopExe -Destination (Join-Path $runDir 'desktop.exe') -Force
+Write-Host "built $desktopExe ($(Get-Item $desktopExe).Length bytes)"
