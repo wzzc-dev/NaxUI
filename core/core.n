@@ -1768,6 +1768,15 @@ pub fn default_label(node_t n):string {
     if n.a11y_label.len() > 0 {
         return n.a11y_label
     }
+    if n.kind == kind_t.INPUT {
+        if n.placeholder.len() > 0 {
+            return n.placeholder
+        }
+        if n.key.len() > 0 {
+            return n.key
+        }
+        return default_role(n)
+    }
     if n.text.len() > 0 {
         return n.text
     }

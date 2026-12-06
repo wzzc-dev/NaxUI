@@ -2039,7 +2039,8 @@ static HRESULT STDMETHODCALLTYPE acc_getState(
     if (!node) return E_INVALIDARG;
     if (node->actionable ||
         (node->role && (strcmp(node->role, "textbox") == 0 ||
-                        strcmp(node->role, "input") == 0))) {
+                        strcmp(node->role, "input") == 0 ||
+                        strcmp(node->role, "progressbar") == 0))) {
         state->lVal |= NU_STATE_FOCUSABLE;
     }
     if (node->actionable) state->lVal |= NU_STATE_FOCUSABLE;
@@ -2190,6 +2191,7 @@ static void uia_load_modules(void);
 static void uia_ensure_root(void);
 static void uia_notify_structure_changed(void);
 static nu_uia_t *uia_provider_for_path(const char *path);
+static nu_uia_t *uia_event_provider_for_path(const char *path);
 static void uia_release_object(nu_uia_t *object);
 static void uia_set_vtables(nu_uia_t *object, int is_root);
 
@@ -2221,7 +2223,8 @@ static int uia_supports_range_value_node(const nu_a11y_node_t *node) {
 
 static int uia_is_focusable_node(const nu_a11y_node_t *node) {
     return node && (node->actionable || uia_role_is(node, "textbox") ||
-                    uia_role_is(node, "input"));
+                    uia_role_is(node, "input") ||
+                    uia_role_is(node, "progressbar"));
 }
 
 static int uia_control_type_for(const nu_a11y_node_t *node, int is_root) {
@@ -3830,7 +3833,7 @@ static HRESULT STDMETHODCALLTYPE uia_text_get_SupportedTextSelection(void *This,
 static void uia_raise_selection_event(const char *path) {
     nu_uia_t *provider;
     if (!g_uia_loaded || !g_uia_raise_automation_event || !path || !path[0]) return;
-    provider = uia_provider_for_path(path);
+    provider = uia_event_provider_for_path(path);
     if (!provider) return;
     g_uia_raise_automation_event((void *) &provider->simple,
                                  NU_UIA_EVENT_TEXT_SELECTION_CHANGED);
@@ -3840,7 +3843,7 @@ static void uia_raise_selection_event(const char *path) {
 static void uia_raise_text_changed_event(const char *path) {
     nu_uia_t *provider;
     if (!g_uia_loaded || !g_uia_raise_automation_event || !path || !path[0]) return;
-    provider = uia_provider_for_path(path);
+    provider = uia_event_provider_for_path(path);
     if (!provider) return;
     g_uia_raise_automation_event((void *) &provider->simple,
                                  NU_UIA_EVENT_TEXT_CHANGED);
@@ -3933,7 +3936,7 @@ static void uia_raise_pending(void) {
             continue;
         }
         if (!g_uia_raise_property_changed) continue;
-        provider = uia_provider_for_path(entry->path);
+        provider = uia_event_provider_for_path(entry->path);
         if (!provider) continue;
         if (entry->kind == NU_UIA_PEND_NAME || entry->kind == NU_UIA_PEND_VALUE) {
             VARIANT before;
@@ -4110,6 +4113,69 @@ static nu_uia_t *uia_provider_for_path(const char *path) {
     return object;
 }
 
+// UIA keeps a weak reference to the sender passed to UiaRaiseAutomationEvent
+// until the event has been dispatched. Ephemeral child providers were freed
+// immediately after the call, so clients such as NVDA never received focus,
+// selection, text-change, or property events. Keep one bounded cache-owned
+// reference per event sender path, and give callers their own reference.
+#define NU_UIA_EVENT_CACHE_MAX 64
+
+typedef struct nu_uia_event_entry {
+    char path[256];
+    nu_uia_t *object;
+    unsigned long stamp;
+} nu_uia_event_entry_t;
+
+static nu_uia_event_entry_t g_uia_event_cache[NU_UIA_EVENT_CACHE_MAX];
+static int g_uia_event_cache_count;
+static unsigned long g_uia_event_cache_stamp;
+static SRWLOCK g_uia_event_cache_lock = SRWLOCK_INIT;
+
+static nu_uia_t *uia_event_provider_for_path(const char *path) {
+    nu_uia_t *object;
+    int i;
+    int slot;
+    if (!path || !path[0]) return NULL;
+    if (strcmp(path, "0") == 0) return uia_provider_for_path(path);
+    AcquireSRWLockExclusive(&g_uia_event_cache_lock);
+    for (i = 0; i < g_uia_event_cache_count; i++) {
+        if (strcmp(g_uia_event_cache[i].path, path) == 0) {
+            object = g_uia_event_cache[i].object;
+            g_uia_event_cache[i].stamp = ++g_uia_event_cache_stamp;
+            InterlockedIncrement(&object->refs);
+            ReleaseSRWLockExclusive(&g_uia_event_cache_lock);
+            return object;
+        }
+    }
+    if (g_uia_event_cache_count < NU_UIA_EVENT_CACHE_MAX) {
+        slot = g_uia_event_cache_count++;
+    } else {
+        slot = 0;
+        for (i = 1; i < NU_UIA_EVENT_CACHE_MAX; i++) {
+            if (g_uia_event_cache[i].stamp < g_uia_event_cache[slot].stamp)
+                slot = i;
+        }
+        uia_release_object(g_uia_event_cache[slot].object);
+        g_uia_event_cache[slot].object = NULL;
+        g_uia_event_cache[slot].path[0] = '\0';
+    }
+    object = uia_provider_for_path(path);
+    if (!object) {
+        g_uia_event_cache[slot].object = NULL;
+        g_uia_event_cache[slot].path[0] = '\0';
+        if (slot == g_uia_event_cache_count - 1) g_uia_event_cache_count--;
+        ReleaseSRWLockExclusive(&g_uia_event_cache_lock);
+        return NULL;
+    }
+    InterlockedIncrement(&object->refs);
+    snprintf(g_uia_event_cache[slot].path,
+             sizeof(g_uia_event_cache[slot].path), "%s", path);
+    g_uia_event_cache[slot].object = object;
+    g_uia_event_cache[slot].stamp = ++g_uia_event_cache_stamp;
+    ReleaseSRWLockExclusive(&g_uia_event_cache_lock);
+    return object;
+}
+
 static LRESULT a11y_uia_getobject(WPARAM wparam, LPARAM lparam) {
     uia_load_modules();
     uia_ensure_root();
@@ -4281,6 +4347,7 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
                 case VK_BACK: event_push_key(8); return 0;
                 case VK_TAB: event_push_key(9); return 0;
                 case VK_RETURN: event_push_key(13); return 0;
+                case VK_SPACE: event_push_key(32); return 0;
                 case VK_ESCAPE: event_push_key(27); return 0;
                 case VK_LEFT: event_push_key(1001); return 0;
                 case VK_RIGHT: event_push_key(1002); return 0;
@@ -5017,7 +5084,7 @@ void nu_set_a11y_selection(const char *path, int byte_anchor, int byte_caret,
     g_a11y_sel_active = active ? 1 : 0;
     ReleaseSRWLockExclusive(&g_a11y_lock);
     if (focus_changed && g_uia_loaded && g_uia_raise_automation_event) {
-        nu_uia_t *provider = uia_provider_for_path(current_path);
+        nu_uia_t *provider = uia_event_provider_for_path(current_path);
         if (provider) {
             g_uia_raise_automation_event((void *) &provider->simple,
                                          NU_UIA_EVENT_FOCUS_CHANGED);

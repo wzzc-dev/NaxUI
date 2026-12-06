@@ -237,9 +237,9 @@ PASS msaa value after ime commit=<NaxUI你好>
 `UIAutomationCore` provider（见 6.1）。它不是“完整 UIA 覆盖”：已实现
 TextPattern/ITextRangeProvider（仅 textbox/edit，单选区）、Toggle（仅
 checkbox）、RangeValue（仅 progressbar，以及带 `rangeValue` 的 slider）和真实
-UIA 事件；仍不支持 word/paragraph 文本单位、多选区、完整 AutomationPeer 和
-屏幕阅读器的无人值守播报。NVDA E2E 是 fail-closed 记录（见 6.4），不能从本文
-推断已完成。
+UIA 事件；仍不支持 word/paragraph 文本单位、多选区或完整 AutomationPeer。
+真实 NVDA 无人值守 E2E 已通过（见 6.4）：NVDA 会播报窗口标题、文本框
+name/value、按钮名、复选框状态和进度值。
 
 ### 6.1 真实 UI AutomationCore provider
 
@@ -271,7 +271,7 @@ MinGW/Zig 链接行增加 `UIAutomationCore.lib`；构建仍只链接
   `GetText` 与 ValuePattern 一致；支持 document/character/line 的 `Move`、
   `MoveEndpointByUnit`、`ExpandToEnclosingUnit`、`FindText`，以及
   `GetSelection`/`Select` 的单选区。选区来自 `native.n` 每轮通过
-  `nu_set_a11y_selection(focus, anchor, caret)` 传入的真实焦点/anchor/caret，
+`nu_set_a11y_selection(focus, anchor, caret)` 传入的真实焦点/anchor/caret，
   `SupportedTextSelection` 为 `Single`。word/paragraph 文本单位和多选区没有
   实现，对应 `Move`/`ExpandToEnclosingUnit` 返回失败，不伪装成功。
 - `checkbox` 实现 TogglePattern：`ToggleState` 映射 a11y 树的 `checked`，
@@ -289,7 +289,11 @@ MinGW/Zig 链接行增加 `UIAutomationCore.lib`；构建仍只链接
   Name/Value/ToggleState/RangeValue 属性变化；`native.n` 的 focus/anchor/caret
   变化发出 `UIA_AutomationFocusChangedEventId` 和 TextSelectionChanged；
   Invoke 与文本变化分别发 Invoke/TextChanged。这些事件由真实 UIA 事件客户端
-  验证（6.3），不是屏幕阅读器 E2E。
+  验证（6.3），真实 NVDA 也已消费这些事件并播报控件（6.4）。
+- UIA 事件 sender 由 bounded event-provider cache 持有到
+  `UiaRaiseAutomationEvent` 完成异步分发；不再释放临时 child provider。
+  `HasKeyboardFocus` 跟随 app 的 focus ring，按钮/复选框/进度条也可聚焦，
+  因而 NVDA 接受 fragment FocusChanged 并播报对应控件。
 
 真实 UIA 客户端 probe 是 `tests/smoke/native_uia_probe.ps1`，使用系统内置
 `UIAutomationClient`/`UIAutomationTypes`（不是 MSAA/oleacc）。`-RequireUIA`
@@ -341,8 +345,8 @@ probe 退出码为 0（`SUMMARY PASS` 在 transcript 停止后打印，不在上
 限制：TextPattern 没有 word/paragraph 文本单位和多选区；`GetSelection` 是
 app 的单一 focus/anchor/caret 选区；RangeValue 的 `SetValue` 是异步的并 clamp
 到示例的 0..100；ValuePattern 仍只读；Invoke 是合成鼠标消息而不是
-AutomationPeer；逐节点 bounds 是布局矩形而非文本行/字形精确 bounds。NVDA
-无人值守 name/value 播报仍未通过，记录在 6.4。
+AutomationPeer；逐节点 bounds 是布局矩形而非文本行/字形精确 bounds。真实
+NVDA 无人值守播报结果见 6.4，已通过。
 
 ### 6.3 Session 1 UIA 事件客户端
 
@@ -376,10 +380,10 @@ EVENT ValuePatternIdentifiers.ValueProperty count=3
 ValueProperty、Toggle、RangeValue）全部非零，脚本退出码 0。这个客户端是
 自动化 fallback；它不是屏幕阅读器，不能替代 6.4 的 SR E2E 结果。
 
-### 6.4 NVDA 屏幕阅读器 E2E（fail-closed blocker）
+### 6.4 NVDA 屏幕阅读器 E2E（通过）
 
-本节是手动/可复现的 NVDA runbook，并记录本轮真实 blocker。NVDA `2026.3`
-安装在 `C:\Program Files\NVDA\nvda.exe`；脚本确实在 Session 1 启动它、打开
+本节是可复现的 NVDA runbook 和本轮真实结果。NVDA `2026.3` 安装在
+`C:\Program Files\NVDA\nvda.exe`；脚本在 Session 1 无人值守启动它、打开
 Speech Viewer，并从 `nvda.log`/Speech Viewer 读取真实语音。命令示例（`$Repo`
 替换为 checkout 根目录；`-OutLog` 必须与内层 `-LogFile` 不同）：
 
@@ -397,34 +401,50 @@ powershell.exe -NoProfile -File tests\smoke\session1_exec.ps1 `
   -ScriptArgs " -Exe $Repo\build-win\native_counter.exe -WorkDir $Repo\evidence\nvda-e2e -LogFile $Repo\evidence\nvda_sr.log"
 ```
 
-脚本使用隔离的 `--config-path`，关闭欢迎/更新/统计，打开 Speech Viewer，
-以真实鼠标点击聚焦文本框并点击复选框，再用 `NVDA+Tab` 报告当前焦点。只有
-同时捕获到至少一个控件 name/value 和一次控件激活播报时才退出 0；否则退出 1。
-
-本轮的精确 blocker：
+脚本使用隔离的 `--config-path` 和 `--disable-addons`，关闭欢迎/更新/统计，
+打开 Speech Viewer；用真实 `SendInput` 点击/按键聚焦控件，文本通过 Unicode
+`SendInput` 输入，再用 `NVDA+Tab` 报告当前焦点。脚本逐项断言标题、文本框
+name/role/blank/value、三个按钮名、复选框 `已选中` 和进度值；任何一项没有
+真实语音即 fail-closed 退出 1。本轮退出码为 0，`nvda.log` 的真实语音为：
 
 ```text
-BLOCKER NVDA did not announce the textbox name/value: its report-focus
-(NVDA+Tab) still described the top-level window as focused, so this NVDA build
-does not track the fragment FocusChanged event that a standard UIA client does
-receive. Unattended screen-reader name/value speech cannot be verified; use the
-manual runbook in docs/windows-bringup.md and the UIA event client as the
-automated fallback.
+Speaking [LangChangeCommand ('zh_CN'), 'NaxUI Native Counter [windows-d3d11]', '窗口', CancellableSpeech (still valid)]
+Speaking [LangChangeCommand ('zh_CN'), '你的名字', '编辑框', '只读', CancellableSpeech (still valid), '空白']
+Speaking [LangChangeCommand ('zh_CN'), '你的名字', '编辑框', '已聚焦', '只读', 'Nax']
+Speaking [LangChangeCommand ('zh_CN'), '−1', '按钮', CancellableSpeech (still valid)]
+Speaking [LangChangeCommand ('zh_CN'), '+1', '按钮', CancellableSpeech (still valid)]
+Speaking [LangChangeCommand ('zh_CN'), 'Reset', '按钮', CancellableSpeech (still valid)]
+Speaking [LangChangeCommand ('zh_CN'), '已完成', '复选框', '已选中', CancellableSpeech (still valid)]
+Speaking [LangChangeCommand ('zh_CN'), 'progressbar', '进度栏', '25%', CancellableSpeech (still valid)]
 ```
 
-NVDA 的语音是 `'NaxUI Native Counter [windows-d3d11]'` 和
-`'NaxUI Native Counter [windows-d3d11]', '未知', '已聚焦'`，即它把顶层窗口
-当作焦点，没有播报 `你的名字`。但标准 UIA 客户端确实收到 provider 发出的
-FocusChanged：`evidence/diag_focus.transcript.txt` 记录
-`FOCUSEVENT ControlType.Edit|你的名字`。因此 provider 的焦点事件是正确的，
-缺口在 NVDA 这一版本对该 fragment provider 的焦点跟踪；脚本 fail-closed
-退出 1，绝不算作 SR E2E 通过。自动化的 UIA 事件客户端（6.3）是 fallback。
+同一轮 UIA tree dump 中对应的焦点/状态节点为：
+
+```text
+uia-tree [8] type=<ControlType.CheckBox> name=<已完成> toggle=<Off> focused=<False> rect=113,397 79x29
+uia-tree [9] type=<ControlType.Edit> name=<你的名字> value=<> focused=<False> rect=93,462 260x44
+uia-tree [13] type=<ControlType.ProgressBar> name=<progressbar> value=<25> range=<0..100:25> focused=<False> rect=93,673 654x10
+```
+
+根因不是 NVDA 这一版拒绝 fragment provider，而是 provider 事件和焦点模型：
+
+- 事件 raiser 曾把临时 child provider 传给 `UiaRaiseAutomationEvent` 后立即
+  release；UIA/NVDA 在异步分发前只持有 weak sender，因此 FocusChanged、
+  Selection、TextChanged 和 property 事件被丢弃。现在 event provider 由
+  bounded cache 持有一个引用直到分发完成。
+- 以前只有 editable 节点能进入 focus ring，按钮、复选框和进度条没有
+  `HasKeyboardFocus`，NVDA 会忽略它们的 UIA focus event。现在 Tab/点击可聚焦
+  这些控件，Enter/Space 触发动作，UIA/MSAA 的 `IsKeyboardFocusable` 同步更新。
+- `INPUT` 的默认 accessible name 曾优先取可编辑 value，输入 `Nax` 后名称也变成
+  `Nax`。现在 name 优先取显式 label、placeholder 或 key，value 保持独立。
+- 测试脚本修正了窗口越界/进度条裁剪、UIA 坐标点击不稳定、ASCII
+  `keybd_event` 不产生 `WM_CHAR` 等问题；复选框在 Tab fallback 后补发真实
+  Space，进度角色按 NVDA 本地化输出断言为 `进度栏`。
 
 手动复验步骤：在 Session 1 启动 `native_counter.exe`，启动 NVDA 并打开
-Speech Viewer；鼠标点击 `你的名字` 输入框，按 `NVDA+Tab`，确认播报控件
-name/value；再点击 `已完成` 复选框，确认播报名称和勾选状态。把 Speech
-Viewer 文本与 `nvda.log` 一起归档。只有这些真实播报出现后，才能把 SR E2E
-标为通过。
+Speech Viewer；用 Tab 或鼠标聚焦 `你的名字` 输入框，确认播报名称和输入值；
+再聚焦 `已完成` 复选框和进度条，确认名称、勾选状态和 `25%`。把 Speech
+Viewer 文本与 `nvda.log` 一起归档。该流程没有新增 NVDA add-on 或其他外部依赖。
 
 ## 7. 实际证据
 
@@ -434,14 +454,14 @@ Viewer 文本与 `nvda.log` 一起归档。只有这些真实播报出现后，�
 
 | 命令 | Windows 环境 | 实际结果 | 验证类型 |
 | --- | --- | --- | --- |
-| `powershell.exe -File scripts\test-nax.ps1` | Win11 原生进程 | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 | 运行 |
-| `powershell.exe -File scripts\build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成 1,704,448 字节 x64 PE；含 D3D11/GDI marker、UIA pattern/event marker 和 fail-closed 诊断 | 构建 |
+| `powershell.exe -File scripts\test-nax.ps1` | Win11 原生进程 | `tests/tests.n` 42/42；`tests/alignment/alignment.n` 9/9；accessibility labels 1/1 | 运行 |
+| `powershell.exe -File scripts\build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成 1,741,824 字节 x64 PE；含 D3D11/GDI marker、UIA pattern/event marker 和 fail-closed 诊断 | 构建 |
 | `native_counter.exe`（无桌面） | Win11 | 写出 `naxui-native.png`，PNG 480×620、1,191,178 字节 | 运行 + 截图 |
 | `powershell.exe -File tests\smoke\native_smoke.ps1` | Win11，无桌面分支 | PASS，含 D3D11/GDI/UIA marker 和注入式 fail-closed 检查；GUI/IME/MSAA/真实 UIA tree 明确 SKIP | 运行 |
 | `powershell.exe -File tests\smoke\native_smoke.ps1 -Interactive -RequireD3D -RequireUIA` | Win11 Console Session 1 真实桌面 | D3D11 首帧、resize、点击、键盘、IME preedit/commit、MSAA、UIA probe、UIA event client、WM_CLOSE 全部 PASS | 窗口运行 + 截图 + 输入 + MSAA + UIA |
 | `powershell.exe -File tests\smoke\native_uia_probe.ps1 -DriveInput -RequireUIA` | Win11 Console Session 1 真实桌面 | 8 children、Edit/ProgressBar/Button、TextPattern/TextRange、Toggle Off→On、RangeValue 0..100/SetValue(70)、Invoke `12 -> 13` 全部 PASS | 真实 UIA 客户端 |
 | `powershell.exe -File tests\smoke\native_uia_events.ps1 -RequireEvents` | Win11 Console Session 1 真实桌面 | 28 个事件；StructureChanged/PropertyChanged/Invoke/TextChanged/Selection/Toggle/RangeValue 全部非零，退出 0 | 真实 UIA 事件客户端 |
-| `powershell.exe -File tests\smoke\nvda_sr_e2e.ps1 ...` | Win11 Console Session 1 真实桌面 | NVDA 2026.3 启动并真实播报窗口标题，但不播报 textbox name/value；fail-closed 退出 1，记录 blocker，不声称 SR E2E 通过 | 真实 NVDA + Speech Viewer/log |
+| `powershell.exe -File tests\smoke\nvda_sr_e2e.ps1 ...` | Win11 Console Session 1 真实桌面 | NVDA 2026.3 无人值守播报窗口标题、textbox name/blank/value `Nax`、三个按钮、复选框 `已选中`、进度 `进度栏 25%`；退出 0 | 真实 NVDA + Speech Viewer/log |
 | `.github/workflows/windows.yml` | `windows-latest` | 本机未运行 GitHub Actions；推送后的 CI 状态以 PR checks 为准 | CI |
 
 Session 1 的实际输出（`native_smoke.ps1 -Interactive -RequireD3D -RequireUIA`）：
@@ -575,11 +595,10 @@ Console Session 1 桌面结果为准；工作流里也显式打印了这一限�
   没有 word/paragraph、多选区或 AutomationPeer；RangeValue 的 `SetValue`
   异步且示例 clamp 到 0..100；ValuePattern 仍只读；Invoke 是合成鼠标消息；
   bounds 是布局矩形而不是文本行/字形精确矩形。
-- NVDA `2026.3` 在 Session 1 真实启动并能播报窗口标题，但不播报 textbox
-  name/value；标准 UIA 客户端能收到同一个 FocusChanged，因此这是 NVDA 侧
-  的 fragment 焦点跟踪缺口。`nvda_sr_e2e.ps1` fail-closed 退出 1，绝不声称
-  SR E2E 通过；手动 runbook 和 blocker 见 6.4，UIA 事件客户端是自动化
-  fallback。
+- NVDA `2026.3` 在 Session 1 无人值守播报窗口标题、textbox name/blank/value、
+  按钮名、复选框 `已选中` 和进度 `进度栏 25%`；`nvda_sr_e2e.ps1` 退出 0。
+  根因是 UIA event sender 生命周期和缺失的 app focus model，修复见 6.4；
+  UIA 事件客户端（6.3）仍是快速自动化 regression fallback。
 - `windows-latest` CI 只验证构建 + 无桌面 PNG + marker；真实窗口/截图/输入是
   另一条桌面会话验证，不能由 CI 绿勾替代；CI 也不运行真实 UIA 事件客户端或
   屏幕阅读器。
@@ -639,7 +658,7 @@ Actual evidence on this host:
 
 | Check | Observed result | Evidence type |
 | --- | --- | --- |
-| `scripts/test-nax.ps1` | `tests/tests.n` 41/41; `tests/alignment/alignment.n` 9/9 | run |
+| `scripts/test-nax.ps1` | `tests/tests.n` 42/42; `tests/alignment/alignment.n` 9/9; accessibility labels 1/1 | run |
 | `scripts/build-web.ps1` × 4 | `web_counter.exe` 1,645,568 B; `todo.exe` 1,684,992 B; `web_scroll.exe` 1,592,320 B; `web_e2e.exe` 1,767,936 B | build |
 | `tests/smoke/web_smoke.ps1` | health 200; single `Content-Type: text/html; charset=utf-8`; one `HttpOnly; SameSite=Lax` `naxui_session` cookie; `data-scroll` and scroll listener present; `scroll-total 0`; POST `0→40`; negative delta `40→50` with the same cookie jar | real local HTTP server |
 | `tests/smoke/web_browser_smoke.ps1` | Playwright `edge-real` 5/5 passed in 15.9 s: counter click/reset/controlled input/focus/caret/centering; todo checked/add/remove/labels; disabled/checkbox/scroll/a11y/multiline/alignment; independent sessions/reload/expiry; 390x844 mobile viewport | installed Edge, headless, real Nax servers |

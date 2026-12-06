@@ -5,11 +5,11 @@
 .DESCRIPTION
     Launches the native sample and a real NVDA instance (installed at
     $NvdaPath) on the interactive Session 1 desktop, then uses real SendInput
-    mouse clicks (not WM_ messages, so NVDA's hook observes them) to focus the
-    textbox and activate the checkbox. NVDA is started with an isolated
-    --config-path that turns on the Speech Viewer, and its spoken output is read
-    back from the Speech Viewer window. The script asserts that NVDA spoke at
-    least one control name/value and reported at least one toggle activation.
+    clicks, Tab traversal, and Unicode typing to focus and activate controls.
+    NVDA is started with an isolated --config-path that turns on the Speech
+    Viewer, and its spoken output is read back from nvda.log. The script
+    asserts the window title, textbox name/blank/value, all button names,
+    checkbox checked state, and progressbar role/value.
 
     This script is fail-closed: if NVDA cannot be started non-interactively,
     the Speech Viewer cannot be read, or no speech is captured, it records the
@@ -17,7 +17,7 @@
     -AllowSkip is given. It never fabricates spoken output.
 
     Exit codes:
-      0  real NVDA spoken name/value + activation captured
+      0  every required real NVDA phrase captured
       1  a real screen-reader assertion failed (fail-closed)
       3  a precondition was unavailable and -AllowSkip was set
 #>
@@ -109,7 +109,18 @@ public static class Nv {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern uint SendInput(uint n, INPUT[] inputs, int cb);
+  [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT {
+    public ushort wVk, wScan;
+    public uint dwFlags, time;
+    public IntPtr dwExtraInfo;
+  }
+  [StructLayout(LayoutKind.Explicit, Size=40)] public struct INPUT {
+    [FieldOffset(0)] public uint type;
+    [FieldOffset(8)] public KEYBDINPUT ki;
+  }
   public static void ClickScreen(int x, int y) {
     SetCursorPos(x, y);
     System.Threading.Thread.Sleep(80);
@@ -132,6 +143,24 @@ public static class Nv {
     keybd_event(vk, 0, 0, UIntPtr.Zero);
     System.Threading.Thread.Sleep(40);
     keybd_event(vk, 0, 2, UIntPtr.Zero);
+  }
+  public static void TypeText(string text) {
+    uint unicode = 4;
+    uint keyup = 2;
+    foreach (char ch in text) {
+      INPUT[] down = new INPUT[1];
+      down[0].type = 1;
+      down[0].ki.wScan = ch;
+      down[0].ki.dwFlags = unicode;
+      SendInput(1, down, 40);
+      System.Threading.Thread.Sleep(20);
+      INPUT[] up = new INPUT[1];
+      up[0].type = 1;
+      up[0].ki.wScan = ch;
+      up[0].ki.dwFlags = unicode | keyup;
+      SendInput(1, up, 40);
+      System.Threading.Thread.Sleep(35);
+    }
   }
   public static bool ForceForeground(IntPtr h) {
     uint fgPid = 0;
@@ -261,6 +290,138 @@ function Get-SpeechText([IntPtr]$speechHwnd) {
   return $joined
 }
 
+function Get-NewSpeech([string]$before) {
+  $after = Read-NvdaLog $nvdaLog
+  if (-not $after) { return '' }
+  $segment = $after
+  if ($before -and $after.Length -ge $before.Length -and
+      $after.Substring(0, $before.Length) -eq $before) {
+    $segment = $after.Substring($before.Length)
+  }
+  return Get-SpeechLines $segment
+}
+
+function Wait-Speech([string]$before, [string[]]$needles, [int]$timeoutMs = 6000) {
+  $deadline = [DateTime]::UtcNow.AddMilliseconds($timeoutMs)
+  $speech = ''
+  while ([DateTime]::UtcNow -lt $deadline) {
+    Start-Sleep -Milliseconds 150
+    $speech = Get-NewSpeech $before
+    $all = $true
+    foreach ($needle in $needles) {
+      if (-not (Has-Text $speech $needle)) { $all = $false; break }
+    }
+    if ($all) { return $speech }
+  }
+  return $speech
+}
+
+function Element-Prop($element, $property) {
+  try { return $element.GetCurrentPropertyValue($property) } catch { return $null }
+}
+
+function Element-Name($element) {
+  return [string](Element-Prop $element ([System.Windows.Automation.AutomationElement]::NameProperty))
+}
+
+function Element-Type($element) {
+  return (Element-Prop $element ([System.Windows.Automation.AutomationElement]::ControlTypeProperty))
+}
+
+function Element-IsFocused($element) {
+  try {
+    if (-not [bool](Element-Prop $element ([System.Windows.Automation.AutomationElement]::HasKeyboardFocusProperty))) {
+      return $false
+    }
+    $fe = [System.Windows.Automation.AutomationElement]::FocusedElement
+    $feName = [string](Element-Prop $fe ([System.Windows.Automation.AutomationElement]::NameProperty))
+    $feType = Element-Prop $fe ([System.Windows.Automation.AutomationElement]::ControlTypeProperty)
+    return ($feName -eq (Element-Name $element)) -and ($feType -eq (Element-Type $element))
+  } catch {
+    return $false
+  }
+}
+
+function Find-ElementByNameType([string]$name, $type) {
+  try {
+    $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+      [System.Windows.Automation.Condition]::TrueCondition)
+    for ($i = 0; $i -lt $all.Count; $i++) {
+      $candidate = $all[$i]
+      if ((Element-Name $candidate) -eq $name -and (Element-Type $candidate) -eq $type) {
+        return $candidate
+      }
+    }
+  } catch {}
+  return $null
+}
+
+function Get-FocusText {
+  try {
+    $fe = [System.Windows.Automation.AutomationElement]::FocusedElement
+    $name = [string](Element-Prop $fe ([System.Windows.Automation.AutomationElement]::NameProperty))
+    $type = Element-Prop $fe ([System.Windows.Automation.AutomationElement]::ControlTypeProperty)
+    $hasFocus = [bool](Element-Prop $fe ([System.Windows.Automation.AutomationElement]::HasKeyboardFocusProperty))
+    $tn = if ($type) { $type.ProgrammaticName } else { '' }
+    return ("name=<{0}> type=<{1}> hasFocus=<{2}>" -f $name, $tn, $hasFocus)
+  } catch {
+    return ("query failed: " + $_.Exception.Message)
+  }
+}
+
+function Wait-ElementFocused($element, [int]$timeoutMs = 3000) {
+  $deadline = [DateTime]::UtcNow.AddMilliseconds($timeoutMs)
+  while ([DateTime]::UtcNow -lt $deadline) {
+    if (Element-IsFocused $element) { return $true }
+    Start-Sleep -Milliseconds 100
+  }
+  return (Element-IsFocused $element)
+}
+
+function Focus-ByTab([string]$name, $type, [int]$maxTabs = 8) {
+  [void][Nv]::ForceForeground($hwnd)
+  Start-Sleep -Milliseconds 150
+  for ($i = 1; $i -le $maxTabs; $i++) {
+    [Nv]::SendVk(0x09)
+    Start-Sleep -Milliseconds 300
+    try {
+      $fe = [System.Windows.Automation.AutomationElement]::FocusedElement
+      $feName = [string](Element-Prop $fe ([System.Windows.Automation.AutomationElement]::NameProperty))
+      $feType = Element-Prop $fe ([System.Windows.Automation.AutomationElement]::ControlTypeProperty)
+      if ($feName -eq $name -and $feType -eq $type) {
+        Write-Host ("nvda focus via Tab after {0} tab(s) reached <{1}>" -f $i, $name)
+        return $true
+      }
+    } catch {}
+  }
+  return $false
+}
+
+function Click-ElementStable($element, [string]$label) {
+  $name = Element-Name $element
+  $type = Element-Type $element
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    [void][Nv]::ForceForeground($hwnd)
+    [void][Nv]::ShowWindow($hwnd, 5)
+    [void][Nv]::SetWindowPos($hwnd, [IntPtr]::Zero, 20, 20, 0, 0, 0x0001 -bor 0x0004)
+    Start-Sleep -Milliseconds 250
+    $fresh = Find-ElementByNameType $name $type
+    if ($null -eq $fresh) {
+      Write-Host ("nvda focus attempt {0} for <{1}> could not re-find the element" -f $attempt, $label)
+      continue
+    }
+    if (-not (Click-ElementScreen $fresh)) {
+      Write-Host ("nvda focus attempt {0} for <{1}> had an empty bounding rectangle" -f $attempt, $label)
+      continue
+    }
+    if (Wait-ElementFocused $fresh 2500) { return $true }
+    Write-Host ("nvda focus attempt {0} for <{1}> missed; focused " -f $attempt, $label) -NoNewline
+    Write-Host (Get-FocusText)
+  }
+  if (Focus-ByTab $name $type 8) { return $true }
+  return $false
+}
+
 $app = $null
 $nvda = $null
 try {
@@ -276,6 +437,9 @@ try {
     $hwnd = Find-Window $app.Id 'NaxUI*' 'NaxUIWin32'
   }
   if ($hwnd -eq [IntPtr]::Zero) { Blocker 'NaxUI window not found'; Fail 'NaxUI window not found'; Finish 1 }
+  # The 480x620 sample can clip its bottom progress bar after the checkbox adds
+  # a status row. Give the harness enough space so every control stays hittable.
+  [void][Nv]::SetWindowPos($hwnd, [IntPtr]::Zero, 20, 20, 520, 800, 0x0004)
   [void][Nv]::ShowWindow($hwnd, 5)
   [void][Nv]::SetForegroundWindow($hwnd)
   Start-Sleep -Milliseconds 400
@@ -312,11 +476,15 @@ try {
     [System.Windows.Automation.Condition]::TrueCondition)
   $edit = $null
   $checkbox = $null
+  $progress = $null
+  $buttons = @()
   for ($i = 0; $i -lt $all.Count; $i++) {
     $ct = $null
     try { $ct = $all[$i].GetCurrentPropertyValue([System.Windows.Automation.AutomationElement]::ControlTypeProperty) } catch {}
     if ($ct -eq [System.Windows.Automation.ControlType]::Edit -and $null -eq $edit) { $edit = $all[$i] }
     if ($ct -eq [System.Windows.Automation.ControlType]::CheckBox -and $null -eq $checkbox) { $checkbox = $all[$i] }
+    if ($ct -eq [System.Windows.Automation.ControlType]::ProgressBar -and $null -eq $progress) { $progress = $all[$i] }
+    if ($ct -eq [System.Windows.Automation.ControlType]::Button) { $buttons += $all[$i] }
   }
   $editName = ''
   $editValue = ''
@@ -328,7 +496,11 @@ try {
   if ($null -ne $checkbox) {
     try { $cbName = [string]$checkbox.GetCurrentPropertyValue([System.Windows.Automation.AutomationElement]::NameProperty) } catch {}
   }
-  Write-Host ("nvda edit name=<{0}> value=<{1}> checkbox name=<{2}>" -f $editName, $editValue, $cbName)
+  $progressName = if ($null -ne $progress) { Element-Name $progress } else { '' }
+  $buttonNames = @()
+  foreach ($b in $buttons) { $buttonNames += (Element-Name $b) }
+  Write-Host ("nvda edit name=<{0}> value=<{1}> checkbox name=<{2}> progress name=<{3}> buttons=<{4}>" -f `
+    $editName, $editValue, $cbName, $progressName, ($buttonNames -join ','))
 
   function Click-ElementScreen($element) {
     $r = [System.Windows.Rect]$element.GetCurrentPropertyValue([System.Windows.Automation.AutomationElement]::BoundingRectangleProperty)
@@ -337,74 +509,174 @@ try {
     return $true
   }
 
-  # Speak a control name/value: focus the textbox with a real mouse click, type
-  # via SendInput so NVDA's keyboard hook sees the characters.
-  $nameSpoken = ''
-  if ($null -ne $edit) {
-    $fg = [Nv]::ForceForeground($hwnd)
-    Write-Host ("nvda force-foreground before textbox click: ok=$fg")
-    Start-Sleep -Milliseconds 800
-    if (Click-ElementScreen $edit) {
-      Start-Sleep -Milliseconds 1500
-      Write-Host ("nvda app foreground after textbox click: " + [Nv]::IsForeground($hwnd))
-      # NVDA+Tab reports the current focus; this exercises NVDA's own speech path
-      # against the focused textbox even if the initial focus event was missed.
-      [Nv]::NvdaReportFocus()
-      Start-Sleep -Milliseconds 1500
-      $nameSpoken = Get-SpeechText $sv
-    }
-  }
-  Start-Sleep -Milliseconds 600
-  $nameLog = Read-NvdaLog $nvdaLog
-  Write-Host ('nvda speech after textbox focus: <' + (Get-SpeechLines $nameLog) + '>')
-  $nameEvidence = $nameLog + "`n" + $nameSpoken
-  $editHit = $false
-  if (Has-Text $nameEvidence $editName) { $editHit = $true }
-  if (Has-Text $nameEvidence $editValue) { $editHit = $true }
-  if ($editHit) {
-    Pass "nvda spoke the textbox name/value (<$editName>)"
-  } else {
-    $focusWord = (@([char]0x5DF2,[char]0x805A,[char]0x7126) -join '')
-    if (Has-Text $nameEvidence $focusWord) {
-      Blocker 'NVDA did not announce the textbox name/value: its report-focus (NVDA+Tab) still described the top-level window as focused, so this NVDA build does not track the fragment FocusChanged event that a standard UIA client does receive. Unattended screen-reader name/value speech cannot be verified; use the manual runbook in docs/windows-bringup.md and the UIA event client as the automated fallback.'
-    }
-    Fail ('nvda did not speak a textbox name/value; speech=<' + (Get-SpeechLines $nameLog) + '>')
-  }
-
-  # Control activation: click the checkbox with a real mouse click. NVDA should
-  # announce the checkbox name and its toggled state.
-  $activationSpoken = ''
-  if ($null -ne $checkbox) {
-    $fg2 = [Nv]::ForceForeground($hwnd)
-    Write-Host ("nvda force-foreground before checkbox click: ok=$fg2")
-    Start-Sleep -Milliseconds 500
-    if (Click-ElementScreen $checkbox) {
-      Start-Sleep -Milliseconds 1800
-      $activationSpoken = Get-SpeechText $sv
-    }
-  }
-  Start-Sleep -Milliseconds 600
-  $activationLog = Read-NvdaLog $nvdaLog
-  Write-Host ('nvda speech after checkbox activation: <' + (Get-SpeechLines $activationLog) + '>')
-  $activationEvidence = $activationLog + "`n" + $activationSpoken
-  $cbHit = $false
-  if (Has-Text $activationEvidence $cbName) { $cbHit = $true }
-  # Build CJK state words from code points so this file can stay free of
+  # Build CJK role/state words from code points so this file can stay free of
   # non-ASCII string literals (PowerShell 5.1 -File decodes without BOM as the
   # system code page and would otherwise split the quotes).
-  $cbWords = @(
-    (@([char]0x590D,[char]0x9009,[char]0x6846) -join ''),
-    (@([char]0x5DF2,[char]0x9009,[char]0x4E2D) -join ''),
-    (@([char]0x672A,[char]0x9009,[char]0x4E2D) -join ''),
-    (@([char]0x9009,[char]0x4E2D,[char]0x72B6,[char]0x6001) -join ''),
-    'check box', 'checkbox', 'checked', 'pressed')
-  foreach ($word in $cbWords) {
-    if (Has-Text $activationEvidence $word) { $cbHit = $true }
+  $windowWord = (@([char]0x7A97,[char]0x53E3) -join '')
+  $blankWord = (@([char]0x7A7A,[char]0x767D) -join '')
+  $editRole = (@([char]0x7F16,[char]0x8F91,[char]0x6846) -join '')
+  $cbRole = (@([char]0x590D,[char]0x9009,[char]0x6846) -join '')
+  $cbSelected = (@([char]0x5DF2,[char]0x9009,[char]0x4E2D) -join '')
+  $progressRole = (@([char]0x8FDB,[char]0x5EA6,[char]0x680F) -join '')
+
+  # UIA tree dump: every descendant with the current properties NVDA sees.
+  $rootName = Element-Name $root
+  $rootType = Element-Type $root
+  Write-Host ("uia-tree [root] type=<{0}> name=<{1}>" -f `
+    $(if ($rootType) { $rootType.ProgrammaticName } else { '' }), $rootName)
+  for ($i = 0; $i -lt $all.Count; $i++) {
+    $e = $all[$i]
+    $type = Element-Type $e
+    $name = Element-Name $e
+    $value = ''
+    $toggle = ''
+    $range = ''
+    try { $value = [string]($e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value) } catch {}
+    try { $toggle = [string]($e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState) } catch {}
+    try {
+      $rv = $e.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+      $range = ("{0}..{1}:{2}" -f $rv.Current.Minimum, $rv.Current.Maximum, $rv.Current.Value)
+    } catch {}
+    $focused = [bool](Element-Prop $e ([System.Windows.Automation.AutomationElement]::HasKeyboardFocusProperty))
+    $rect = [System.Windows.Rect]::Empty
+    try { $rect = [System.Windows.Rect](Element-Prop $e ([System.Windows.Automation.AutomationElement]::BoundingRectangleProperty)) } catch {}
+    Write-Host ("uia-tree [{0}] type=<{1}> name=<{2}> value=<{3}> toggle=<{4}> range=<{5}> focused=<{6}> rect={7},{8} {9}x{10}" -f `
+      $i, $(if ($type) { $type.ProgrammaticName } else { '' }), $name, $value, $toggle, $range, $focused, `
+      [int]$rect.X, [int]$rect.Y, [int]$rect.Width, [int]$rect.Height)
   }
-  if ($cbHit) {
-    Pass "nvda reported a checkbox activation/state (<$cbName>)"
+
+  if (-not $rootName) { Fail 'uia root name is empty (cannot assert window title speech)' }
+  $titleSpeech = Wait-Speech '' @($rootName, $windowWord) 8000
+  Write-Host ('nvda speech for window title: <' + $titleSpeech + '>')
+  if ((Has-Text $titleSpeech $rootName) -and (Has-Text $titleSpeech $windowWord)) {
+    Pass ("nvda spoke the window title (<$rootName>)")
   } else {
-    Fail ('nvda did not report a checkbox activation; speech=<' + (Get-SpeechLines $activationLog) + '>')
+    Fail ('nvda did not speak the window title/role; speech=<' + $titleSpeech + '>')
+  }
+
+  # Textbox name/value: click it for real, verify the app really gave it focus,
+  # then type through the real keyboard path and ask NVDA to report the focus.
+  if ($null -eq $edit -or -not $editName) {
+    Fail 'uia textbox Edit/name missing; cannot assert NVDA textbox speech'
+  } else {
+    $before = Read-NvdaLog $nvdaLog
+    if (-not (Click-ElementStable $edit $editName)) {
+      Fail (("could not focus textbox <{0}> with a real click; focused " -f $editName) + (Get-FocusText))
+    } else {
+      $focusSpeech = Wait-Speech $before @($editName, $editRole, $blankWord) 8000
+      Write-Host ('nvda speech after textbox focus: <' + $focusSpeech + '>')
+      if ((Has-Text $focusSpeech $editName) -and (Has-Text $focusSpeech $editRole)) {
+        Pass ("nvda spoke textbox name/role (<$editName>, <$editRole>)")
+      } else {
+        Fail ('nvda did not speak textbox name/role; speech=<' + $focusSpeech + '>')
+      }
+      if (Has-Text $focusSpeech $blankWord) {
+        Pass 'nvda spoke the textbox empty value (blank)'
+      } else {
+        Fail ('nvda did not speak the textbox empty value; speech=<' + $focusSpeech + '>')
+      }
+
+      $beforeType = Read-NvdaLog $nvdaLog
+      [Nv]::TypeText('Nax')
+      Start-Sleep -Milliseconds 700
+      [Nv]::NvdaReportFocus()
+      $typeSpeech = Wait-Speech $beforeType @($editName, 'Nax') 8000
+      Write-Host ('nvda speech after typing/value report: <' + $typeSpeech + '>')
+      $typedValue = ''
+      $editType = Element-Type $edit
+      $deadline = [DateTime]::UtcNow.AddSeconds(4)
+      while ([DateTime]::UtcNow -lt $deadline) {
+        $freshEdit = Find-ElementByNameType $editName $editType
+        if ($null -ne $freshEdit) {
+          try { $typedValue = [string]($freshEdit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value) } catch {}
+          if (-not $typedValue) {
+            try { $typedValue = [string]($freshEdit.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(-1)) } catch {}
+          }
+        }
+        if ($typedValue -eq 'Nax') { break }
+        Start-Sleep -Milliseconds 150
+      }
+      Write-Host ("nvda textbox value after typing=<{0}>" -f $typedValue)
+      if ($typedValue -eq 'Nax' -and (Has-Text $typeSpeech 'Nax')) {
+        Pass 'nvda reported the textbox current value (Nax)'
+      } else {
+        Fail ("nvda did not report textbox value Nax; value=<{0}> speech=<{1}>" -f $typedValue, $typeSpeech)
+      }
+    }
+  }
+
+  # Buttons: every button name must be spoken after a real click focuses it.
+  if ($buttons.Count -lt 3) {
+    Fail ("uia expected at least 3 Buttons, found {0}" -f $buttons.Count)
+  } else {
+    foreach ($button in $buttons) {
+      $buttonName = Element-Name $button
+      $before = Read-NvdaLog $nvdaLog
+      if (-not (Click-ElementStable $button $buttonName)) {
+        Fail (("could not focus button <{0}> with a real click; focused " -f $buttonName) + (Get-FocusText))
+        continue
+      }
+      $buttonSpeech = Wait-Speech $before @($buttonName) 7000
+      Write-Host ('nvda speech after button <' + $buttonName + '> focus: <' + $buttonSpeech + '>')
+      if (Has-Text $buttonSpeech $buttonName) {
+        Pass ("nvda spoke button name (<$buttonName>)")
+      } else {
+        Fail ('nvda did not speak button <' + $buttonName + '>; speech=<' + $buttonSpeech + '>')
+      }
+    }
+  }
+
+  # Checkbox: focus must land and NVDA must speak both name and checked state.
+  if ($null -eq $checkbox -or -not $cbName) {
+    Fail 'uia checkbox/name missing; cannot assert NVDA checkbox speech'
+  } else {
+    $before = Read-NvdaLog $nvdaLog
+    if (-not (Click-ElementStable $checkbox $cbName)) {
+      Fail (("could not focus checkbox <{0}> with a real click; focused " -f $cbName) + (Get-FocusText))
+    } else {
+      $toggleBefore = ''
+      try {
+        $toggleBefore = [string]($checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)
+      } catch {}
+      if ($toggleBefore -ne 'On') {
+        # Tab fallback reaches the checkbox without activating it; use the real
+        # keyboard path so NVDA announces the state transition as well.
+        [Nv]::SendVk(0x20)
+        Start-Sleep -Milliseconds 600
+      }
+      $cbSpeech = Wait-Speech $before @($cbName, $cbRole, $cbSelected) 8000
+      Write-Host ('nvda speech after checkbox focus/toggle: <' + $cbSpeech + '>')
+      if ((Has-Text $cbSpeech $cbName) -and (Has-Text $cbSpeech $cbRole) -and (Has-Text $cbSpeech $cbSelected)) {
+        Pass ("nvda spoke checkbox name/role/state (<$cbName>, <$cbRole>, <$cbSelected>)")
+      } else {
+        Fail ('nvda did not speak checkbox name/role/checked state; speech=<' + $cbSpeech + '>')
+      }
+    }
+  }
+
+  # Progressbar: focus it and assert NVDA speaks the range value, not just a name.
+  if ($null -eq $progress) {
+    Fail 'uia ProgressBar missing; cannot assert NVDA progress speech'
+  } else {
+    $progressValue = ''
+    try {
+      $progressValue = [string]([double]($progress.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value))
+    } catch {}
+    $before = Read-NvdaLog $nvdaLog
+    if (-not (Click-ElementStable $progress $progressName)) {
+      Fail ("could not focus ProgressBar with a real click; focused " + (Get-FocusText))
+    } else {
+      Start-Sleep -Milliseconds 500
+      [Nv]::NvdaReportFocus()
+      $progressSpeech = Wait-Speech $before @($progressName, $progressRole, $progressValue) 8000
+      Write-Host ('nvda speech after progressbar focus/value report: <' + $progressSpeech + '>')
+      if ((Has-Text $progressSpeech $progressName) -and (Has-Text $progressSpeech $progressRole) -and (Has-Text $progressSpeech $progressValue)) {
+        Pass ("nvda spoke progressbar name/role/value (<$progressName>, <$progressRole>, <$progressValue>)")
+      } else {
+        Fail ("nvda did not speak progressbar name/role/value <{0}>, <{1}>, <{2}>; speech=<{3}>" -f `
+          $progressName, $progressRole, $progressValue, $progressSpeech)
+      }
+    }
   }
 } catch {
   Blocker ("screen-reader E2E exception: " + $_.Exception.Message)

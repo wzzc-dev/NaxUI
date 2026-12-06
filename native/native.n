@@ -324,26 +324,35 @@ pub fn accessibility_json(ui.node_t node):string {
 }
 
 fn next_focus([ui.hit_t] hits, string current):string {
-    var editable = vec<ui.hit_t>.cap_of(8)
+    var ring = vec<ui.hit_t>.cap_of(16)
     for h in hits {
-        if h.editable {
-            editable.push(h)
+        if h.focusable {
+            ring.push(h)
         }
     }
-    if editable.len() == 0 {
+    if ring.len() == 0 {
         return ''
     }
     var at = -1
-    for int i = 0; i < editable.len(); i += 1 {
-        if editable[i].path == current {
+    for int i = 0; i < ring.len(); i += 1 {
+        if ring[i].path == current {
             at = i
         }
     }
     var next = at + 1
-    if next >= editable.len() {
+    if next >= ring.len() {
         next = 0
     }
-    return editable[next].path
+    return ring[next].path
+}
+
+fn focus_is_editable([ui.hit_t] hits, string path):bool {
+    for h in hits {
+        if h.path == path {
+            return h.editable
+        }
+    }
+    return false
 }
 
 fn caret_clamp(string value, int at):int {
@@ -413,6 +422,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
     var win_w = w
     var win_h = h
     var focus = ''
+    var focus_editable = false
     var anchor = 0
     var caret = 0
     var root = view()
@@ -522,6 +532,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                         if !same {
                             nu_preedit_reset()
                             focus = hit.path
+                            focus_editable = true
                             anchor = ui.node_text_at(root, focus).len()
                         }
                         caret = caret_position(root, box, focus, px, py)
@@ -533,7 +544,16 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                         if focus.len() > 0 {
                             nu_preedit_reset()
                         }
-                        focus = ''
+                        if hit.focusable {
+                            focus = hit.path
+                            focus_editable = false
+                            caret = -1
+                            anchor = 0
+                        } else {
+                            focus = ''
+                            focus_editable = false
+                            caret = -1
+                        }
                         ui.tap(root, hit.path)
                         root = view()
                         box = layout_root_scrolled(root, win_w, win_h, scroll_y)
@@ -547,13 +567,15 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                         nu_preedit_reset()
                     }
                     focus = ''
+                    focus_editable = false
+                    caret = -1
                     dirty = true
                 }
             }
             continue
         }
         if ev == 4 {
-            if focus.len() == 0 {
+            if !focus_editable {
                 continue
             }
             var committed = nu_event_text().to_string()
@@ -580,7 +602,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             continue
         }
         if ev == 6 {
-            if focus.len() == 0 {
+            if !focus_editable {
                 continue
             }
             var pasted = nu_event_text().to_string()
@@ -618,10 +640,16 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                 if focus != previous {
                     nu_preedit_reset()
                 }
+                focus_editable = focus_is_editable(hits, focus)
                 if focus.len() > 0 {
-                    var value = ui.node_text_at(root, focus)
-                    caret = value.len()
-                    anchor = caret
+                    if focus_editable {
+                        var value = ui.node_text_at(root, focus)
+                        caret = value.len()
+                        anchor = caret
+                    } else {
+                        caret = -1
+                        anchor = 0
+                    }
                 }
                 dirty = true
                 continue
@@ -640,6 +668,17 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                 next_scroll = clamp_scroll(next_scroll, limit)
                 if next_scroll != scroll_y {
                     scroll_y = next_scroll
+                    box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                    hits = hit_root(root, box, win_w, win_h)
+                    publish_a11y(root, box)
+                    dirty = true
+                }
+                continue
+            }
+            if !focus_editable {
+                if key == 13 || key == 32 {
+                    ui.tap(root, focus)
+                    root = view()
                     box = layout_root_scrolled(root, win_w, win_h, scroll_y)
                     hits = hit_root(root, box, win_w, win_h)
                     publish_a11y(root, box)

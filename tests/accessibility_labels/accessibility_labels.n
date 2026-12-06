@@ -1,0 +1,16 @@
+mod accessibility_labels
+
+import naxui.core as ui
+import testing
+
+test 'accessibility input label stays separate from its value' {
+    var root = ui.column().with_children([
+        ui.input_value('名字', 'Nax'),
+        ui.input_value('占位', 'Nax').label('姓名'),
+    ])
+    var tree = ui.a11y_tree(root)
+    testing.assert(tree.children[0].label == '名字')
+    testing.assert(tree.children[0].value == 'Nax')
+    testing.assert(tree.children[1].label == '姓名')
+    testing.assert(tree.children[1].value == 'Nax')
+}

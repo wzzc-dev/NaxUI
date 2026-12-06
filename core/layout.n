@@ -977,6 +977,7 @@ pub type hit_t = struct {
     bool clickable
     bool editable
     bool scrollable
+    bool focusable
 }
 
 pub type clip_t = struct {
@@ -994,7 +995,9 @@ fn no_clip():clip_t {
 fn node_t.is_hit_target(self):bool {
     return self.clicks.len() > 0 || self.changes.len() > 0 || self.scrolls.len() > 0 ||
            self.selects.len() > 0 || self.row_clicks.len() > 0 ||
-           self.style.scroll || self.kind == kind_t.INPUT
+           self.style.scroll || self.kind == kind_t.INPUT ||
+           self.kind == kind_t.BUTTON || self.kind == kind_t.PRIMARY_BUTTON ||
+           self.kind == kind_t.CHECKBOX || self.kind == kind_t.PROGRESS
 }
 
 fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
@@ -1042,6 +1045,11 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
                 clickable: self.clicks.len() > 0 || self.changes.len() > 0 || self.selects.len() > 0 || self.row_clicks.len() > 0,
                 editable: self.kind == kind_t.INPUT,
                 scrollable: self.style.scroll || self.scrolls.len() > 0,
+                focusable: self.kind == kind_t.INPUT ||
+                           self.kind == kind_t.BUTTON ||
+                           self.kind == kind_t.PRIMARY_BUTTON ||
+                           self.kind == kind_t.CHECKBOX ||
+                           self.kind == kind_t.PROGRESS,
             })
         }
     }
