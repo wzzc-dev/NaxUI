@@ -1,0 +1,105 @@
+import fmt
+import naxui.core as ui
+
+type todo_t = struct {
+    string title
+    bool done
+}
+
+type state_t = struct {
+    [todo_t] items
+}
+
+fn count_pending(ref<state_t> state):int {
+    var n = 0
+    for item in state.items {
+        if !item.done {
+            n += 1
+        }
+    }
+    return n
+}
+
+fn make_toggle(ref<state_t> state, int index):fn(bool) {
+    return fn(bool value) {
+        if index >= 0 && index < state.items.len() {
+            var item = state.items[index]
+            item.done = value
+            state.items[index] = item
+        }
+    }
+}
+
+fn make_remove(ref<state_t> state, int index):fn() {
+    return fn() {
+        var next = vec<todo_t>.cap_of(state.items.len())
+        var i = 0
+        for item in state.items {
+            if i != index {
+                next.push(item)
+            }
+            i += 1
+        }
+        state.items = next
+    }
+}
+
+fn todo_row(ref<state_t> state, int index, todo_t item):ui.node_t {
+    var label_color = ui.ink()
+    if item.done {
+        label_color = ui.muted()
+    }
+    var title = ui.checkbox(item.title, item.done).fg(label_color).on_change(make_toggle(state, index))
+    var remove = ui.button('删除').fg(ui.danger_color()).border(ui.danger_color(), 1).on_click(make_remove(state, index))
+    var row = ui.row().pad(12).gap(12).fill().bg(ui.white()).radius(10).border(ui.line_color(), 1).align(ui.align_t.CENTER)
+    return row.with_children([
+        title,
+        ui.spacer(1).grow(1),
+        remove,
+    ])
+}
+
+fn make_view(ref<state_t> state, ref<ui.signal_t<string>> draft):fn():ui.node_t {
+    return fn():ui.node_t {
+        var list = vec<ui.node_t>.cap_of(state.items.len())
+        var index = 0
+        for item in state.items {
+            list.push(todo_row(state, index, item))
+            index += 1
+        }
+        var body = ui.column().gap(10).with_children(list)
+        var total = state.items.len()
+        var pending = count_pending(state)
+        return ui.column().pad(28).gap(16).fill().with_children([
+            ui.heading('NaxUI · Todo'),
+            ui.muted_text('列表状态放在普通 Nax struct 里，视图函数按当前状态重新生成节点树。'),
+            ui.row().gap(10).align(ui.align_t.CENTER).with_children([
+                ui.input_value('要做什么？', draft.get()).on_input(fn(string value) {
+                    draft.set(value)
+                }),
+                ui.primary_button('添加').on_click(fn() {
+                    var title = draft.get()
+                    if title.len() > 0 {
+                        var items = state.items
+                        items.push(todo_t{title: title, done: false})
+                        state.items = items
+                        draft.set('')
+                    }
+                }),
+            ]),
+            ui.text(fmt.sprintf('%d 项 · %d 项未完成', total, pending)).font(13).fg(ui.muted()),
+            ui.divider(),
+            body,
+        ])
+    }
+}
+
+pub fn make_session():fn():ui.node_t {
+    var state = new state_t()
+    state.items = vec<todo_t>.cap_of(8)
+    state.items.push(todo_t{title: '读完 NaxUI README', done: true})
+    state.items.push(todo_t{title: '写一个计数器', done: false})
+    state.items.push(todo_t{title: '把 UI 渲染到浏览器', done: false})
+    var draft = ui.signal<string>('')
+    return make_view(state, draft)
+}

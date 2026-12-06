@@ -61,7 +61,7 @@ Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
     </td>
     <td width="50%" valign="top">
       <a href="docs/screenshots/web/playwright-chromium-todo.png"><img src="docs/screenshots/web/playwright-chromium-todo.png" alt="NaxUI Todo 示例截图" width="100%"></a><br>
-      <sub><a href="examples/todo/todo.n"><code>examples/todo/todo.n</code></a>：Todo 清单、复选框状态和删除操作。</sub>
+      <sub><a href="examples/todo/todo_core.n"><code>examples/todo/todo_core.n</code></a>：Web/Native 共用 model、视图和事件；入口为 <code>todo.n</code> 与 <code>native.n</code>。</sub>
     </td>
   </tr>
 </table>
@@ -138,7 +138,7 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 
 - [`examples/web_counter/web_counter.n`](examples/web_counter/web_counter.n)：服务端渲染的计数器、受控输入和逐键事件。
 - [`examples/native_counter/native_counter.n`](examples/native_counter/native_counter.n)：原生窗口、IME、多行输入、进度条和无头快照。
-- [`examples/todo/todo.n`](examples/todo/todo.n)：Todo Web 示例。
+- [`examples/todo/todo_core.n`](examples/todo/todo_core.n)：Todo 共享状态、视图和事件逻辑；Web 入口 [`todo.n`](examples/todo/todo.n)，原生入口 [`native.n`](examples/todo/native.n)。
 - [`examples/showcase/showcase.n`](examples/showcase/showcase.n)：布局、控件和样式组合展示。
 - [`examples/webview_bridge/webview_bridge.n`](examples/webview_bridge/webview_bridge.n)：WebView page ↔ native 双向消息。
 
@@ -213,6 +213,13 @@ Showcase 原生窗口与离屏截图：
 ./showcase --snapshot ./naxui-showcase.png
 ```
 
+Todo 原生入口复用 `examples/todo/todo_core.n`：
+
+```bash
+./scripts/build-native.sh examples/todo/native.n todo_native
+./todo_native
+```
+
 没有物理显示器时，使用 Xvfb 原生 smoke 验证窗口 resize、expose 和非空 framebuffer，而不是用“编译通过”代替窗口验证：
 
 ```bash
@@ -246,6 +253,15 @@ Showcase 原生窗口与离屏截图：
 ./build-macos/showcase
 ./build-macos/showcase --snapshot ./naxui-showcase.png
 ```
+
+Todo 原生入口复用 `examples/todo/todo_core.n`：
+
+```bash
+./scripts/build-native-macos.sh examples/todo/native.n build-macos/todo_native
+./build-macos/todo_native
+```
+
+![NaxUI Todo 原生窗口](docs/screenshots/readme/native-todo.png)
 
 无头快照、确定性协议和真实 Aqua smoke：
 
@@ -311,6 +327,8 @@ Linux/macOS 使用 `scripts/build-web.sh`，Windows 使用 `scripts/build-web.ps
 ./scripts/build-web.sh examples/todo/todo.n todo
 ./todo 8081
 ```
+
+`examples/todo/todo.n` 是 Web 入口，和 [`examples/todo/native.n`](examples/todo/native.n) 共用 [`examples/todo/todo_core.n`](examples/todo/todo_core.n) 的状态、视图与事件处理。
 
 Windows 示例：
 

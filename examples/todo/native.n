@@ -1,0 +1,11 @@
+import naxui.native as native
+import 'todo_core.n'
+
+fn main() {
+    var view = todo_core.make_session()
+    var ok = native.snapshot(view(), 480, 620, './naxui-todo-native.png')
+    if ok {
+        println('[NaxUI] wrote ./naxui-todo-native.png')
+    }
+    native.run('NaxUI Todo', 480, 620, view)
+}
