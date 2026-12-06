@@ -35,7 +35,7 @@ NaxUI 的设计目标是让界面代码保持 Nax 的值语义：视图函数返
 
 ## 截图
 
-以下截图均来自仓库自身示例的真实构建与运行结果；Native 示例图由 Cocoa/CoreGraphics 离屏快照生成，Web 图由 Playwright Chromium 访问真实 Nax `std/http` 服务捕获。macOS 真实窗口的 glyph-atlas 文本证据另见 [`docs/macos-bringup.md`](docs/macos-bringup.md)。
+以下截图均来自仓库自身示例的真实构建与运行结果；Native 示例图通常由 Cocoa/CoreGraphics 离屏快照生成，表单控件图来自真实 Aqua 窗口 smoke，Web 图由 Playwright Chromium 访问真实 Nax `std/http` 服务捕获。macOS 真实窗口的 glyph-atlas 文本证据另见 [`docs/macos-bringup.md`](docs/macos-bringup.md)。
 
 Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
 
@@ -92,6 +92,15 @@ Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
     <td width="50%" valign="top">
       <a href="docs/screenshots/visuals/web-dark.png"><img src="docs/screenshots/visuals/web-dark.png" alt="NaxUI Visuals Web 深色主题截图" width="100%"></a><br>
       <sub>点击主题按钮后 Web 端重渲染；paper token 从 <code>rgb(244,246,250)</code> 变为 <code>rgb(18,21,28)</code>。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/readme/native-form-widgets.png"><img src="docs/screenshots/readme/native-form-widgets.png" alt="NaxUI Form Widgets 原生窗口截图" width="100%"></a><br>
+      <sub>真实 macOS Aqua/Metal 窗口中的 radio、switch、slider、select 和 tree。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <sub><a href="examples/form_widgets/form_widgets.n"><code>examples/form_widgets/form_widgets.n</code></a>：第二波表单控件的值语义 native 示例；截图由 <code>tests/smoke/form_widgets_macos_smoke.sh</code> 捕获。</sub>
     </td>
   </tr>
 </table>
@@ -231,7 +240,7 @@ var root = ui.card()
 - [`examples/showcase/showcase.n`](examples/showcase/showcase.n)：布局、控件和样式组合展示。
 - [`examples/widgets/widgets.n`](examples/widgets/widgets.n)：tabs、table、10,000 行虚拟列表和原生快照/窗口。
 - [`examples/widgets_web/widgets_web.n`](examples/widgets_web/widgets_web.n)：Web 端的语义 tabs、真实 table 和 scrollTop 虚拟列表。
-- [`examples/form_widgets/form_widgets.n`](examples/form_widgets/form_widgets.n)：radio/switch/slider/select/tree 的值语义 native 示例，包含快照和真实窗口入口。
+- [`examples/form_widgets/form_widgets.n`](examples/form_widgets/form_widgets.n)：radio/switch/slider/select/tree 的值语义 native 示例，包含快照和真实窗口入口；[真实 macOS 窗口截图](docs/screenshots/readme/native-form-widgets.png)。
 - [`examples/visuals/visuals.n`](examples/visuals/visuals.n)：native 主题切换、动画和 PNG fixture；共享视图在 [`examples/visuals/view/view.n`](examples/visuals/view/view.n)，Web 入口为 [`examples/visuals/web/web.n`](examples/visuals/web/web.n)。
 - [`examples/webview_bridge/webview_bridge.n`](examples/webview_bridge/webview_bridge.n)：WebView page ↔ native 双向消息。
 
