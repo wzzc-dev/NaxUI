@@ -1,0 +1,188 @@
+mod widgets
+
+import fmt
+import naxui.core as ui
+import naxui.web.html
+import testing
+
+fn has_box(ui.box_t root, string path):bool {
+    match ui.box_at_path(root, path) {
+        is ui.box_t box -> { return true }
+        is null -> { return false }
+    }
+}
+
+fn has_hit([ui.hit_t] hits, string path):bool {
+    for hit in hits {
+        if hit.path == path { return true }
+    }
+    return false
+}
+
+fn sample_tabs(ref<ui.signal_t<int>> selected):ui.node_t {
+    return ui.tabs([
+        ui.tab('Overview', ui.card().with_children([
+            ui.text('Overview panel'),
+        ])),
+        ui.tab('Details', ui.card().with_children([
+            ui.text('Details panel'),
+        ])),
+    ]).selected(selected.get()).on_select(fn(int index) {
+        selected.set(index)
+    })
+}
+
+fn sample_table():ui.node_t {
+    return ui.table([
+        ui.table_column('Name').w(120),
+        ui.table_column('Role'),
+        ui.table_column('Score').end().w(80),
+    ], [
+        ui.table_row(['Ada Lovelace', 'Mathematician', '99']),
+        ui.table_row(['Grace Hopper', 'Engineer', '98']),
+    ])
+}
+
+test 'tabs switch panels and expose active geometry' {
+    var selected = ui.signal<int>(0)
+    var root = sample_tabs(selected)
+    var box = ui.layout(root, 0, 0, 400)
+
+    testing.assert(root.kind == ui.kind_t.TABS)
+    testing.assert(root.children.len() == 2)
+    testing.assert(root.children[0].checked)
+    testing.assert(!root.children[1].checked)
+    testing.assert(box.children[0].h == 38)
+    testing.assert(has_box(box, '0.0.0'))
+    testing.assert(!has_box(box, '0.1.0'))
+    testing.assert(box.children[0].children[0].y == 48)
+
+    var hits = ui.hit_test(root, box)
+    testing.assert(ui.hit_at(hits, box.children[0].x + 5, box.children[0].y + 5) == '0.0')
+    ui.tap(root, '0.1')
+    testing.assert(selected.get() == 1)
+
+    var switched = sample_tabs(selected)
+    var switched_box = ui.layout(switched, 0, 0, 400)
+    testing.assert(!has_box(switched_box, '0.0.0'))
+    testing.assert(has_box(switched_box, '0.1.0'))
+
+    var clamped = ui.tabs([
+        ui.tab('A', ui.text('a')),
+        ui.tab('B', ui.text('b')),
+    ]).selected(9)
+    testing.assert(!clamped.children[0].checked)
+    testing.assert(clamped.children[1].checked)
+}
+
+test 'tabs web markup has tablist tab and tabpanel ARIA' {
+    var selected = ui.signal<int>(0)
+    var out = html.render_root(sample_tabs(selected))
+    testing.assert(out.contains('role="tablist"'))
+    testing.assert(out.split('role="tablist"').len() == 2)
+    testing.assert(out.contains('aria-orientation="horizontal"'))
+    testing.assert(out.contains('role="tab"'))
+    testing.assert(out.contains('aria-selected="true"'))
+    testing.assert(out.contains('aria-selected="false"'))
+    testing.assert(out.contains('aria-controls="nax-tabpanel-'))
+    testing.assert(out.contains('role="tabpanel"'))
+    testing.assert(out.contains('aria-labelledby="nax-tab-'))
+    testing.assert(out.contains(' hidden'))
+}
+
+test 'table layout aligns cells and dispatches row clicks' {
+    var clicked = ui.signal<int>(-1)
+    var root = sample_table().on_row_click(fn(int index) {
+        clicked.set(index)
+    })
+    var box = ui.layout(root, 0, 0, 500)
+
+    testing.assert(box.children.len() == 2)
+    testing.assert(box.children[0].y == 42)
+    testing.assert(box.children[1].y == 80)
+    testing.assert(box.children[0].children[0].x == 0)
+    testing.assert(box.children[0].children[0].w == 120)
+    testing.assert(box.children[0].children[1].x == 120)
+    testing.assert(box.children[0].children[1].w == 300)
+    testing.assert(box.children[0].children[2].x == 420)
+    testing.assert(box.children[0].children[2].w == 80)
+
+    var padded_box = ui.layout(sample_table().pad(10), 0, 0, 500)
+    testing.assert(padded_box.children[0].x == 10)
+    testing.assert(padded_box.children[0].children[2].x == 410)
+
+    var hits = ui.hit_test(root, box)
+    testing.assert(ui.hit_at(hits, 200, box.children[0].y + 5) == '0.0')
+    testing.assert(ui.hit_at(hits, 200, box.children[1].y + 5) == '0.1')
+    ui.tap(root, '0.1')
+    testing.assert(clicked.get() == 1)
+    testing.assert(ui.a11y_tree(root).role == 'table')
+    testing.assert(ui.a11y_tree(root.children[1]).role == 'row')
+}
+
+test 'table emits semantic html with fixed and auto columns' {
+    var root = sample_table().on_row_click(fn(int index) {})
+    var out = html.render_root(root)
+    testing.assert(out.contains('<table class="nax-table"'))
+    testing.assert(out.contains('<thead><tr>'))
+    testing.assert(out.contains('<th scope="col"'))
+    testing.assert(out.contains('style="width:120px;"'))
+    testing.assert(!out.contains('style="width:300px;"'))
+    testing.assert(out.contains('<tbody><tr class="nax-table-row"'))
+    testing.assert(out.contains('data-click="1"'))
+    testing.assert(out.contains('<td'))
+}
+
+test 'virtual window uses visible range plus overscan' {
+    var top = ui.virtual_window(10000, 30, 240, 0, 2)
+    testing.assert(top.first == 0)
+    testing.assert(top.last == 9)
+    testing.assert(top.count == 10)
+
+    var middle = ui.virtual_window(10000, 30, 240, 300, 2)
+    testing.assert(middle.first == 8)
+    testing.assert(middle.last == 19)
+    testing.assert(middle.count == 12)
+
+    var bottom = ui.virtual_window(10000, 30, 240, 299760, 2)
+    testing.assert(bottom.first == 9990)
+    testing.assert(bottom.last == 9999)
+    testing.assert(bottom.count == 10)
+}
+
+test 'virtual list builds only visible rows and positions by global index' {
+    var built = ui.signal<int>(0)
+    var root = ui.virtual_list(10000, 30, 240, 300, fn(int index):ui.node_t {
+        built.set(built.get() + 1)
+        return ui.row().pad(8).on_click(fn() {}).with_children([
+            ui.text(fmt.sprintf('row %d', index)),
+        ])
+    })
+    testing.assert(root.children.len() == 12)
+    testing.assert(built.get() == 12)
+    testing.assert(root.children[0].value == 8)
+    testing.assert(root.children[11].value == 19)
+
+    var box = ui.layout(root, 0, 0, 500)
+    testing.assert(box.children[2].y == 0)
+    testing.assert(root.children[2].value == 10)
+    testing.assert(box.children[0].y == -60)
+    var hits = ui.hit_test(root, box)
+    testing.assert(has_hit(hits, '0.2'))
+    testing.assert(!has_hit(hits, '0.0'))
+    testing.assert(ui.hit_at(hits, 20, 5) == '0.2')
+    testing.assert(ui.a11y_tree(root).role == 'list')
+}
+
+test 'virtual list html reserves full scroll height' {
+    var root = ui.virtual_list(10000, 30, 240, 300, fn(int index):ui.node_t {
+        return ui.text(fmt.sprintf('row %d', index))
+    })
+    var out = html.render_root(root)
+    testing.assert(out.contains('data-scroll="1"'))
+    testing.assert(out.contains('data-scroll-y="300"'))
+    testing.assert(out.contains('data-virtual-count="10000"'))
+    testing.assert(out.contains('height:300000px'))
+    testing.assert(out.contains('data-virtual-row="10"'))
+    testing.assert(out.split('nax-virtual-row').len() == 13)
+}

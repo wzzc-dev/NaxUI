@@ -140,7 +140,7 @@ fn container_css(ui.node_t n, string direction):string {
 
 fn data_attrs(ui.node_t n, string path):string {
     var out = ' data-path="' + path + '"'
-    if n.clicks.len() > 0 {
+    if n.clicks.len() > 0 || n.selects.len() > 0 || n.row_clicks.len() > 0 {
         out += ' data-click="1"'
     }
     if n.changes.len() > 0 {
@@ -170,6 +170,12 @@ fn a11y_role(ui.node_t n):string {
         ui.kind_t.PRIMARY_BUTTON -> 'button'
         ui.kind_t.INPUT -> 'textbox'
         ui.kind_t.CHECKBOX -> 'checkbox'
+        ui.kind_t.TABS -> 'tablist'
+        ui.kind_t.TAB -> 'tab'
+        ui.kind_t.TABLE -> 'table'
+        ui.kind_t.TABLE_ROW -> 'row'
+        ui.kind_t.TABLE_CELL -> 'cell'
+        ui.kind_t.VIRTUAL_LIST -> 'list'
         ui.kind_t.TEXT -> ''
         ui.kind_t.COLUMN -> ''
         ui.kind_t.ROW -> ''
@@ -261,7 +267,207 @@ fn button_css(ui.node_t n):string {
     return out
 }
 
+fn selected_tab_index(ui.node_t n):int {
+    var selected = n.value
+    if selected < 0 { selected = 0 }
+    if selected >= n.children.len() && n.children.len() > 0 {
+        selected = n.children.len() - 1
+    }
+    return selected
+}
+
+fn tab_id(string path, int index):string {
+    return 'nax-tab-' + path + '-' + fmt.sprintf('%d', index)
+}
+
+fn panel_id(string path, int index):string {
+    return 'nax-tabpanel-' + path + '-' + fmt.sprintf('%d', index)
+}
+
+fn tabs_css(ui.node_t n):string {
+    var out = 'display:block;'
+    out += box_css(n)
+    return out
+}
+
+fn render_tabs(ui.node_t n, string path):string {
+    var selected = selected_tab_index(n)
+    var out = '<div class="nax-tabs"' + data_attrs(n, path)
+    if n.a11y_label.len() > 0 {
+        out += ' aria-label="' + escape(n.a11y_label) + '"'
+    }
+    if n.a11y_hint.len() > 0 {
+        out += ' aria-description="' + escape(n.a11y_hint) + '"'
+    }
+    out += ' style="' + tabs_css(n) + '">'
+    out += '<div class="nax-tablist" role="tablist" aria-orientation="horizontal" style="display:flex;gap:4px;align-items:flex-end;flex-wrap:wrap;">'
+    var tab_index = 0
+    for child in n.children {
+        if child.kind == ui.kind_t.TAB {
+            var tab_path = path + '.' + fmt.sprintf('%d', tab_index)
+            var active = tab_index == selected
+            var attrs = data_attrs(child, tab_path)
+            attrs += ' role="tab" id="' + tab_id(path, tab_index) + '"'
+            if active {
+                attrs += ' aria-selected="true" tabindex="0"'
+            } else {
+                attrs += ' aria-selected="false" tabindex="-1"'
+            }
+            attrs += ' aria-controls="' + panel_id(path, tab_index) + '"'
+            var style = 'font:inherit;font-size:' + px(child.style.font_size) + ';height:38px;padding:0 14px;'
+            style += 'border:0;border-radius:8px 8px 0 0;cursor:pointer;white-space:nowrap;'
+            if active {
+                style += 'background:' + color_css(ui.accent_soft()) + ';color:' + color_css(ui.primary_color()) + ';font-weight:700;'
+            } else {
+                style += 'background:transparent;color:' + color_css(ui.muted()) + ';'
+            }
+            out += '<button type="button" class="nax-tab"' + attrs + ' style="' + style + '">' + escape(child.text) + '</button>'
+        }
+        tab_index += 1
+    }
+    out += '</div>'
+    tab_index = 0
+    for child in n.children {
+        if child.kind == ui.kind_t.TAB {
+            var active = tab_index == selected
+            out += '<section class="nax-tabpanel" role="tabpanel" id="' + panel_id(path, tab_index) + '"'
+            out += ' aria-labelledby="' + tab_id(path, tab_index) + '"'
+            if !active {
+                out += ' hidden'
+            }
+            out += ' style="padding-top:10px;">'
+            if child.children.len() > 0 {
+                var content_path = path + '.' + fmt.sprintf('%d', tab_index) + '.0'
+                out += render(child.children[0], content_path)
+            }
+            out += '</section>'
+        }
+        tab_index += 1
+    }
+    out += '</div>'
+    return out
+}
+
+fn table_css(ui.node_t n):string {
+    var out = 'width:100%;border-collapse:collapse;table-layout:fixed;'
+    out += box_css(n)
+    return out
+}
+
+fn cell_align(ui.node_t n, int index):ui.align_t {
+    if index < n.children.len() {
+        return n.children[index].style.align
+    }
+    return ui.align_t.START
+}
+
+fn text_align_css(ui.align_t align):string {
+    return match align {
+        ui.align_t.CENTER -> 'center'
+        ui.align_t.END -> 'right'
+        ui.align_t.START -> 'left'
+    }
+}
+
+fn render_table(ui.node_t n, string path):string {
+    var header_h = n.item_height + 4
+    if header_h < 36 { header_h = 36 }
+    var out = '<table class="nax-table"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + table_css(n) + '">'
+    out += '<colgroup>'
+    for column in n.columns {
+        var width_css = ''
+        if column.width >= 0 {
+            width_css = ' style="width:' + px(column.width) + ';"'
+        }
+        out += '<col' + width_css + '>'
+    }
+    out += '</colgroup><thead><tr>'
+    for column in n.columns {
+        out += '<th scope="col" style="height:' + px(header_h) + ';padding:0 12px;'
+        out += 'text-align:' + text_align_css(column.align) + ';font-size:14px;font-weight:700;'
+        out += 'color:' + color_css(ui.muted()) + ';background:' + color_css(ui.accent_soft()) + ';'
+        out += 'border-bottom:1px solid ' + color_css(ui.line_color()) + ';overflow:hidden;">'
+        out += escape(column.title) + '</th>'
+    }
+    out += '</tr></thead><tbody>'
+    var row_index = 0
+    for row in n.children {
+        var row_path = path + '.' + fmt.sprintf('%d', row_index)
+        out += '<tr class="nax-table-row"' + data_attrs(row, row_path) + ' role="row"'
+        out += ' style="height:' + px(n.item_height) + ';">'
+        var cell_index = 0
+        for cell in row.children {
+            var cell_path = row_path + '.' + fmt.sprintf('%d', cell_index)
+            var cell_fg = cell.style.fg
+            out += '<td' + data_attrs(cell, cell_path) + ' style="height:' + px(n.item_height)
+            out += ';padding:0 12px;font-size:' + px(cell.style.font_size)
+            out += ';color:' + color_css(cell_fg)
+            out += ';text-align:' + text_align_css(cell_align(row, cell_index))
+            out += ';border-bottom:1px solid ' + color_css(ui.line_color())
+            out += ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
+            out += escape(cell.text) + '</td>'
+            cell_index += 1
+        }
+        out += '</tr>'
+        row_index += 1
+    }
+    out += '</tbody></table>'
+    return out
+}
+
+fn render_virtual_list(ui.node_t n, string path):string {
+    var item = n.item_height
+    if item < 1 { item = 1 }
+    var total_h = n.value * item
+    var out = '<div class="nax-virtual-list"' + data_attrs(n, path) + a11y_attrs(n)
+    out += ' data-virtual-count="' + fmt.sprintf('%d', n.value) + '"'
+    out += ' style="' + box_css(n) + 'overflow:auto;position:relative;">'
+    out += '<div class="nax-virtual-inner" style="position:relative;height:' + px(total_h) + ';width:100%;">'
+    var index = 0
+    for child in n.children {
+        var child_path = path + '.' + fmt.sprintf('%d', index)
+        var top = child.value * item
+        out += '<div class="nax-virtual-row" data-virtual-row="' + fmt.sprintf('%d', child.value) + '"'
+        out += ' style="position:absolute;top:' + px(top) + ';left:0;right:0;height:' + px(item) + ';">'
+        out += render(child, child_path)
+        out += '</div>'
+        index += 1
+    }
+    out += '</div></div>'
+    return out
+}
+
 fn render(ui.node_t n, string path):string {
+    if n.kind == ui.kind_t.TABS {
+        return render_tabs(n, path)
+    }
+    if n.kind == ui.kind_t.TABLE {
+        return render_table(n, path)
+    }
+    if n.kind == ui.kind_t.VIRTUAL_LIST {
+        return render_virtual_list(n, path)
+    }
+    if n.kind == ui.kind_t.TAB {
+        var tab_style = 'display:inline-flex;align-items:center;box-sizing:border-box;font-size:' + px(n.style.font_size) + ';'
+        tab_style += 'padding:0 14px;color:' + color_css(ui.muted()) + ';'
+        return '<div class="nax-tab-label"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + tab_style + '">' + escape(n.text) + '</div>'
+    }
+    if n.kind == ui.kind_t.TABLE_ROW {
+        var row_out = '<div class="nax-table-row"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + box_css(n) + '">'
+        var row_index = 0
+        for cell in n.children {
+            row_out += render(cell, path + '.' + fmt.sprintf('%d', row_index))
+            row_index += 1
+        }
+        row_out += '</div>'
+        return row_out
+    }
+    if n.kind == ui.kind_t.TABLE_CELL {
+        var cell_style = 'box-sizing:border-box;font-size:' + px(n.style.font_size) + ';'
+        cell_style += 'color:' + color_css(n.style.fg) + ';'
+        cell_style += flex_css(n)
+        return '<div class="nax-table-cell"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + cell_style + '">' + escape(n.text) + '</div>'
+    }
     if n.kind == ui.kind_t.TEXT {
         return '<div class="nax-text"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + text_css(n) + '">' + escape(n.text) + '</div>'
     }
@@ -401,11 +607,20 @@ body{min-height:100vh;padding:32px;}
 .nax-checkbox input:disabled{cursor:not-allowed;}
 .nax-text{min-width:0;}
 .nax-checkbox{user-select:none;}
+.nax-tab{font-family:inherit;transition:background .12s ease,color .12s ease;}
+.nax-tab:focus-visible{outline:2px solid #3563e9;outline-offset:2px;}
+.nax-tabpanel{min-width:0;overflow:hidden;}
+.nax-table{border-spacing:0;border-collapse:collapse;background:#fff;}
+.nax-table th,.nax-table td{box-sizing:border-box;}
+.nax-table tbody tr[data-click]{cursor:pointer;}
+.nax-table tbody tr[data-click]:hover td{background:#f4f6fa;}
+.nax-virtual-list{overscroll-behavior:contain;}
+.nax-virtual-row{min-width:0;}
 @media (max-width:480px){
 body{padding:16px;}
 #naxui-root{max-width:100%;}
 .nax-row{flex-wrap:wrap;}
-.nax-column,.nax-row,.nax-grid,.nax-text,.nax-checkbox,.nax-button{max-width:100%;}
+.nax-column,.nax-row,.nax-grid,.nax-text,.nax-checkbox,.nax-button,.nax-tabs,.nax-table,.nax-virtual-list{max-width:100%;}
 .nax-input{max-width:100%;}
 }
 @media (prefers-reduced-motion:reduce){.nax-button{transition:none;}}`

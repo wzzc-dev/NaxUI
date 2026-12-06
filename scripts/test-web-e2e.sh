@@ -15,6 +15,7 @@ bash scripts/build-web.sh examples/todo/todo.n "${BIN_DIR}/todo"
 bash scripts/build-web.sh tests/web_scroll/web_scroll.n "${BIN_DIR}/web_scroll"
 bash scripts/build-web.sh tests/web_e2e/web_e2e.n "${BIN_DIR}/web_e2e"
 bash scripts/build-web.sh tests/web_auth/web_auth.n "${BIN_DIR}/web_auth"
+bash scripts/build-web.sh tests/web_widgets/web_widgets.n "${BIN_DIR}/web_widgets"
 
 if [[ ! -x "${ROOT}/node_modules/.bin/playwright" ]]; then
     echo "error: Playwright is not installed; run 'npm ci' first." >&2

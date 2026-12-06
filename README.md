@@ -64,6 +64,16 @@ Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
       <sub><a href="examples/todo/todo.n"><code>examples/todo/todo.n</code></a>：Todo 清单、复选框状态和删除操作。</sub>
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/readme/native-widgets.png"><img src="docs/screenshots/readme/native-widgets.png" alt="NaxUI Widgets 原生示例截图" width="100%"></a><br>
+      <sub><a href="examples/widgets/widgets.n"><code>examples/widgets/widgets.n</code></a>：tabs、table 和 10,000 行虚拟列表的 native 窗口。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/web/playwright-chromium-widgets.png"><img src="docs/screenshots/web/playwright-chromium-widgets.png" alt="NaxUI Widgets Web 示例截图" width="100%"></a><br>
+      <sub><a href="examples/widgets_web/widgets_web.n"><code>examples/widgets_web/widgets_web.n</code></a>：同一棵树的语义 tabs、真实 table 和滚动虚拟列表。</sub>
+    </td>
+  </tr>
 </table>
 
 ## 核心概念
@@ -106,9 +116,10 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 
 - 值语义节点树、链式修饰符、泛型 `signal<T>`、`ref` 状态和闭包事件。
 - `event_t` 覆盖点击、逐键输入、复选框变化和滚动，`ui.dispatch` 按稳定路径分发。
-- column/row、`grow`/`shrink`/`basis`、`min_*`/`max_*`、`stretch`、row wrap、grid、滚动容器、裁剪和命中测试。
+- column/row、`grow`/`shrink`/`basis`、`min_*`/`max_*`、`stretch`、row wrap、grid、tabs/table、滚动容器、裁剪和命中测试。
+- `ui.tabs` 的 tab strip 与活动 panel、`ui.table` 的 header/rows/columns、固定列宽/对齐和 row-click；虚拟列表按 `scroll_y` 只物化可见窗口加 overscan。
 - 单行/多行受控输入、光标与选区、焦点路径；Native 与 Web 共享同一套事件语义。
-- Web 输出 `aria-label`、`role`、`aria-valuenow` 和 `:focus-visible` 焦点样式，Native 发布同源的语义树。
+- Web 输出 `role=tablist/tab/tabpanel`、真实 `<table>`、`aria-label`、`aria-valuenow` 和 `:focus-visible` 焦点样式，Native 发布同源的语义树。
 
 ### 文本、输入与平台服务
 
@@ -130,7 +141,7 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 ### 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` 运行核心与布局测试，当前结果分别为 **41/41** 和 **9/9**。
+- `scripts/test-nax.sh` / `test-nax.ps1` 运行核心、布局和 widgets 测试，当前结果分别为 **42/42**、**9/9** 和 **7/7**。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 
@@ -140,6 +151,8 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 - [`examples/native_counter/native_counter.n`](examples/native_counter/native_counter.n)：原生窗口、IME、多行输入、进度条和无头快照。
 - [`examples/todo/todo.n`](examples/todo/todo.n)：Todo Web 示例。
 - [`examples/showcase/showcase.n`](examples/showcase/showcase.n)：布局、控件和样式组合展示。
+- [`examples/widgets/widgets.n`](examples/widgets/widgets.n)：tabs、table、10,000 行虚拟列表和原生快照/窗口。
+- [`examples/widgets_web/widgets_web.n`](examples/widgets_web/widgets_web.n)：Web 端的语义 tabs、真实 table 和 scrollTop 虚拟列表。
 - [`examples/webview_bridge/webview_bridge.n`](examples/webview_bridge/webview_bridge.n)：WebView page ↔ native 双向消息。
 
 ## 平台支持
@@ -203,6 +216,9 @@ sudo apt-get install -y --no-install-recommends \
 ./scripts/test-nax.sh
 ./scripts/build-native.sh
 ./native_counter
+
+./scripts/build-native.sh examples/widgets/widgets.n ./widgets
+./widgets
 ```
 
 Showcase 原生窗口与离屏截图：
@@ -237,6 +253,9 @@ brew install cmake libuv
 ./scripts/test-nax-macos.sh
 ./scripts/build-native-macos.sh
 ./build-macos/run/native_counter
+
+./scripts/build-native-macos.sh examples/widgets/widgets.n build-macos/widgets
+./build-macos/widgets
 ```
 
 Showcase 原生窗口与离屏截图：
@@ -310,6 +329,9 @@ Linux/macOS 使用 `scripts/build-web.sh`，Windows 使用 `scripts/build-web.ps
 ```bash
 ./scripts/build-web.sh examples/todo/todo.n todo
 ./todo 8081
+
+./scripts/build-web.sh examples/widgets_web/widgets_web.n widgets_web
+./widgets_web 8096
 ```
 
 Windows 示例：
@@ -429,7 +451,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.p
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **41/41**；`tests/alignment/alignment.n` **9/9** |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/alignment/alignment.n` **9/9**；`tests/widgets/widgets.n` **7/7** |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
 | Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；安全、会话、移动视口 |
 | HTTPS E2E | `./scripts/test-web-https.sh` | 自签名证书 + curl + Chromium |
@@ -481,7 +503,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.p
 
 ### 其他未完成或范围外
 
-- 布局还没有虚拟列表、嵌套滚动和完整 CSS flex/grid 语义。
+- 布局还没有嵌套滚动和完整 CSS flex/grid 语义；虚拟列表按可见窗口物化，不是惰性节点树。
 - 没有动画、主题系统、SVG/图标、图片、富文本或 glyph atlas；Native 窗口 GPU 文本是逐字符串纹理，离屏 GPU 文本仍由 Cairo 合成。
 - macOS Metal 路径是 CoreGraphics/CoreText 软件帧缓冲 + Metal 纹理 present，不是全 GPU 文本；Windows D3D11 路径是 GDI 栅格化整帧 → GPU 纹理上传 → flip-model present。
 - 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器或自动更新；Native 打包是 tar.gz/zip，不是 MSI/MSIX/DMG/AppImage。
@@ -500,7 +522,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.p
 | `headless/` | 无窗口节点树/布局盒输出 |
 | `web/` | Nax `std/http` 服务端 HTML、会话、认证、持久化和事件协议 |
 | `webview/` | GTK3/WebKitGTK、Win32/WebView2、Cocoa/WKWebView 适配器 |
-| `examples/` | counter、todo、showcase、WebView 和 bridge 示例 |
+| `examples/` | counter、todo、showcase、widgets、widgets_web、WebView 和 bridge 示例 |
 | `tests/` | Nax 测试文件、Web/HTTP/HTTPS 测试和运行时 smoke |
 | `scripts/` | Nax bootstrap、构建、测试、打包、TLS termination 和浏览器测试脚本 |
 | `docs/` | 各平台 bring-up 记录、打包说明、Web 安全边界、证据日志和截图 |

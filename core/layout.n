@@ -205,6 +205,97 @@ fn grid_size(node_t self, int avail):size_t {
     return size(total_w, total_h)
 }
 
+fn table_header_height(node_t n):int {
+    var h = n.item_height + 4
+    if h < 36 { h = 36 }
+    return h
+}
+
+pub fn table_widths(node_t n, int avail):[int] {
+    var cols = n.columns
+    var widths = vec<int>.cap_of(cols.len())
+    var total = 0
+    var auto_count = 0
+    var col = 0
+    for c in cols {
+        var w = c.width
+        if w < 0 {
+            w = text_width_weighted(c.title, 14, true) + 28
+            var row_index = 0
+            for row in n.children {
+                if row_index < n.children.len() {
+                    var cells = row.children
+                    if col < cells.len() {
+                        var cell_w = text_width_weighted(cells[col].text, 14, false) + 28
+                        if cell_w > w { w = cell_w }
+                    }
+                }
+                row_index += 1
+            }
+            if w < 64 { w = 64 }
+            auto_count += 1
+        }
+        widths.push(w)
+        total += w
+        col += 1
+    }
+    var target = -1
+    if n.style.width >= 0 {
+        target = n.style.width - n.style.padding_x * 2
+    } else if n.style.fill_width {
+        target = avail
+    }
+    if target > total && auto_count > 0 {
+        var free = target - total
+        var each = free / auto_count
+        var left = free
+        var i = 0
+        for i < widths.len() {
+            if cols[i].width < 0 {
+                var add = each
+                if add > left { add = left }
+                widths[i] = widths[i] + add
+                left -= add
+            }
+            i += 1
+        }
+        var pass = 0
+        for pass < auto_count {
+            if left <= 0 { break }
+            var fill_i = 0
+            for fill_i < widths.len() {
+                if left <= 0 { break }
+                if cols[fill_i].width < 0 {
+                    widths[fill_i] = widths[fill_i] + 1
+                    left -= 1
+                }
+                fill_i += 1
+            }
+            pass += 1
+        }
+    }
+    return widths
+}
+
+fn tab_height():int {
+    return 38
+}
+
+fn tab_label_width(node_t n):int {
+    var w = text_width_weighted(n.text, n.style.font_size, n.style.bold) + 28
+    if w < 64 { w = 64 }
+    return w
+}
+
+fn active_tab_index(node_t n):int {
+    var selected = n.value
+    if selected < 0 { selected = 0 }
+    if selected >= n.children.len() && n.children.len() > 0 {
+        selected = n.children.len() - 1
+    }
+    return selected
+}
+
 fn node_t.measure(self, int avail):size_t {
     var pad_x = self.style.padding_x
     var pad_y = self.style.padding_y
@@ -260,6 +351,69 @@ fn node_t.measure(self, int avail):size_t {
             cw = inner_avail
             ch = self.style.height
             if ch < 1 { ch = 10 }
+        }
+        kind_t.TABS -> {
+            var labels_w = 0
+            var gap = 4
+            var first = true
+            for child in self.children {
+                if child.kind == kind_t.TAB {
+                    if !first { labels_w += gap }
+                    labels_w += tab_label_width(child)
+                    first = false
+                }
+            }
+            var active = active_tab_index(self)
+            var active_w = 0
+            var active_h = 0
+            var i = 0
+            for child in self.children {
+                if i == active && child.children.len() > 0 {
+                    var content = child.children[0].measure(inner_avail)
+                    active_w = content.w
+                    active_h = content.h
+                }
+                i += 1
+            }
+            cw = max_int(labels_w, active_w)
+            ch = tab_height() + 10 + active_h
+        }
+        kind_t.TAB -> {
+            if self.children.len() > 0 {
+                var content = self.children[0].measure(inner_avail)
+                cw = content.w
+                ch = content.h
+            }
+        }
+        kind_t.TABLE -> {
+            var widths = table_widths(self, inner_avail)
+            var total_w = 0
+            for w in widths {
+                total_w += w
+            }
+            cw = total_w
+            ch = table_header_height(self) + self.children.len() * self.item_height
+        }
+        kind_t.TABLE_ROW -> {
+            var widest = 0
+            var tallest = 0
+            for child in self.children {
+                var ms = child.measure(inner_avail)
+                widest += ms.w
+                tallest = max_int(tallest, ms.h)
+            }
+            cw = widest
+            ch = tallest
+            if self.item_height > ch { ch = self.item_height }
+        }
+        kind_t.TABLE_CELL -> {
+            cw = text_width_weighted(self.text, self.style.font_size, self.style.bold)
+            ch = line_height(self.style.font_size)
+        }
+        kind_t.VIRTUAL_LIST -> {
+            cw = inner_avail
+            ch = self.style.height
+            if ch < 1 { ch = 320 }
         }
         kind_t.COLUMN -> {
             var total_h = 0
@@ -665,6 +819,110 @@ fn node_t.arrange_grid(self, string path, int x, int y, int w, int h):box_t {
     return b
 }
 
+fn node_t.arrange_tabs(self, string path, int x, int y, int w, int h):box_t {
+    var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var cx = x + pad_x
+    var cy = y + pad_y
+    var cw = w - pad_x * 2
+    var ch = h - pad_y * 2
+    if cw < 0 { cw = 0 }
+    if ch < 0 { ch = 0 }
+    var header_h = tab_height()
+    var panel_gap = 10
+    var panel_y = cy + header_h + panel_gap
+    var panel_h = ch - header_h - panel_gap
+    if panel_h < 0 { panel_h = 0 }
+    var selected = active_tab_index(self)
+    var kids = vec<box_t>.cap_of(self.children.len())
+    var offset = 0
+    var tab_index = 0
+    for child in self.children {
+        var label_w = 0
+        if child.kind == kind_t.TAB {
+            label_w = tab_label_width(child)
+        }
+        var header_box = box_t{path: path + '.' + fmt.sprintf('%d', tab_index), x: cx + offset, y: cy, w: label_w, h: header_h, children: []}
+        if tab_index == selected && child.children.len() > 0 {
+            var content = child.children[0]
+            var content_path = path + '.' + fmt.sprintf('%d', tab_index) + '.0'
+            var content_box = content.arrange(content_path, cx, panel_y, cw, panel_h)
+            var content_boxes = vec<box_t>.cap_of(1)
+            content_boxes.push(content_box)
+            header_box.children = content_boxes
+        }
+        kids.push(header_box)
+        offset += label_w + 4
+        tab_index += 1
+    }
+    b.children = kids
+    return b
+}
+
+fn node_t.arrange_table(self, string path, int x, int y, int w, int h):box_t {
+    var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var cx = x + pad_x
+    var cy = y + pad_y
+    var cw = w - pad_x * 2
+    if cw < 0 { cw = 0 }
+    var widths = table_widths(self, cw)
+    var row_height = self.item_height
+    if row_height < 1 { row_height = 38 }
+    var header_h = table_header_height(self)
+    var kids = vec<box_t>.cap_of(self.children.len())
+    var row_index = 0
+    for row in self.children {
+        var row_path = path + '.' + fmt.sprintf('%d', row_index)
+        var row_y = cy + header_h + row_index * row_height
+        var row_box = box_t{path: row_path, x: cx, y: row_y, w: cw, h: row_height, children: []}
+        var cells = row.children
+        var cell_boxes = vec<box_t>.cap_of(cells.len())
+        var offset = 0
+        var cell_index = 0
+        for cell in cells {
+            var cell_w = 0
+            if cell_index < widths.len() {
+                cell_w = widths[cell_index]
+            }
+            var cell_path = row_path + '.' + fmt.sprintf('%d', cell_index)
+            cell_boxes.push(cell.arrange(cell_path, cx + offset, row_y, cell_w, row_height))
+            offset += cell_w
+            cell_index += 1
+        }
+        row_box.children = cell_boxes
+        kids.push(row_box)
+        row_index += 1
+    }
+    b.children = kids
+    return b
+}
+
+fn node_t.arrange_virtual(self, string path, int x, int y, int w, int h):box_t {
+    var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var cx = x + pad_x
+    var cy = y + pad_y
+    var cw = w - pad_x * 2
+    if cw < 0 { cw = 0 }
+    var item = self.item_height
+    if item < 1 { item = 1 }
+    var scroll_y = self.style.scroll_y
+    var kids = vec<box_t>.cap_of(self.children.len())
+    var index = 0
+    for child in self.children {
+        var row_y = cy + child.value * item - scroll_y
+        var child_path = path + '.' + fmt.sprintf('%d', index)
+        kids.push(child.arrange(child_path, cx, row_y, cw, item))
+        index += 1
+    }
+    b.children = kids
+    return b
+}
+
 fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
     if self.kind == kind_t.COLUMN || self.kind == kind_t.CARD {
         return self.arrange_column(path, x, y, w, h)
@@ -676,6 +934,12 @@ fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
         }
     } else if self.kind == kind_t.GRID {
         return self.arrange_grid(path, x, y, w, h)
+    } else if self.kind == kind_t.TABS {
+        return self.arrange_tabs(path, x, y, w, h)
+    } else if self.kind == kind_t.TABLE {
+        return self.arrange_table(path, x, y, w, h)
+    } else if self.kind == kind_t.VIRTUAL_LIST {
+        return self.arrange_virtual(path, x, y, w, h)
     }
     return box_t{path: path, x: x, y: y, w: w, h: h, children: []}
 }
@@ -722,7 +986,9 @@ fn no_clip():clip_t {
 }
 
 fn node_t.is_hit_target(self):bool {
-    return self.clicks.len() > 0 || self.changes.len() > 0 || self.scrolls.len() > 0 || self.style.scroll || self.kind == kind_t.INPUT
+    return self.clicks.len() > 0 || self.changes.len() > 0 || self.scrolls.len() > 0 ||
+           self.selects.len() > 0 || self.row_clicks.len() > 0 ||
+           self.style.scroll || self.kind == kind_t.INPUT
 }
 
 fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
@@ -767,7 +1033,7 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
                 y: hy,
                 w: hw,
                 h: hh,
-                clickable: self.clicks.len() > 0 || self.changes.len() > 0,
+                clickable: self.clicks.len() > 0 || self.changes.len() > 0 || self.selects.len() > 0 || self.row_clicks.len() > 0,
                 editable: self.kind == kind_t.INPUT,
                 scrollable: self.style.scroll || self.scrolls.len() > 0,
             })

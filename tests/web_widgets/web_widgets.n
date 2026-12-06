@@ -1,0 +1,83 @@
+mod web_widgets
+
+import fmt
+import os
+import naxui.core as ui
+import naxui.web
+
+const ROW_COUNT = 10000
+const ROW_HEIGHT = 30
+const LIST_HEIGHT = 240
+const OVERSCAN = 2
+
+fn clamp_offset(int value):int {
+    var limit = ROW_COUNT * ROW_HEIGHT - LIST_HEIGHT
+    if limit < 0 { limit = 0 }
+    if value < 0 { return 0 }
+    if value > limit { return limit }
+    return value
+}
+
+fn virtual_row(int index):ui.node_t {
+    return ui.row().pad_xy(12, 6).gap(12).align(ui.align_t.CENTER).with_children([
+        ui.text(fmt.sprintf('row %d', index)).font(14),
+        ui.spacer(1).fill(),
+        ui.text(fmt.sprintf('%d', index * 3 % 10)).font(12).fg(ui.muted()),
+    ])
+}
+
+fn make_session():fn():ui.node_t {
+    var selected = ui.signal<int>(0)
+    var clicked = ui.signal<int>(-1)
+    var offset = ui.signal<int>(0)
+    return fn():ui.node_t {
+        var window = ui.virtual_window(ROW_COUNT, ROW_HEIGHT, LIST_HEIGHT, offset.get(), OVERSCAN)
+        var clicked_text = 'row-click none'
+        if clicked.get() >= 0 {
+            clicked_text = fmt.sprintf('row-click %d', clicked.get())
+        }
+        return ui.column().pad(24).gap(12).fill().with_children([
+            ui.heading('NaxUI Widget E2E'),
+            ui.muted_text(fmt.sprintf('tab-selected %d', selected.get())),
+            ui.tabs([
+                ui.tab('Overview', ui.card().gap(6).with_children([
+                    ui.text('overview panel').bold(),
+                    ui.muted_text('semantic tab panel one'),
+                ])),
+                ui.tab('Details', ui.card().gap(6).with_children([
+                    ui.text('details panel').bold(),
+                    ui.muted_text('semantic tab panel two'),
+                ])),
+            ]).selected(selected.get()).on_select(fn(int index) {
+                selected.set(index)
+            }),
+            ui.table([
+                ui.table_column('Name').w(150),
+                ui.table_column('Role'),
+                ui.table_column('Score').end().w(80),
+            ], [
+                ui.table_row(['Ada Lovelace', 'Mathematician', '99']),
+                ui.table_row(['Grace Hopper', 'Engineer', '98']),
+                ui.table_row(['Margaret Hamilton', 'Software', '97']),
+            ]).on_row_click(fn(int index) {
+                clicked.set(index)
+            }),
+            ui.text(clicked_text),
+            ui.text(fmt.sprintf('visible %d-%d (%d rows)', window.first, window.last, window.count)),
+            ui.virtual_list(ROW_COUNT, ROW_HEIGHT, LIST_HEIGHT, offset.get(), fn(int index):ui.node_t {
+                return virtual_row(index)
+            }).on_scroll(fn(int delta) {
+                offset.set(clamp_offset(offset.get() + delta))
+            }),
+        ])
+    }
+}
+
+fn main() {
+    var port = 8097
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    web.serve_sessions(make_session, port, 'NaxUI Widget E2E')
+}

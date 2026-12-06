@@ -19,6 +19,7 @@ test.beforeAll(async () => {
     todo: await startServer("todo", BIN_DIR),
     scroll: await startServer("web_scroll", BIN_DIR),
     fixture: await startServer("web_e2e", BIN_DIR),
+    widgets: await startServer("web_widgets", BIN_DIR),
     expiry: await startServer("web_e2e", BIN_DIR, ["5"]),
     secure: await startServer("web_e2e", BIN_DIR, ["1800", "secure"]),
   };
@@ -27,6 +28,7 @@ test.beforeAll(async () => {
     todo: servers.todo.url,
     scroll: servers.scroll.url,
     fixture: servers.fixture.url,
+    widgets: servers.widgets.url,
     expiry: servers.expiry.url,
     secure: servers.secure.url,
   };
@@ -604,6 +606,79 @@ test("fixture: disabled, checkbox, scroll, a11y, multiline, alignment", async ({
   expect(alignment.rowDelta).toBeLessThanOrEqual(1.5);
 
   await capture(page, testInfo, "fixture");
+});
+
+test("widgets: tabs, table rows, and the 10k virtual window", async ({
+  page,
+}, testInfo) => {
+  await page.goto(urls.widgets, { waitUntil: "networkidle" });
+  const body = await expectRendered(page, "NaxUI Widget E2E");
+  expect(body).toContain("tab-selected 0");
+
+  const overview = page.getByRole("tab", { name: "Overview" });
+  const details = page.getByRole("tab", { name: "Details" });
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(overview).toHaveAttribute("aria-selected", "true");
+  await expect(details).toHaveAttribute("aria-selected", "false");
+  await expect(page.locator(".nax-tabpanel").nth(0)).toBeVisible();
+  await expect(page.locator(".nax-tabpanel").nth(1)).toBeHidden();
+
+  await details.click();
+  await expect(page.locator("body")).toContainText("tab-selected 1");
+  await expect(details).toHaveAttribute("aria-selected", "true");
+  await expect(overview).toHaveAttribute("aria-selected", "false");
+  await expect(page.locator(".nax-tabpanel").nth(0)).toBeHidden();
+  await expect(page.locator(".nax-tabpanel").nth(1)).toBeVisible();
+  await expect(page.getByText("details panel", { exact: true })).toBeVisible();
+
+  const table = page.locator("table.nax-table");
+  await expect(table).toHaveCount(1);
+  await expect(table.locator("thead th")).toHaveCount(3);
+  await expect(table.locator("tbody tr")).toHaveCount(3);
+  await expect(table.locator("tbody tr").first().locator("td").first()).toHaveCSS(
+    "text-align",
+    "left",
+  );
+  await expect(table.locator("tbody tr").first().locator("td").last()).toHaveCSS(
+    "text-align",
+    "right",
+  );
+  await table
+    .locator("tbody tr")
+    .filter({ hasText: "Ada Lovelace" })
+    .click();
+  await expect(page.getByText("row-click 0", { exact: true })).toBeVisible();
+
+  const list = page.locator(".nax-virtual-list");
+  await expect(list).toHaveCount(1);
+  await expect(list).toHaveAttribute("data-virtual-count", "10000");
+  await expect(list).toHaveAttribute("data-scroll", "1");
+  await expect(page.getByText("visible 0-9 (10 rows)", { exact: true })).toBeVisible();
+  await expect(list.locator(".nax-virtual-row")).toHaveCount(10);
+  await expect(list.locator(".nax-virtual-inner")).toHaveCSS(
+    "height",
+    "300000px",
+  );
+
+  await list.evaluate((el) => {
+    el.scrollTop = 600;
+  });
+  await expect(page.getByText("visible 18-29 (12 rows)", { exact: true })).toBeVisible();
+  await expect(list.locator(".nax-virtual-row")).toHaveCount(12);
+  await expect(list.locator(".nax-virtual-row").first()).toHaveAttribute(
+    "data-virtual-row",
+    "18",
+  );
+  await expect(list.locator(".nax-virtual-row").last()).toHaveAttribute(
+    "data-virtual-row",
+    "29",
+  );
+  await expect(list).toHaveAttribute("data-scroll-y", "600");
+  await expect
+    .poll(() => list.evaluate((el) => el.scrollTop))
+    .toBe(600);
+
+  await capture(page, testInfo, "widgets");
 });
 
 test("session: independent clients, reload persistence, reset, expiry", async ({

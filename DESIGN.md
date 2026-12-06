@@ -81,7 +81,7 @@ type canvas_t = interface {
 
 Web 端把同一组约束翻译成内联 `flex-grow`/`flex-shrink`/`flex-basis`/`min-*`/`max-*`/`align-self`/`flex-wrap`/`grid-template-columns`，让两个后端的意图保持一致。文本换行按 UTF-8 字符做贪心切分，CJK 不会因为按字节切而出现乱码。
 
-仍未实现虚拟列表、嵌套滚动和完整 CSS flex/grid 语义；这些需要更完整的约束传播和滚动状态，但不要求推翻节点 API。
+虚拟列表沿用同一个即时模式：调用方传入当前 `scroll_y`，`ui.virtual_list` 在每次视图重建时只物化可见窗口加少量 overscan，行位置按全局 index 与 item height 计算，Native 和 Web 都复用已有滚动裁剪。仍未实现嵌套滚动和完整 CSS flex/grid 语义；这些需要更完整的约束传播和滚动状态，但不要求推翻节点 API。
 
 ## 6. Native 为什么从 X11 + Cairo 走到 GTK3 + GtkGLArea
 
@@ -133,7 +133,7 @@ MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango�
 
 - Native/GPU 文本宽度来自 Pango advance，Web/headless 仍是估算值；跨后端比较布局时要预期几像素差异；
 - Native 已支持 IME 提交/preedit、剪贴板、多行输入、选区、Home/End/Delete、鼠标定位和滚轮；Web 输入逐键提交并在重渲染后恢复焦点、光标和选区；
-- 布局已支持 `basis`、row wrap、grid 和滚动容器，但没有虚拟列表、嵌套滚动和完整 CSS 语义；
+- 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表和滚动容器，但没有嵌套滚动和完整 CSS 语义；
 - Native 已生成 role/label/hint 语义树并发布 `_NAXUI_A11Y`，但 AT-SPI/D-Bus 屏幕阅读器桥接未完成；Web 有 `aria-*` 基础；
 - Native 窗口 GPU 路径使用 Pango + 每字符串纹理缓存，离屏 GPU 后端仍是矩形/线段批处理 + Pango 文字合成；圆角用三角扇/折线弧段近似，尚无 glyph atlas、动画/图片管线；
 - WebView 覆盖 Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2 和 macOS arm64 Cocoa/WKWebView，三者共享 `window.naxui.post`/`receive` 双向桥接；macOS WKWebView 已在 matching-host Aqua 会话验证，CI 只做构建/静态检查；

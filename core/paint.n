@@ -117,6 +117,78 @@ pub fn paint(node_t n, box_t b, canvas_t c) {
         kind_t.PROGRESS -> {
             paint_progress(n, b, c)
         }
+        kind_t.TABS -> {
+        }
+        kind_t.TAB -> {
+            if n.checked {
+                c.rect(b.x, b.y, b.w, b.h, 8, accent_soft())
+            }
+            var color = muted()
+            if n.checked { color = primary_color() }
+            var tx = center_text_x(n.text, n.style.font_size, b.x, b.w, n.checked)
+            var ty = center_text_y(n.style.font_size, b.y, b.h)
+            c.text(tx, ty, n.text, n.style.font_size, n.checked, color)
+            if n.checked {
+                c.rect(b.x + 8, b.y + b.h - 3, b.w - 16, 3, 2, primary_color())
+            }
+        }
+        kind_t.TABLE -> {
+            var pad_x = n.style.padding_x
+            var pad_y = n.style.padding_y
+            var x = b.x + pad_x
+            var y = b.y + pad_y
+            var w = b.w - pad_x * 2
+            if w < 0 { w = 0 }
+            var header_h = table_header_height(n)
+            var widths = table_widths(n, w)
+            c.rect(x, y, w, header_h, 0, accent_soft())
+            var offset = 0
+            var col_index = 0
+            for column in n.columns {
+                var col_w = 0
+                if col_index < widths.len() {
+                    col_w = widths[col_index]
+                    var tx = align_x(column.align, x + offset + 12, col_w - 24, text_width_weighted(column.title, 14, true))
+                    var ty = center_text_y(14, y, header_h)
+                    c.push_clip(x + offset, y, col_w, header_h)
+                    c.text(tx, ty, column.title, 14, true, muted())
+                    c.pop_clip()
+                }
+                offset += col_w
+                col_index += 1
+            }
+            var row_index = 0
+            for row in n.children {
+                var row_y = y + header_h + row_index * n.item_height
+                if row_index % 2 == 1 {
+                    c.rect(x, row_y, w, n.item_height, 0, paper())
+                }
+                c.line(x, row_y, x + w, row_y, 1, line_color())
+                row_index += 1
+            }
+            c.line(x, y + header_h, x + w, y + header_h, 1, line_color())
+            offset = 0
+            col_index = 0
+            for col_w in widths {
+                offset += col_w
+                if col_index < widths.len() - 1 {
+                    c.line(x + offset, y, x + offset, b.y + b.h - pad_y, 1, line_color())
+                }
+                col_index += 1
+            }
+        }
+        kind_t.TABLE_ROW -> {
+        }
+        kind_t.TABLE_CELL -> {
+            var tw = text_width_weighted(n.text, n.style.font_size, n.style.bold)
+            var tx = align_x(n.style.align, b.x + 12, b.w - 24, tw)
+            var ty = center_text_y(n.style.font_size, b.y, b.h)
+            c.push_clip(b.x, b.y, b.w, b.h)
+            c.text(tx, ty, n.text, n.style.font_size, n.style.bold, n.style.fg)
+            c.pop_clip()
+        }
+        kind_t.VIRTUAL_LIST -> {
+        }
         kind_t.SPACER -> {
         }
         kind_t.COLUMN -> {

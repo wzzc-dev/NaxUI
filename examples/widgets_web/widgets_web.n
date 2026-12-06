@@ -1,0 +1,105 @@
+mod widgets_web
+
+import fmt
+import os
+import naxui.core as ui
+import naxui.web
+
+const ROW_COUNT = 10000
+const ROW_HEIGHT = 32
+const LIST_HEIGHT = 280
+const OVERSCAN = 2
+
+fn list_limit():int {
+    var limit = ROW_COUNT * ROW_HEIGHT - LIST_HEIGHT
+    if limit < 0 { limit = 0 }
+    return limit
+}
+
+fn clamp_offset(int value):int {
+    if value < 0 { return 0 }
+    if value > list_limit() { return list_limit() }
+    return value
+}
+
+fn visible_row(int index):ui.node_t {
+    return ui.row().pad_xy(12, 7).gap(12).align(ui.align_t.CENTER).with_children([
+        ui.text(fmt.sprintf('#%d', index)).font(12).bold().fg(ui.primary_color()).w(76),
+        ui.text(fmt.sprintf('Virtual row %d', index)).font(14),
+        ui.spacer(1).fill(),
+        ui.text(fmt.sprintf('%d pts', index * 7 % 1000)).font(12).fg(ui.muted()),
+    ])
+}
+
+fn make_session():fn():ui.node_t {
+    var selected = ui.signal<int>(0)
+    var clicked = ui.signal<int>(-1)
+    var offset = ui.signal<int>(0)
+    return fn():ui.node_t {
+        var window = ui.virtual_window(ROW_COUNT, ROW_HEIGHT, LIST_HEIGHT, offset.get(), OVERSCAN)
+        var status = 'Tabs and table use the same value-semantic tree as native and web.'
+        if clicked.get() >= 0 {
+            status = fmt.sprintf('selected table row %d', clicked.get())
+        }
+        return ui.column().pad(26).gap(14).fill().with_children([
+            ui.row().gap(12).align(ui.align_t.CENTER).with_children([
+                ui.heading('NaxUI Widgets'),
+                ui.text('tabs · table · 10k virtual list').font(14).fg(ui.muted()),
+            ]),
+            ui.muted_text('The same builders produce native layout and Web HTML; only the draw/emit layer differs.'),
+            ui.tabs([
+                ui.tab('Overview', ui.card().gap(8).with_children([
+                    ui.text('Overview panel').bold().font(18),
+                    ui.muted_text('The active tab is stored in a signal. Native hit-tests the strip; Web emits role=tablist/tab/tabpanel.'),
+                ])),
+                ui.tab('Details', ui.card().gap(8).with_children([
+                    ui.text('Details panel').bold().font(18),
+                    ui.muted_text('Switching tabs rebuilds the same node tree with a different selected index.'),
+                ])),
+            ]).selected(selected.get()).on_select(fn(int index) {
+                selected.set(index)
+            }),
+            ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+                ui.text('Table').bold().font(18),
+                ui.muted_text(status),
+            ]),
+            ui.table([
+                ui.table_column('Name').w(160),
+                ui.table_column('Role'),
+                ui.table_column('Score').end().w(80),
+            ], [
+                ui.table_row(['Ada Lovelace', 'Mathematician', '99']),
+                ui.table_row(['Grace Hopper', 'Engineer', '98']),
+                ui.table_row(['Margaret Hamilton', 'Software', '97']),
+                ui.table_row(['Katherine Johnson', 'Computer', '96']),
+            ]).on_row_click(fn(int index) {
+                clicked.set(index)
+            }),
+            ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+                ui.text('Virtual list').bold().font(18),
+                ui.muted_text(fmt.sprintf(
+                    '10,000 rows · materialized %d-%d (%d nodes) · scroll offset %d',
+                    window.first,
+                    window.last,
+                    window.count,
+                    offset.get(),
+                )),
+            ]),
+            ui.virtual_list(ROW_COUNT, ROW_HEIGHT, LIST_HEIGHT, offset.get(), fn(int index):ui.node_t {
+                return visible_row(index)
+            }).on_scroll(fn(int delta) {
+                offset.set(clamp_offset(offset.get() + delta))
+            }),
+            ui.muted_text('Scroll the virtual list to move the visible window without constructing all 10,000 rows.'),
+        ])
+    }
+}
+
+fn main() {
+    var port = 8096
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    web.serve_sessions(make_session, port, 'NaxUI Widgets')
+}

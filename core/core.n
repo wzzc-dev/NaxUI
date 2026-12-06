@@ -93,6 +93,18 @@ pub type align_t = enum {
     END,
 }
 
+pub type table_column_t = struct {
+    string title
+    int width
+    align_t align
+}
+
+pub type window_t = struct {
+    int first
+    int last
+    int count
+}
+
 pub type style_t = struct {
     int padding_x
     int padding_y
@@ -174,6 +186,12 @@ pub type kind_t = enum {
     DIVIDER,
     SPACER,
     PROGRESS,
+    TABS,
+    TAB,
+    TABLE,
+    TABLE_ROW,
+    TABLE_CELL,
+    VIRTUAL_LIST,
 }
 
 pub type node_t = struct {
@@ -188,12 +206,17 @@ pub type node_t = struct {
     bool checked
     bool disabled
     [node_t] children
+    [table_column_t] columns
+    int item_height
+    int overscan
     style_t style
     vec<fn()> clicks
     vec<fn(string)> inputs
     vec<fn(bool)> changes
     vec<fn(int)> ranges
     vec<fn(int)> scrolls
+    vec<fn(int)> selects
+    vec<fn(int)> row_clicks
 }
 
 fn new_node(kind_t kind):node_t {
@@ -209,11 +232,17 @@ fn new_node(kind_t kind):node_t {
         checked: false,
         disabled: false,
         style: base_style(),
+        children: [],
+        columns: [],
+        item_height: 38,
+        overscan: 2,
         clicks: vec<fn()>.cap_of(0),
         inputs: vec<fn(string)>.cap_of(0),
         changes: vec<fn(bool)>.cap_of(0),
         ranges: vec<fn(int)>.cap_of(0),
         scrolls: vec<fn(int)>.cap_of(0),
+        selects: vec<fn(int)>.cap_of(0),
+        row_clicks: vec<fn(int)>.cap_of(0),
     }
 }
 
@@ -352,6 +381,174 @@ pub fn progress(int percent):node_t {
     return n
 }
 
+pub fn table_column(string title):table_column_t {
+    return table_column_t{title: title, width: -1, align: align_t.START}
+}
+
+pub fn table_column_t.w(self, int width):table_column_t {
+    self.width = width
+    return self
+}
+
+pub fn table_column_t.align(self, align_t a):table_column_t {
+    self.align = a
+    return self
+}
+
+pub fn table_column_t.center(self):table_column_t {
+    self.align = align_t.CENTER
+    return self
+}
+
+pub fn table_column_t.end(self):table_column_t {
+    self.align = align_t.END
+    return self
+}
+
+pub fn table_row([string] values):node_t {
+    var n = new_node(kind_t.TABLE_ROW)
+    var cells = vec<node_t>.cap_of(values.len())
+    for value in values {
+        var cell = new_node(kind_t.TABLE_CELL)
+        cell.text = value
+        cell.style.font_size = 14
+        cells.push(cell)
+    }
+    n.children = cells
+    return n
+}
+
+pub fn table([table_column_t] columns, [node_t] rows):node_t {
+    var n = new_node(kind_t.TABLE)
+    n.columns = columns
+    n.style.fill_width = true
+    n.style.bg = white()
+    n.style.border_width = 1
+    n.style.border_color = line_color()
+    n.style.radius = 10
+    n.item_height = 38
+    var normalized = vec<node_t>.cap_of(rows.len())
+    var row_index = 0
+    for row in rows {
+        var r = row
+        r.value = row_index
+        var cells = r.children
+        var cell_index = 0
+        for cell in cells {
+            var c = cell
+            if cell_index < columns.len() {
+                c.style.align = columns[cell_index].align
+                c.style.align_set = true
+            }
+            cells[cell_index] = c
+            cell_index += 1
+        }
+        r.children = cells
+        normalized.push(r)
+        row_index += 1
+    }
+    n.children = normalized
+    return n
+}
+
+pub fn tab(string label, node_t content):node_t {
+    var n = new_node(kind_t.TAB)
+    n.text = label
+    n.style.font_size = 15
+    var kids = vec<node_t>.cap_of(1)
+    kids.push(content)
+    n.children = kids
+    return n
+}
+
+pub fn tabs([node_t] items):node_t {
+    var n = new_node(kind_t.TABS)
+    n.children = items
+    n.value = 0
+    var kids = n.children
+    var i = 0
+    for kid in kids {
+        if kid.kind == kind_t.TAB {
+            var tab_node = kid
+            tab_node.checked = i == 0
+            tab_node.value = i
+            kids[i] = tab_node
+        }
+        i += 1
+    }
+    n.children = kids
+    return n
+}
+
+pub fn virtual_window(int total, int item_height, int viewport_height, int scroll_y, int overscan):window_t {
+    var count = total
+    if count < 0 { count = 0 }
+    var item = item_height
+    if item < 1 { item = 1 }
+    var viewport = viewport_height
+    if viewport < 1 { viewport = 1 }
+    var over = overscan
+    if over < 0 { over = 0 }
+    var content_height = count * item
+    var max_scroll = content_height - viewport
+    if max_scroll < 0 { max_scroll = 0 }
+    var offset = scroll_y
+    if offset < 0 { offset = 0 }
+    if offset > max_scroll { offset = max_scroll }
+    if count == 0 {
+        return window_t{first: 0, last: -1, count: 0}
+    }
+    var first_visible = offset / item
+    var last_visible = (offset + viewport - 1) / item
+    if last_visible >= count { last_visible = count - 1 }
+    var first = first_visible - over
+    if first < 0 { first = 0 }
+    var last = last_visible + over
+    if last >= count { last = count - 1 }
+    return window_t{first: first, last: last, count: last - first + 1}
+}
+
+fn virtual_rows(int total, int item_height, int viewport_height, int scroll_y, int overscan, fn(int):node_t render):[node_t] {
+    var item = item_height
+    if item < 1 { item = 1 }
+    var viewport = viewport_height
+    if viewport < 1 { viewport = 320 }
+    var win = virtual_window(total, item, viewport, scroll_y, overscan)
+    var kids = vec<node_t>.cap_of(win.count)
+    var index = win.first
+    for index < win.last + 1 {
+        var item_node = render(index)
+        item_node.value = index
+        item_node.style.height = item
+        item_node.style.fill_width = true
+        if item_node.a11y_role.len() == 0 {
+            item_node.a11y_role = 'listitem'
+        }
+        kids.push(item_node)
+        index += 1
+    }
+    return kids
+}
+
+pub fn virtual_list(int total, int item_height, int viewport_height, int scroll_y, fn(int):node_t render):node_t {
+    var n = new_node(kind_t.VIRTUAL_LIST)
+    n.value = total
+    n.item_height = item_height
+    n.style.height = viewport_height
+    if n.style.height < 1 { n.style.height = 320 }
+    n.style.scroll_y = scroll_y
+    n.style.fill_width = true
+    n.style.scroll = true
+    n.style.bg = white()
+    n.style.border_width = 1
+    n.style.border_color = line_color()
+    n.style.radius = 10
+    n.a11y_label = fmt.sprintf('%d rows', total)
+    n.overscan = 2
+    n.children = virtual_rows(total, n.item_height, n.style.height, scroll_y, n.overscan, render)
+    return n
+}
+
 // ---------------------------------------------------------------------------
 // Fluent modifiers: every method returns a copy, so chains read like markup.
 // ---------------------------------------------------------------------------
@@ -446,6 +643,33 @@ pub fn node_t.scroll(self):node_t {
 
 pub fn node_t.scroll_to(self, int y):node_t {
     self.style.scroll_y = y
+    return self
+}
+
+pub fn node_t.selected(self, int index):node_t {
+    var kids = self.children
+    var tab_count = 0
+    for kid in kids {
+        if kid.kind == kind_t.TAB {
+            tab_count += 1
+        }
+    }
+    var selected = index
+    if selected < 0 { selected = 0 }
+    if selected >= tab_count && tab_count > 0 {
+        selected = tab_count - 1
+    }
+    self.value = selected
+    var i = 0
+    for kid in kids {
+        if kid.kind == kind_t.TAB {
+            var tab_node = kid
+            tab_node.checked = i == selected
+            kids[i] = tab_node
+        }
+        i += 1
+    }
+    self.children = kids
     return self
 }
 
@@ -589,6 +813,52 @@ pub fn node_t.on_scroll(self, fn(int) f):node_t {
     var fs = self.scrolls
     fs.push(f)
     self.scrolls = fs
+    return self
+}
+
+pub fn node_t.on_select(self, fn(int) f):node_t {
+    if self.kind == kind_t.TAB {
+        var fs = self.selects
+        fs.push(f)
+        self.selects = fs
+        return self
+    }
+    var kids = self.children
+    var i = 0
+    for kid in kids {
+        if kid.kind == kind_t.TAB {
+            var tab_node = kid
+            var fs = tab_node.selects
+            fs.push(f)
+            tab_node.selects = fs
+            kids[i] = tab_node
+        }
+        i += 1
+    }
+    self.children = kids
+    return self
+}
+
+pub fn node_t.on_row_click(self, fn(int) f):node_t {
+    if self.kind == kind_t.TABLE_ROW {
+        var fs = self.row_clicks
+        fs.push(f)
+        self.row_clicks = fs
+        return self
+    }
+    var kids = self.children
+    var i = 0
+    for kid in kids {
+        if kid.kind == kind_t.TABLE_ROW {
+            var row = kid
+            var fs = row.row_clicks
+            fs.push(f)
+            row.row_clicks = fs
+            kids[i] = row
+        }
+        i += 1
+    }
+    self.children = kids
     return self
 }
 
@@ -748,6 +1018,12 @@ fn node_t.fire(self, event_t ev) {
     match ev {
         is event_t.click c -> {
             if self.disabled { return }
+            for f in self.row_clicks {
+                f(self.value)
+            }
+            for f in self.selects {
+                f(self.value)
+            }
             for f in self.clicks {
                 f()
             }
@@ -801,6 +1077,12 @@ fn node_t.tap_at(self, [int] path, int depth) {
             }
         } else {
             if self.disabled { return }
+            for f in self.row_clicks {
+                f(self.value)
+            }
+            for f in self.selects {
+                f(self.value)
+            }
             for f in self.clicks {
                 f()
             }
@@ -875,6 +1157,12 @@ fn kind_role(kind_t kind):string {
         kind_t.DIVIDER -> 'separator'
         kind_t.SPACER -> 'presentation'
         kind_t.PROGRESS -> 'progressbar'
+        kind_t.TABS -> 'tablist'
+        kind_t.TAB -> 'tab'
+        kind_t.TABLE -> 'table'
+        kind_t.TABLE_ROW -> 'row'
+        kind_t.TABLE_CELL -> 'cell'
+        kind_t.VIRTUAL_LIST -> 'list'
     }
 }
 
@@ -926,7 +1214,7 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
         range_value: current_range,
         min: current_min,
         max: current_max,
-        actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.kind == kind_t.INPUT,
+        actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.selects.len() > 0 || self.row_clicks.len() > 0 || self.kind == kind_t.INPUT,
         enabled: !self.disabled,
         children: [],
     }
@@ -1400,6 +1688,12 @@ fn kind_name(kind_t k):string {
         kind_t.DIVIDER -> 'divider'
         kind_t.SPACER -> 'spacer'
         kind_t.PROGRESS -> 'progress'
+        kind_t.TABS -> 'tabs'
+        kind_t.TAB -> 'tab'
+        kind_t.TABLE -> 'table'
+        kind_t.TABLE_ROW -> 'table-row'
+        kind_t.TABLE_CELL -> 'table-cell'
+        kind_t.VIRTUAL_LIST -> 'virtual-list'
     }
 }
 
