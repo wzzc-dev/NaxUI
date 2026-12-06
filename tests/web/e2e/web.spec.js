@@ -681,6 +681,118 @@ test("widgets: tabs, table rows, and the 10k virtual window", async ({
   await capture(page, testInfo, "widgets");
 });
 
+test("form widgets: radio, switch, slider, select, and tree interactions", async ({
+  page,
+}, testInfo) => {
+  await page.goto(urls.widgets, { waitUntil: "networkidle" });
+  const body = await expectRendered(page, "NaxUI Widget E2E");
+  expect(body).toContain("radio-selected 0");
+  expect(body).toContain("switch off");
+  expect(body).toContain("slider 30");
+  expect(body).toContain("select Apple");
+  expect(body).toContain("tree-selected 1 tree-expanded true");
+
+  const group = page.getByRole("radiogroup", { name: "Plan" });
+  const alpha = group.getByRole("radio", { name: "Alpha" });
+  const bravo = group.getByRole("radio", { name: "Bravo" });
+  await expect(alpha).toHaveAttribute("aria-checked", "true");
+  await expect(bravo).toHaveAttribute("aria-checked", "false");
+  await bravo.click();
+  await expect(page.locator("body")).toContainText("radio-selected 1");
+  await expect(alpha).toHaveAttribute("aria-checked", "false");
+  await expect(bravo).toHaveAttribute("aria-checked", "true");
+
+  const notifications = page.getByRole("switch", { name: "Notifications" });
+  const disabledSwitch = page.getByRole("switch", {
+    name: "Disabled switch",
+  });
+  await expect(notifications).toHaveAttribute("aria-checked", "false");
+  await notifications.click();
+  await expect(page.locator("body")).toContainText("switch on");
+  await expect(notifications).toHaveAttribute("aria-checked", "true");
+  await notifications.focus();
+  await page.keyboard.press("Space");
+  await expect(page.locator("body")).toContainText("switch off");
+  await expect(notifications).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("body")).toContainText("switch on");
+  await expect(disabledSwitch).toBeDisabled();
+  await expect(disabledSwitch).toHaveAttribute("aria-checked", "true");
+
+  const slider = page.getByRole("slider", { name: "Volume", exact: true });
+  const disabledSlider = page.getByRole("slider", {
+    name: "Disabled volume",
+    exact: true,
+  });
+  await expect(slider).toHaveAttribute("aria-valuemin", "0");
+  await expect(slider).toHaveAttribute("aria-valuemax", "100");
+  await expect(slider).toHaveAttribute("aria-valuenow", "30");
+  await slider.fill("70");
+  await expect(page.locator("body")).toContainText("slider 70");
+  await expect
+    .poll(() => slider.evaluate((el) => document.activeElement === el))
+    .toBe(true);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("body")).toContainText("slider 75");
+  await page.keyboard.press("Home");
+  await expect(page.locator("body")).toContainText("slider 0");
+  await page.keyboard.press("End");
+  await expect(page.locator("body")).toContainText("slider 100");
+  await expect(disabledSlider).toBeDisabled();
+
+  const select = page.getByRole("combobox", { name: "Fruit" });
+  await expect(select.locator("option")).toHaveCount(3);
+  await expect(select).toHaveValue("0");
+  await select.selectOption("1");
+  await expect(page.locator("body")).toContainText("select Banana");
+  await expect(select).toHaveValue("1");
+
+  const files = page.getByRole("tree", { name: "Files" });
+  const root = files.getByRole("treeitem", { name: "Root" });
+  const leafA = files.getByRole("treeitem", { name: "Leaf A" });
+  const leafB = files.getByRole("treeitem", { name: "Leaf B" });
+  const disabledLeaf = files.getByRole("treeitem", {
+    name: "Disabled leaf",
+  });
+  await expect(root).toHaveAttribute("aria-expanded", "true");
+  await expect(root).toHaveAttribute("aria-selected", "false");
+  await expect(leafA).toHaveAttribute("aria-selected", "true");
+  await expect(disabledLeaf).toHaveAttribute("aria-disabled", "true");
+  await expect(root.locator(".nax-tree-group")).toHaveAttribute("role", "group");
+
+  await root.locator(".nax-tree-disclosure").click();
+  await expect(page.locator("body")).toContainText("tree-expanded false");
+  await expect(root).toHaveAttribute("aria-expanded", "false");
+  await expect(leafA).toHaveCount(0);
+  await root.locator(".nax-tree-disclosure").click();
+  await expect(page.locator("body")).toContainText("tree-expanded true");
+  await expect(root).toHaveAttribute("aria-expanded", "true");
+  await expect(leafA).toBeVisible();
+
+  await leafB.click();
+  await expect(page.locator("body")).toContainText("tree-selected 2");
+  await expect(leafB).toHaveAttribute("aria-selected", "true");
+  await expect(leafA).toHaveAttribute("aria-selected", "false");
+
+  await leafB.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(leafB).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(leafA).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("body")).toContainText("tree-selected 1");
+  await expect(leafA).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowLeft");
+  await expect(root).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(leafA).toBeFocused();
+
+  await disabledLeaf.evaluate((el) => el.click());
+  await expect(page.locator("body")).toContainText("tree-selected 1");
+
+  await capture(page, testInfo, "form-widgets");
+});
+
 test("session: independent clients, reload persistence, reset, expiry", async ({
   browser,
 }, testInfo) => {

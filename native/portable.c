@@ -52,6 +52,8 @@ void nu_text(int x, int y, const char *text, int size, int bold, int rgb, int al
     (void) x; (void) y; (void) text; (void) size; (void) bold; (void) rgb; (void) alpha;
 }
 
+void nu_flush_text(void) {}
+
 int nu_image(int x, int y, int w, int h, const char *path, int opacity) {
     (void) x; (void) y; (void) w; (void) h; (void) path; (void) opacity;
     return 0;

@@ -30,11 +30,29 @@ fn make_session():fn():ui.node_t {
     var selected = ui.signal<int>(0)
     var clicked = ui.signal<int>(-1)
     var offset = ui.signal<int>(0)
+    var radio_selected = ui.signal<int>(0)
+    var notifications = ui.signal<bool>(false)
+    var volume = ui.signal<int>(30)
+    var fruit = ui.signal<int>(0)
+    var tree_selected = ui.signal<int>(1)
+    var tree_open = ui.signal<bool>(true)
     return fn():ui.node_t {
         var window = ui.virtual_window(ROW_COUNT, ROW_HEIGHT, LIST_HEIGHT, offset.get(), OVERSCAN)
         var clicked_text = 'row-click none'
         if clicked.get() >= 0 {
             clicked_text = fmt.sprintf('row-click %d', clicked.get())
+        }
+        var notification_state = 'switch off'
+        if notifications.get() {
+            notification_state = 'switch on'
+        }
+        var fruit_name = fruit.get()
+        if fruit_name < 0 { fruit_name = 0 }
+        if fruit_name > 2 { fruit_name = 2 }
+        var fruit_names = ['Apple', 'Banana', 'Cherry']
+        var tree_state = 'tree-expanded true'
+        if !tree_open.get() {
+            tree_state = 'tree-expanded false'
         }
         return ui.column().pad(24).gap(12).fill().with_children([
             ui.heading('NaxUI Widget E2E'),
@@ -51,6 +69,49 @@ fn make_session():fn():ui.node_t {
             ]).selected(selected.get()).on_select(fn(int index) {
                 selected.set(index)
             }),
+            ui.card().gap(10).with_children([
+                ui.text('Form widgets').bold().font(18),
+                ui.radio_group(['Alpha', 'Bravo', 'Charlie'], radio_selected.get())
+                    .label('Plan')
+                    .on_select(fn(int index) {
+                        radio_selected.set(index)
+                    }),
+                ui.text(fmt.sprintf('radio-selected %d', radio_selected.get())),
+                ui.switch('Notifications', notifications.get()).on_change(fn(bool on) {
+                    notifications.set(on)
+                }),
+                ui.text(notification_state),
+                ui.switch('Disabled switch', true).set_disabled(true),
+                ui.slider(volume.get(), 0, 100, 5).label('Volume').on_range(fn(int value) {
+                    volume.set(value)
+                }),
+                ui.text(fmt.sprintf('slider %d', volume.get())),
+                ui.slider(50, 0, 100, 5).label('Disabled volume').set_disabled(true),
+                ui.select_menu(fruit_names, fruit.get()).label('Fruit').on_select(fn(int index) {
+                    fruit.set(index)
+                }),
+                ui.text(fmt.sprintf('select %s', fruit_names[fruit_name])),
+                ui.tree([
+                    ui.tree_node('Root', [
+                        ui.tree_node('Leaf A', []),
+                        ui.tree_node('Leaf B', []),
+                        ui.tree_node('Disabled leaf', []).disabled(true),
+                    ]).expanded(tree_open.get()),
+                ])
+                    .label('Files')
+                    .selected(tree_selected.get())
+                    .on_select(fn(int index) {
+                        tree_selected.set(index)
+                    })
+                    .on_toggle(fn(int index, bool expanded) {
+                        tree_open.set(expanded)
+                    }),
+                ui.text(fmt.sprintf(
+                    'tree-selected %d %s',
+                    tree_selected.get(),
+                    tree_state,
+                )),
+            ]),
             ui.table([
                 ui.table_column('Name').w(150),
                 ui.table_column('Role'),

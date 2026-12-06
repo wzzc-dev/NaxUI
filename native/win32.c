@@ -38,8 +38,13 @@
 #define NU_WM_RANGE_VALUE (WM_APP + 1)
 #define NU_WM_SELECT (WM_APP + 2)
 
-#define NU_STATE_FOCUSABLE 0x00000010
+#define NU_STATE_UNAVAILABLE 0x00000001
+#define NU_STATE_SELECTED 0x00000002
 #define NU_STATE_FOCUSED 0x00000004
+#define NU_STATE_CHECKED 0x00000010
+#define NU_STATE_EXPANDED 0x00000400
+#define NU_STATE_COLLAPSED 0x00000800
+#define NU_STATE_FOCUSABLE 0x00100000
 
 static const GUID NU_IID_ID3D11Texture2D =
     {0x6f15aaf2, 0xd208, 0x4e89, {0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}};
@@ -109,6 +114,8 @@ typedef struct nu_a11y_node {
     char *hint;
     char *value;
     int checked;
+    int expanded;
+    int selected;
     int range_value;
     int min;
     int max;
@@ -253,9 +260,14 @@ static BSTR (WINAPI *g_sys_alloc_string)(const OLECHAR *);
 
 #define NU_UIA_CT_BUTTON 50000
 #define NU_UIA_CT_CHECKBOX 50002
+#define NU_UIA_CT_COMBOBOX 50003
 #define NU_UIA_CT_EDIT 50004
 #define NU_UIA_CT_PROGRESSBAR 50012
+#define NU_UIA_CT_RADIOBUTTON 50013
+#define NU_UIA_CT_SLIDER 50016
 #define NU_UIA_CT_TEXT 50020
+#define NU_UIA_CT_TREE 50024
+#define NU_UIA_CT_TREEITEM 50025
 #define NU_UIA_CT_GROUP 50026
 #define NU_UIA_CT_DATAGRID 50028
 #define NU_UIA_CT_WINDOW 50032
@@ -821,6 +833,22 @@ static void event_push_click(int x, int y) {
     event.shift = (GetKeyState(VK_SHIFT) & 0x8000) ? 1 : 0;
     event.ctrl = (GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0;
     event.alt = (GetKeyState(VK_MENU) & 0x8000) ? 1 : 0;
+    event_push(&event);
+}
+
+static void event_push_drag(int x, int y) {
+    nu_event_t event;
+    event_clear(&event);
+    event.code = 11;
+    event.x = x;
+    event.y = y;
+    event_push(&event);
+}
+
+static void event_push_drag_end(void) {
+    nu_event_t event;
+    event_clear(&event);
+    event.code = 12;
     event_push(&event);
 }
 
@@ -1722,6 +1750,10 @@ static int json_parse_node(const char **cursor, nu_a11y_node_t *node) {
             node->value = json_parse_string(cursor);
         } else if (strcmp(key, "checked") == 0) {
             json_parse_bool(cursor, &node->checked);
+        } else if (strcmp(key, "expanded") == 0) {
+            json_parse_bool(cursor, &node->expanded);
+        } else if (strcmp(key, "selected") == 0) {
+            json_parse_bool(cursor, &node->selected);
         } else if (strcmp(key, "rangeValue") == 0) {
             json_parse_bool(cursor, &node->range_value);
         } else if (strcmp(key, "min") == 0) {
@@ -1768,6 +1800,8 @@ static int a11y_node_clone(nu_a11y_node_t *dst, const nu_a11y_node_t *src) {
     dst->hint = dup_string(src->hint);
     dst->value = dup_string(src->value);
     dst->checked = src->checked;
+    dst->expanded = src->expanded;
+    dst->selected = src->selected;
     dst->range_value = src->range_value;
     dst->min = src->min;
     dst->max = src->max;
@@ -1850,6 +1884,13 @@ static LONG acc_role_for(const char *role) {
     if (!role) return ROLE_SYSTEM_GROUPING;
     if (strcmp(role, "button") == 0) return ROLE_SYSTEM_PUSHBUTTON;
     if (strcmp(role, "checkbox") == 0) return ROLE_SYSTEM_CHECKBUTTON;
+    if (strcmp(role, "radio") == 0) return ROLE_SYSTEM_RADIOBUTTON;
+    if (strcmp(role, "radiogroup") == 0) return ROLE_SYSTEM_GROUPING;
+    if (strcmp(role, "switch") == 0) return ROLE_SYSTEM_CHECKBUTTON;
+    if (strcmp(role, "slider") == 0) return ROLE_SYSTEM_SLIDER;
+    if (strcmp(role, "combobox") == 0) return ROLE_SYSTEM_COMBOBOX;
+    if (strcmp(role, "tree") == 0) return ROLE_SYSTEM_OUTLINE;
+    if (strcmp(role, "treeitem") == 0) return ROLE_SYSTEM_OUTLINEITEM;
     if (strcmp(role, "textbox") == 0 || strcmp(role, "input") == 0)
         return ROLE_SYSTEM_TEXT;
     if (strcmp(role, "text") == 0) return ROLE_SYSTEM_STATICTEXT;
@@ -2044,6 +2085,13 @@ static HRESULT STDMETHODCALLTYPE acc_getState(
         state->lVal |= NU_STATE_FOCUSABLE;
     }
     if (node->actionable) state->lVal |= NU_STATE_FOCUSABLE;
+    if (!node->enabled) state->lVal |= NU_STATE_UNAVAILABLE;
+    if (node->checked) state->lVal |= NU_STATE_CHECKED;
+    if (node->selected) state->lVal |= NU_STATE_SELECTED;
+    if (node->role && strcmp(node->role, "treeitem") == 0) {
+        if (node->expanded) state->lVal |= NU_STATE_EXPANDED;
+        else state->lVal |= NU_STATE_COLLAPSED;
+    }
     return S_OK;
 }
 
@@ -2205,7 +2253,9 @@ static int uia_supports_invoke_node(const nu_a11y_node_t *node) {
 
 static int uia_supports_value_node(const nu_a11y_node_t *node) {
     return node && (uia_role_is(node, "textbox") || uia_role_is(node, "input") ||
-                    uia_role_is(node, "progressbar"));
+                    uia_role_is(node, "progressbar") ||
+                    uia_role_is(node, "slider") ||
+                    uia_role_is(node, "combobox"));
 }
 
 static int uia_supports_text_node(const nu_a11y_node_t *node) {
@@ -2213,7 +2263,9 @@ static int uia_supports_text_node(const nu_a11y_node_t *node) {
 }
 
 static int uia_supports_toggle_node(const nu_a11y_node_t *node) {
-    return node && uia_role_is(node, "checkbox");
+    return node && (uia_role_is(node, "checkbox") ||
+                    uia_role_is(node, "radio") ||
+                    uia_role_is(node, "switch"));
 }
 
 static int uia_supports_range_value_node(const nu_a11y_node_t *node) {
@@ -2224,7 +2276,12 @@ static int uia_supports_range_value_node(const nu_a11y_node_t *node) {
 static int uia_is_focusable_node(const nu_a11y_node_t *node) {
     return node && (node->actionable || uia_role_is(node, "textbox") ||
                     uia_role_is(node, "input") ||
-                    uia_role_is(node, "progressbar"));
+                    uia_role_is(node, "progressbar") ||
+                    uia_role_is(node, "radio") ||
+                    uia_role_is(node, "switch") ||
+                    uia_role_is(node, "slider") ||
+                    uia_role_is(node, "combobox") ||
+                    uia_role_is(node, "treeitem"));
 }
 
 static int uia_control_type_for(const nu_a11y_node_t *node, int is_root) {
@@ -2232,6 +2289,13 @@ static int uia_control_type_for(const nu_a11y_node_t *node, int is_root) {
     if (!node || !node->role) return NU_UIA_CT_GROUP;
     if (strcmp(node->role, "button") == 0) return NU_UIA_CT_BUTTON;
     if (strcmp(node->role, "checkbox") == 0) return NU_UIA_CT_CHECKBOX;
+    if (strcmp(node->role, "radio") == 0) return NU_UIA_CT_RADIOBUTTON;
+    if (strcmp(node->role, "radiogroup") == 0) return NU_UIA_CT_GROUP;
+    if (strcmp(node->role, "switch") == 0) return NU_UIA_CT_CHECKBOX;
+    if (strcmp(node->role, "slider") == 0) return NU_UIA_CT_SLIDER;
+    if (strcmp(node->role, "combobox") == 0) return NU_UIA_CT_COMBOBOX;
+    if (strcmp(node->role, "tree") == 0) return NU_UIA_CT_TREE;
+    if (strcmp(node->role, "treeitem") == 0) return NU_UIA_CT_TREEITEM;
     if (strcmp(node->role, "textbox") == 0 || strcmp(node->role, "input") == 0)
         return NU_UIA_CT_EDIT;
     if (strcmp(node->role, "progressbar") == 0) return NU_UIA_CT_PROGRESSBAR;
@@ -4312,6 +4376,14 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
             SetFocus(hwnd);
             event_push_click(GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
             return 0;
+        case WM_MOUSEMOVE:
+            if (wparam & MK_LBUTTON) {
+                event_push_drag(GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
+            }
+            return 0;
+        case WM_LBUTTONUP:
+            event_push_drag_end();
+            return 0;
         case WM_MOUSEWHEEL: {
             POINT point;
             point.x = GET_X_LPARAM(lparam);
@@ -4897,6 +4969,10 @@ void nu_text(int x, int y, const char *text, int size, int bold, int rgb,
     SetTextColor(dc, RGB(r, g, b));
     TextOutW(dc, x, y, wide, length);
     RestoreDC(dc, saved);
+}
+
+void nu_flush_text(void) {
+    // GDI records text in the same command order as shapes.
 }
 
 int nu_image(int x, int y, int width, int height, const char *path,

@@ -66,6 +66,134 @@ fn paint_progress(node_t n, box_t b, canvas_t c, int alpha, color_t track, color
     }
 }
 
+fn select_text(node_t n):string {
+    if n.value >= 0 && n.value < n.options.len() {
+        return n.options[n.value]
+    }
+    return 'Select...'
+}
+
+fn fg_for_tree(node_t n, int at_ms):color_t {
+    if n.disabled { return muted() }
+    return style_fg_at(n.style, at_ms)
+}
+
+fn paint_radio_indicator(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
+    var s = 18
+    var bx = b.x + n.style.padding_x
+    var by = b.y + (b.h - s) / 2
+    var ring = line_color()
+    var fill = card_color()
+    if n.checked {
+        ring = primary_color()
+        fill = primary_color()
+    }
+    if n.disabled {
+        ring = line_color()
+        fill = track_color()
+    }
+    c.rect(bx, by, s, s, s / 2, scaled(fill, alpha))
+    c.stroke(bx, by, s, s, s / 2, 1, scaled(ring, alpha))
+    if n.checked {
+        c.rect(bx + 5, by + 5, 8, 8, 4, scaled(white(), alpha))
+    }
+    var tx = bx + s + 8
+    var ty = center_text_y(n.style.font_size, b.y, b.h)
+    var text_col = fg
+    if n.disabled { text_col = scaled(muted(), alpha) }
+    c.text(tx, ty, n.text, n.style.font_size, n.style.bold, text_col)
+}
+
+fn paint_switch(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
+    var track_w = 38
+    var track_h = 22
+    var tx = b.x + n.style.padding_x
+    var ty = b.y + (b.h - track_h) / 2
+    var track = track_color()
+    if n.checked { track = primary_color() }
+    if n.disabled { track = line_color() }
+    c.rect(tx, ty, track_w, track_h, track_h / 2, scaled(track, alpha))
+    var knob_x = tx + 2
+    if n.checked { knob_x = tx + track_w - 20 }
+    c.rect(knob_x, ty + 2, 18, 18, 9, scaled(white(), alpha))
+    var label_x = tx + track_w + 10
+    var label_y = center_text_y(n.style.font_size, b.y, b.h)
+    var text_col = fg
+    if n.disabled { text_col = scaled(muted(), alpha) }
+    c.text(label_x, label_y, n.text, n.style.font_size, n.style.bold, text_col)
+}
+
+fn paint_slider(node_t n, box_t b, canvas_t c, int alpha) {
+    var pad = n.style.padding_x
+    var x = b.x + pad
+    var w = b.w - pad * 2
+    if w < 2 { w = 2 }
+    var y = b.y + b.h / 2
+    var track = track_color()
+    var fill = primary_color()
+    if n.disabled {
+        track = line_color()
+        fill = muted()
+    }
+    c.rect(x, y - 3, w, 6, 3, scaled(track, alpha))
+    var range = n.max_value - n.min_value
+    var pct = 0
+    if range > 0 {
+        pct = (n.value - n.min_value) * 100 / range
+    }
+    if pct < 0 { pct = 0 }
+    if pct > 100 { pct = 100 }
+    var fw = w * pct / 100
+    if fw > 0 {
+        c.rect(x, y - 3, fw, 6, 3, scaled(fill, alpha))
+    }
+    var knob_x = x + fw - 7
+    if knob_x < x { knob_x = x }
+    if knob_x + 14 > x + w { knob_x = x + w - 14 }
+    c.rect(knob_x, y - 7, 14, 14, 7, scaled(card_color(), alpha))
+    c.stroke(knob_x, y - 7, 14, 14, 7, 1, scaled(primary_color(), alpha))
+}
+
+fn paint_select(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
+    var pad_x = n.style.padding_x
+    var text = select_text(n)
+    var tx = b.x + pad_x
+    var ty = center_text_y(n.style.font_size, b.y, b.h)
+    var color = fg
+    if n.value < 0 { color = scaled(muted(), alpha) }
+    if n.disabled { color = scaled(muted(), alpha) }
+    c.text(tx, ty, text, n.style.font_size, n.style.bold, color)
+    var cx = b.x + b.w - pad_x - 8
+    var cy = b.y + b.h / 2
+    c.line(cx - 4, cy - 2, cx, cy + 2, 2, scaled(muted(), alpha))
+    c.line(cx, cy + 2, cx + 4, cy - 2, 2, scaled(muted(), alpha))
+}
+
+fn paint_tree_item(node_t n, box_t b, canvas_t c, int alpha, int at_ms) {
+    var indent = 6 + n.tree_depth * 16
+    var row_alpha = alpha
+    if n.disabled { row_alpha = alpha * 110 / 255 }
+    if n.tree_selected {
+        c.rect(b.x + 2, b.y + 1, b.w - 4, b.h - 2, 5, scaled(accent_soft(), alpha))
+    }
+    var dx = b.x + indent
+    var dy = b.y + b.h / 2
+    if n.children.len() > 0 {
+        if n.expanded {
+            c.line(dx, dy - 2, dx + 5, dy + 3, 2, scaled(fg_for_tree(n, at_ms), row_alpha))
+            c.line(dx + 5, dy + 3, dx + 10, dy - 2, 2, scaled(fg_for_tree(n, at_ms), row_alpha))
+        } else {
+            c.line(dx + 1, dy - 4, dx + 6, dy, 2, scaled(fg_for_tree(n, at_ms), row_alpha))
+            c.line(dx + 6, dy, dx + 1, dy + 4, 2, scaled(fg_for_tree(n, at_ms), row_alpha))
+        }
+    }
+    var color = fg_for_tree(n, at_ms)
+    if n.tree_selected { color = primary_color() }
+    var tx = b.x + indent + 18
+    var ty = center_text_y(n.style.font_size, b.y, b.h)
+    c.text(tx, ty, n.text, n.style.font_size, n.tree_selected || n.style.bold, scaled(color, row_alpha))
+}
+
 fn paint_missing_image(node_t n, int x, int y, int w, int h, canvas_t c, int at_ms, int alpha) {
     var box = scaled(rgba(0, 0, 0, 0), alpha)
     if n.style.bg.a > 0 || n.style.bg_token != color_token_t.NONE {
@@ -146,6 +274,30 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
         kind_t.CHECKBOX -> {
             var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
             paint_checkbox(n, shifted, c, alpha, fg)
+        }
+        kind_t.RADIO -> {
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_radio_indicator(n, shifted, c, alpha, fg)
+        }
+        kind_t.RADIO_GROUP -> {
+        }
+        kind_t.SWITCH -> {
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_switch(n, shifted, c, alpha, fg)
+        }
+        kind_t.SLIDER -> {
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_slider(n, shifted, c, alpha)
+        }
+        kind_t.SELECT -> {
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_select(n, shifted, c, alpha, fg)
+        }
+        kind_t.TREE -> {
+        }
+        kind_t.TREE_ITEM -> {
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_tree_item(n, shifted, c, alpha, at_ms)
         }
         kind_t.DIVIDER -> {
             c.line(x, y, x + b.w, y, 1, scaled(line_color(), alpha))

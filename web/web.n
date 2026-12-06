@@ -887,6 +887,13 @@ fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, 
             ui.dispatch(root, ui.change(path, value == '1'))
         } else if kind == 'scroll' {
             ui.dispatch(root, ui.scroll(path, ui.int_value(value)))
+        } else if kind == 'range' {
+            ui.dispatch(root, ui.range_value(path, ui.int_value(value)))
+        } else if kind == 'select' {
+            ui.dispatch(root, ui.select_value(path, ui.int_value(value)))
+        } else if kind == 'toggle' {
+            var expanded = form_value(req.body, 'expanded') == '1'
+            ui.dispatch(root, ui.toggle_value(path, ui.int_value(value), expanded))
         }
         var body = html.render_root(state.view())
         lock.unlock()
@@ -1303,6 +1310,13 @@ fn serve_auth_sessions_config(fn():fn():ui.node_t make_view, int port, string ti
             ui.dispatch(root, ui.change(path, value == '1'))
         } else if kind == 'scroll' {
             ui.dispatch(root, ui.scroll(path, ui.int_value(value)))
+        } else if kind == 'range' {
+            ui.dispatch(root, ui.range_value(path, ui.int_value(value)))
+        } else if kind == 'select' {
+            ui.dispatch(root, ui.select_value(path, ui.int_value(value)))
+        } else if kind == 'toggle' {
+            var expanded = form_value(req.body, 'expanded') == '1'
+            ui.dispatch(root, ui.toggle_value(path, ui.int_value(value), expanded))
         }
         persist_sessions()
         var body = html.render_root(state.view())

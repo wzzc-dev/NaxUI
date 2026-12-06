@@ -29,6 +29,9 @@ fn nu_line(int x1, int y1, int x2, int y2, int rgb, int alpha, int width)
 #linkid nu_text
 fn nu_text(int x, int y, libc.cstr text, int size, int bold, int rgb, int alpha)
 
+#linkid nu_flush_text
+fn nu_flush_text()
+
 #linkid nu_image
 fn nu_image(int x, int y, int w, int h, libc.cstr path, int opacity):int
 
@@ -225,6 +228,175 @@ fn hit_root(ui.node_t node, ui.box_t box, int w, int h):[ui.hit_t] {
     return ui.hit_test_viewport(node, box, 24, 24, viewport_width(w), viewport_height(h))
 }
 
+fn select_row_height(int font_size):int {
+    var row = ui.line_height(font_size) + 12
+    if row < 30 { row = 30 }
+    return row
+}
+
+fn select_popup_box(ui.node_t root, ui.box_t box, string path):ui.box_t? {
+    match ui.node_at_path(root, path) {
+        is ui.node_t node -> {
+            if node.kind == ui.kind_t.SELECT && node.options.len() > 0 {
+                match ui.box_at_path(box, path) {
+                    is ui.box_t b -> {
+                        var row = select_row_height(node.style.font_size)
+                        return ui.box_t{
+                            path: path,
+                            x: b.x,
+                            y: b.y + b.h + 2,
+                            w: b.w,
+                            h: node.options.len() * row + 8,
+                            children: [],
+                        }
+                    }
+                    is null -> {
+                    }
+                }
+            }
+        }
+        is null -> {
+        }
+    }
+    return null
+}
+
+fn select_popup_index(ui.node_t root, ui.box_t box, string path, int px, int py):int {
+    match select_popup_box(root, box, path) {
+        is ui.box_t popup -> {
+            if px >= popup.x && px < popup.x + popup.w &&
+               py >= popup.y && py < popup.y + popup.h {
+                match ui.node_at_path(root, path) {
+                    is ui.node_t node -> {
+                        var row = select_row_height(node.style.font_size)
+                        var index = (py - popup.y - 4) / row
+                        if index >= 0 && index < node.options.len() {
+                            return index
+                        }
+                    }
+                    is null -> {
+                    }
+                }
+            }
+        }
+        is null -> {
+        }
+    }
+    return -1
+}
+
+fn paint_select_popup(ui.node_t root, ui.box_t box, ui.canvas_t canvas, string path, int cursor, int vw, int vh) {
+    match select_popup_box(root, box, path) {
+        is ui.box_t popup -> {
+            match ui.node_at_path(root, path) {
+                is ui.node_t node -> {
+                    var row = select_row_height(node.style.font_size)
+                    nu_flush_text()
+                    canvas.push_clip(24, 24, vw, vh)
+                    canvas.rect(popup.x + 2, popup.y + 3, popup.w, popup.h, 8, ui.rgba(0, 0, 0, 42))
+                    canvas.rect(popup.x, popup.y, popup.w, popup.h, 8, ui.card_color())
+                    canvas.stroke(popup.x, popup.y, popup.w, popup.h, 8, 1, ui.line_color())
+                    var idx = 0
+                    for option in node.options {
+                        var ry = popup.y + 4 + idx * row
+                        if idx == cursor {
+                            canvas.rect(popup.x + 4, ry, popup.w - 8, row, 5, ui.accent_soft())
+                        } else if idx == node.value {
+                            canvas.rect(popup.x + 4, ry, popup.w - 8, row, 5, ui.track_color())
+                        }
+                        var ty = ry + (row - ui.line_height(node.style.font_size)) / 2
+                        var color = ui.style_fg_at(node.style, ui.now_ms())
+                        if idx == node.value { color = ui.primary_color() }
+                        canvas.text(popup.x + node.style.padding_x, ty, option, node.style.font_size, idx == node.value, color)
+                        idx += 1
+                    }
+                    canvas.pop_clip()
+                }
+                is null -> {
+                }
+            }
+        }
+        is null -> {
+        }
+    }
+}
+
+fn tree_steps_for_path(ui.node_t root, string path):[ui.tree_step_t] {
+    var at = path
+    var guard = 0
+    for guard < 64 {
+        match ui.node_at_path(root, at) {
+            is ui.node_t node -> {
+                if node.kind == ui.kind_t.TREE {
+                    return ui.tree_steps_at(root, at)
+                }
+            }
+            is null -> {
+            }
+        }
+        if at == '0' { break }
+        at = ui.tree_parent_path(at)
+        guard += 1
+    }
+    return []
+}
+
+fn tree_step_index([ui.tree_step_t] steps, string path):int {
+    var i = 0
+    for step in steps {
+        if step.path == path { return i }
+        i += 1
+    }
+    return -1
+}
+
+fn tree_parent_step_index([ui.tree_step_t] steps, int from, int depth):int {
+    var i = from - 1
+    for int guard = 0; guard < 128; guard += 1 {
+        if i < 0 { break }
+        if steps[i].depth < depth && steps[i].has_children {
+            return i
+        }
+        i -= 1
+    }
+    return -1
+}
+
+fn tree_focus_step([ui.tree_step_t] steps, int from, int direction):string {
+    var i = from + direction
+    for int guard = 0; guard < 128; guard += 1 {
+        if i < 0 || i >= steps.len() {
+            return ''
+        }
+        if !steps[i].disabled {
+            return steps[i].path
+        }
+        i += direction
+    }
+    return ''
+}
+
+fn tree_first_child_step([ui.tree_step_t] steps, int from):string {
+    if from < 0 || from >= steps.len() {
+        return ''
+    }
+    var depth = steps[from].depth
+    var i = from + 1
+    for int guard = 0; guard < 128; guard += 1 {
+        if i >= steps.len() {
+            return ''
+        }
+        if steps[i].depth <= depth {
+            return ''
+        }
+        if steps[i].depth == depth + 1 && !steps[i].disabled {
+            return steps[i].path
+        }
+        i += 1
+    }
+    return ''
+}
+
 fn native_measure(string s, int size, bool bold):int {
     var weight = 0
     if bold {
@@ -241,7 +413,7 @@ fn use_native_metrics() {
     ui.set_text_measure(native_measure)
 }
 
-fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret, int scroll_y) {
+fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int caret, int scroll_y, string open_select, int select_cursor) {
     var box = layout_root_scrolled(node, w, h, scroll_y)
     var surface = new surface_t()
     ui.canvas_t canvas = surface
@@ -293,6 +465,13 @@ fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret,
             }
         }
     }
+    if open_select.len() > 0 {
+        paint_select_popup(node, box, canvas, open_select, select_cursor, viewport_width(w), viewport_height(h))
+    }
+}
+
+fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret, int scroll_y) {
+    draw_state_ui(node, w, h, focus, anchor, caret, scroll_y, '', 0)
 }
 
 fn draw_plain(ui.node_t node, int w, int h, string focus) {
@@ -427,6 +606,9 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
     var caret = 0
     var root = view()
     var scroll_y = 0
+    var drag_slider = ''
+    var open_select = ''
+    var select_cursor = 0
     var box = layout_root_scrolled(root, win_w, win_h, scroll_y)
     var hits = hit_root(root, box, win_w, win_h)
     publish_a11y(root, box)
@@ -437,7 +619,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
         nu_set_a11y_selection(focus.to_cstr(), anchor, caret, selection_active)
         var animating = ui.animations_active(root)
         if dirty || animating || was_animating {
-            draw_state(root, win_w, win_h, focus, anchor, caret, scroll_y)
+            draw_state_ui(root, win_w, win_h, focus, anchor, caret, scroll_y, open_select, select_cursor)
             nu_present()
             dirty = false
         }
@@ -521,10 +703,75 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
             }
             continue
         }
+        if ev == 11 {
+            if drag_slider.len() > 0 {
+                match ui.node_at_path(root, drag_slider) {
+                    is ui.node_t node -> {
+                        if node.kind == ui.kind_t.SLIDER && !node.disabled {
+                            match ui.box_at_path(box, drag_slider) {
+                                is ui.box_t bb -> {
+                                    var local = nu_event_x() - bb.x
+                                    var value = ui.slider_value_at(node, local, bb.w)
+                                    if value != node.value {
+                                        ui.dispatch(root, ui.range_value(drag_slider, value))
+                                        root = view()
+                                        box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                                        hits = hit_root(root, box, win_w, win_h)
+                                        publish_a11y(root, box)
+                                        dirty = true
+                                    }
+                                }
+                                is null -> {
+                                }
+                            }
+                        }
+                    }
+                    is null -> {
+                        drag_slider = ''
+                    }
+                }
+            }
+            continue
+        }
+        if ev == 12 {
+            drag_slider = ''
+            continue
+        }
         if ev == 1 {
             var px = nu_event_x()
             var py = nu_event_y()
             var shift_click = nu_event_shift() == 1
+            if open_select.len() > 0 {
+                var option_index = select_popup_index(root, box, open_select, px, py)
+                if option_index >= 0 {
+                    var select_path = open_select
+                    open_select = ''
+                    focus = select_path
+                    focus_editable = false
+                    caret = -1
+                    drag_slider = ''
+                    ui.dispatch(root, ui.select_value(select_path, option_index))
+                    root = view()
+                    box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                    hits = hit_root(root, box, win_w, win_h)
+                    publish_a11y(root, box)
+                    dirty = true
+                    continue
+                }
+                match ui.box_at_path(box, open_select) {
+                    is ui.box_t bb -> {
+                        if px >= bb.x && px < bb.x + bb.w && py >= bb.y && py < bb.y + bb.h {
+                            open_select = ''
+                            dirty = true
+                            continue
+                        }
+                    }
+                    is null -> {
+                    }
+                }
+                open_select = ''
+                dirty = true
+            }
             match ui.hit_node_at(hits, px, py) {
                 is ui.hit_t hit -> {
                     if hit.editable {
@@ -544,6 +791,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                         if focus.len() > 0 {
                             nu_preedit_reset()
                         }
+                        drag_slider = ''
                         if hit.focusable {
                             focus = hit.path
                             focus_editable = false
@@ -554,12 +802,72 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                             focus_editable = false
                             caret = -1
                         }
-                        ui.tap(root, hit.path)
-                        root = view()
-                        box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                        hits = hit_root(root, box, win_w, win_h)
-                        publish_a11y(root, box)
-                        dirty = true
+                        match ui.node_at_path(root, hit.path) {
+                            is ui.node_t node -> {
+                                if node.kind == ui.kind_t.SELECT {
+                                    if !node.disabled {
+                                        open_select = hit.path
+                                        select_cursor = node.value
+                                        if select_cursor < 0 { select_cursor = 0 }
+                                        focus = hit.path
+                                        focus_editable = false
+                                        caret = -1
+                                        dirty = true
+                                    }
+                                } else if node.kind == ui.kind_t.SLIDER {
+                                    if !node.disabled {
+                                        match ui.box_at_path(box, hit.path) {
+                                            is ui.box_t bb -> {
+                                                var value = ui.slider_value_at(node, px - bb.x, bb.w)
+                                                drag_slider = hit.path
+                                                ui.dispatch(root, ui.range_value(hit.path, value))
+                                                root = view()
+                                                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                                                hits = hit_root(root, box, win_w, win_h)
+                                                publish_a11y(root, box)
+                                                dirty = true
+                                            }
+                                            is null -> {
+                                            }
+                                        }
+                                    }
+                                } else if node.kind == ui.kind_t.TREE_ITEM {
+                                    if !node.disabled {
+                                        var steps = tree_steps_for_path(root, hit.path)
+                                        var index = tree_step_index(steps, hit.path)
+                                        var depth = 0
+                                        if index >= 0 { depth = steps[index].depth }
+                                        var disclosure_right = 6 + depth * 16 + 18
+                                        match ui.box_at_path(box, hit.path) {
+                                            is ui.box_t bb -> {
+                                                var local_x = px - bb.x
+                                                if node.children.len() > 0 && local_x <= disclosure_right {
+                                                    ui.dispatch(root, ui.toggle_value(hit.path, node.value, !node.expanded))
+                                                } else {
+                                                    ui.dispatch(root, ui.select_value(hit.path, node.value))
+                                                }
+                                                root = view()
+                                                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                                                hits = hit_root(root, box, win_w, win_h)
+                                                publish_a11y(root, box)
+                                                dirty = true
+                                            }
+                                            is null -> {
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    ui.tap(root, hit.path)
+                                    root = view()
+                                    box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                                    hits = hit_root(root, box, win_w, win_h)
+                                    publish_a11y(root, box)
+                                    dirty = true
+                                }
+                            }
+                            is null -> {
+                            }
+                        }
                     }
                 }
                 is null -> {
@@ -631,10 +939,17 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
         if ev == 3 {
             var key = nu_event_key()
             if key == 27 {
+                if open_select.len() > 0 {
+                    open_select = ''
+                    dirty = true
+                    continue
+                }
                 running = false
                 continue
             }
             if key == 9 {
+                open_select = ''
+                drag_slider = ''
                 var previous = focus
                 focus = next_focus(hits, focus)
                 if focus != previous {
@@ -676,13 +991,135 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                 continue
             }
             if !focus_editable {
-                if key == 13 || key == 32 {
-                    ui.tap(root, focus)
-                    root = view()
-                    box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                    hits = hit_root(root, box, win_w, win_h)
-                    publish_a11y(root, box)
-                    dirty = true
+                match ui.node_at_path(root, focus) {
+                    is ui.node_t node -> {
+                        if node.kind == ui.kind_t.SLIDER {
+                            if !node.disabled {
+                                var next_value = ui.slider_key_value(node, key)
+                                if next_value != node.value {
+                                    ui.dispatch(root, ui.range_value(focus, next_value))
+                                    root = view()
+                                    box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                                    hits = hit_root(root, box, win_w, win_h)
+                                    publish_a11y(root, box)
+                                    dirty = true
+                                }
+                            }
+                            continue
+                        }
+                        if node.kind == ui.kind_t.SELECT {
+                            if open_select == focus {
+                                if key == 1005 || key == 1008 || key == 1003 {
+                                    if key == 1003 {
+                                        select_cursor = 0
+                                    } else if key == 1008 {
+                                        select_cursor -= 5
+                                    } else {
+                                        select_cursor -= 1
+                                    }
+                                    if select_cursor < 0 { select_cursor = 0 }
+                                    dirty = true
+                                } else if key == 1006 || key == 1009 || key == 1004 {
+                                    if key == 1004 {
+                                        select_cursor = node.options.len() - 1
+                                    } else if key == 1009 {
+                                        select_cursor += 5
+                                    } else {
+                                        select_cursor += 1
+                                    }
+                                    if select_cursor >= node.options.len() {
+                                        select_cursor = node.options.len() - 1
+                                    }
+                                    if select_cursor < 0 { select_cursor = 0 }
+                                    dirty = true
+                                } else if key == 13 || key == 32 {
+                                    if node.options.len() > 0 {
+                                        var picked = select_cursor
+                                        if picked < 0 { picked = 0 }
+                                        if picked >= node.options.len() {
+                                            picked = node.options.len() - 1
+                                        }
+                                        open_select = ''
+                                        ui.dispatch(root, ui.select_value(focus, picked))
+                                        root = view()
+                                        box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                                        hits = hit_root(root, box, win_w, win_h)
+                                        publish_a11y(root, box)
+                                        dirty = true
+                                    }
+                                }
+                            } else if !node.disabled && node.options.len() > 0 &&
+                                      (key == 13 || key == 32 || key == 1006 || key == 1005) {
+                                open_select = focus
+                                select_cursor = node.value
+                                if select_cursor < 0 { select_cursor = 0 }
+                                if select_cursor >= node.options.len() {
+                                    select_cursor = node.options.len() - 1
+                                }
+                                dirty = true
+                            }
+                            continue
+                        }
+                        if node.kind == ui.kind_t.TREE_ITEM {
+                            var tree_changed = false
+                            var tree_focus = focus
+                            var steps = tree_steps_for_path(root, focus)
+                            var at = tree_step_index(steps, focus)
+                            if key == 13 || key == 32 {
+                                ui.dispatch(root, ui.select_value(focus, node.value))
+                                tree_changed = true
+                            } else if key == 1005 && at > 0 {
+                                var previous = tree_focus_step(steps, at, -1)
+                                if previous.len() > 0 { tree_focus = previous }
+                            } else if key == 1006 && at >= 0 && at + 1 < steps.len() {
+                                var next = tree_focus_step(steps, at, 1)
+                                if next.len() > 0 { tree_focus = next }
+                            } else if key == 1002 {
+                                if node.children.len() > 0 {
+                                    if !node.expanded {
+                                        ui.dispatch(root, ui.toggle_value(focus, node.value, true))
+                                        tree_changed = true
+                                    } else if at >= 0 && at + 1 < steps.len() &&
+                                              steps[at + 1].depth == steps[at].depth + 1 {
+                                        var first = tree_first_child_step(steps, at)
+                                        if first.len() > 0 { tree_focus = first }
+                                    }
+                                }
+                            } else if key == 1001 {
+                                if node.children.len() > 0 && node.expanded {
+                                    ui.dispatch(root, ui.toggle_value(focus, node.value, false))
+                                    tree_changed = true
+                                } else if at >= 0 {
+                                    var parent_at = tree_parent_step_index(steps, at, steps[at].depth)
+                                    if parent_at >= 0 {
+                                        tree_focus = steps[parent_at].path
+                                    }
+                                }
+                            }
+                            if tree_focus != focus {
+                                focus = tree_focus
+                                dirty = true
+                            }
+                            if tree_changed {
+                                root = view()
+                                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                                hits = hit_root(root, box, win_w, win_h)
+                                publish_a11y(root, box)
+                                dirty = true
+                            }
+                            continue
+                        }
+                        if key == 13 || key == 32 {
+                            ui.tap(root, focus)
+                            root = view()
+                            box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                            hits = hit_root(root, box, win_w, win_h)
+                            publish_a11y(root, box)
+                            dirty = true
+                        }
+                    }
+                    is null -> {
+                    }
                 }
                 continue
             }

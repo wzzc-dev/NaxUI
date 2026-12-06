@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Query the live NSAccessibility JSON emitted by a NaxUI macOS smoke run."""
+
+import json
+import sys
+
+
+def nodes(value):
+    yield value
+    for child in value.get("children", []):
+        yield from nodes(child)
+
+
+def main():
+    if len(sys.argv) < 3:
+        raise SystemExit(
+            f"usage: {sys.argv[0]} <bounds|field> <role|state-key> [label]"
+        )
+    document = json.load(sys.stdin)
+    command = sys.argv[1]
+
+    if command == "bounds":
+        role = sys.argv[2]
+        label = sys.argv[3]
+        for node in nodes(document):
+            if node.get("role") == role and node.get("label") == label:
+                print(
+                    node.get("x", 0),
+                    node.get("y", 0),
+                    node.get("w", 0),
+                    node.get("h", 0),
+                )
+                return
+        raise SystemExit(f"no {role} node labelled {label!r}")
+
+    if command == "field":
+        key = sys.argv[2]
+        for node in nodes(document):
+            label = node.get("label", "")
+            if not label.startswith("state "):
+                continue
+            for token in label.split()[1:]:
+                name, separator, value = token.partition("=")
+                if separator and name == key:
+                    print(value)
+                    return
+        raise SystemExit(f"no state field {key!r}")
+
+    raise SystemExit(f"unknown command {command!r}")
+
+
+if __name__ == "__main__":
+    main()

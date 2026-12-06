@@ -19,6 +19,13 @@ fn has_hit([ui.hit_t] hits, string path):bool {
     return false
 }
 
+fn is_focusable([ui.hit_t] hits, string path):bool {
+    for hit in hits {
+        if hit.path == path { return hit.focusable }
+    }
+    return false
+}
+
 fn sample_tabs(ref<ui.signal_t<int>> selected):ui.node_t {
     return ui.tabs([
         ui.tab('Overview', ui.card().with_children([
@@ -40,6 +47,15 @@ fn sample_table():ui.node_t {
     ], [
         ui.table_row(['Ada Lovelace', 'Mathematician', '99']),
         ui.table_row(['Grace Hopper', 'Engineer', '98']),
+    ])
+}
+
+fn sample_tree():ui.node_t {
+    return ui.tree([
+        ui.tree_node('Root', [
+            ui.tree_node('Child A', []).selected(true),
+            ui.tree_node('Child B', []).disabled(true),
+        ]).expanded(true),
     ])
 }
 
@@ -185,4 +201,388 @@ test 'virtual list html reserves full scroll height' {
     testing.assert(out.contains('height:300000px'))
     testing.assert(out.contains('data-virtual-row="10"'))
     testing.assert(out.split('nax-virtual-row').len() == 13)
+}
+
+test 'radio group keeps one selection, clamps and dispatches callbacks' {
+    var selected = ui.signal<int>(-1)
+    var changes = ui.signal<int>(0)
+    var root = ui.radio_group(['Alpha', 'Bravo', 'Charlie'], 1)
+        .label('Plan')
+        .on_change(fn(bool on) {
+            if on { changes.set(changes.get() + 1) }
+        })
+        .on_select(fn(int index) {
+            selected.set(index)
+        })
+    testing.assert(root.value == 1)
+    testing.assert(root.children.len() == 3)
+    testing.assert(!root.children[0].checked)
+    testing.assert(root.children[1].checked)
+    testing.assert(!root.children[2].checked)
+
+    var box = ui.layout(root, 0, 0, 360)
+    testing.assert(box.children.len() == 3)
+    testing.assert(box.children[1].y > box.children[0].y)
+    var hits = ui.hit_test(root, box)
+    testing.assert(ui.hit_at(hits, box.children[2].x + 4, box.children[2].y + 4) == '0.2')
+    testing.assert(is_focusable(hits, '0.2'))
+
+    ui.tap(root, '0.2')
+    testing.assert(changes.get() == 1)
+    testing.assert(selected.get() == 2)
+
+    var clamped_high = ui.radio_group(['A', 'B'], 99)
+    testing.assert(clamped_high.value == 1)
+    testing.assert(clamped_high.children[1].checked)
+    var clamped_low = ui.radio_group(['A', 'B'], -7)
+    testing.assert(clamped_low.value == 0)
+    testing.assert(clamped_low.children[0].checked)
+    var empty_group = ui.radio_group([], 5)
+    testing.assert(empty_group.value == -1)
+    testing.assert(empty_group.children.len() == 0)
+}
+
+test 'radio group selection modifier is exclusive and disabled groups fail closed' {
+    var selected = ui.signal<int>(-1)
+    var root = ui.radio_group(['A', 'B', 'C'], 0).selected(2)
+    testing.assert(root.value == 2)
+    testing.assert(!root.children[0].checked)
+    testing.assert(!root.children[1].checked)
+    testing.assert(root.children[2].checked)
+
+    root = root.set_disabled(true)
+    root = root.on_select(fn(int index) {
+        selected.set(index)
+    })
+    var box = ui.layout(root, 0, 0, 300)
+    var hits = ui.hit_test(root, box)
+    testing.assert(!is_focusable(hits, '0.2'))
+    ui.dispatch(root, ui.select_value('0.2', 2))
+    testing.assert(selected.get() == -1)
+}
+
+test 'standalone radio reports checked changes and selection' {
+    var changed = ui.signal<bool>(false)
+    var selected = ui.signal<int>(-1)
+    var root = ui.radio('Standalone', true)
+        .set_value(7)
+        .on_change(fn(bool checked) {
+            changed.set(checked)
+        })
+        .on_select(fn(int index) {
+            selected.set(index)
+        })
+    testing.assert(root.kind == ui.kind_t.RADIO)
+    testing.assert(root.checked)
+    var box = ui.layout(root, 0, 0, 300)
+    testing.assert(box.h >= 18)
+    var hits = ui.hit_test(root, box)
+    testing.assert(is_focusable(hits, '0'))
+    ui.tap(root, '0')
+    testing.assert(changed.get() == true)
+    testing.assert(selected.get() == 7)
+    ui.dispatch(root, ui.change('0', false))
+    testing.assert(changed.get() == false)
+}
+
+test 'switch toggles callbacks and disabled switches are not focusable' {
+    var changed = ui.signal<bool>(false)
+    var clicks = ui.signal<int>(0)
+    var root = ui.switch('Notifications', false)
+        .on_change(fn(bool on) {
+            changed.set(on)
+        })
+        .on_click(fn() {
+            clicks.set(clicks.get() + 1)
+        })
+    testing.assert(root.kind == ui.kind_t.SWITCH)
+    var box = ui.layout(root, 0, 0, 320)
+    testing.assert(box.w >= 56)
+    testing.assert(box.h >= 22)
+    var hits = ui.hit_test(root, box)
+    testing.assert(is_focusable(hits, '0'))
+    ui.tap(root, '0')
+    testing.assert(changed.get() == true)
+    testing.assert(clicks.get() == 1)
+    testing.assert(ui.a11y_tree(root).checked == false)
+
+    var disabled = ui.switch('Locked', true).set_disabled(true).on_change(fn(bool on) {
+        changed.set(on)
+    })
+    var disabled_box = ui.layout(disabled, 0, 0, 320)
+    var disabled_hits = ui.hit_test(disabled, disabled_box)
+    testing.assert(!is_focusable(disabled_hits, '0'))
+    ui.tap(disabled, '0')
+    testing.assert(changed.get() == true)
+}
+
+test 'slider clamps quantizes and computes click and key values' {
+    var rounded = ui.slider(57, 0, 100, 10)
+    testing.assert(rounded.value == 60)
+    var low = ui.slider(-12, 0, 100, 5)
+    testing.assert(low.value == 0)
+    var high = ui.slider(120, 0, 100, 5)
+    testing.assert(high.value == 100)
+    var swapped = ui.slider(4, 20, 10, 3)
+    testing.assert(swapped.min_value == 10)
+    testing.assert(swapped.max_value == 20)
+    testing.assert(swapped.value == 10)
+    var unit_step = ui.slider(7, 0, 10, 0)
+    testing.assert(unit_step.step == 1)
+    testing.assert(unit_step.value == 7)
+
+    var track = ui.slider(50, 0, 100, 10)
+    testing.assert(ui.slider_value_at(track, 0, 260) == 0)
+    testing.assert(ui.slider_value_at(track, 130, 260) == 50)
+    testing.assert(ui.slider_value_at(track, 400, 260) == 100)
+    testing.assert(ui.slider_key_value(track, 1001) == 40)
+    testing.assert(ui.slider_key_value(track, 1002) == 60)
+    testing.assert(ui.slider_key_value(track, 1003) == 0)
+    testing.assert(ui.slider_key_value(track, 1004) == 100)
+    testing.assert(ui.slider_key_value(track, 1005) == 40)
+    testing.assert(ui.slider_key_value(track, 1006) == 60)
+    testing.assert(ui.slider_key_value(track, 1008) == 0)
+    testing.assert(ui.slider_key_value(track, 1009) == 100)
+}
+
+test 'slider hit testing, range events and disabled state are real' {
+    var ranged = ui.signal<int>(-1)
+    var root = ui.slider(30, 0, 100, 10).on_range(fn(int value) {
+        ranged.set(value)
+    })
+    var box = ui.layout(root, 0, 0, 360)
+    testing.assert(box.w == 260)
+    testing.assert(box.h >= 24)
+    var hits = ui.hit_test(root, box)
+    testing.assert(is_focusable(hits, '0'))
+    ui.dispatch(root, ui.range_value('0', 70))
+    testing.assert(ranged.get() == 70)
+    var semantics = ui.a11y_tree(root)
+    testing.assert(semantics.role == 'slider')
+    testing.assert(semantics.range_value)
+    testing.assert(semantics.min == 0)
+    testing.assert(semantics.max == 100)
+
+    var disabled = ui.slider(30, 0, 100, 10).set_disabled(true).on_range(fn(int value) {
+        ranged.set(value)
+    })
+    var disabled_box = ui.layout(disabled, 0, 0, 360)
+    var disabled_hits = ui.hit_test(disabled, disabled_box)
+    testing.assert(!is_focusable(disabled_hits, '0'))
+    ui.dispatch(disabled, ui.range_value('0', 90))
+    testing.assert(ranged.get() == 70)
+}
+
+test 'select clamps options and dispatches semantic selection' {
+    var picked = ui.signal<int>(-1)
+    var root = ui.select_menu(['Apple', 'Banana', 'Cherry'], 2)
+        .label('Fruit')
+        .on_select(fn(int index) {
+            picked.set(index)
+        })
+    testing.assert(root.value == 2)
+    testing.assert(root.options.len() == 3)
+    var high = ui.select_menu(['A', 'B'], 99)
+    testing.assert(high.value == 1)
+    var low = ui.select_menu(['A', 'B'], -5)
+    testing.assert(low.value == 0)
+    var empty = ui.select_menu([], 1)
+    testing.assert(empty.value == -1)
+
+    var box = ui.layout(root, 0, 0, 320)
+    testing.assert(box.w == 220)
+    var hits = ui.hit_test(root, box)
+    testing.assert(is_focusable(hits, '0'))
+    ui.dispatch(root, ui.select_value('0', 1))
+    testing.assert(picked.get() == 1)
+    var semantics = ui.a11y_tree(root)
+    testing.assert(semantics.role == 'combobox')
+    testing.assert(semantics.value == 'Cherry')
+
+    var disabled = ui.select_menu(['A', 'B'], 0).set_disabled(true).on_select(fn(int index) {
+        picked.set(index)
+    })
+    var disabled_box = ui.layout(disabled, 0, 0, 320)
+    var disabled_hits = ui.hit_test(disabled, disabled_box)
+    testing.assert(!is_focusable(disabled_hits, '0'))
+    ui.dispatch(disabled, ui.select_value('0', 1))
+    testing.assert(picked.get() == 1)
+}
+
+test 'tree assigns flat indices depth and visible steps' {
+    var root = sample_tree()
+    testing.assert(root.kind == ui.kind_t.TREE)
+    testing.assert(root.value == 1)
+    testing.assert(root.children.len() == 1)
+    var top = root.children[0]
+    testing.assert(top.value == 0)
+    testing.assert(top.tree_depth == 0)
+    testing.assert(top.expanded)
+    testing.assert(top.children[0].value == 1)
+    testing.assert(top.children[1].value == 2)
+    testing.assert(top.children[0].tree_depth == 1)
+    testing.assert(top.children[0].tree_selected)
+    testing.assert(!top.children[1].tree_selected)
+    testing.assert(top.children[1].disabled)
+
+    var steps = ui.tree_steps(root)
+    testing.assert(steps.len() == 3)
+    testing.assert(steps[0].path == '0.0')
+    testing.assert(steps[0].depth == 0)
+    testing.assert(steps[1].path == '0.0.0')
+    testing.assert(steps[1].depth == 1)
+    testing.assert(steps[1].selected)
+    testing.assert(steps[2].disabled)
+    var nested = ui.tree_steps_at(root, '0.0')
+    testing.assert(nested.len() == 2)
+    testing.assert(nested[0].path == '0.0.0')
+    testing.assert(nested[0].depth == 0)
+    testing.assert(ui.tree_parent_path('0.0.0.0') == '0.0.0')
+}
+
+test 'tree expand collapse selection and toggles reach nested callbacks' {
+    var selected = ui.signal<int>(-1)
+    var toggles = ui.signal<int>(0)
+    var last_expanded = ui.signal<bool>(false)
+    var root = sample_tree()
+        .on_select(fn(int index) {
+            selected.set(index)
+        })
+        .on_toggle(fn(int index, bool expanded) {
+            toggles.set(toggles.get() + 1)
+            last_expanded.set(expanded)
+        })
+    var box = ui.layout(root, 0, 0, 360)
+    testing.assert(box.children.len() == 1)
+    testing.assert(box.children[0].children.len() == 2)
+    var hits = ui.hit_test(root, box)
+    testing.assert(is_focusable(hits, '0.0.0'))
+    testing.assert(!is_focusable(hits, '0.0.1'))
+
+    ui.dispatch(root, ui.select_value('0.0.0', 1))
+    testing.assert(selected.get() == 1)
+    ui.dispatch(root, ui.toggle_value('0.0', 0, false))
+    testing.assert(toggles.get() == 1)
+    testing.assert(last_expanded.get() == false)
+
+    var collapsed = ui.tree([
+        ui.tree_node('Root', [
+            ui.tree_node('Child A', []),
+            ui.tree_node('Child B', []),
+        ]),
+    ])
+    var collapsed_box = ui.layout(collapsed, 0, 0, 360)
+    testing.assert(collapsed_box.children[0].children.len() == 0)
+    var collapsed_steps = ui.tree_steps(collapsed)
+    testing.assert(collapsed_steps.len() == 1)
+}
+
+test 'tree selection modifier traverses nested children only once' {
+    var root = ui.tree([
+        ui.tree_node('A', [
+            ui.tree_node('A1', []),
+            ui.tree_node('A2', []),
+        ]),
+        ui.tree_node('B', [
+            ui.tree_node('B1', []),
+            ui.tree_node('B2', []),
+        ]),
+    ]).selected(5)
+    testing.assert(root.value == 5)
+    testing.assert(!root.children[0].tree_selected)
+    testing.assert(!root.children[0].children[0].tree_selected)
+    testing.assert(!root.children[0].children[1].tree_selected)
+    testing.assert(!root.children[1].tree_selected)
+    testing.assert(!root.children[1].children[0].tree_selected)
+    testing.assert(root.children[1].children[1].tree_selected)
+}
+
+test 'form widgets expose native accessibility roles and states' {
+    var root = ui.column().with_children([
+        ui.radio_group(['A', 'B'], 1).label('Choice'),
+        ui.switch('Enabled', true),
+        ui.slider(72, 0, 100, 5),
+        ui.select_menu(['One', 'Two'], 1).label('Number'),
+        sample_tree(),
+    ])
+    var a11y = ui.a11y_tree(root)
+    testing.assert(a11y.children[0].role == 'radiogroup')
+    testing.assert(a11y.children[0].children[1].role == 'radio')
+    testing.assert(a11y.children[0].children[1].checked)
+    testing.assert(a11y.children[1].role == 'switch')
+    testing.assert(a11y.children[1].checked)
+    testing.assert(a11y.children[2].role == 'slider')
+    testing.assert(a11y.children[2].range_value)
+    testing.assert(a11y.children[3].role == 'combobox')
+    testing.assert(a11y.children[3].value == 'Two')
+    testing.assert(a11y.children[4].role == 'tree')
+    var tree_item = a11y.children[4].children[0]
+    testing.assert(tree_item.role == 'treeitem')
+    testing.assert(tree_item.expanded)
+    testing.assert(tree_item.children[0].selected)
+    testing.assert(!tree_item.children[1].enabled)
+}
+
+test 'radio and switch emit semantic web controls' {
+    var root = ui.column().with_children([
+        ui.radio_group(['Alpha', 'Bravo'], 1).label('Plan').hint('choose one'),
+        ui.switch('Notifications', true).set_disabled(true),
+    ])
+    var out = html.render_root(root)
+    testing.assert(out.contains('role="radiogroup"'))
+    testing.assert(out.contains('aria-label="Plan"'))
+    testing.assert(out.contains('aria-description="choose one"'))
+    testing.assert(out.split('role="radio"').len() == 3)
+    testing.assert(out.contains('aria-checked="true"'))
+    testing.assert(out.contains('aria-checked="false"'))
+    testing.assert(out.contains('name="nax-radio-0-0"'))
+    testing.assert(out.contains('data-change="1"'))
+    testing.assert(out.contains('type="checkbox" role="switch"'))
+    testing.assert(out.contains('data-switch="1"'))
+    testing.assert(out.contains(' aria-checked="true"'))
+    testing.assert(out.contains(' checked'))
+    testing.assert(out.contains(' disabled'))
+}
+
+test 'slider and select emit semantic web controls' {
+    var root = ui.column().with_children([
+        ui.slider(35, 0, 100, 5).label('Volume'),
+        ui.select_menu(['Apple', 'Banana'], 1).label('Fruit'),
+    ])
+    var out = html.render_root(root)
+    testing.assert(out.contains('type="range"'))
+    testing.assert(out.contains('role="slider"'))
+    testing.assert(out.contains('aria-valuemin="0"'))
+    testing.assert(out.contains('aria-valuemax="100"'))
+    testing.assert(out.contains('aria-valuenow="35"'))
+    testing.assert(out.contains('aria-label="Volume"'))
+    testing.assert(out.contains('<select class="nax-select"'))
+    testing.assert(out.contains('data-select="1"'))
+    testing.assert(out.contains('aria-label="Fruit"'))
+    testing.assert(out.contains('<option value="1" selected>Banana</option>'))
+}
+
+test 'tree emits treeitem group disclosure and ARIA state markup' {
+    var root = sample_tree().label('Files')
+    var out = html.render_root(root)
+    testing.assert(out.contains('role="tree"'))
+    testing.assert(out.contains('aria-label="Files"'))
+    testing.assert(out.contains('role="treeitem"'))
+    testing.assert(out.contains('role="group"'))
+    testing.assert(out.contains('aria-level="1"'))
+    testing.assert(out.contains('aria-level="2"'))
+    testing.assert(out.contains('aria-expanded="true"'))
+    testing.assert(out.contains('aria-selected="true"'))
+    testing.assert(out.contains('aria-selected="false"'))
+    testing.assert(out.contains('data-tree-toggle="1"'))
+    testing.assert(out.contains('aria-disabled="true"'))
+    testing.assert(out.contains('Child A'))
+    testing.assert(out.contains('Child B'))
+
+    var unselected = html.render_root(ui.tree([
+        ui.tree_node('First', []),
+        ui.tree_node('Second', []),
+    ]))
+    testing.assert(unselected.contains('aria-selected="false" tabindex="0"'))
+    testing.assert(unselected.contains('aria-selected="false" tabindex="-1"'))
 }

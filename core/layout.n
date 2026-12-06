@@ -287,6 +287,36 @@ fn tab_label_width(node_t n):int {
     return w
 }
 
+fn tree_row_height(node_t n):int {
+    var h = line_height(n.style.font_size)
+    if h < 24 { h = 24 }
+    h += n.style.padding_y * 2
+    return h
+}
+
+fn tree_row_width(node_t n):int {
+    var indent = 20 + n.tree_depth * 16
+    return indent + text_width_weighted(n.text, n.style.font_size, n.style.bold) + 16
+}
+
+fn tree_measure_nodes([node_t] nodes, int avail):size_t {
+    var widest = 0
+    var total_h = 0
+    for node in nodes {
+        if node.kind == kind_t.TREE_ITEM {
+            var row_w = tree_row_width(node)
+            if row_w > widest { widest = row_w }
+            total_h += tree_row_height(node)
+            if node.expanded && node.children.len() > 0 {
+                var child = tree_measure_nodes(node.children, avail)
+                if child.w > widest { widest = child.w }
+                total_h += child.h
+            }
+        }
+    }
+    return size(widest, total_h)
+}
+
 fn active_tab_index(node_t n):int {
     var selected = n.value
     if selected < 0 { selected = 0 }
@@ -337,6 +367,52 @@ fn node_t.measure(self, int avail):size_t {
         kind_t.CHECKBOX -> {
             cw = 18 + 8 + text_width_weighted(self.text, font, self.style.bold)
             ch = max_int(18, line_height(font))
+        }
+        kind_t.RADIO -> {
+            cw = 18 + 8 + text_width_weighted(self.text, font, self.style.bold)
+            ch = max_int(18, line_height(font))
+        }
+        kind_t.RADIO_GROUP -> {
+            var widest = 0
+            var total_h = 0
+            var first = true
+            for child in self.children {
+                var ms = child.measure(inner_avail)
+                if ms.w > widest { widest = ms.w }
+                if !first { total_h += self.style.gap }
+                total_h += ms.h
+                first = false
+            }
+            cw = widest
+            ch = total_h
+        }
+        kind_t.SWITCH -> {
+            cw = 38 + 8 + text_width_weighted(self.text, font, self.style.bold)
+            ch = max_int(22, line_height(font))
+        }
+        kind_t.SLIDER -> {
+            cw = self.style.width
+            if cw < 0 { cw = 260 }
+            ch = max_int(24, line_height(font) + 6)
+        }
+        kind_t.SELECT -> {
+            cw = self.style.width
+            if cw < 0 { cw = 220 }
+            ch = line_height(font) + 10
+        }
+        kind_t.TREE -> {
+            var metrics = tree_measure_nodes(self.children, inner_avail)
+            cw = metrics.w
+            ch = metrics.h
+        }
+        kind_t.TREE_ITEM -> {
+            cw = tree_row_width(self)
+            ch = tree_row_height(self)
+            if self.expanded && self.children.len() > 0 {
+                var child = tree_measure_nodes(self.children, inner_avail)
+                if child.w > cw { cw = child.w }
+                ch += child.h
+            }
         }
         kind_t.DIVIDER -> {
             cw = inner_avail
@@ -929,8 +1005,50 @@ fn node_t.arrange_virtual(self, string path, int x, int y, int w, int h):box_t {
     return b
 }
 
+fn arrange_tree_item(node_t node, string path, int depth, int x, int y, int w):box_t {
+    var row_h = tree_row_height(node)
+    var b = box_t{path: path, x: x, y: y, w: w, h: row_h, children: []}
+    if node.expanded && node.children.len() > 0 {
+        var kids = vec<box_t>.cap_of(node.children.len())
+        var cy = y + row_h
+        var idx = 0
+        for child in node.children {
+            if child.kind == kind_t.TREE_ITEM {
+                var child_box = arrange_tree_item(child, path + '.' + fmt.sprintf('%d', idx), depth + 1, x, cy, w)
+                kids.push(child_box)
+                cy += child_box.h
+            }
+            idx += 1
+        }
+        b.children = kids
+    }
+    return b
+}
+
+fn node_t.arrange_tree(self, string path, int x, int y, int w, int h):box_t {
+    var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var cx = x + pad_x
+    var cy = y + pad_y
+    var cw = w - pad_x * 2
+    if cw < 0 { cw = 0 }
+    var kids = vec<box_t>.cap_of(self.children.len())
+    var idx = 0
+    for child in self.children {
+        if child.kind == kind_t.TREE_ITEM {
+            var child_box = arrange_tree_item(child, path + '.' + fmt.sprintf('%d', idx), 0, cx, cy, cw)
+            kids.push(child_box)
+            cy += child_box.h
+        }
+        idx += 1
+    }
+    b.children = kids
+    return b
+}
+
 fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
-    if self.kind == kind_t.COLUMN || self.kind == kind_t.CARD {
+    if self.kind == kind_t.COLUMN || self.kind == kind_t.CARD || self.kind == kind_t.RADIO_GROUP {
         return self.arrange_column(path, x, y, w, h)
     } else if self.kind == kind_t.ROW {
         if self.style.wrap {
@@ -946,6 +1064,8 @@ fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
         return self.arrange_table(path, x, y, w, h)
     } else if self.kind == kind_t.VIRTUAL_LIST {
         return self.arrange_virtual(path, x, y, w, h)
+    } else if self.kind == kind_t.TREE {
+        return self.arrange_tree(path, x, y, w, h)
     }
     return box_t{path: path, x: x, y: y, w: w, h: h, children: []}
 }
@@ -994,10 +1114,15 @@ fn no_clip():clip_t {
 
 fn node_t.is_hit_target(self):bool {
     return self.clicks.len() > 0 || self.changes.len() > 0 || self.scrolls.len() > 0 ||
-           self.selects.len() > 0 || self.row_clicks.len() > 0 ||
+           self.selects.len() > 0 || self.row_clicks.len() > 0 || self.ranges.len() > 0 ||
+           self.toggles.len() > 0 ||
            self.style.scroll || self.kind == kind_t.INPUT ||
            self.kind == kind_t.BUTTON || self.kind == kind_t.PRIMARY_BUTTON ||
-           self.kind == kind_t.CHECKBOX || self.kind == kind_t.PROGRESS
+           self.kind == kind_t.CHECKBOX || self.kind == kind_t.PROGRESS ||
+           self.kind == kind_t.RADIO || self.kind == kind_t.RADIO_GROUP ||
+           self.kind == kind_t.SWITCH || self.kind == kind_t.SLIDER ||
+           self.kind == kind_t.SELECT || self.kind == kind_t.TREE ||
+           self.kind == kind_t.TREE_ITEM
 }
 
 fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
@@ -1042,14 +1167,24 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
                 y: hy,
                 w: hw,
                 h: hh,
-                clickable: self.clicks.len() > 0 || self.changes.len() > 0 || self.selects.len() > 0 || self.row_clicks.len() > 0,
+                clickable: self.clicks.len() > 0 || self.changes.len() > 0 || self.selects.len() > 0 ||
+                           self.row_clicks.len() > 0 || self.ranges.len() > 0 || self.toggles.len() > 0 ||
+                           self.kind == kind_t.RADIO || self.kind == kind_t.SWITCH ||
+                           self.kind == kind_t.SLIDER || self.kind == kind_t.SELECT ||
+                           self.kind == kind_t.TREE_ITEM,
                 editable: self.kind == kind_t.INPUT,
                 scrollable: self.style.scroll || self.scrolls.len() > 0,
-                focusable: self.kind == kind_t.INPUT ||
-                           self.kind == kind_t.BUTTON ||
-                           self.kind == kind_t.PRIMARY_BUTTON ||
-                           self.kind == kind_t.CHECKBOX ||
-                           self.kind == kind_t.PROGRESS,
+                focusable: !self.disabled &&
+                           (self.kind == kind_t.INPUT ||
+                            self.kind == kind_t.BUTTON ||
+                            self.kind == kind_t.PRIMARY_BUTTON ||
+                            self.kind == kind_t.CHECKBOX ||
+                            self.kind == kind_t.PROGRESS ||
+                            self.kind == kind_t.RADIO ||
+                            self.kind == kind_t.SWITCH ||
+                            self.kind == kind_t.SLIDER ||
+                            self.kind == kind_t.SELECT ||
+                            self.kind == kind_t.TREE_ITEM),
             })
         }
     }

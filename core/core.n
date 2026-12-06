@@ -563,6 +563,13 @@ pub type kind_t = enum {
     TABLE_CELL,
     VIRTUAL_LIST,
     IMAGE,
+    RADIO,
+    RADIO_GROUP,
+    SWITCH,
+    SLIDER,
+    SELECT,
+    TREE,
+    TREE_ITEM,
 }
 
 pub type node_t = struct {
@@ -578,10 +585,17 @@ pub type node_t = struct {
     int value
     bool checked
     bool disabled
+    bool expanded
+    bool tree_selected
     [node_t] children
     [table_column_t] columns
+    [string] options
     int item_height
     int overscan
+    int min_value
+    int max_value
+    int step
+    int tree_depth
     style_t style
     vec<fn()> clicks
     vec<fn(string)> inputs
@@ -590,6 +604,7 @@ pub type node_t = struct {
     vec<fn(int)> scrolls
     vec<fn(int)> selects
     vec<fn(int)> row_clicks
+    vec<fn(int, bool)> toggles
 }
 
 fn new_node(kind_t kind):node_t {
@@ -606,11 +621,18 @@ fn new_node(kind_t kind):node_t {
         value: 0,
         checked: false,
         disabled: false,
+        expanded: false,
+        tree_selected: false,
         style: base_style(),
         children: [],
         columns: [],
+        options: [],
         item_height: 38,
         overscan: 2,
+        min_value: 0,
+        max_value: 100,
+        step: 1,
+        tree_depth: 0,
         clicks: vec<fn()>.cap_of(0),
         inputs: vec<fn(string)>.cap_of(0),
         changes: vec<fn(bool)>.cap_of(0),
@@ -618,6 +640,7 @@ fn new_node(kind_t kind):node_t {
         scrolls: vec<fn(int)>.cap_of(0),
         selects: vec<fn(int)>.cap_of(0),
         row_clicks: vec<fn(int)>.cap_of(0),
+        toggles: vec<fn(int, bool)>.cap_of(0),
     }
 }
 
@@ -740,6 +763,226 @@ pub fn checkbox(string label, bool checked):node_t {
     n.style.padding_y = 4
     n.style.font_size = 15
     return n
+}
+
+pub fn radio(string label, bool selected):node_t {
+    var n = new_node(kind_t.RADIO)
+    n.text = label
+    n.checked = selected
+    n.style.padding_x = 4
+    n.style.padding_y = 4
+    n.style.font_size = 15
+    return n
+}
+
+pub fn radio_group([string] labels, int selected_index):node_t {
+    var n = new_node(kind_t.RADIO_GROUP)
+    var selected = selected_index
+    if selected < 0 { selected = 0 }
+    if selected >= labels.len() && labels.len() > 0 {
+        selected = labels.len() - 1
+    }
+    if labels.len() == 0 { selected = -1 }
+    n.value = selected
+    var kids = vec<node_t>.cap_of(labels.len())
+    var i = 0
+    for label in labels {
+        var item = radio(label, i == selected)
+        item.value = i
+        kids.push(item)
+        i += 1
+    }
+    n.children = kids
+    return n
+}
+
+pub fn switch(string label, bool on):node_t {
+    var n = new_node(kind_t.SWITCH)
+    n.text = label
+    n.checked = on
+    n.style.padding_x = 4
+    n.style.padding_y = 4
+    n.style.font_size = 15
+    return n
+}
+
+pub fn slider(int value, int min, int max, int step):node_t {
+    var n = new_node(kind_t.SLIDER)
+    if min > max {
+        var swap = min
+        min = max
+        max = swap
+    }
+    n.min_value = min
+    n.max_value = max
+    n.step = step
+    if n.step < 1 { n.step = 1 }
+    n.value = quantize_range(value, min, max, n.step)
+    n.style.width = 260
+    n.style.padding_x = 12
+    n.style.padding_y = 4
+    n.style.font_size = 14
+    return n
+}
+
+// `select` is reserved by the Nax language, so the selector builder is named
+// select_menu while retaining the full select/combobox semantics.
+pub fn select_menu([string] options, int selected_index):node_t {
+    var n = new_node(kind_t.SELECT)
+    n.options = options
+    var selected = selected_index
+    if selected < 0 { selected = 0 }
+    if selected >= options.len() && options.len() > 0 {
+        selected = options.len() - 1
+    }
+    if options.len() == 0 { selected = -1 }
+    n.value = selected
+    n.style.width = 220
+    n.style.padding_x = 10
+    n.style.padding_y = 8
+    n.style.font_size = 15
+    n.style.radius = radius_md()
+    n.style.bg = white()
+    n.style.bg_token = color_token_t.CARD
+    n.style.border_width = 1
+    n.style.border_color = line_color()
+    n.style.border_token = color_token_t.LINE
+    return n
+}
+
+// Composable tree input. A tree_node_t wraps the immediate-mode node so the
+// public API stays recursive without retaining hidden DOM or backend state.
+pub type tree_node_t = struct {
+    node_t node
+}
+
+pub fn tree_node(string label, [tree_node_t] children):tree_node_t {
+    var n = new_node(kind_t.TREE_ITEM)
+    n.text = label
+    n.style.padding_x = 6
+    n.style.padding_y = 4
+    n.style.font_size = 14
+    var kids = vec<node_t>.cap_of(children.len())
+    for child in children {
+        kids.push(child.node)
+    }
+    n.children = kids
+    return tree_node_t{node: n}
+}
+
+pub fn tree_node_t.expanded(self, bool value):tree_node_t {
+    self.node.expanded = value
+    return self
+}
+
+pub fn tree_node_t.selected(self, bool value):tree_node_t {
+    self.node.tree_selected = value
+    return self
+}
+
+pub fn tree_node_t.disabled(self, bool value):tree_node_t {
+    self.node.disabled = value
+    return self
+}
+
+pub fn tree_node_t.with_children(self, [tree_node_t] children):tree_node_t {
+    var kids = vec<node_t>.cap_of(children.len())
+    for child in children {
+        kids.push(child.node)
+    }
+    self.node.children = kids
+    return self
+}
+
+pub fn tree([tree_node_t] nodes):node_t {
+    var n = new_node(kind_t.TREE)
+    var kids = vec<node_t>.cap_of(nodes.len())
+    for child in nodes {
+        kids.push(child.node)
+    }
+    n.children = kids
+    n.style.fill_width = true
+    n.style.padding_x = 4
+    n.style.padding_y = 4
+    n.a11y_role = 'tree'
+    // Rebuild recursively so every nested item receives a flat index.
+    var root_kids = n.children
+    var counter = 0
+    counter = assign_tree_indices(root_kids, counter, 0)
+    n.children = root_kids
+    n.value = selected_tree_index(root_kids)
+    return n
+}
+
+fn selected_tree_index([node_t] nodes):int {
+    for node in nodes {
+        if node.tree_selected { return node.value }
+        var found = selected_tree_index(node.children)
+        if found >= 0 { return found }
+    }
+    return -1
+}
+
+fn assign_tree_indices([node_t] nodes, int start, int depth):int {
+    var i = start
+    var idx = 0
+    for node in nodes {
+        var item = node
+        if i < 0 {
+            item.value = 0
+            i = 1
+        } else {
+            item.value = i
+            i = i + 1
+        }
+        item.tree_depth = depth
+        item.style.padding_y = 4
+        var kids = item.children
+        i = assign_tree_indices(kids, i, depth + 1)
+        item.children = kids
+        nodes[idx] = item
+        idx += 1
+    }
+    return i
+}
+
+pub fn quantize_range(int value, int min, int max, int step):int {
+    if min > max {
+        var swap = min
+        min = max
+        max = swap
+    }
+    var s = step
+    if s < 1 { s = 1 }
+    var v = clamp_int(value, min, max)
+    var offset = v - min
+    var quantized = ((offset + s / 2) / s) * s
+    return clamp_int(min + quantized, min, max)
+}
+
+pub fn slider_value_at(node_t n, int x, int w):int {
+    var pad = n.style.padding_x
+    var span = w - pad * 2
+    if span < 1 { span = 1 }
+    var local = x - pad
+    if local < 0 { local = 0 }
+    if local > span { local = span }
+    var range = n.max_value - n.min_value
+    if range <= 0 { return n.min_value }
+    var value = n.min_value + local * range / span
+    return quantize_range(value, n.min_value, n.max_value, n.step)
+}
+
+pub fn slider_key_value(node_t n, int key):int {
+    var step = n.step
+    if step < 1 { step = 1 }
+    if key == 1003 { return n.min_value }
+    if key == 1004 { return n.max_value }
+    if key == 1008 { return quantize_range(n.value - step * 5, n.min_value, n.max_value, step) }
+    if key == 1009 { return quantize_range(n.value + step * 5, n.min_value, n.max_value, step) }
+    if key == 1001 || key == 1005 { return quantize_range(n.value - step, n.min_value, n.max_value, step) }
+    if key == 1002 || key == 1006 { return quantize_range(n.value + step, n.min_value, n.max_value, step) }
+    return n.value
 }
 
 pub fn divider():node_t {
@@ -1047,6 +1290,40 @@ pub fn node_t.scroll_to(self, int y):node_t {
 }
 
 pub fn node_t.selected(self, int index):node_t {
+    if self.kind == kind_t.RADIO_GROUP {
+        var selected = index
+        if selected < 0 { selected = 0 }
+        if selected >= self.children.len() && self.children.len() > 0 {
+            selected = self.children.len() - 1
+        }
+        self.value = selected
+        var kids = self.children
+        var i = 0
+        for kid in kids {
+            var item = kid
+            item.checked = i == selected
+            kids[i] = item
+            i += 1
+        }
+        self.children = kids
+        return self
+    }
+    if self.kind == kind_t.SELECT {
+        var selected = index
+        if selected < 0 { selected = 0 }
+        if selected >= self.options.len() && self.options.len() > 0 {
+            selected = self.options.len() - 1
+        }
+        self.value = selected
+        return self
+    }
+    if self.kind == kind_t.TREE || self.kind == kind_t.TREE_ITEM {
+        self.value = index
+        var kids = self.children
+        mark_tree_selected(kids, index)
+        self.children = kids
+        return self
+    }
     var kids = self.children
     var tab_count = 0
     for kid in kids {
@@ -1071,6 +1348,19 @@ pub fn node_t.selected(self, int index):node_t {
     }
     self.children = kids
     return self
+}
+
+fn mark_tree_selected([node_t] nodes, int index) {
+    var i = 0
+    for node in nodes {
+        var item = node
+        item.tree_selected = item.value == index
+        var kids = item.children
+        mark_tree_selected(kids, index)
+        item.children = kids
+        nodes[i] = item
+        i += 1
+    }
 }
 
 pub fn node_t.fill(self):node_t {
@@ -1188,9 +1478,37 @@ pub fn node_t.set_checked(self, bool v):node_t {
     return self
 }
 
+pub fn node_t.set_value(self, int v):node_t {
+    self.value = v
+    return self
+}
+
+pub fn node_t.set_expanded(self, bool v):node_t {
+    self.expanded = v
+    return self
+}
+
 pub fn node_t.set_disabled(self, bool v):node_t {
     self.disabled = v
+    if v && (self.kind == kind_t.RADIO_GROUP || self.kind == kind_t.TREE) {
+        var kids = self.children
+        disable_nodes(kids, v)
+        self.children = kids
+    }
     return self
+}
+
+fn disable_nodes([node_t] nodes, bool value) {
+    var i = 0
+    for node in nodes {
+        var item = node
+        item.disabled = value
+        var kids = item.children
+        disable_nodes(kids, value)
+        item.children = kids
+        nodes[i] = item
+        i += 1
+    }
 }
 
 pub fn node_t.named(self, string k):node_t {
@@ -1248,7 +1566,26 @@ pub fn node_t.on_change(self, fn(bool) f):node_t {
     var fs = self.changes
     fs.push(f)
     self.changes = fs
+    if self.kind == kind_t.RADIO_GROUP {
+        var kids = self.children
+        attach_radio_changes(kids, f)
+        self.children = kids
+    }
     return self
+}
+
+fn attach_radio_changes([node_t] nodes, fn(bool) f) {
+    var i = 0
+    for node in nodes {
+        var item = node
+        if item.kind == kind_t.RADIO {
+            var fs = item.changes
+            fs.push(f)
+            item.changes = fs
+        }
+        nodes[i] = item
+        i += 1
+    }
 }
 
 pub fn node_t.on_range(self, fn(int) f):node_t {
@@ -1266,10 +1603,39 @@ pub fn node_t.on_scroll(self, fn(int) f):node_t {
 }
 
 pub fn node_t.on_select(self, fn(int) f):node_t {
-    if self.kind == kind_t.TAB {
+    if self.kind == kind_t.TAB || self.kind == kind_t.RADIO ||
+       self.kind == kind_t.SELECT || self.kind == kind_t.TREE_ITEM {
         var fs = self.selects
         fs.push(f)
         self.selects = fs
+        return self
+    }
+    if self.kind == kind_t.RADIO_GROUP {
+        var fs = self.selects
+        fs.push(f)
+        self.selects = fs
+        var kids = self.children
+        var i = 0
+        for kid in kids {
+            if kid.kind == kind_t.RADIO {
+                var item = kid
+                var item_fs = item.selects
+                item_fs.push(f)
+                item.selects = item_fs
+                kids[i] = item
+            }
+            i += 1
+        }
+        self.children = kids
+        return self
+    }
+    if self.kind == kind_t.TREE {
+        var fs = self.selects
+        fs.push(f)
+        self.selects = fs
+        var kids = self.children
+        attach_tree_selects(kids, f)
+        self.children = kids
         return self
     }
     var kids = self.children
@@ -1286,6 +1652,50 @@ pub fn node_t.on_select(self, fn(int) f):node_t {
     }
     self.children = kids
     return self
+}
+
+fn attach_tree_selects([node_t] nodes, fn(int) f) {
+    var i = 0
+    for node in nodes {
+        var item = node
+        if item.kind == kind_t.TREE_ITEM {
+            var fs = item.selects
+            fs.push(f)
+            item.selects = fs
+        }
+        var kids = item.children
+        attach_tree_selects(kids, f)
+        item.children = kids
+        nodes[i] = item
+        i += 1
+    }
+}
+
+pub fn node_t.on_toggle(self, fn(int, bool) f):node_t {
+    var fs = self.toggles
+    fs.push(f)
+    self.toggles = fs
+    if self.kind == kind_t.TREE {
+        var kids = self.children
+        attach_tree_toggles(kids, f)
+        self.children = kids
+    }
+    return self
+}
+
+fn attach_tree_toggles([node_t] nodes, fn(int, bool) f) {
+    var i = 0
+    for node in nodes {
+        var item = node
+        var fs = item.toggles
+        fs.push(f)
+        item.toggles = fs
+        var kids = item.children
+        attach_tree_toggles(kids, f)
+        item.children = kids
+        nodes[i] = item
+        i += 1
+    }
 }
 
 pub fn node_t.on_row_click(self, fn(int) f):node_t {
@@ -1381,12 +1791,25 @@ pub type range_value_ev_t = struct {
     int value
 }
 
+pub type select_value_ev_t = struct {
+    string path
+    int value
+}
+
+pub type toggle_ev_t = struct {
+    string path
+    int value
+    bool expanded
+}
+
 pub type event_t = union {
     click_ev_t click
     input_ev_t input
     change_ev_t change
     range_value_ev_t range_value
     scroll_ev_t scroll
+    select_value_ev_t select_value
+    toggle_ev_t toggle
 }
 
 pub fn event_path(event_t ev):string {
@@ -1396,6 +1819,8 @@ pub fn event_path(event_t ev):string {
         is event_t.change c -> c.path
         is event_t.range_value r -> r.path
         is event_t.scroll s -> s.path
+        is event_t.select_value s -> s.path
+        is event_t.toggle t -> t.path
     }
 }
 
@@ -1624,13 +2049,32 @@ fn node_t.fire(self, event_t ev) {
             }
         }
         is event_t.change c -> {
+            if self.disabled { return }
             for f in self.changes {
                 f(c.checked)
             }
+            if self.kind == kind_t.RADIO && c.checked {
+                for f in self.selects {
+                    f(self.value)
+                }
+            }
         }
         is event_t.range_value r -> {
+            if self.disabled { return }
             for f in self.ranges {
                 f(r.value)
+            }
+        }
+        is event_t.select_value s -> {
+            if self.disabled { return }
+            for f in self.selects {
+                f(s.value)
+            }
+        }
+        is event_t.toggle t -> {
+            if self.disabled { return }
+            for f in self.toggles {
+                f(t.value, t.expanded)
             }
         }
         is event_t.scroll s -> {
@@ -1661,6 +2105,39 @@ pub fn dispatch(node_t root, event_t ev) {
 
 fn node_t.tap_at(self, [int] path, int depth) {
     if depth >= path.len() {
+        if self.disabled { return }
+        if self.kind == kind_t.RADIO {
+            for f in self.changes {
+                f(true)
+            }
+            for f in self.selects {
+                f(self.value)
+            }
+            for f in self.clicks {
+                f()
+            }
+            return
+        }
+        if self.kind == kind_t.SWITCH {
+            var next = !self.checked
+            for f in self.changes {
+                f(next)
+            }
+            for f in self.clicks {
+                f()
+            }
+            return
+        }
+        if self.kind == kind_t.SELECT || self.kind == kind_t.TREE ||
+           self.kind == kind_t.TREE_ITEM {
+            for f in self.selects {
+                f(self.value)
+            }
+            for f in self.clicks {
+                f()
+            }
+            return
+        }
         if self.changes.len() > 0 {
             for f in self.changes {
                 f(!self.checked)
@@ -1694,6 +2171,90 @@ pub fn tap(node_t root, string path) {
     }
 }
 
+fn node_t.node_at(self, [int] path, int depth):node_t? {
+    if depth >= path.len() {
+        return self
+    }
+    var idx = path[depth]
+    if idx >= 0 && idx < self.children.len() {
+        return self.children[idx].node_at(path, depth + 1)
+    }
+    return null
+}
+
+pub fn node_at_path(node_t root, string path):node_t? {
+    var parts = parse_path(path)
+    if parts.len() > 0 && parts[0] == 0 {
+        return root.node_at(parts, 1)
+    }
+    return null
+}
+
+pub type tree_step_t = struct {
+    string path
+    string label
+    int index
+    int depth
+    bool expanded
+    bool selected
+    bool disabled
+    bool has_children
+}
+
+fn collect_tree_steps([node_t] nodes, string parent_path, int depth, [tree_step_t] out):[tree_step_t] {
+    var i = 0
+    for node in nodes {
+        var path = parent_path + '.' + fmt.sprintf('%d', i)
+        if node.kind == kind_t.TREE_ITEM {
+            out.push(tree_step_t{
+                path: path,
+                label: node.text,
+                index: node.value,
+                depth: depth,
+                expanded: node.expanded,
+                selected: node.tree_selected,
+                disabled: node.disabled,
+                has_children: node.children.len() > 0,
+            })
+            if node.expanded {
+                out = collect_tree_steps(node.children, path, depth + 1, out)
+            }
+        }
+        i += 1
+    }
+    return out
+}
+
+pub fn tree_steps(node_t root):[tree_step_t] {
+    var out = vec<tree_step_t>.cap_of(16)
+    return collect_tree_steps(root.children, '0', 0, out)
+}
+
+pub fn tree_steps_at(node_t root, string path):[tree_step_t] {
+    var out = vec<tree_step_t>.cap_of(16)
+    match node_at_path(root, path) {
+        is node_t node -> {
+            out = collect_tree_steps(node.children, path, 0, out)
+        }
+        is null -> {
+        }
+    }
+    return out
+}
+
+pub fn tree_parent_path(string path):string {
+    var at = -1
+    var i = 0
+    for i < path.len() {
+        if path[i] == 46 { at = i }
+        i += 1
+    }
+    if at > 0 {
+        return path.slice(0, at)
+    }
+    return '0'
+}
+
 pub fn click(string path, int x, int y):event_t {
     return event_t.click(click_ev_t{path: path, x: x, y: y})
 }
@@ -1708,6 +2269,14 @@ pub fn change(string path, bool checked):event_t {
 
 pub fn range_value(string path, int value):event_t {
     return event_t.range_value(range_value_ev_t{path: path, value: value})
+}
+
+pub fn select_value(string path, int value):event_t {
+    return event_t.select_value(select_value_ev_t{path: path, value: value})
+}
+
+pub fn toggle_value(string path, int value, bool expanded):event_t {
+    return event_t.toggle(toggle_ev_t{path: path, value: value, expanded: expanded})
 }
 
 pub fn scroll(string path, int delta):event_t {
@@ -1725,6 +2294,8 @@ pub type a11y_node_t = struct {
     string hint
     string value
     bool checked
+    bool expanded
+    bool selected
     bool range_value
     int min
     int max
@@ -1754,6 +2325,13 @@ fn kind_role(kind_t kind):string {
         kind_t.TABLE_CELL -> 'cell'
         kind_t.VIRTUAL_LIST -> 'list'
         kind_t.IMAGE -> 'img'
+        kind_t.RADIO -> 'radio'
+        kind_t.RADIO_GROUP -> 'radiogroup'
+        kind_t.SWITCH -> 'switch'
+        kind_t.SLIDER -> 'slider'
+        kind_t.SELECT -> 'combobox'
+        kind_t.TREE -> 'tree'
+        kind_t.TREE_ITEM -> 'treeitem'
     }
 }
 
@@ -1767,6 +2345,12 @@ pub fn default_role(node_t n):string {
 pub fn default_label(node_t n):string {
     if n.a11y_label.len() > 0 {
         return n.a11y_label
+    }
+    if n.kind == kind_t.SELECT {
+        if n.value >= 0 && n.value < n.options.len() {
+            return n.options[n.value]
+        }
+        return 'select'
     }
     if n.kind == kind_t.INPUT {
         if n.placeholder.len() > 0 {
@@ -1798,6 +2382,8 @@ pub fn default_label(node_t n):string {
 fn node_t.a11y_build(self, string path):a11y_node_t {
     var current_value = ''
     var current_checked = false
+    var current_expanded = false
+    var current_selected = false
     var current_range = false
     var current_min = 0
     var current_max = 0
@@ -1805,6 +2391,20 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
         current_value = self.text
     } else if self.kind == kind_t.CHECKBOX {
         current_checked = self.checked
+    } else if self.kind == kind_t.RADIO || self.kind == kind_t.SWITCH {
+        current_checked = self.checked
+    } else if self.kind == kind_t.SLIDER {
+        current_value = fmt.sprintf('%d', self.value)
+        current_min = self.min_value
+        current_max = self.max_value
+        current_range = true
+    } else if self.kind == kind_t.SELECT {
+        if self.value >= 0 && self.value < self.options.len() {
+            current_value = self.options[self.value]
+        }
+    } else if self.kind == kind_t.TREE_ITEM {
+        current_expanded = self.expanded
+        current_selected = self.tree_selected
     } else if self.kind == kind_t.PROGRESS {
         current_value = fmt.sprintf('%d', self.value)
         current_max = 100
@@ -1817,10 +2417,12 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
         hint: self.a11y_hint,
         value: current_value,
         checked: current_checked,
+        expanded: current_expanded,
+        selected: current_selected,
         range_value: current_range,
         min: current_min,
         max: current_max,
-        actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.selects.len() > 0 || self.row_clicks.len() > 0 || self.kind == kind_t.INPUT,
+        actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.selects.len() > 0 || self.row_clicks.len() > 0 || self.ranges.len() > 0 || self.toggles.len() > 0 || self.kind == kind_t.INPUT || self.kind == kind_t.SLIDER || self.kind == kind_t.SELECT || self.kind == kind_t.TREE_ITEM,
         enabled: !self.disabled,
         children: [],
     }
@@ -1871,6 +2473,18 @@ fn a11y_node_t.to_json(self):string {
     out += ',"value":' + json_quote(self.value)
     out += ',"checked":'
     if self.checked {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
+    out += ',"expanded":'
+    if self.expanded {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
+    out += ',"selected":'
+    if self.selected {
         out += 'true'
     } else {
         out += 'false'
@@ -1935,6 +2549,18 @@ fn a11y_node_t.to_json_with_bounds(self, box_t box):string {
     out += ',"value":' + json_quote(self.value)
     out += ',"checked":'
     if self.checked {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
+    out += ',"expanded":'
+    if self.expanded {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
+    out += ',"selected":'
+    if self.selected {
         out += 'true'
     } else {
         out += 'false'
@@ -2301,6 +2927,13 @@ fn kind_name(kind_t k):string {
         kind_t.TABLE_CELL -> 'table-cell'
         kind_t.VIRTUAL_LIST -> 'virtual-list'
         kind_t.IMAGE -> 'image'
+        kind_t.RADIO -> 'radio'
+        kind_t.RADIO_GROUP -> 'radio-group'
+        kind_t.SWITCH -> 'switch'
+        kind_t.SLIDER -> 'slider'
+        kind_t.SELECT -> 'select'
+        kind_t.TREE -> 'tree'
+        kind_t.TREE_ITEM -> 'tree-item'
     }
 }
 

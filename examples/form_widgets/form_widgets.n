@@ -1,0 +1,83 @@
+mod form_widgets
+
+import fmt
+import naxui.core as ui
+import naxui.native as native
+
+fn on_off(bool value):string {
+    if value { return 'on' }
+    return 'off'
+}
+
+fn open_closed(bool value):string {
+    if value { return 'open' }
+    return 'closed'
+}
+
+fn make_view(ref<ui.signal_t<int>> radio, ref<ui.signal_t<bool>> notifications, ref<ui.signal_t<int>> volume, ref<ui.signal_t<int>> fruit, ref<ui.signal_t<int>> tree_selected, ref<ui.signal_t<bool>> tree_open):fn():ui.node_t {
+    var fruits = ['Apple', 'Banana', 'Cherry']
+    return fn():ui.node_t {
+        var fruit_index = fruit.get()
+        if fruit_index < 0 { fruit_index = 0 }
+        if fruit_index >= fruits.len() { fruit_index = fruits.len() - 1 }
+        var status = fmt.sprintf(
+            'state radio=%d switch=%s slider=%d select=%s tree=%d open=%s',
+            radio.get(),
+            on_off(notifications.get()),
+            volume.get(),
+            fruits[fruit_index],
+            tree_selected.get(),
+            open_closed(tree_open.get()),
+        )
+        return ui.column().pad(24).gap(10).fill().with_children([
+            ui.heading('NaxUI Form Widgets'),
+            ui.muted_text('Native radio, switch, slider, select, and tree share one immediate-mode value tree with the Web backend.'),
+            ui.text(status).font(13).fg(ui.muted()),
+            ui.radio_group(['Alpha', 'Bravo', 'Charlie'], radio.get())
+                .label('Plan')
+                .on_select(fn(int index) {
+                    radio.set(index)
+                }),
+            ui.switch('Notifications', notifications.get()).on_change(fn(bool on) {
+                notifications.set(on)
+            }),
+            ui.slider(volume.get(), 0, 100, 5).label('Volume').on_range(fn(int value) {
+                volume.set(value)
+            }),
+            ui.select_menu(fruits, fruit.get()).label('Fruit').on_select(fn(int index) {
+                fruit.set(index)
+            }),
+            ui.tree([
+                ui.tree_node('Root', [
+                    ui.tree_node('Leaf A', []),
+                    ui.tree_node('Leaf B', []),
+                    ui.tree_node('Disabled leaf', []).disabled(true),
+                ]).expanded(tree_open.get()),
+            ])
+                .label('Files')
+                .selected(tree_selected.get())
+                .on_select(fn(int index) {
+                    tree_selected.set(index)
+                })
+                .on_toggle(fn(int index, bool expanded) {
+                    tree_open.set(expanded)
+                }),
+            ui.muted_text('Click rows, drag the slider, open the select list, and use tree arrow keys.'),
+        ])
+    }
+}
+
+fn main() {
+    var radio = ui.signal<int>(0)
+    var notifications = ui.signal<bool>(false)
+    var volume = ui.signal<int>(40)
+    var fruit = ui.signal<int>(0)
+    var tree_selected = ui.signal<int>(1)
+    var tree_open = ui.signal<bool>(true)
+    var view = make_view(radio, notifications, volume, fruit, tree_selected, tree_open)
+    var ok = native.snapshot_view(view, 720, 920, './naxui-form-widgets.png')
+    if ok {
+        println('[NaxUI] wrote ./naxui-form-widgets.png')
+    }
+    native.run('NaxUI Form Widgets', 720, 920, view)
+}

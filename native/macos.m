@@ -770,6 +770,25 @@ static void nui_event_push_click(int x, int y, int shift, int ctrl, int alt) {
     nui_event_push(&event);
 }
 
+static void nui_event_push_drag(int x, int y, int shift, int ctrl, int alt) {
+    nu_event_t event;
+    nui_event_clear(&event);
+    event.code = 11;
+    event.x = x;
+    event.y = y;
+    event.shift = shift ? 1 : 0;
+    event.ctrl = ctrl ? 1 : 0;
+    event.alt = alt ? 1 : 0;
+    nui_event_push(&event);
+}
+
+static void nui_event_push_drag_end(void) {
+    nu_event_t event;
+    nui_event_clear(&event);
+    event.code = 12;
+    nui_event_push(&event);
+}
+
 static void nui_event_push_key(int key, int shift, int ctrl, int alt) {
     nu_event_t event;
     nui_event_clear(&event);
@@ -2258,6 +2277,13 @@ static NSAccessibilityRole nui_a11y_role_for(NSString *role) {
     if ([role isEqualToString:@"button"]) return NSAccessibilityButtonRole;
     if ([role isEqualToString:@"textbox"]) return NSAccessibilityTextFieldRole;
     if ([role isEqualToString:@"checkbox"]) return NSAccessibilityCheckBoxRole;
+    if ([role isEqualToString:@"radio"]) return NSAccessibilityRadioButtonRole;
+    if ([role isEqualToString:@"radiogroup"]) return NSAccessibilityRadioGroupRole;
+    if ([role isEqualToString:@"switch"]) return NSAccessibilityCheckBoxRole;
+    if ([role isEqualToString:@"slider"]) return NSAccessibilitySliderRole;
+    if ([role isEqualToString:@"combobox"]) return NSAccessibilityComboBoxRole;
+    if ([role isEqualToString:@"tree"]) return NSAccessibilityOutlineRole;
+    if ([role isEqualToString:@"treeitem"]) return NSAccessibilityRowRole;
     if ([role isEqualToString:@"progressbar"])
         return NSAccessibilityProgressIndicatorRole;
     if ([role isEqualToString:@"grid"]) return NSAccessibilityGridRole;
@@ -2296,6 +2322,12 @@ static NSAccessibilityElement *nui_a11y_build_node(
     NSAccessibilityElement *element;
     NSArray *children;
     NSMutableArray *built;
+    NSNumber *checked;
+    NSNumber *expanded;
+    NSNumber *selected;
+    NSNumber *enabled;
+    NSNumber *minimum;
+    NSNumber *maximum;
     NSUInteger i;
     NSRect parent_space;
 
@@ -2304,6 +2336,12 @@ static NSAccessibilityElement *nui_a11y_build_node(
     hint = [node[@"hint"] isKindOfClass:[NSString class]] ? node[@"hint"] : nil;
     path = [node[@"path"] isKindOfClass:[NSString class]] ? node[@"path"] : @"";
     value = [node[@"value"] isKindOfClass:[NSString class]] ? node[@"value"] : nil;
+    checked = [node[@"checked"] isKindOfClass:[NSNumber class]] ? node[@"checked"] : nil;
+    expanded = [node[@"expanded"] isKindOfClass:[NSNumber class]] ? node[@"expanded"] : nil;
+    selected = [node[@"selected"] isKindOfClass:[NSNumber class]] ? node[@"selected"] : nil;
+    enabled = [node[@"enabled"] isKindOfClass:[NSNumber class]] ? node[@"enabled"] : nil;
+    minimum = [node[@"min"] isKindOfClass:[NSNumber class]] ? node[@"min"] : nil;
+    maximum = [node[@"max"] isKindOfClass:[NSNumber class]] ? node[@"max"] : nil;
     if (!value &&
         ([role isEqualToString:@"textbox"] || [role isEqualToString:@"progressbar"])) {
         value = label;
@@ -2327,6 +2365,21 @@ static NSAccessibilityElement *nui_a11y_build_node(
     if (hint.length > 0) element.accessibilityHelp = hint;
     if (value.length > 0) element.accessibilityValue = value;
     if (path.length > 0) element.accessibilityIdentifier = path;
+    if (enabled) element.accessibilityEnabled = enabled.boolValue;
+    if (selected) element.accessibilitySelected = selected.boolValue;
+    if (expanded) element.accessibilityExpanded = expanded.boolValue;
+    if ([role isEqualToString:@"switch"])
+        element.accessibilitySubrole = NSAccessibilitySwitchSubrole;
+    if (checked && ([role isEqualToString:@"checkbox"] ||
+                    [role isEqualToString:@"radio"] ||
+                    [role isEqualToString:@"switch"])) {
+        element.accessibilityValue = checked;
+    }
+    if ([role isEqualToString:@"slider"] && value.length > 0) {
+        element.accessibilityValue = @([value intValue]);
+        if (minimum) element.accessibilityMinValue = minimum;
+        if (maximum) element.accessibilityMaxValue = maximum;
+    }
 
     children = [node[@"children"] isKindOfClass:[NSArray class]] ? node[@"children"] : @[];
     built = [NSMutableArray arrayWithCapacity:children.count];
@@ -2496,14 +2549,42 @@ static void nui_publish_frame(void) {
                          ctrl, alt);
 }
 
+- (void)mouseDragged:(NSEvent *)event {
+    NSPoint point;
+    NSUInteger flags = event.modifierFlags;
+    int shift = (flags & NSEventModifierFlagShift) ? 1 : 0;
+    int ctrl = ((flags & NSEventModifierFlagCommand) ||
+                (flags & NSEventModifierFlagControl))
+                   ? 1
+                   : 0;
+    int alt = (flags & NSEventModifierFlagOption) ? 1 : 0;
+    point = [self convertPoint:event.locationInWindow fromView:nil];
+    nui_event_push_drag((int) floor(point.x), (int) floor(point.y), shift,
+                        ctrl, alt);
+}
+
+- (void)mouseUp:(NSEvent *)event {
+    (void) event;
+    nui_event_push_drag_end();
+}
+
 - (void)keyDown:(NSEvent *)event {
     NSTextInputContext *context;
     NSUInteger flags = event.modifierFlags;
+    unsigned short code = event.keyCode;
     g_key_input_handled = 0;
 #ifdef NAXUI_MACOS_TEST_CONTROL
     nui_test_log_key_down(event);
 #endif
     if (flags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) {
+        nui_handle_key_event(event);
+        return;
+    }
+    // AppKit's text input context consumes Space and Return before the
+    // immediate-mode key path can activate a focused switch/select/tree.
+    // During IME composition those keys must still go through AppKit.
+    if (g_preedit_active == 0 &&
+        (code == 49 || code == 36 || code == 76)) {
         nui_handle_key_event(event);
         return;
     }
@@ -2821,6 +2902,9 @@ static void nui_handle_key_event(NSEvent *event) {
         case 48:
             nui_event_push_key(9, shift, ctrl, alt);
             return;
+        case 49:
+            nui_event_push_key(32, shift, ctrl, alt);
+            break;
         case 36:
         case 76:
             nui_event_push_key(13, shift, ctrl, alt);
@@ -3117,6 +3201,12 @@ void nu_text(int x, int y, const char *text, int size, int bold, int rgb,
     command->clip_w = (int) ceil(clip.size.width);
     command->clip_h = (int) ceil(clip.size.height);
     g_text_command_count++;
+}
+
+void nu_flush_text(void) {
+    if (g_snapshot || g_text_command_count == 0) return;
+    nui_flush_text_commands_software();
+    g_text_frame_software = 1;
 }
 
 static CGImageRef nui_load_image(const char *path) {
@@ -3573,6 +3663,52 @@ static void nui_test_post_mouse_click(int x, int y) {
     [g_app postEvent:event atStart:NO];
 }
 
+static void nui_test_post_drag(int x1, int y1, int x2, int y2) {
+    NSPoint start;
+    NSPoint end;
+    NSEvent *event;
+    int steps = 8;
+    int i;
+    if (!g_window) return;
+    start = NSMakePoint(x1, nui_content_height() - y1);
+    end = NSMakePoint(x2, nui_content_height() - y2);
+    event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
+                              location:start
+                         modifierFlags:0
+                             timestamp:[[NSProcessInfo processInfo] systemUptime]
+                            windowNumber:g_window.windowNumber
+                                 context:nil
+                             eventNumber:(NSInteger) g_test_event_number++
+                              clickCount:1
+                                pressure:1.0];
+    [g_app postEvent:event atStart:NO];
+    for (i = 1; i <= steps; i++) {
+        NSPoint point = NSMakePoint(
+            start.x + (end.x - start.x) * i / steps,
+            start.y + (end.y - start.y) * i / steps);
+        event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged
+                                  location:point
+                             modifierFlags:0
+                                 timestamp:[[NSProcessInfo processInfo] systemUptime]
+                                windowNumber:g_window.windowNumber
+                                     context:nil
+                                 eventNumber:(NSInteger) g_test_event_number++
+                                  clickCount:1
+                                    pressure:1.0];
+        [g_app postEvent:event atStart:NO];
+    }
+    event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp
+                              location:end
+                         modifierFlags:0
+                             timestamp:[[NSProcessInfo processInfo] systemUptime]
+                            windowNumber:g_window.windowNumber
+                                 context:nil
+                             eventNumber:(NSInteger) g_test_event_number++
+                              clickCount:1
+                                pressure:0.0];
+    [g_app postEvent:event atStart:NO];
+}
+
 static void nui_test_post_text(const char *text) {
     NSString *characters;
     NSEvent *event;
@@ -3612,6 +3748,8 @@ static void nui_test_post_named_key(const char *name) {
         key_code = 48;
     } else if (strcmp(name, "enter") == 0) {
         key_code = 36;
+    } else if (strcmp(name, "space") == 0) {
+        key_code = 49;
     } else if (strcmp(name, "escape") == 0) {
         key_code = 53;
     } else if (strcmp(name, "delete") == 0) {
@@ -3734,6 +3872,17 @@ static void nui_test_pump(void) {
             if (sscanf(line + 6, "%d %d", &x, &y) == 2) {
                 nui_test_post_mouse_click(x, y);
                 printf("SMOKE action=click x=%d y=%d\n", x, y);
+                fflush(stdout);
+            }
+        } else if (strncmp(line, "drag ", 5) == 0) {
+            int x1 = 0;
+            int y1 = 0;
+            int x2 = 0;
+            int y2 = 0;
+            if (sscanf(line + 5, "%d %d %d %d", &x1, &y1, &x2, &y2) == 4) {
+                nui_test_post_drag(x1, y1, x2, y2);
+                printf("SMOKE action=drag x1=%d y1=%d x2=%d y2=%d\n",
+                       x1, y1, x2, y2);
                 fflush(stdout);
             }
         } else if (strncmp(line, "scroll ", 7) == 0) {

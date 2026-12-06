@@ -1239,6 +1239,11 @@ void nu_text(int x, int y, const char *text, int size, int bold, int rgb, int al
     ntx_draw_text(g_cr, text, x, y, size, bold, rgb, alpha);
 }
 
+void nu_flush_text(void) {
+    // The Cairo fallback draws text immediately. The GL path currently batches
+    // by primitive type, so there is no synchronous sub-frame flush.
+}
+
 int nu_image(int x, int y, int w, int h, const char *path, int opacity) {
     if (g_use_gl && !g_is_snapshot) {
         return ng_image(x, y, w, h, path, opacity);

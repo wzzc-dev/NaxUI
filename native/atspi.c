@@ -20,6 +20,12 @@ typedef struct {
     char *label;
     char *hint;
     char *value;
+    gboolean checked;
+    gboolean expanded;
+    gboolean selected;
+    gboolean range_value;
+    gint minimum;
+    gint maximum;
     gboolean actionable;
     gboolean enabled;
     gint x;
@@ -41,6 +47,12 @@ struct _NaxAccessible {
     char *label;
     char *hint;
     char *value;
+    gboolean checked;
+    gboolean expanded;
+    gboolean selected;
+    gboolean range_value;
+    gint minimum;
+    gint maximum;
     gboolean actionable;
     gboolean enabled;
     gint x;
@@ -288,6 +300,18 @@ static NaxA11yNode *parse_node(const char **cursor) {
         } else if (g_strcmp0(key, "value") == 0) {
             g_free(node->value);
             ok = parse_string(cursor, &node->value);
+        } else if (g_strcmp0(key, "checked") == 0) {
+            ok = parse_bool(cursor, &node->checked);
+        } else if (g_strcmp0(key, "expanded") == 0) {
+            ok = parse_bool(cursor, &node->expanded);
+        } else if (g_strcmp0(key, "selected") == 0) {
+            ok = parse_bool(cursor, &node->selected);
+        } else if (g_strcmp0(key, "rangeValue") == 0) {
+            ok = parse_bool(cursor, &node->range_value);
+        } else if (g_strcmp0(key, "min") == 0) {
+            ok = parse_int(cursor, &node->minimum);
+        } else if (g_strcmp0(key, "max") == 0) {
+            ok = parse_int(cursor, &node->maximum);
         } else if (g_strcmp0(key, "actionable") == 0) {
             ok = parse_bool(cursor, &node->actionable);
         } else if (g_strcmp0(key, "enabled") == 0) {
@@ -327,6 +351,13 @@ static AtkRole role_for_name(const char *role) {
     if (g_strcmp0(role, "textbox") == 0) return ATK_ROLE_ENTRY;
     if (g_strcmp0(role, "button") == 0) return ATK_ROLE_PUSH_BUTTON;
     if (g_strcmp0(role, "checkbox") == 0) return ATK_ROLE_CHECK_BOX;
+    if (g_strcmp0(role, "radio") == 0) return ATK_ROLE_RADIO_BUTTON;
+    if (g_strcmp0(role, "radiogroup") == 0) return ATK_ROLE_PANEL;
+    if (g_strcmp0(role, "switch") == 0) return ATK_ROLE_TOGGLE_BUTTON;
+    if (g_strcmp0(role, "slider") == 0) return ATK_ROLE_SLIDER;
+    if (g_strcmp0(role, "combobox") == 0) return ATK_ROLE_COMBO_BOX;
+    if (g_strcmp0(role, "tree") == 0) return ATK_ROLE_TREE;
+    if (g_strcmp0(role, "treeitem") == 0) return ATK_ROLE_TREE_ITEM;
     if (g_strcmp0(role, "progressbar") == 0) return ATK_ROLE_PROGRESS_BAR;
     if (g_strcmp0(role, "separator") == 0) return ATK_ROLE_SEPARATOR;
     if (g_strcmp0(role, "presentation") == 0) return ATK_ROLE_FILLER;
@@ -385,6 +416,12 @@ static void nax_accessible_apply(NaxAccessible *self, const NaxA11yNode *src) {
     self->label = node_strdup(src->label);
     self->hint = node_strdup(src->hint);
     self->value = node_strdup(src->value);
+    self->checked = src->checked;
+    self->expanded = src->expanded;
+    self->selected = src->selected;
+    self->range_value = src->range_value;
+    self->minimum = src->minimum;
+    self->maximum = src->maximum;
     self->actionable = src->actionable;
     self->enabled = src->enabled;
     self->x = src->x;
@@ -399,8 +436,9 @@ static void nax_accessible_apply(NaxAccessible *self, const NaxA11yNode *src) {
     if (name_changed) nax_accessible_notify_text(self, "accessible-name");
     if (text_changed) nax_accessible_notify_text(self, "accessible-value");
     if (role_changed) nax_accessible_notify_text(self, "accessible-role");
-    gboolean checked = self->value && g_strcmp0(self->value, "true") == 0;
-    atk_object_notify_state_change(object, ATK_STATE_CHECKED, checked);
+    atk_object_notify_state_change(object, ATK_STATE_CHECKED, self->checked);
+    atk_object_notify_state_change(object, ATK_STATE_SELECTED, self->selected);
+    atk_object_notify_state_change(object, ATK_STATE_EXPANDED, self->expanded);
     atk_object_notify_state_change(object, ATK_STATE_ENABLED, self->enabled);
 
     GList *kept = NULL;
@@ -513,9 +551,18 @@ static AtkStateSet *nax_accessible_ref_state_set(AtkObject *object) {
     }
     if (g_strcmp0(self->role, "checkbox") == 0) {
         atk_state_set_add_state(states, ATK_STATE_CHECKABLE);
-        if (g_strcmp0(self->value, "true") == 0) {
-            atk_state_set_add_state(states, ATK_STATE_CHECKED);
-        }
+        if (self->checked) atk_state_set_add_state(states, ATK_STATE_CHECKED);
+    }
+    if (g_strcmp0(self->role, "radio") == 0 ||
+        g_strcmp0(self->role, "switch") == 0) {
+        atk_state_set_add_state(states, ATK_STATE_CHECKABLE);
+        if (self->checked) atk_state_set_add_state(states, ATK_STATE_CHECKED);
+    }
+    if (g_strcmp0(self->role, "treeitem") == 0) {
+        atk_state_set_add_state(states, ATK_STATE_SELECTABLE);
+        if (self->selected) atk_state_set_add_state(states, ATK_STATE_SELECTED);
+        if (self->expanded) atk_state_set_add_state(states, ATK_STATE_EXPANDED);
+        else atk_state_set_add_state(states, ATK_STATE_COLLAPSED);
     }
     return states;
 }
