@@ -184,6 +184,8 @@ var root = ui.card()
 - `scripts/test-nax.sh` / `test-nax.ps1` 运行核心、布局、widgets 和 visuals 测试，当前结果分别为 **42/42**、**9/9**、**7/7** 和 **9/9**。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
+- `scripts/package-macos-app.sh` 生成可运行 `NaxUI.app` 和带 Applications symlink 的 DMG；`scripts/package-linux-packages.sh` 生成 deb/rpm；`scripts/package-windows-installer.ps1` 生成 per-user NSIS 安装器。
+- `scripts/make-update-manifest.sh` / `verify-update-manifest.sh` 提供带 size/SHA-256/可选 Ed25519 签名的更新清单基础；它不是运行时自更新器或 delta 系统。
 
 ### 示例
 
@@ -511,20 +513,55 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\smoke\webview_smok
 
 ### Native 打包
 
-Linux/macOS：
+原有 tar.gz/zip 归档：
 
 ```bash
 ./scripts/package-native.sh
 find dist -maxdepth 1 -type f -print
 ```
 
-Windows：
-
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.ps1
 ```
 
-归档包含 `naxui-native`（Windows 为 `naxui-native.exe`）、README、DESIGN、`package.toml` 和 `BUILD_INFO`，并在旁边写出 SHA-256 校验文件。macOS 未配置 Developer ID/公证凭据时默认 ad-hoc 签名；Windows 未配置证书时记录 `skipped`。详细签名开关和 fail-closed 规则见 [`docs/packaging.md`](docs/packaging.md)。
+安装器交付：
+
+```bash
+# macOS arm64
+NAXUI_PACKAGE_SKIP_BUILD=1 ./scripts/package-macos-app.sh
+
+# Linux x86_64
+./scripts/package-linux-packages.sh
+```
+
+```powershell
+# Windows x86_64
+pwsh -NoProfile -File scripts\package-windows-installer.ps1
+```
+
+| 产物 | 内容 | 签名状态（默认） |
+| --- | --- | --- |
+| Linux/macOS tar.gz、Windows zip | `naxui-native`、README、DESIGN、`package.toml`、`BUILD_INFO`、`.sha256` | Linux `not-applicable`；macOS `ad-hoc (not notarized)`；Windows `skipped` |
+| `dist/NaxUI.app` + DMG | `Contents/MacOS/naxui-native`、真实 `Info.plist`、图标、文档；DMG 带 `/Applications` symlink | ad-hoc；配置 Developer ID/公证后才记录真实 Developer ID/notarization |
+| deb/rpm | `/opt/naxui/naxui-native`、`/usr/bin/naxui`、desktop entry、项目自有图标、文档 | unsigned，只有 SHA-256 |
+| NSIS `setup.exe` | per-user 安装到 `%LOCALAPPDATA%\Programs\NaxUI`，Start menu/uninstaller，文档，支持 `/S` 和 `/D=` | unsigned；配置证书后 signtool + RFC 3161 |
+
+更新清单示例：
+
+```bash
+./scripts/make-update-manifest.sh \
+  --file dist/naxui_0.2.6_amd64.deb \
+  --platform linux --arch x86_64 --kind deb \
+  --path naxui_0.2.6_amd64.deb \
+  --out dist/update-naxui_0.2.6_amd64.deb.json
+
+./scripts/verify-update-manifest.sh \
+  --manifest dist/update-naxui_0.2.6_amd64.deb.json \
+  --file dist/naxui_0.2.6_amd64.deb \
+  --platform linux --arch x86_64 --kind deb
+```
+
+详细签名开关、fail-closed 规则、安装器和更新清单边界见 [`docs/packaging.md`](docs/packaging.md)。当前构建 Mac 没有 Developer ID 身份，ad-hoc 不会被称为 Developer ID 或公证产物。
 
 ## 测试与 CI
 
@@ -542,6 +579,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.p
 | Windows native smoke | `tests\smoke\native_smoke.ps1` | 无桌面快照；`-Interactive -RequireD3D -RequireUIA` 覆盖真实桌面 |
 | macOS native smoke | `./tests/smoke/macos_smoke.sh` | Aqua 会话中的 Metal first-frame、窗口、IME、输入、resize |
 | macOS WKWebView smoke | `./tests/smoke/webview_smoke_macos.sh -Require` | 真实 WKWebView 窗口、eval、双向消息、截图 |
+| macOS app/DMG packaging | `./scripts/test-macos-app-bundle.sh` | ad-hoc app/DMG 构建、挂载、Applications symlink、卷名、strict codesign、fail-closed |
+| Update manifest verifier | `./scripts/test-update-manifest.sh` | 临时 Ed25519 key、签名成功、size/SHA tamper、错误 platform/arch、unsigned-when-required |
+| Linux deb/rpm install smoke | `./scripts/test-linux-packages.sh` | 包内容、安装、`/usr/bin/naxui`、Xvfb native smoke、卸载 |
+| Windows NSIS install smoke | `pwsh -NoProfile -File scripts/test-windows-installer.ps1` | `/S` 静默安装、hash/version/docs/shortcut、native smoke、静默卸载 |
 
 测试拆成多个 Nax 文件，是因为 pinned Nax 对单个测试闭包有 255 个 SSA 变量上限。
 
@@ -549,16 +590,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.p
 
 | Workflow | Runner | 覆盖内容 |
 | --- | --- | --- |
-| [`linux.yml`](.github/workflows/linux.yml) | `ubuntu-24.04` | C shim 语法检查、Nax 两套测试、native/portable/GPU/Web/WebView/headless 构建、headless 与 GPU 快照、Web HTTP、Xvfb native、WebView、GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Weston Wayland、打包与证据上传 |
-| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试、Objective-C 语法、macOS native/portable/headless/Web/WebView 构建、ad-hoc 打包测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal 协议、headless 快照、Web HTTP |
-| [`windows.yml`](.github/workflows/windows.yml) | `windows-latest` | MSYS2 UCRT64 + Zig + Node、Nax 测试、native 构建、signtool 自签测试、无桌面快照、Web HTTP、已安装 Edge E2E、WebView2 构建与 unverified-runtime probe、PE/后端/静态 marker 校验 |
+| [`linux.yml`](.github/workflows/linux.yml) | `ubuntu-24.04` | C shim 语法检查、Nax 两套测试、native/portable/GPU/Web/WebView/headless 构建、headless 与 GPU 快照、Web HTTP、Xvfb native、WebView、GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Weston Wayland、tar.gz 打包、deb/rpm 内容校验与安装/Xvfb smoke |
+| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试、Objective-C 语法、macOS native/portable/headless/Web/WebView 构建、ad-hoc tar.gz 打包测试、app/DMG 构建与挂载/strict codesign/fail-closed 测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal 协议、headless 快照、Web HTTP |
+| [`windows.yml`](.github/workflows/windows.yml) | `windows-latest` | MSYS2 UCRT64 + Zig + Node、Nax 测试、native 构建、signtool 自签测试、NSIS 安装器构建、静默安装/hash/版本/native smoke/卸载、无桌面快照、Web HTTP、已安装 Edge E2E、WebView2 构建与 unverified-runtime probe、PE/后端/静态 marker 校验 |
 | [`web.yml`](.github/workflows/web.yml) | `ubuntu-24.04` | Node 22、pinned Playwright、Web HTTP smoke、Chromium/Firefox/WebKit 六场景 E2E、HTTPS 终止与 curl/Chromium E2E、artifact 上传 |
 
-`.github/workflows/release.yml` 由 `workflow_dispatch` 或 `v*` tag 触发，在 Ubuntu/macOS/Windows 上构建并打包三个 native 产物，最后重新下载并校验归档和 SHA-256；它不是普通 PR 的阻断项，也不会自动创建 GitHub Release。
+`.github/workflows/release.yml` 由 `workflow_dispatch` 或 `v*` tag 触发，在 Ubuntu/macOS/Windows 上构建原有 tar.gz/zip，并新增 DMG、deb/rpm 和 NSIS 安装器；汇总 job 重新下载全部 artifacts，校验 native 归档、deb/rpm 元数据、DMG trailer、app/PE 布局，生成并验证 unsigned 或可选 Ed25519 签名的更新清单。它不是普通 PR 的阻断项，也不会自动创建 GitHub Release。
 
 **CI 不等于 GUI 运行时证据。** macOS CI 不打开 Aqua 窗口、不执行 WKWebView JS 或 VoiceOver；Windows CI 不运行交互式 D3D11/UIA/NVDA；Linux CI 没有硬件 Wayland/GPU，Weston 使用 X11 backend 和软件渲染；Web CI 的 WebKit 是 Playwright WebKit，不是 Safari。上述运行时证据来自对应 bring-up 文档记录的真实主机。
 
-**当前状态：** 截至 2026-12-06，`main` 的 `f3710772` 上 `linux`、`macos`、`windows`、`web` 四个 workflow 均为 `success`；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
+**当前状态：** 截至 2026-12-07，`main` 的 `786d094`（`786d094fe4aaa9795678ad1230564b79b20d342a`）上 `linux`、`macos`、`windows`、`web` 四个 workflow 均为 `success`；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
 
 ## 无障碍与已知限制
 
@@ -589,7 +630,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.p
 - 动画/主题/图片是 v1：动画只支持数值和颜色补间，可做 opacity、offset、背景/前景/边框颜色，不能动画布局尺寸，也没有完整 CSS timeline/keyframes 作者 API；主题是进程全局 `theme_t`，不会按 Web 会话保存；图片 fixture/测试只验证 PNG，JPEG 解码和资源 MIME 路径已接通但没有独立 fixture，也没有富文本、SVG、远程认证图片、图标系统或纹理图集。Web 动画由浏览器 CSS keyframes 执行，Native 由现有 16 ms 事件/呈现循环重绘，两者不共享逐帧时钟。
 - glyph atlas 目前只在 macOS Metal 窗口文本路径落地，Linux/Windows 原生窗口、离屏 GPU、macOS CoreGraphics/headless 回退和浏览器文本仍走各自的软件/平台路径，颜色 emoji 不走该 atlas。
 - macOS Metal 的非文字图元（矩形、圆角、描边、线段）仍由 CoreGraphics 生成 RGBA 软件帧缓冲，Metal 只上传变化的背景纹理；文本本身已由 atlas glyph quads 绘制。Windows D3D11 路径是 GDI 栅格化整帧 → GPU 纹理上传 → flip-model present，尚无 GPU 文本。
-- 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器或自动更新；Native 打包是 tar.gz/zip，不是 MSI/MSIX/DMG/AppImage。
+- 没有窗口菜单、托盘、对话框、多窗口、热重载或运行时自动更新；已交付原生 tar.gz/zip、macOS `.app`/DMG、Linux deb/rpm 和 Windows per-user NSIS，未提供 MSI/MSIX/AppImage。更新清单只是签名/验证基础，不包含下载器、delta、版本回退或 key 轮换。
 - Web 没有外部 IdP/OIDC/SAML、MFA、密码重置、登录限速、审计日志或多租户；CSRF 不是认证。真实 Safari 只在当前 macOS Aqua 会话验证，Playwright WebKit 不能替代 Safari。390×844 只是 viewport 证据，不是真实触控、软键盘或 IME。
 - Linux/Windows 只支持 x86_64，macOS 只支持 arm64；`naxui-native` 不保证字节级可复现，校验应使用同目录的 `.sha256`。
 - Native 单窗口单线程；`signal_t` 订阅是同步调用，没有批处理/去重；保留树 diff 和按路径局部重绘仍未实现。
@@ -608,6 +649,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.p
 | `examples/` | counter、todo、showcase、widgets、widgets_web、WebView 和 bridge 示例 |
 | `tests/` | Nax 测试文件、Web/HTTP/HTTPS 测试和运行时 smoke |
 | `scripts/` | Nax bootstrap、构建、测试、打包、TLS termination 和浏览器测试脚本 |
+| `packaging/` | 项目自有图标、Linux desktop entry 和 Windows NSIS 模板 |
 | `docs/` | 各平台 bring-up 记录、打包说明、Web 安全边界、证据日志和截图 |
 | `.github/workflows/` | Linux、macOS、Windows、Web CI 和 release workflow |
 | `DESIGN.md` | 节点树、即时模式、后端和版本策略的设计札记 |

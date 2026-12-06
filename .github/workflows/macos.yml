@@ -58,6 +58,9 @@ jobs:
       - name: Native packaging ad-hoc and fail-closed test
         run: ./scripts/test-native-signing.sh
 
+      - name: macOS app bundle and DMG ad-hoc and fail-closed test
+        run: ./scripts/test-macos-app-bundle.sh
+
       - name: Verify WKWebView Mach-O output and backend identity
         run: |
           binary=build-macos/webview_runtime_smoke

@@ -105,11 +105,24 @@ Web 端把同一组约束翻译成内联 `flex-grow`/`flex-shrink`/`flex-basis`/
 
 - `native/platform.c` 记录编译期目标：Linux 是已运行的 `linux-gtk3`，macOS/Windows 在这一轮分别标成 `macos-metal-scaffold` / `windows-d3d11-scaffold` 且 `nu_backend_runtime_verified()` 为 0；`native.backend_name()`/`native.backend_verified()` 让调用方看到真实状态。（Windows 已在 2026-12-05 升级为下面所述的 `windows-win32-gdi`；macOS 已升级为 `macos-cocoa-metal-coregraphics`，见 `docs/macos-bringup.md`。）
 - `native/portable.c` 把全部 `nu_*` ABI 落成无窗口脚手架，`scripts/build-portable.sh` 可以在没有 X11/Cairo/GTK/EGL 的环境里构建同一个示例。它验证的是 ABI 和构建边界，不是窗口能力。
-- `scripts/package-native.sh` 在 Linux/macOS 上把二进制、README/DESIGN、`package.toml`、`BUILD_INFO` 打成 tar.gz，`scripts/package-native.ps1` 在 Windows 上生成 zip；两者都写出 SHA-256。macOS 默认 ad-hoc `codesign`，只有显式提供 Developer ID 和公证凭据时才执行真实签名与 `notarytool --wait`；Windows `signtool` 签名带 RFC 3161 时间戳。要求签名但材料不可用时 fail-closed，不产出归档。这是可交付的打包，不是安装器、`.app`/DMG 或 stapled 分发流程。
+- `scripts/package-native.sh` 在 Linux/macOS 上把二进制、README/DESIGN、`package.toml`、`BUILD_INFO` 打成 tar.gz，`scripts/package-native.ps1` 在 Windows 上生成 zip；两者都写出 SHA-256。macOS 默认 ad-hoc `codesign`，只有显式提供 Developer ID 和公证凭据时才执行真实签名与 `notarytool --wait`；Windows `signtool` 签名带 RFC 3161 时间戳。要求签名但材料不可用时 fail-closed，不产出归档。
+- 在原始归档之外，0.2.6 增加真正的安装交付：`package-macos-app.sh` 生成可验证的 `NaxUI.app` 和带 `/Applications` symlink 的 DMG，`package-linux-packages.sh` 生成 deb/rpm，`package-windows-installer.ps1` 生成 per-user NSIS 安装器。`make-update-manifest.sh`/`verify-update-manifest.sh` 只提供签名清单和 fail-closed 校验基础，不包含运行时下载器、delta 或自动更新。
 
 没有在 Linux 上伪造 Cocoa/Metal 或 Win32/D3D11 实现：这两个后端必须在目标系统上编译、运行、截图和输入法测试，否则“支持”只是文字声明。随后 Windows 侧没有用 WSL/交叉编译充数，而是在 Windows 11 主机上用 `native/win32.c` 实现真实 Win32 + GDI 窗口，并完成窗口、截图、点击/键盘和 resize 验证。macOS 侧同样没有用跨平台构建充数：在 macOS 26.3 arm64 主机上用 `native/macos.m` 实现 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）、`NSTextInputClient` IME 和最小 `NSAccessibility` 桥接，并完成 Metal first-frame、真实窗口截图、点击、IME、键盘、resize、forced fallback 和关闭验证。2026-12-06 又把 macOS Metal 窗口文本升级为 CoreText 逐字形 R8 glyph atlas + textured quads：`nu_text` 只排队文本命令，字形按 `(font, size, weight, glyph)` 缓存并采用 shelf 装箱，Metal 只上传 atlas 脏矩形；非文字图元仍由 CoreGraphics 软件帧缓冲生成。`canvas_t`、`surface_t`、`nu_*` ABI 与 portable 构建已经把插入点固定下来，窗口层不需要改 `core`。
 
 这不是最终形态。跨平台桌面后端还需要 Windows GPU 文本/WebView、Linux/Windows glyph atlas、macOS 非文字图元 GPU 化、AT-SPI/UI Automation 屏幕阅读器、VoiceOver 审计和更完整的 GPU 管线；`canvas_t`、`surface_t` 与 `text_measure_fn_t` 是这些工作的插入点。
+
+### 6.1 交付层：归档、安装器与更新清单
+
+交付层的第一原则是**不替换、不弱化原有归档语义**。tar.gz/zip 仍是原始二进制交付，继续包含 README/DESIGN/`package.toml`/`BUILD_INFO` 和 SHA-256；macOS raw binary 的 ad-hoc/Developer ID/notarytool 路径、Windows `signtool`/RFC 3161 路径以及 `NAXUI_REQUIRE_SIGNING=1` 的 fail-closed 行为都保留。安装器是额外格式，不是新的签名捷径。
+
+macOS `.app` 由现有 `build-macos/native_counter` 复制到 `Contents/MacOS/naxui-native`；`Info.plist` 的 bundle id、版本、最低系统版本、高分辨率标志和分类来自脚本参数或 `package.toml`。bundle 默认 ad-hoc 签名并启用 hardened runtime；只有配置 Developer ID 时才检查 `Authority=Developer ID Application:`，只有配置 notarytool 凭据时才提交/等待 `Accepted` 并 staple app。DMG 使用确定性卷名和 `/Applications` symlink，构建后挂载并再次执行 `codesign --verify --strict`。所有状态写入 bundle 内和外部 `BUILD_INFO`：ad-hoc 不会被写成 Developer ID，DMG 容器也不冒充已单独公证/staple。
+
+Linux deb/rpm 采用同一 rootfs：`/opt/naxui/naxui-native` 是真实二进制，`/usr/bin/naxui` 是指向它的 symlink，desktop entry 和项目自有图标安装到标准目录，版本/架构来自宿主和 `package.toml`；两个包各有 `.sha256`，CI 会安装并运行 Xvfb smoke。Windows NSIS 是 per-user 安装器，默认装到 `%LOCALAPPDATA%\Programs\NaxUI`，支持 `/S`/`/D=`、Start menu、uninstaller 和 HKCU 卸载项；没有证书时明确写 unsigned/skipped，不借用自签测试证书冒充发布签名。
+
+更新清单只是**签名清单/验证器基础**：一个 JSON 描述 version/platform/arch/archive path 或 URL/size/SHA-256，可选 Ed25519 签名覆盖删除 `signature` 后的 canonical JSON。`--require-signature` 在缺 key、缺签名或验证失败时 fail-closed。它没有下载器、运行时 updater、delta、回滚/撤销或公钥分发，因此不能被文档或发布说明描述成自动更新系统。
+
+release workflow 仍然由 `workflow_dispatch` 或 `v*` tag 手动/标签触发；普通 PR 只构建并验证安装器，不接触 release secrets。CI 的 Linux 包安装、Windows 静默安装和 macOS ad-hoc DMG 都是可复现证据，但 hosted Windows service session 不证明交互式窗口，构建 Mac 没有 Developer ID，Fedora/SUSE 依赖求解也未在本轮验证。
 
 ## 7. Web 为什么先做服务端 HTML
 
@@ -141,6 +154,7 @@ MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango�
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；
 - 没有并发渲染锁；Native 单窗口单线程，Web 由 `std/http` 协程调度；
 - `signal_t<T>` 的订阅是同步调用，没有批处理/去重。
+- 安装交付覆盖 macOS `.app`/DMG、Linux deb/rpm 和 Windows per-user NSIS，但没有 MSI/MSIX/AppImage；更新清单只是签名验证基础，不含运行时 updater/delta；macOS 本机只有 ad-hoc，Linux rpm 在 Ubuntu 上以 `--nodeps` 验证且未做真实 Fedora/SUSE 依赖求解。
 
 这些取舍在 0.2.6 是刻意选择：先把“Nax 写 UI 是什么样”跑通，再逐项替换成更复杂的实现。
 

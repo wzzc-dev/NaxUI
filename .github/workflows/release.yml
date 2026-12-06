@@ -12,6 +12,7 @@ permissions:
 env:
   NAX_BUILD_JOBS: 2
   NAXUI_REQUIRE_SIGNING: ${{ vars.NAXUI_REQUIRE_SIGNING || '0' }}
+  NAXUI_REQUIRE_UPDATE_SIGNING: ${{ vars.NAXUI_REQUIRE_UPDATE_SIGNING || '0' }}
 
 jobs:
   linux-x86_64:
@@ -28,7 +29,7 @@ jobs:
             libx11-dev libxcb1-dev libx11-xcb1 \
             libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
             libegl1 libegl-mesa0 libgles2 \
-            libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk
+            libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk dpkg-dev rpm cpio
 
       - name: Bootstrap pinned Nax
         run: ./scripts/bootstrap-nax.sh
@@ -46,6 +47,11 @@ jobs:
           test "${#archives[@]}" -eq 1
           ./scripts/verify-native-artifact.sh "${archives[0]}"
 
+      - name: Build and verify Linux deb/rpm packages
+        env:
+          NAXUI_PACKAGE_SKIP_BUILD: '1'
+        run: ./scripts/package-linux-packages.sh
+
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v4
         with:
@@ -53,6 +59,10 @@ jobs:
           path: |
             dist/naxui-native-*-linux-x86_64.tar.gz
             dist/naxui-native-*-linux-x86_64.tar.gz.sha256
+            dist/naxui_*.deb
+            dist/naxui_*.deb.sha256
+            dist/naxui-*.rpm
+            dist/naxui-*.rpm.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -169,13 +179,16 @@ jobs:
           test "${#archives[@]}" -eq 1
           ./scripts/verify-native-artifact.sh "${archives[0]}"
 
+      - name: Build macOS app bundle and DMG
+        env:
+          NAXUI_PACKAGE_SKIP_BUILD: '1'
+        run: ./scripts/package-macos-app.sh
+
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v4
         with:
           name: naxui-native-macos-arm64
-          path: |
-            dist/naxui-native-*-macos-arm64.tar.gz
-            dist/naxui-native-*-macos-arm64.tar.gz.sha256
+          path: dist/
           if-no-files-found: error
           retention-days: 14
 
@@ -262,6 +275,16 @@ jobs:
       - name: Build and package Windows native artifact
         run: pwsh -NoProfile -File scripts/package-native.ps1
 
+      - name: Install NSIS
+        timeout-minutes: 10
+        shell: pwsh
+        run: choco install nsis -y --no-progress
+
+      - name: Build and verify Windows NSIS installer
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./scripts/package-windows-installer.ps1 -SkipNativePackage
+
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
@@ -269,6 +292,9 @@ jobs:
           path: |
             dist/naxui-native-*-windows-x86_64.zip
             dist/naxui-native-*-windows-x86_64.zip.sha256
+            dist/naxui-*-windows-x86_64-setup.exe
+            dist/naxui-*-windows-x86_64-setup.exe.sha256
+            dist/naxui-*-windows-x86_64-setup.INFO
           if-no-files-found: error
           retention-days: 14
 
@@ -288,29 +314,32 @@ jobs:
       - windows-x86_64
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      NAXUI_UPDATE_ED25519_PRIVATE_KEY_BASE64: ${{ secrets.NAXUI_UPDATE_ED25519_PRIVATE_KEY_BASE64 }}
+      NAXUI_UPDATE_ED25519_KEY_ID: ${{ secrets.NAXUI_UPDATE_ED25519_KEY_ID }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install unzip
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends unzip
+      - name: Install release verification tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            unzip rpm cpio dpkg-dev jq openssl file
 
-      - name: Download all native artifacts
+      - name: Download all packaging artifacts
         uses: actions/download-artifact@v4
         with:
           pattern: naxui-native-*
           path: artifacts
           merge-multiple: true
 
-      - name: Verify all artifacts and checksums
-        run: |
-          shopt -s nullglob
-          archives=(artifacts/*.tar.gz artifacts/*.zip)
-          checksums=(artifacts/*.sha256)
-          test "${#archives[@]}" -eq 3
-          test "${#checksums[@]}" -eq 3
-          for checksum in "${checksums[@]}"; do
-            (cd artifacts && sha256sum -c "$(basename "$checksum")")
-          done
-          for archive in "${archives[@]}"; do
-            ./scripts/verify-native-artifact.sh "$archive" "$archive.sha256"
-          done
+      - name: Verify installable artifacts and update manifests
+        run: ./scripts/verify-release-artifacts.sh artifacts
+
+      - name: Upload update manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-manifests
+          path: artifacts/update-manifests/
+          if-no-files-found: error
+          retention-days: 14

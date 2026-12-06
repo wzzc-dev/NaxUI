@@ -32,7 +32,7 @@ jobs:
             libgtk-3-dev libatk1.0-dev libatk-bridge2.0-0t64 \
             at-spi2-core libatspi2.0-0t64 python3-pyatspi python3-gi \
             gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 xdotool jq \
-            iso-codes
+            iso-codes dpkg-dev rpm cpio
 
       - name: Bootstrap pinned Nax
         run: ./scripts/bootstrap-nax.sh
@@ -118,6 +118,26 @@ jobs:
           checksum="$(find dist -maxdepth 1 -name '*.tar.gz.sha256' -print -quit)"
           test -n "${checksum}"
           (cd dist && sha256sum -c "$(basename "${checksum}")")
+
+      - name: Build and verify Linux deb/rpm packages
+        env:
+          NAXUI_PACKAGE_SKIP_BUILD: '1'
+        run: ./scripts/package-linux-packages.sh
+
+      - name: Install and run deb/rpm packages under Xvfb
+        run: ./scripts/test-linux-packages.sh
+
+      - name: Upload Linux package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: |
+            dist/naxui_*.deb
+            dist/naxui_*.deb.sha256
+            dist/naxui-*.rpm
+            dist/naxui-*.rpm.sha256
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload Linux runtime evidence
         if: always()

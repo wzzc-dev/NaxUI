@@ -68,6 +68,34 @@ jobs:
         shell: pwsh
         run: ./scripts/test-windows-signing.ps1 -SkipBuild
 
+      - name: Install NSIS
+        timeout-minutes: 10
+        shell: pwsh
+        run: choco install nsis -y --no-progress
+
+      - name: Build and verify Windows NSIS installer
+        timeout-minutes: 15
+        shell: pwsh
+        env:
+          NAXUI_PACKAGE_SKIP_BUILD: '1'
+        run: ./scripts/package-windows-installer.ps1
+
+      - name: Silent install, native smoke, and uninstall
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./scripts/test-windows-installer.ps1
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: |
+            dist/naxui-*-windows-x86_64-setup.exe
+            dist/naxui-*-windows-x86_64-setup.exe.sha256
+            dist/naxui-*-windows-x86_64-setup.INFO
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Windows headless snapshot smoke
         run: pwsh -NoProfile -File tests/smoke/native_smoke.ps1
 

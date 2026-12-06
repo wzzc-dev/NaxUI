@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=NaxUI Native Counter
+Comment=NaxUI declarative native UI runtime
+Exec=/usr/bin/naxui
+Icon=naxui
+Terminal=false
+Categories=Development;Utility;
+StartupNotify=true
