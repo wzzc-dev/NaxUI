@@ -1,0 +1,233 @@
+mod visuals
+
+import naxui.core as ui
+import naxui.web.html
+import testing
+
+type fake_canvas_t:ui.canvas_t = struct {
+    int rects
+    int texts
+    int images
+    int last_rect_x
+    int last_rect_y
+    ui.color_t last_rect_color
+    string last_text
+    string last_image_path
+    int last_image_opacity
+    bool image_ok
+}
+
+fn fake_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
+}
+
+fn fake_canvas_t.rect(&self, int x, int y, int w, int h, int radius, ui.color_t c) {
+    self.rects += 1
+    self.last_rect_x = x
+    self.last_rect_y = y
+    self.last_rect_color = c
+}
+
+fn fake_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int width, ui.color_t c) {
+}
+
+fn fake_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c) {
+}
+
+fn fake_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+    self.texts += 1
+    self.last_text = s
+}
+
+fn fake_canvas_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
+    self.images += 1
+    self.last_image_path = path
+    self.last_image_opacity = opacity
+    return self.image_ok
+}
+
+fn fake_canvas_t.push_clip(&self, int x, int y, int w, int h) {
+}
+
+fn fake_canvas_t.pop_clip(&self) {
+}
+
+test 'runtime theme changes resolved helper colors' {
+    var light = ui.light_theme()
+    var dark = ui.dark_theme()
+    ui.set_theme(light)
+    var light_primary = ui.primary_color().pack()
+    var light_paper = ui.paper().pack()
+    var light_muted = ui.muted().pack()
+    testing.assert(ui.theme().dark == false)
+    ui.set_theme(dark)
+    testing.assert(ui.theme().dark == true)
+    testing.assert(ui.primary_color().pack() == dark.primary.pack())
+    testing.assert(ui.paper().pack() == dark.paper.pack())
+    testing.assert(ui.muted().pack() == dark.muted.pack())
+    testing.assert(ui.primary_color().pack() != light_primary)
+    testing.assert(ui.paper().pack() != light_paper)
+    testing.assert(ui.muted().pack() != light_muted)
+    var next = ui.toggle_theme()
+    testing.assert(next.dark == false)
+    testing.assert(ui.primary_color().pack() == light_primary)
+    ui.set_theme(ui.light_theme())
+}
+
+test 'token styles resolve against the active theme at draw time' {
+    ui.set_theme(ui.light_theme())
+    var light_card = ui.card()
+    var light_bg = ui.style_bg_at(ui.style_at(light_card, '0'), 0).pack()
+    var light_fg = ui.style_fg_at(ui.style_at(ui.text('hello'), '0'), 0).pack()
+    ui.set_theme(ui.dark_theme())
+    var dark_bg = ui.style_bg_at(ui.style_at(light_card, '0'), 0).pack()
+    var dark_fg = ui.style_fg_at(ui.style_at(ui.text('hello'), '0'), 0).pack()
+    testing.assert(light_bg != dark_bg)
+    testing.assert(light_fg != dark_fg)
+    testing.assert(dark_bg == ui.dark_theme().card.pack())
+    testing.assert(dark_fg == ui.dark_theme().ink.pack())
+    ui.set_theme(ui.light_theme())
+}
+
+test 'numeric animation interpolates and eases deterministically' {
+    var linear = ui.animate_at(1000, 0, 255, 200, ui.easing_t.LINEAR)
+    testing.assert(linear.value_at(999) == 0)
+    testing.assert(linear.value_at(1000) == 0)
+    testing.assert(linear.value_at(1050) == 63)
+    testing.assert(linear.value_at(1100) == 127)
+    testing.assert(linear.value_at(1200) == 255)
+    testing.assert(linear.value_at(1400) == 255)
+    var eased = ui.animate_at(1000, 0, 255, 200, ui.easing_t.EASE_OUT)
+    testing.assert(eased.value_at(1100) > linear.value_at(1100))
+    var color = ui.animate_color_at(1000, ui.rgb(0, 0, 0), ui.rgb(255, 100, 50), 200, ui.easing_t.LINEAR)
+    var middle = color.value_at(1100)
+    testing.assert(middle.r == 127)
+    testing.assert(middle.g == 50)
+    testing.assert(middle.b == 25)
+    testing.assert(middle.a == 255)
+}
+
+test 'custom clock hook supplies deterministic animation time' {
+    ui.set_clock(fn():int {
+        return 1234
+    })
+    testing.assert(ui.clock_installed())
+    testing.assert(ui.now_ms() == 1234)
+    var anim = ui.animate(0, 100, 100, ui.easing_t.LINEAR)
+    testing.assert(anim.value_at(1234) == 0)
+    testing.assert(anim.value_at(1284) == 50)
+    testing.assert(anim.value_at(1334) == 100)
+    ui.clear_clock()
+    testing.assert(!ui.clock_installed())
+}
+
+test 'fixed clock drives opacity and offset during native paint' {
+    ui.set_theme(ui.light_theme())
+    var root = ui.column().size(120, 60).bg(ui.primary_color())
+        .opacity(0)
+        .animate_opacity(ui.animate_at(1000, 0, 255, 200, ui.easing_t.LINEAR))
+        .offset(-20, 0)
+        .animate_offset_x(ui.animate_at(1000, -20, 20, 200, ui.easing_t.LINEAR))
+    var box = ui.layout(root, 0, 0, 300)
+    var early = new fake_canvas_t()
+    ui.canvas_t early_canvas = early
+    ui.freeze_clock(1000)
+    ui.paint_root(root, box, early_canvas, 300, 200)
+    testing.assert(early.rects == 0)
+    var middle = new fake_canvas_t()
+    ui.canvas_t middle_canvas = middle
+    ui.freeze_clock(1050)
+    ui.paint_root(root, box, middle_canvas, 300, 200)
+    testing.assert(middle.rects == 1)
+    testing.assert(middle.last_rect_x == -10)
+    testing.assert(middle.last_rect_color.a == 63)
+    var late = new fake_canvas_t()
+    ui.canvas_t late_canvas = late
+    ui.freeze_clock(1200)
+    ui.paint_root(root, box, late_canvas, 300, 200)
+    testing.assert(late.last_rect_x == 20)
+    testing.assert(late.last_rect_color.a == 255)
+    ui.clear_clock()
+}
+
+test 'animation activity ends at the deterministic boundary' {
+    var root = ui.text('pulse')
+        .animate_opacity(ui.animate_at(1000, 0, 255, 200, ui.easing_t.LINEAR))
+    testing.assert(ui.animations_active_at(root, 999))
+    testing.assert(ui.animations_active_at(root, 1199))
+    testing.assert(!ui.animations_active_at(root, 1200))
+    ui.freeze_clock(1200)
+    testing.assert(!ui.animations_active(root))
+    ui.clear_clock()
+}
+
+test 'image layout and missing-image fallback use the canvas contract' {
+    var image = ui.image('examples/visuals/assets/naxui-mark.png')
+    var default_box = ui.layout(image, 0, 0, 500)
+    testing.assert(default_box.w == 240)
+    testing.assert(default_box.h == 160)
+    var sized = ui.image('examples/visuals/assets/naxui-mark.png').size(320, 180)
+    var sized_box = ui.layout(sized, 0, 0, 500)
+    testing.assert(sized_box.w == 320)
+    testing.assert(sized_box.h == 180)
+    var missing = new fake_canvas_t()
+    ui.canvas_t missing_canvas = missing
+    ui.freeze_clock(0)
+    ui.paint_root(image, default_box, missing_canvas, 500, 300)
+    testing.assert(missing.images == 1)
+    testing.assert(missing.last_image_path == 'examples/visuals/assets/naxui-mark.png')
+    testing.assert(missing.last_image_opacity == 255)
+    testing.assert(missing.last_text.contains('missing:'))
+    var loaded = new fake_canvas_t()
+    loaded.image_ok = true
+    ui.canvas_t loaded_canvas = loaded
+    ui.paint_root(image, default_box, loaded_canvas, 500, 300)
+    testing.assert(loaded.images == 1)
+    testing.assert(loaded.texts == 0)
+    ui.clear_clock()
+}
+
+test 'html theme tokens switch and text backgrounds paint' {
+    ui.set_theme(ui.light_theme())
+    var root = ui.column().with_children([
+        ui.muted_text('muted'),
+        ui.text('chip').bg(ui.primary_color()).fg(ui.white()).pad(4).radius(8),
+        ui.primary_button('action'),
+    ])
+    var light = html.render_root(root)
+    testing.assert(light.contains('--nax-color-paper:rgb(244,246,250)'))
+    testing.assert(light.contains('color:var(--nax-color-muted)'))
+    testing.assert(light.contains('background:var(--nax-color-primary)'))
+    testing.assert(light.contains('background:rgb(53,99,233)'))
+    testing.assert(light.contains('border-radius:8px'))
+    ui.set_theme(ui.dark_theme())
+    var dark = html.render_root(root)
+    testing.assert(dark.contains('--nax-color-paper:rgb(18,21,28)'))
+    testing.assert(!dark.contains('--nax-color-paper:rgb(244,246,250)'))
+    ui.set_theme(ui.light_theme())
+}
+
+test 'html emits keyframes and a served image path' {
+    ui.set_theme(ui.light_theme())
+    var root = ui.column().with_children([
+        ui.text('motion')
+            .opacity(0)
+            .animate_opacity(ui.animate_at(1000, 0, 255, 700, ui.easing_t.EASE_OUT))
+            .offset(-8, 0)
+            .animate_offset_x(ui.animate_at(1000, -8, 0, 700, ui.easing_t.EASE_OUT))
+            .bg(ui.accent_soft())
+            .animate_bg(ui.animate_color_at(1000, ui.accent_soft(), ui.card_color(), 700, ui.easing_t.EASE_OUT)),
+        ui.image('examples/visuals/assets/naxui-mark.png').size(240, 160).alt('NaxUI mark'),
+    ])
+    var out = html.render_root(root)
+    testing.assert(out.contains('@keyframes nax-opacity-0-0'))
+    testing.assert(out.contains('@keyframes nax-offset-0-0'))
+    testing.assert(out.contains('@keyframes nax-bg-0-0'))
+    testing.assert(out.contains('animation:nax-opacity-0-0 700ms ease-out both'))
+    testing.assert(out.contains('opacity:0.000'))
+    testing.assert(out.contains('opacity:1.000'))
+    testing.assert(!out.contains('opacity:-0'))
+    testing.assert(out.contains('/asset?path=examples%2Fvisuals%2Fassets%2Fnaxui-mark.png'))
+    testing.assert(out.contains('alt="NaxUI mark"'))
+    testing.assert(out.contains('onerror="this.hidden=true;this.nextElementSibling.hidden=false"'))
+    testing.assert(out.contains('class="nax-image-missing" hidden'))
+}

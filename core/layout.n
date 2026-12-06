@@ -415,6 +415,12 @@ fn node_t.measure(self, int avail):size_t {
             ch = self.style.height
             if ch < 1 { ch = 320 }
         }
+        kind_t.IMAGE -> {
+            cw = self.style.width
+            if cw < 0 { cw = 240 }
+            ch = self.style.height
+            if ch < 0 { ch = 160 }
+        }
         kind_t.COLUMN -> {
             var total_h = 0
             var widest = 0

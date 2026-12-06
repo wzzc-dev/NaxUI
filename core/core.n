@@ -51,12 +51,24 @@ pub fn color_t.hex(self):string {
     return '#' + hex2(self.r as int) + hex2(self.g as int) + hex2(self.b as int)
 }
 
+fn alpha_text(u8 alpha):string {
+    var thousandths = (alpha as int) * 1000 / 255
+    var whole = thousandths / 1000
+    var frac = thousandths - whole * 1000
+    var digits = fmt.sprintf('%d', frac)
+    if frac < 10 {
+        digits = '00' + digits
+    } else if frac < 100 {
+        digits = '0' + digits
+    }
+    return fmt.sprintf('%d', whole) + '.' + digits
+}
+
 pub fn color_t.css(self):string {
     if self.a == 255 {
         return fmt.sprintf('rgb(%d,%d,%d)', self.r, self.g, self.b)
     }
-    var alpha = (self.a as f64) / 255.0
-    return fmt.sprintf('rgba(%d,%d,%d,%.3f)', self.r, self.g, self.b, alpha)
+    return fmt.sprintf('rgba(%d,%d,%d,', self.r, self.g, self.b) + alpha_text(self.a) + ')'
 }
 
 pub fn color_t.with_alpha(self, u8 a):color_t {
@@ -69,19 +81,187 @@ pub fn color_t.pack(self):int {
     return (self.r as int) * 65536 + (self.g as int) * 256 + (self.b as int)
 }
 
+// ---------------------------------------------------------------------------
+// Theme tokens
+// ---------------------------------------------------------------------------
+
+pub type theme_t = struct {
+    bool dark
+    color_t paper
+    color_t card
+    color_t ink
+    color_t muted
+    color_t line
+    color_t primary
+    color_t primary_hover
+    color_t success
+    color_t danger
+    color_t accent_soft
+    color_t track
+    int space_xs
+    int space_sm
+    int space_md
+    int space_lg
+    int space_xl
+    int font_body
+    int font_heading
+    int font_small
+    int radius_sm
+    int radius_md
+    int radius_lg
+}
+
+pub fn light_theme():theme_t {
+    return theme_t{
+        dark: false,
+        paper: rgb(244, 246, 250),
+        card: rgb(255, 255, 255),
+        ink: rgb(31, 35, 43),
+        muted: rgb(104, 112, 126),
+        line: rgb(219, 224, 233),
+        primary: rgb(53, 99, 233),
+        primary_hover: rgb(41, 80, 196),
+        success: rgb(31, 157, 99),
+        danger: rgb(214, 69, 69),
+        accent_soft: rgb(231, 237, 254),
+        track: rgb(229, 233, 241),
+        space_xs: 4,
+        space_sm: 8,
+        space_md: 12,
+        space_lg: 20,
+        space_xl: 32,
+        font_body: 16,
+        font_heading: 30,
+        font_small: 14,
+        radius_sm: 6,
+        radius_md: 8,
+        radius_lg: 14,
+    }
+}
+
+pub fn dark_theme():theme_t {
+    return theme_t{
+        dark: true,
+        paper: rgb(18, 21, 28),
+        card: rgb(27, 32, 41),
+        ink: rgb(233, 237, 245),
+        muted: rgb(154, 164, 181),
+        line: rgb(51, 58, 71),
+        primary: rgb(109, 150, 255),
+        primary_hover: rgb(138, 172, 255),
+        success: rgb(71, 207, 139),
+        danger: rgb(255, 119, 119),
+        accent_soft: rgb(37, 47, 71),
+        track: rgb(41, 49, 63),
+        space_xs: 4,
+        space_sm: 8,
+        space_md: 12,
+        space_lg: 20,
+        space_xl: 32,
+        font_body: 16,
+        font_heading: 30,
+        font_small: 14,
+        radius_sm: 6,
+        radius_md: 8,
+        radius_lg: 14,
+    }
+}
+
+theme_t? g_theme = null
+
+pub fn theme():theme_t {
+    match g_theme {
+        is theme_t t -> {
+            return t
+        }
+        is null -> {
+            return light_theme()
+        }
+    }
+}
+
+pub fn set_theme(theme_t t) {
+    g_theme = t
+}
+
+pub fn toggle_theme():theme_t {
+    var current = theme()
+    if current.dark {
+        var next = light_theme()
+        set_theme(next)
+        return next
+    }
+    var next = dark_theme()
+    set_theme(next)
+    return next
+}
+
+pub fn space_xs():int { return theme().space_xs }
+pub fn space_sm():int { return theme().space_sm }
+pub fn space_md():int { return theme().space_md }
+pub fn space_lg():int { return theme().space_lg }
+pub fn space_xl():int { return theme().space_xl }
+pub fn font_body():int { return theme().font_body }
+pub fn font_heading():int { return theme().font_heading }
+pub fn font_small():int { return theme().font_small }
+pub fn radius_sm():int { return theme().radius_sm }
+pub fn radius_md():int { return theme().radius_md }
+pub fn radius_lg():int { return theme().radius_lg }
+
 // Standard palette. Every demo uses the same tokens so backends look alike.
 pub fn white():color_t { return rgb(255, 255, 255) }
 pub fn black():color_t { return rgb(16, 18, 22) }
-pub fn ink():color_t { return rgb(31, 35, 43) }
-pub fn muted():color_t { return rgb(104, 112, 126) }
-pub fn line_color():color_t { return rgb(219, 224, 233) }
-pub fn paper():color_t { return rgb(244, 246, 250) }
-pub fn card_color():color_t { return rgb(255, 255, 255) }
-pub fn primary_color():color_t { return rgb(53, 99, 233) }
-pub fn primary_hover():color_t { return rgb(41, 80, 196) }
-pub fn success_color():color_t { return rgb(31, 157, 99) }
-pub fn danger_color():color_t { return rgb(214, 69, 69) }
-pub fn accent_soft():color_t { return rgb(231, 237, 254) }
+pub fn ink():color_t { return theme().ink }
+pub fn muted():color_t { return theme().muted }
+pub fn line_color():color_t { return theme().line }
+pub fn paper():color_t { return theme().paper }
+pub fn card_color():color_t { return theme().card }
+pub fn primary_color():color_t { return theme().primary }
+pub fn primary_hover():color_t { return theme().primary_hover }
+pub fn success_color():color_t { return theme().success }
+pub fn danger_color():color_t { return theme().danger }
+pub fn accent_soft():color_t { return theme().accent_soft }
+pub fn track_color():color_t { return theme().track }
+
+// Token selectors keep component styles semantic: backends can resolve the
+// token at draw time instead of freezing a literal color into node_t.
+pub type color_token_t = enum {
+    NONE,
+    WHITE,
+    BLACK,
+    INK,
+    MUTED,
+    LINE,
+    PAPER,
+    CARD,
+    PRIMARY,
+    PRIMARY_HOVER,
+    SUCCESS,
+    DANGER,
+    ACCENT_SOFT,
+    TRACK,
+    TRANSPARENT,
+}
+
+pub fn token_color(color_token_t token):color_t {
+    return match token {
+        color_token_t.NONE -> rgba(0, 0, 0, 0)
+        color_token_t.WHITE -> white()
+        color_token_t.BLACK -> black()
+        color_token_t.INK -> ink()
+        color_token_t.MUTED -> muted()
+        color_token_t.LINE -> line_color()
+        color_token_t.PAPER -> paper()
+        color_token_t.CARD -> card_color()
+        color_token_t.PRIMARY -> primary_color()
+        color_token_t.PRIMARY_HOVER -> primary_hover()
+        color_token_t.SUCCESS -> success_color()
+        color_token_t.DANGER -> danger_color()
+        color_token_t.ACCENT_SOFT -> accent_soft()
+        color_token_t.TRACK -> track_color()
+        color_token_t.TRANSPARENT -> rgba(0, 0, 0, 0)
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Styles
@@ -103,6 +283,172 @@ pub type window_t = struct {
     int first
     int last
     int count
+}
+
+pub type easing_t = enum {
+    LINEAR,
+    EASE_OUT,
+    EASE_IN_OUT,
+}
+
+pub type anim_t = struct {
+    int from
+    int to
+    int duration_ms
+    int start_ms
+    easing_t easing
+}
+
+pub type color_anim_t = struct {
+    color_t from
+    color_t to
+    int duration_ms
+    int start_ms
+    easing_t easing
+}
+
+// A backend can inject a monotonic clock. Headless tests freeze it so the
+// same tree and same timestamps produce identical layout/draw output.
+pub type clock_fn_t = fn():int
+clock_fn_t? g_clock = null
+int g_frozen_ms = 0
+
+pub fn set_clock(fn():int f) {
+    g_clock = f as clock_fn_t
+}
+
+pub fn clear_clock() {
+    g_clock = null
+    g_frozen_ms = 0
+}
+
+pub fn freeze_clock(int ms) {
+    g_clock = null
+    if ms < 0 { ms = 0 }
+    g_frozen_ms = ms
+}
+
+pub fn clock_installed():bool {
+    return g_clock is clock_fn_t
+}
+
+pub fn now_ms():int {
+    if g_clock is null {
+        return g_frozen_ms
+    }
+    return (g_clock as clock_fn_t)()
+}
+
+pub fn animate(int from, int to, int duration_ms, easing_t easing):anim_t {
+    return anim_t{
+        from: from,
+        to: to,
+        duration_ms: duration_ms,
+        start_ms: now_ms(),
+        easing: easing,
+    }
+}
+
+pub fn animate_at(int start_ms, int from, int to, int duration_ms, easing_t easing):anim_t {
+    return anim_t{
+        from: from,
+        to: to,
+        duration_ms: duration_ms,
+        start_ms: start_ms,
+        easing: easing,
+    }
+}
+
+pub fn animate_color(color_t from, color_t to, int duration_ms, easing_t easing):color_anim_t {
+    return color_anim_t{
+        from: from,
+        to: to,
+        duration_ms: duration_ms,
+        start_ms: now_ms(),
+        easing: easing,
+    }
+}
+
+pub fn animate_color_at(int start_ms, color_t from, color_t to, int duration_ms, easing_t easing):color_anim_t {
+    return color_anim_t{
+        from: from,
+        to: to,
+        duration_ms: duration_ms,
+        start_ms: start_ms,
+        easing: easing,
+    }
+}
+
+fn clamp_int(int value, int lo, int hi):int {
+    if value < lo { value = lo }
+    if value > hi { value = hi }
+    return value
+}
+
+fn ease_progress(easing_t easing, int t):int {
+    // t is 0..1000. Integer math keeps headless test output deterministic.
+    if easing == easing_t.LINEAR {
+        return t
+    }
+    if easing == easing_t.EASE_OUT {
+        var inv = 1000 - t
+        return 1000 - inv * inv / 1000
+    }
+    if t < 500 {
+        return 2 * t * t / 1000
+    }
+    var inv = 1000 - t
+    return 1000 - 2 * inv * inv / 1000
+}
+
+pub fn anim_t.value_at(self, int at_ms):int {
+    if self.duration_ms <= 0 {
+        return self.to
+    }
+    var elapsed = at_ms - self.start_ms
+    if elapsed <= 0 {
+        return self.from
+    }
+    if elapsed >= self.duration_ms {
+        return self.to
+    }
+    var t = elapsed * 1000 / self.duration_ms
+    var e = ease_progress(self.easing, t)
+    return self.from + (self.to - self.from) * e / 1000
+}
+
+fn lerp_byte(u8 from, u8 to, int t):u8 {
+    var a = from as int
+    var b = to as int
+    return (a + (b - a) * t / 1000) as u8
+}
+
+pub fn color_anim_t.value_at(self, int at_ms):color_t {
+    if self.duration_ms <= 0 {
+        return self.to
+    }
+    var elapsed = at_ms - self.start_ms
+    if elapsed <= 0 {
+        return self.from
+    }
+    if elapsed >= self.duration_ms {
+        return self.to
+    }
+    var t = ease_progress(self.easing, elapsed * 1000 / self.duration_ms)
+    return rgba(
+        lerp_byte(self.from.r, self.to.r, t),
+        lerp_byte(self.from.g, self.to.g, t),
+        lerp_byte(self.from.b, self.to.b, t),
+        lerp_byte(self.from.a, self.to.a, t),
+    )
+}
+
+fn anim_t.active(self, int at_ms):bool {
+    return self.duration_ms > 0 && at_ms < self.start_ms + self.duration_ms
+}
+
+fn color_anim_t.active(self, int at_ms):bool {
+    return self.duration_ms > 0 && at_ms < self.start_ms + self.duration_ms
 }
 
 pub type style_t = struct {
@@ -134,6 +480,18 @@ pub type style_t = struct {
     color_t bg
     color_t fg
     color_t border_color
+    color_token_t bg_token
+    color_token_t fg_token
+    color_token_t border_token
+    int opacity
+    int offset_x
+    int offset_y
+    anim_t? opacity_anim
+    anim_t? offset_x_anim
+    anim_t? offset_y_anim
+    color_anim_t? bg_anim
+    color_anim_t? fg_anim
+    color_anim_t? border_anim
 }
 
 fn base_style():style_t {
@@ -164,8 +522,20 @@ fn base_style():style_t {
         align_set: false,
         align: align_t.START,
         bg: rgba(0, 0, 0, 0),
-        fg: ink(),
-        border_color: line_color(),
+        fg: rgba(0, 0, 0, 0),
+        border_color: rgba(0, 0, 0, 0),
+        bg_token: color_token_t.NONE,
+        fg_token: color_token_t.INK,
+        border_token: color_token_t.LINE,
+        opacity: 255,
+        offset_x: 0,
+        offset_y: 0,
+        opacity_anim: null,
+        offset_x_anim: null,
+        offset_y_anim: null,
+        bg_anim: null,
+        fg_anim: null,
+        border_anim: null,
     }
 }
 
@@ -192,12 +562,15 @@ pub type kind_t = enum {
     TABLE_ROW,
     TABLE_CELL,
     VIRTUAL_LIST,
+    IMAGE,
 }
 
 pub type node_t = struct {
     kind_t kind
     string text
     string placeholder
+    string image_path
+    string image_alt
     string key
     string a11y_role
     string a11y_label
@@ -224,6 +597,8 @@ fn new_node(kind_t kind):node_t {
         kind: kind,
         text: '',
         placeholder: '',
+        image_path: '',
+        image_alt: '',
         key: '',
         a11y_role: '',
         a11y_label: '',
@@ -267,13 +642,15 @@ pub fn grid(int columns):node_t {
 
 pub fn card():node_t {
     var n = new_node(kind_t.CARD)
-    n.style.padding_x = 20
-    n.style.padding_y = 20
-    n.style.gap = 12
+    n.style.padding_x = space_lg()
+    n.style.padding_y = space_lg()
+    n.style.gap = space_md()
     n.style.bg = card_color()
-    n.style.radius = 14
+    n.style.bg_token = color_token_t.CARD
+    n.style.radius = radius_lg()
     n.style.border_width = 1
     n.style.border_color = line_color()
+    n.style.border_token = color_token_t.LINE
     return n
 }
 
@@ -285,7 +662,7 @@ pub fn text(string content):node_t {
 
 pub fn heading(string content):node_t {
     var n = text(content)
-    n.style.font_size = 30
+    n.style.font_size = font_heading()
     n.style.bold = true
     return n
 }
@@ -293,7 +670,8 @@ pub fn heading(string content):node_t {
 pub fn muted_text(string content):node_t {
     var n = text(content)
     n.style.fg = muted()
-    n.style.font_size = 14
+    n.style.fg_token = color_token_t.MUTED
+    n.style.font_size = font_small()
     return n
 }
 
@@ -302,11 +680,14 @@ pub fn button(string label):node_t {
     n.text = label
     n.style.padding_x = 10
     n.style.padding_y = 10
-    n.style.radius = 8
+    n.style.radius = radius_md()
     n.style.bg = white()
+    n.style.bg_token = color_token_t.CARD
     n.style.fg = ink()
+    n.style.fg_token = color_token_t.INK
     n.style.border_width = 1
     n.style.border_color = line_color()
+    n.style.border_token = color_token_t.LINE
     return n
 }
 
@@ -314,7 +695,9 @@ pub fn primary_button(string label):node_t {
     var n = button(label)
     n.kind = kind_t.PRIMARY_BUTTON
     n.style.bg = primary_color()
+    n.style.bg_token = color_token_t.PRIMARY
     n.style.fg = white()
+    n.style.fg_token = color_token_t.WHITE
     n.style.border_width = 0
     return n
 }
@@ -325,10 +708,12 @@ pub fn input(string placeholder):node_t {
     n.style.padding_x = 10
     n.style.padding_y = 10
     n.style.width = 260
-    n.style.radius = 8
+    n.style.radius = radius_md()
     n.style.bg = white()
+    n.style.bg_token = color_token_t.CARD
     n.style.border_width = 1
     n.style.border_color = line_color()
+    n.style.border_token = color_token_t.LINE
     return n
 }
 
@@ -376,8 +761,19 @@ pub fn progress(int percent):node_t {
     n.style.height = 10
     n.style.fill_width = true
     n.style.radius = 5
-    n.style.bg = rgb(229, 233, 241)
+    n.style.bg = track_color()
+    n.style.bg_token = color_token_t.TRACK
     n.style.fg = primary_color()
+    n.style.fg_token = color_token_t.PRIMARY
+    return n
+}
+
+pub fn image(string path):node_t {
+    var n = new_node(kind_t.IMAGE)
+    n.image_path = path
+    n.image_alt = ''
+    n.style.width = 240
+    n.style.height = 160
     return n
 }
 
@@ -422,9 +818,11 @@ pub fn table([table_column_t] columns, [node_t] rows):node_t {
     var n = new_node(kind_t.TABLE)
     n.columns = columns
     n.style.fill_width = true
-    n.style.bg = white()
+    n.style.bg = card_color()
+    n.style.bg_token = color_token_t.CARD
     n.style.border_width = 1
     n.style.border_color = line_color()
+    n.style.border_token = color_token_t.LINE
     n.style.radius = 10
     n.item_height = 38
     var normalized = vec<node_t>.cap_of(rows.len())
@@ -539,9 +937,11 @@ pub fn virtual_list(int total, int item_height, int viewport_height, int scroll_
     n.style.scroll_y = scroll_y
     n.style.fill_width = true
     n.style.scroll = true
-    n.style.bg = white()
+    n.style.bg = card_color()
+    n.style.bg_token = color_token_t.CARD
     n.style.border_width = 1
     n.style.border_color = line_color()
+    n.style.border_token = color_token_t.LINE
     n.style.radius = 10
     n.a11y_label = fmt.sprintf('%d rows', total)
     n.overscan = 2
@@ -685,11 +1085,13 @@ pub fn node_t.set_text(self, string v):node_t {
 
 pub fn node_t.bg(self, color_t c):node_t {
     self.style.bg = c
+    self.style.bg_token = color_token_t.NONE
     return self
 }
 
 pub fn node_t.fg(self, color_t c):node_t {
     self.style.fg = c
+    self.style.fg_token = color_token_t.NONE
     return self
 }
 
@@ -718,7 +1120,54 @@ pub fn node_t.rows(self, int n):node_t {
 
 pub fn node_t.border(self, color_t c, int w):node_t {
     self.style.border_color = c
+    self.style.border_token = color_token_t.NONE
     self.style.border_width = w
+    return self
+}
+
+pub fn node_t.opacity(self, int value):node_t {
+    self.style.opacity = clamp_int(value, 0, 255)
+    return self
+}
+
+pub fn node_t.offset(self, int x, int y):node_t {
+    self.style.offset_x = x
+    self.style.offset_y = y
+    return self
+}
+
+pub fn node_t.animate_opacity(self, anim_t a):node_t {
+    self.style.opacity_anim = a
+    return self
+}
+
+pub fn node_t.animate_offset_x(self, anim_t a):node_t {
+    self.style.offset_x_anim = a
+    return self
+}
+
+pub fn node_t.animate_offset_y(self, anim_t a):node_t {
+    self.style.offset_y_anim = a
+    return self
+}
+
+pub fn node_t.animate_bg(self, color_anim_t a):node_t {
+    self.style.bg_anim = a
+    return self
+}
+
+pub fn node_t.animate_fg(self, color_anim_t a):node_t {
+    self.style.fg_anim = a
+    return self
+}
+
+pub fn node_t.animate_border(self, color_anim_t a):node_t {
+    self.style.border_anim = a
+    return self
+}
+
+pub fn node_t.alt(self, string value):node_t {
+    self.image_alt = value
     return self
 }
 
@@ -1014,6 +1463,147 @@ pub fn style_at(node_t root, string path):style_t {
     return base_style()
 }
 
+pub fn style_bg_at(style_t s, int at_ms):color_t {
+    match s.bg_anim {
+        is color_anim_t a -> {
+            return a.value_at(at_ms)
+        }
+        is null -> {
+        }
+    }
+    if s.bg_token == color_token_t.NONE {
+        return s.bg
+    }
+    return token_color(s.bg_token)
+}
+
+pub fn style_fg_at(style_t s, int at_ms):color_t {
+    match s.fg_anim {
+        is color_anim_t a -> {
+            return a.value_at(at_ms)
+        }
+        is null -> {
+        }
+    }
+    if s.fg_token == color_token_t.NONE {
+        return s.fg
+    }
+    return token_color(s.fg_token)
+}
+
+pub fn style_border_at(style_t s, int at_ms):color_t {
+    match s.border_anim {
+        is color_anim_t a -> {
+            return a.value_at(at_ms)
+        }
+        is null -> {
+        }
+    }
+    if s.border_token == color_token_t.NONE {
+        return s.border_color
+    }
+    return token_color(s.border_token)
+}
+
+pub fn style_opacity_at(style_t s, int at_ms):int {
+    match s.opacity_anim {
+        is anim_t a -> {
+            return clamp_int(a.value_at(at_ms), 0, 255)
+        }
+        is null -> {
+        }
+    }
+    return clamp_int(s.opacity, 0, 255)
+}
+
+pub fn style_offset_x_at(style_t s, int at_ms):int {
+    match s.offset_x_anim {
+        is anim_t a -> {
+            return a.value_at(at_ms)
+        }
+        is null -> {
+        }
+    }
+    return s.offset_x
+}
+
+pub fn style_offset_y_at(style_t s, int at_ms):int {
+    match s.offset_y_anim {
+        is anim_t a -> {
+            return a.value_at(at_ms)
+        }
+        is null -> {
+        }
+    }
+    return s.offset_y
+}
+
+fn style_motion_active(style_t s, int at_ms):bool {
+    match s.opacity_anim {
+        is anim_t a -> {
+            if a.active(at_ms) { return true }
+        }
+        is null -> {
+        }
+    }
+    match s.offset_x_anim {
+        is anim_t a -> {
+            if a.active(at_ms) { return true }
+        }
+        is null -> {
+        }
+    }
+    match s.offset_y_anim {
+        is anim_t a -> {
+            if a.active(at_ms) { return true }
+        }
+        is null -> {
+        }
+    }
+    match s.bg_anim {
+        is color_anim_t a -> {
+            if a.active(at_ms) { return true }
+        }
+        is null -> {
+        }
+    }
+    match s.fg_anim {
+        is color_anim_t a -> {
+            if a.active(at_ms) { return true }
+        }
+        is null -> {
+        }
+    }
+    match s.border_anim {
+        is color_anim_t a -> {
+            if a.active(at_ms) { return true }
+        }
+        is null -> {
+        }
+    }
+    return false
+}
+
+fn node_t.animations_active_at(self, int at_ms):bool {
+    if style_motion_active(self.style, at_ms) {
+        return true
+    }
+    for child in self.children {
+        if child.animations_active_at(at_ms) {
+            return true
+        }
+    }
+    return false
+}
+
+pub fn animations_active_at(node_t root, int at_ms):bool {
+    return root.animations_active_at(at_ms)
+}
+
+pub fn animations_active(node_t root):bool {
+    return root.animations_active_at(now_ms())
+}
+
 fn node_t.fire(self, event_t ev) {
     match ev {
         is event_t.click c -> {
@@ -1163,6 +1753,7 @@ fn kind_role(kind_t kind):string {
         kind_t.TABLE_ROW -> 'row'
         kind_t.TABLE_CELL -> 'cell'
         kind_t.VIRTUAL_LIST -> 'list'
+        kind_t.IMAGE -> 'img'
     }
 }
 
@@ -1182,6 +1773,12 @@ pub fn default_label(node_t n):string {
     }
     if n.placeholder.len() > 0 {
         return n.placeholder
+    }
+    if n.image_alt.len() > 0 {
+        return n.image_alt
+    }
+    if n.image_path.len() > 0 {
+        return n.image_path
     }
     if n.key.len() > 0 {
         return n.key
@@ -1694,6 +2291,7 @@ fn kind_name(kind_t k):string {
         kind_t.TABLE_ROW -> 'table-row'
         kind_t.TABLE_CELL -> 'table-cell'
         kind_t.VIRTUAL_LIST -> 'virtual-list'
+        kind_t.IMAGE -> 'image'
     }
 }
 

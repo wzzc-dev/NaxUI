@@ -25,10 +25,12 @@ if [[ -n "${GTK_CFLAGS}" && -n "${GTK_LIBS}" ]]; then
 fi
 gcc -O2 -fPIC "${SHIM_DEFINES[@]}" -c "$ROOT/native/shim.c" -o "$ROOT/native/shim.o"
 gcc -O2 -fPIC -c "$ROOT/native/gl.c" -o "$ROOT/native/gl.o"
+gcc -O2 -fPIC -c "$ROOT/native/image.c" -o "$ROOT/native/image.o"
 gcc -O2 -fPIC -c "$ROOT/native/text.c" -o "$ROOT/native/text.o"
 gcc -O2 -fPIC -c "$ROOT/native/platform.c" -o "$ROOT/native/platform.o"
 ar rcs "$ROOT/native/lib/libnaxui_native.a" "$ROOT/native/shim.o" \
-    "$ROOT/native/gl.o" "$ROOT/native/text.o" "$ROOT/native/platform.o" \
+    "$ROOT/native/gl.o" "$ROOT/native/image.o" "$ROOT/native/text.o" \
+    "$ROOT/native/platform.o" \
     "${A11Y_OBJ[@]}"
 
 cd "$ROOT"

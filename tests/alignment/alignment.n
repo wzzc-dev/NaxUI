@@ -34,6 +34,10 @@ fn fake_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.col
     self.last_text_y = y
 }
 
+fn fake_canvas_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
+    return false
+}
+
 fn fake_canvas_t.push_clip(&self, int x, int y, int w, int h) {
 }
 

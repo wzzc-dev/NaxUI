@@ -1,0 +1,90 @@
+mod view
+
+import fmt
+import naxui.core as ui
+
+const IMAGE_PATH = 'examples/visuals/assets/naxui-mark.png'
+
+fn opacity_anim(int start_ms, bool deterministic):ui.anim_t {
+    if deterministic {
+        return ui.animate_at(start_ms, 0, 255, 700, ui.easing_t.EASE_OUT)
+    }
+    return ui.animate(0, 255, 700, ui.easing_t.EASE_OUT)
+}
+
+fn slide_anim(int start_ms, bool deterministic):ui.anim_t {
+    if deterministic {
+        return ui.animate_at(start_ms, -28, 0, 700, ui.easing_t.EASE_OUT)
+    }
+    return ui.animate(-28, 0, 700, ui.easing_t.EASE_OUT)
+}
+
+fn wash_anim(int start_ms, bool deterministic):ui.color_anim_t {
+    if deterministic {
+        return ui.animate_color_at(start_ms, ui.accent_soft(), ui.card_color(), 700, ui.easing_t.EASE_OUT)
+    }
+    return ui.animate_color(ui.accent_soft(), ui.card_color(), 700, ui.easing_t.EASE_OUT)
+}
+
+fn accent_anim(int start_ms, bool deterministic):ui.color_anim_t {
+    if deterministic {
+        return ui.animate_color_at(start_ms, ui.muted(), ui.primary_color(), 700, ui.easing_t.EASE_OUT)
+    }
+    return ui.animate_color(ui.muted(), ui.primary_color(), 700, ui.easing_t.EASE_OUT)
+}
+
+fn theme_action():string {
+    if ui.theme().dark {
+        return 'Switch to light theme'
+    }
+    return 'Switch to dark theme'
+}
+
+fn theme_name():string {
+    if ui.theme().dark {
+        return 'dark'
+    }
+    return 'light'
+}
+
+pub fn view(int start_ms, bool deterministic):ui.node_t {
+    return ui.column().pad(ui.space_xl()).gap(ui.space_lg()).fill().with_children([
+        ui.row().gap(ui.space_md()).align(ui.align_t.CENTER).with_children([
+            ui.text('NaxUI').font(ui.font_heading()).bold().fg(ui.primary_color()),
+            ui.text('Visuals v1').font(ui.font_small()).fg(ui.muted()),
+        ]),
+        ui.muted_text('One value-semantic node tree: native paint and web HTML use the same theme tokens, motion model, and image node.'),
+        ui.row().gap(ui.space_sm()).wrap().align(ui.align_t.CENTER).with_children([
+            ui.text('theme: ' + theme_name()).font(ui.font_small()).bold().fg(ui.primary_color()).bg(ui.accent_soft()).pad_xy(ui.space_sm(), ui.space_xs()).radius(ui.radius_sm()),
+            ui.primary_button(theme_action()).on_click(fn() {
+                ui.toggle_theme()
+            }),
+        ]),
+        ui.card()
+            .bg(ui.accent_soft())
+            .animate_bg(wash_anim(start_ms, deterministic))
+            .opacity(0)
+            .animate_opacity(opacity_anim(start_ms, deterministic))
+            .offset(-28, 0)
+            .animate_offset_x(slide_anim(start_ms, deterministic))
+            .with_children([
+                ui.text('Animated card').font(18).bold(),
+                ui.text('opacity, horizontal offset, and background color share one clock.')
+                    .fg(ui.muted())
+                    .animate_fg(accent_anim(start_ms, deterministic)),
+                ui.image(IMAGE_PATH).size(220, 140).alt('NaxUI generated mark'),
+            ]),
+        ui.card().with_children([
+            ui.text('Resolved theme tokens').font(18).bold(),
+            ui.row().gap(ui.space_sm()).wrap().with_children([
+                ui.text('primary').font(ui.font_small()).bold().fg(ui.white()).bg(ui.primary_color()).pad_xy(ui.space_sm(), ui.space_xs()).radius(ui.radius_sm()),
+                ui.text('success').font(ui.font_small()).bold().fg(ui.white()).bg(ui.success_color()).pad_xy(ui.space_sm(), ui.space_xs()).radius(ui.radius_sm()),
+                ui.text('danger').font(ui.font_small()).bold().fg(ui.white()).bg(ui.danger_color()).pad_xy(ui.space_sm(), ui.space_xs()).radius(ui.radius_sm()),
+                ui.text(fmt.sprintf('space_md=%d', ui.space_md())).font(ui.font_small()).fg(ui.muted()),
+                ui.text(fmt.sprintf('radius_lg=%d', ui.radius_lg())).font(ui.font_small()).fg(ui.muted()),
+            ]),
+            ui.progress(64),
+        ]),
+        ui.muted_text('Native snapshots can freeze the clock with --time; web motion is emitted as CSS keyframes.'),
+    ])
+}

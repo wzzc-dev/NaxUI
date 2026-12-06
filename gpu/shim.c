@@ -11,6 +11,8 @@
 #include <string.h>
 #include <math.h>
 
+#include "../native/image.h"
+
 typedef void *EGLDisplay;
 typedef void *EGLSurface;
 typedef void *EGLContext;
@@ -145,6 +147,10 @@ extern void cairo_set_font_size(cairo_t *, double);
 extern void cairo_save(cairo_t *);
 extern void cairo_restore(cairo_t *);
 extern void cairo_clip(cairo_t *);
+extern void cairo_translate(cairo_t *, double, double);
+extern void cairo_scale(cairo_t *, double, double);
+extern void cairo_set_source_surface(cairo_t *, cairo_surface_t *, double, double);
+extern void cairo_paint_with_alpha(cairo_t *, double);
 
 void ntx_draw_text(cairo_t *cr, const char *text, int x, int y, int size, int bold,
                    int rgb, int alpha);
@@ -157,6 +163,7 @@ void ntx_draw_text(cairo_t *cr, const char *text, int x, int y, int size, int bo
 
 #define MAX_SHAPES 4096
 #define MAX_TEXTS 2048
+#define MAX_IMAGES 128
 #define MAX_CLIPS 32
 
 typedef struct {
@@ -177,6 +184,13 @@ typedef struct {
 typedef struct {
     int x, y, w, h;
 } rect_t;
+
+typedef struct {
+    int x, y, w, h;
+    int opacity;
+    int clip_x, clip_y, clip_w, clip_h;
+    char *path;
+} image_cmd_t;
 
 static void *g_egl_lib = NULL;
 static void *g_gles_lib = NULL;
@@ -235,10 +249,12 @@ static int g_fallback = 0;
 static int g_rgb = 0xffffff;
 static int g_shape_count = 0;
 static int g_text_count = 0;
+static int g_image_count = 0;
 static int g_clip_count = 0;
 static rect_t g_clips[MAX_CLIPS];
 static shape_t g_shapes[MAX_SHAPES];
 static text_cmd_t g_texts[MAX_TEXTS];
+static image_cmd_t g_images[MAX_IMAGES];
 static GLuint g_program = 0;
 static GLuint g_vbo = 0;
 static GLint g_attrib = 0;
@@ -359,6 +375,46 @@ static EGLDisplay open_display(void) {
 static void set_rgb(cairo_t *cr, int rgb, int alpha) {
     cairo_set_source_rgba(cr, ((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0,
                           (rgb & 255) / 255.0, alpha / 255.0);
+}
+
+static int draw_cairo_image(cairo_t *cr, int x, int y, int w, int h,
+                            const char *path, int opacity) {
+    naxui_image_t decoded;
+    if (!cr || !path || w <= 0 || h <= 0 || opacity <= 0) return 0;
+    if (!naxui_image_decode(path, &decoded)) return 0;
+    size_t count = (size_t) decoded.width * (size_t) decoded.height;
+    if (count == 0 || count > 268435456U) return 0;
+    unsigned char *pixels = (unsigned char *) malloc(count * 4U);
+    if (!pixels) return 0;
+    for (size_t i = 0; i < count; ++i) {
+        unsigned int a = decoded.rgba[i * 4 + 3];
+        pixels[i * 4 + 0] =
+            (unsigned char) ((unsigned int) decoded.rgba[i * 4 + 2] * a / 255U);
+        pixels[i * 4 + 1] =
+            (unsigned char) ((unsigned int) decoded.rgba[i * 4 + 1] * a / 255U);
+        pixels[i * 4 + 2] =
+            (unsigned char) ((unsigned int) decoded.rgba[i * 4 + 0] * a / 255U);
+        pixels[i * 4 + 3] = (unsigned char) a;
+    }
+    cairo_surface_t *image = cairo_image_surface_create_for_data(
+        pixels, CAIRO_FORMAT_ARGB32, decoded.width, decoded.height,
+        decoded.width * 4);
+    if (!image) {
+        free(pixels);
+        return 0;
+    }
+    cairo_surface_mark_dirty(image);
+    cairo_save(cr);
+    cairo_rectangle(cr, x, y, w, h);
+    cairo_clip(cr);
+    cairo_translate(cr, x, y);
+    cairo_scale(cr, (double) w / decoded.width, (double) h / decoded.height);
+    cairo_set_source_surface(cr, image, 0, 0);
+    cairo_paint_with_alpha(cr, opacity / 255.0);
+    cairo_restore(cr);
+    cairo_surface_destroy(image);
+    free(pixels);
+    return 1;
 }
 
 static void rounded_path(cairo_t *cr, double x, double y, double w, double h, double r) {
@@ -522,10 +578,15 @@ int nu_gpu_available(void) {
 }
 
 int nu_gpu_begin(int w, int h) {
+    for (int i = 0; i < g_image_count; ++i) {
+        free(g_images[i].path);
+        g_images[i].path = NULL;
+    }
     g_width = w;
     g_height = h;
     g_shape_count = 0;
     g_text_count = 0;
+    g_image_count = 0;
     g_clip_count = 0;
     g_gpu = 0;
     g_fallback = 0;
@@ -675,6 +736,29 @@ void nu_gpu_text(int x, int y, const char *text, int size, int bold, int rgb, in
     t->text = strdup(text);
 }
 
+int nu_gpu_image(int x, int y, int w, int h, const char *path, int opacity) {
+    if (!path || w <= 0 || h <= 0 || opacity <= 0) return 0;
+    naxui_image_t decoded;
+    if (!naxui_image_decode(path, &decoded)) return 0;
+    if (g_fallback) {
+        return draw_cairo_image(g_cr, x, y, w, h, path, opacity) ? 1 : 0;
+    }
+    if (!g_gpu || g_image_count >= MAX_IMAGES) return 0;
+    rect_t clip = current_clip();
+    image_cmd_t *img = &g_images[g_image_count++];
+    img->x = x;
+    img->y = y;
+    img->w = w;
+    img->h = h;
+    img->opacity = opacity;
+    img->clip_x = clip.x;
+    img->clip_y = clip.y;
+    img->clip_w = clip.w;
+    img->clip_h = clip.h;
+    img->path = strdup(path);
+    return img->path ? 1 : 0;
+}
+
 void nu_gpu_push_clip(int x, int y, int w, int h) {
     if (g_fallback) {
         if (g_cr) {
@@ -792,11 +876,21 @@ static void flush_shapes(void) {
 }
 
 static void draw_gpu_texts(unsigned char *pixels) {
-    if (g_text_count == 0) return;
+    if (g_text_count == 0 && g_image_count == 0) return;
     cairo_surface_t *surface = cairo_image_surface_create_for_data(pixels, CAIRO_FORMAT_ARGB32,
                                                                    g_width, g_height, g_width * 4);
     cairo_surface_mark_dirty(surface);
     cairo_t *cr = cairo_create(surface);
+    for (int i = 0; i < g_image_count; ++i) {
+        image_cmd_t *img = &g_images[i];
+        if (!img->path) continue;
+        cairo_save(cr);
+        cairo_rectangle(cr, img->clip_x, img->clip_y, img->clip_w, img->clip_h);
+        cairo_clip(cr);
+        draw_cairo_image(cr, img->x, img->y, img->w, img->h, img->path,
+                         img->opacity);
+        cairo_restore(cr);
+    }
     for (int i = 0; i < g_text_count; ++i) {
         text_cmd_t *t = &g_texts[i];
         if (!t->text) continue;
@@ -816,6 +910,11 @@ static void cleanup_gpu(void) {
         free(g_texts[i].text);
         g_texts[i].text = NULL;
     }
+    for (int i = 0; i < g_image_count; ++i) {
+        free(g_images[i].path);
+        g_images[i].path = NULL;
+    }
+    g_image_count = 0;
     if (g_fbo && gl_delete_framebuffers) {
         gl_delete_framebuffers(1, &g_fbo);
         g_fbo = 0;

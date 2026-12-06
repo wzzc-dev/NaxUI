@@ -138,6 +138,13 @@ static unsigned long long g_background_upload_bytes;
 static unsigned long long g_background_upload_count;
 static unsigned long long g_atlas_glyph_raster_count;
 
+#define NU_IMAGE_CACHE 8
+#define NU_IMAGE_PATH 512
+static CGImageRef g_images[NU_IMAGE_CACHE];
+static char g_image_paths[NU_IMAGE_CACHE][NU_IMAGE_PATH];
+static int g_image_count;
+static int g_image_next;
+
 static char g_a11y_json[NU_A11Y_JSON_MAX];
 static int g_preedit_active;
 static char g_preedit_text[512];
@@ -3110,6 +3117,55 @@ void nu_text(int x, int y, const char *text, int size, int bold, int rgb,
     command->clip_w = (int) ceil(clip.size.width);
     command->clip_h = (int) ceil(clip.size.height);
     g_text_command_count++;
+}
+
+static CGImageRef nui_load_image(const char *path) {
+    CFURLRef url;
+    CGImageSourceRef source;
+    CGImageRef image;
+    int slot;
+    if (!path || !path[0] || strlen(path) >= NU_IMAGE_PATH) return NULL;
+    for (int i = 0; i < g_image_count; ++i) {
+        if (strcmp(g_image_paths[i], path) == 0) return g_images[i];
+    }
+    url = CFURLCreateFromFileSystemRepresentation(
+        kCFAllocatorDefault, (const UInt8 *) path, (CFIndex) strlen(path),
+        false);
+    if (!url) return NULL;
+    source = CGImageSourceCreateWithURL(url, NULL);
+    CFRelease(url);
+    if (!source) return NULL;
+    image = CGImageSourceCreateImageAtIndex(source, 0, NULL);
+    CFRelease(source);
+    if (!image) return NULL;
+    if (g_image_count < NU_IMAGE_CACHE) {
+        slot = g_image_count++;
+    } else {
+        slot = g_image_next;
+        g_image_next = (g_image_next + 1) % NU_IMAGE_CACHE;
+        CGImageRelease(g_images[slot]);
+    }
+    snprintf(g_image_paths[slot], sizeof(g_image_paths[slot]), "%s", path);
+    g_images[slot] = image;
+    return image;
+}
+
+int nu_image(int x, int y, int width, int height, const char *path,
+             int opacity) {
+    nu_surface_t *surface = nui_active_surface();
+    CGImageRef image;
+    if (!surface || !surface->ctx || width <= 0 || height <= 0 || opacity <= 0)
+        return 0;
+    image = nui_load_image(path);
+    if (!image) return 0;
+    nui_clip_begin(surface->ctx);
+    CGContextSetAlpha(surface->ctx, (CGFloat) opacity / 255.0);
+    CGContextSetInterpolationQuality(surface->ctx, kCGInterpolationHigh);
+    CGContextTranslateCTM(surface->ctx, x, y + height);
+    CGContextScaleCTM(surface->ctx, 1, -1);
+    CGContextDrawImage(surface->ctx, CGRectMake(0, 0, width, height), image);
+    CGContextRestoreGState(surface->ctx);
+    return 1;
 }
 
 int nu_measure_text(const char *text, int size, int bold) {

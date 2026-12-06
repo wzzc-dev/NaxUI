@@ -28,6 +28,9 @@ fn nu_gpu_line(int x1, int y1, int x2, int y2, int rgb, int alpha, int width)
 #linkid nu_gpu_text
 fn nu_gpu_text(int x, int y, libc.cstr text, int size, int bold, int rgb, int alpha)
 
+#linkid nu_gpu_image
+fn nu_gpu_image(int x, int y, int w, int h, libc.cstr path, int opacity):int
+
 #linkid nu_measure_text
 fn nu_measure_text(libc.cstr text, int size, int bold):int
 
@@ -64,6 +67,10 @@ fn surface_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t
         weight = 1
     }
     nu_gpu_text(x, y, s.to_cstr(), size, weight, c.pack(), c.a as int)
+}
+
+fn surface_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
+    return nu_gpu_image(x, y, w, h, path.to_cstr(), opacity) == 1
 }
 
 fn surface_t.push_clip(&self, int x, int y, int w, int h) {

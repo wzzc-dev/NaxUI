@@ -95,7 +95,7 @@ if ($Configuration -eq 'Debug') { $flags = @('-target', 'x86_64-windows-gnu', '-
 
 Write-Host "== zig =="
 & $zig version
-foreach ($source in @('native\win32.c', 'native\platform.c')) {
+foreach ($source in @('native\win32.c', 'native\image.c', 'native\platform.c')) {
     $name = [System.IO.Path]::GetFileNameWithoutExtension($source)
     $obj = Join-Path $objDir "$name.obj"
     Write-Host "== compile $source =="
@@ -108,7 +108,7 @@ $runDir = Join-Path $Root (Join-Path $OutDir 'run')
 New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 $exe = Join-Path (Join-Path $Root $OutDir) 'native_counter.exe'
 
-$ldflags = 'native/lib/win32/gnu/win32.obj native/lib/win32/gnu/platform.obj .toolchain/sdk/gdi32.lib'
+$ldflags = 'native/lib/win32/gnu/win32.obj native/lib/win32/gnu/image.obj native/lib/win32/gnu/platform.obj .toolchain/sdk/gdi32.lib'
 Write-Host "== link native_counter =="
 & $nax build --target windows_amd64 -o $exe --verbose --ldflags $ldflags `
     examples/native_counter/native_counter.n

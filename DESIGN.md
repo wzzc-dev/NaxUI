@@ -135,7 +135,7 @@ MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango�
 - Native 已支持 IME 提交/preedit、剪贴板、多行输入、选区、Home/End/Delete、鼠标定位和滚轮；Web 输入逐键提交并在重渲染后恢复焦点、光标和选区；
 - 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表和滚动容器，但没有嵌套滚动和完整 CSS 语义；
 - Native 已生成 role/label/hint 语义树并发布 `_NAXUI_A11Y`，但 AT-SPI/D-Bus 屏幕阅读器桥接未完成；Web 有 `aria-*` 基础；
-- Linux 窗口 GPU 路径仍是 Pango + 每字符串纹理缓存，Windows 仍是 GDI 整帧栅格，离屏 GPU 后端仍是矩形/线段批处理 + Pango/Cairo 文字合成；macOS Metal 窗口文本已改为 CoreText 逐字形 R8 glyph atlas + textured quads，但圆角、描边等非文字图元仍由 CoreGraphics 软件帧缓冲生成；尚无动画/图片管线，颜色 emoji 不走 alpha-only atlas；
+- Linux 窗口 GPU 路径仍是 Pango + 每字符串纹理缓存，Windows 仍是 GDI 整帧栅格，离屏 GPU 后端仍是矩形/线段批处理 + Pango/Cairo 文字合成；macOS Metal 窗口文本已改为 CoreText 逐字形 R8 glyph atlas + textured quads，但圆角、描边等非文字图元仍由 CoreGraphics 软件帧缓冲生成；动画 v1 由 `node_t` 补间参数和时钟驱动 native redraw / Web CSS keyframes，图片由 ImageIO 或 vendored `stb_image` 解码并缓存，颜色 emoji 不走 alpha-only atlas；
 - WebView 覆盖 Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2 和 macOS arm64 Cocoa/WKWebView，三者共享 `window.naxui.post`/`receive` 双向桥接；macOS WKWebView 已在 matching-host Aqua 会话验证，CI 只做构建/静态检查；
 - macOS 已提供 Cocoa + Metal present、CoreText 逐字形 glyph atlas 文本、CoreGraphics 非文字图元与强制回退、`NSTextInputClient` IME、最小 NSAccessibility 桥接和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 图元和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端、WebView2 载体并在目标机验证，GPU 文本仍未实现，分别见 `docs/macos-bringup.md` 和 `docs/windows-bringup.md`；
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；

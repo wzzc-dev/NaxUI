@@ -100,6 +100,66 @@ fn content_html(ref<http.response_t> res, string body) {
     res.send(body)
 }
 
+fn asset_content_type(string path):string {
+    var lower = path.to_lower()
+    if lower.ends_with('.png') {
+        return 'image/png'
+    }
+    if lower.ends_with('.jpg') || lower.ends_with('.jpeg') {
+        return 'image/jpeg'
+    }
+    return ''
+}
+
+fn valid_asset_path(string path):bool {
+    if path.len() == 0 || path[0] == 47 || path.ends_with('/') {
+        return false
+    }
+    var allowed = path.starts_with('assets/') || path.starts_with('examples/')
+    if !allowed || path.contains('..') {
+        return false
+    }
+    var i = 0
+    for i < path.len() {
+        var ch = path[i]
+        if ch == 0 || ch == 58 || ch == 92 {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+fn send_asset(http.request_t req, ref<http.response_t> res) {
+    var path = form_value(req.query, 'path')
+    var content_type = asset_content_type(path)
+    if !valid_asset_path(path) || content_type.len() == 0 {
+        res.status = 404
+        res.message = 'Not Found'
+        res.send('not found')
+        return
+    }
+    var content = ''
+    var read_failed = false
+    var loaded = file_content_or_empty(path) catch err {
+        read_failed = true
+        ''
+    }
+    if !read_failed {
+        content = loaded
+    }
+    if content.len() == 0 {
+        res.status = 404
+        res.message = 'Not Found'
+        res.send('not found')
+        return
+    }
+    res.headers['Cache-Control'] = 'public, max-age=3600'
+    res.headers['X-Content-Type-Options'] = 'nosniff'
+    res.content_type = content_type
+    res.send(content)
+}
+
 fn header_value(http.request_t req, string name):string {
     var lower = name.to_lower()
     for key, value in req.headers {
@@ -791,6 +851,10 @@ fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, 
         res.send('ok')
     })
 
+    app.get('/asset', fn(http.request_t req, ref<http.response_t> res):void! {
+        send_asset(req, res)
+    })
+
     app.post('/event', fn(http.request_t req, ref<http.response_t> res):void! {
         lock.lock()
         var auth_error = authorize_post(req)
@@ -1149,6 +1213,10 @@ fn serve_auth_sessions_config(fn():fn():ui.node_t make_view, int port, string ti
         res.headers['Cache-Control'] = 'no-store'
         res.content_type = 'text/plain'
         res.send('ok')
+    })
+
+    app.get('/asset', fn(http.request_t req, ref<http.response_t> res):void! {
+        send_asset(req, res)
     })
 
     app.post('/login', fn(http.request_t req, ref<http.response_t> res):void! {

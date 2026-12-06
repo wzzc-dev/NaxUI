@@ -25,10 +25,12 @@ gcc -O2 -Wall -Wextra -o "${CTL}" "${ROOT}/tests/smoke/x11_ctl.c" -lX11
 gcc -O2 -Wall -Wextra -fPIC -DNAXUI_TEST_HOOKS -DNAXUI_TEST_NO_DSO_HANDLE \
     -c "${ROOT}/native/shim.c" -o "${TMPDIR_SMOKE}/shim-test.o"
 gcc -O2 -Wall -Wextra -fPIC -c "${ROOT}/native/gl.c" -o "${TMPDIR_SMOKE}/gl.o"
+gcc -O2 -Wall -Wextra -fPIC -c "${ROOT}/native/image.c" -o "${TMPDIR_SMOKE}/image.o"
 gcc -O2 -Wall -Wextra -fPIC -c "${ROOT}/native/text.c" -o "${TMPDIR_SMOKE}/text.o"
 gcc -O2 -Wall -Wextra -fPIC -c "${ROOT}/native/platform.c" -o "${TMPDIR_SMOKE}/platform.o"
 gcc -O2 -Wall -Wextra \
     "${TMPDIR_SMOKE}/shim-test.o" "${TMPDIR_SMOKE}/gl.o" \
+    "${TMPDIR_SMOKE}/image.o" \
     "${TMPDIR_SMOKE}/text.o" "${TMPDIR_SMOKE}/platform.o" \
     "${ROOT}/tests/smoke/gtk_ime_a11y_probe.c" \
     -o "${PROBE}" -ldl -lm -lX11 -lxcb "${LIBX11_XCB}" "${LIBCAIRO}"

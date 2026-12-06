@@ -74,6 +74,26 @@ Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
       <sub><a href="examples/widgets_web/widgets_web.n"><code>examples/widgets_web/widgets_web.n</code></a>：同一棵树的语义 tabs、真实 table 和滚动虚拟列表。</sub>
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/visuals/native-light.png"><img src="docs/screenshots/visuals/native-light.png" alt="NaxUI Visuals 原生浅色主题截图" width="100%"></a><br>
+      <sub><a href="examples/visuals/visuals.n"><code>examples/visuals/visuals.n</code></a>：light token、700 ms 动画中点、PNG fixture；<code>--time 1350</code> 固定时钟。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/visuals/web-light.png"><img src="docs/screenshots/visuals/web-light.png" alt="NaxUI Visuals Web 浅色主题截图" width="100%"></a><br>
+      <sub>同一视图的 Web 输出：CSS 变量、CSS keyframes、<code>/asset?path=</code> 图片；Playwright 在动画 350 ms 处暂停。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/visuals/native-dark.png"><img src="docs/screenshots/visuals/native-dark.png" alt="NaxUI Visuals 原生深色主题截图" width="100%"></a><br>
+      <sub>同一 native 示例切换到 <code>dark_theme()</code> 后的确定性快照。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/visuals/web-dark.png"><img src="docs/screenshots/visuals/web-dark.png" alt="NaxUI Visuals Web 深色主题截图" width="100%"></a><br>
+      <sub>点击主题按钮后 Web 端重渲染；paper token 从 <code>rgb(244,246,250)</code> 变为 <code>rgb(18,21,28)</code>。</sub>
+    </td>
+  </tr>
 </table>
 
 ## 核心概念
@@ -92,11 +112,11 @@ Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
 4. 核心执行 `measure`/`arrange`，生成 `box_t` 布局树；
 5. 通过 `canvas_t` 接口按后端绘制。
 
-核心没有保留树 diff；输入焦点、光标和选区依靠稳定的下标路径恢复。`node_t.path`、signal 订阅和 `canvas_t` 是后续局部重绘、动画和后端扩展的插入点。
+核心没有保留树 diff；输入焦点、光标和选区依靠稳定的下标路径恢复。`node_t.path`、signal 订阅和 `canvas_t` 是后续局部重绘和后端扩展的插入点；动画 v1 把补间参数放在 `node_t` 上，由 native paint 或 Web CSS 按当前时钟解析。
 
 ### 后端契约与布局
 
-`core/paint.n` 中的 `canvas_t` 只包含 `clear`、`rect`、`stroke`、`line`、`text`、`push_clip` 和 `pop_clip` 七个原语。Native、GPU、headless 和 Web 序列化层都围绕同一套布局结果工作。
+`core/paint.n` 中的 `canvas_t` 包含 `clear`、`rect`、`stroke`、`line`、`text`、`image`、`push_clip` 和 `pop_clip` 八个原语。Native、GPU、headless 和 Web 序列化层都围绕同一套布局结果工作。
 
 布局是确定性的两阶段递归：`measure` 计算自然尺寸并按 min/max 夹紧，`arrange` 累加主轴尺寸和 `gap`，再分配 `grow`/`shrink` 权重。当前实现支持 column/row、`basis`、row wrap、固定列数 grid、滚动容器、裁剪和滚动命中测试；布局约束会同步翻译为 Web 内联 CSS。Native 路径在布局前注入 Pango 真实 advance，Web/headless 保留确定性的估算度量。
 
@@ -129,6 +149,26 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 - macOS 使用 Cocoa `NSTextInputClient`/`NSTextInputContext`，并提供最小 `NSAccessibilityElement` 桥接。
 - Pango/CoreText 字体度量；Linux 窗口 GPU 路径按文本/字号/颜色缓存 per-string 纹理，Windows 是 GDI 整帧栅格；macOS Metal 窗口文本按 `(font, size, weight, glyph)` 缓存到 R8 glyph atlas，并用 textured quads 绘制；离屏 GPU 路径仍将文字用 Cairo 合成到 EGL/GLES2 输出。
 
+### 主题、动画与图片（v1）
+
+- **主题令牌**：`theme_t` 统一声明颜色、间距、字号和圆角。`light_theme()`、`dark_theme()`、`theme()`、`set_theme()` 和 `toggle_theme()` 支持运行时切换；`space_*()`、`font_*()`、`radius_*()` 读取当前主题。既有 `primary_color()`、`muted()`、`card_color()` 等 helper 保留，并映射到当前 `theme_t`。
+- **语义 token**：组件默认样式保存 `color_token_t`（如 `CARD`、`INK`、`PRIMARY`），native 在 draw 时解析，Web 输出 `--nax-color-*` CSS 变量，因此切换主题不需要重建另一套组件。自定义主题可修改 `theme_t` 字段后调用 `ui.set_theme()`。
+- **动画 v1**：`ui.animate(from, to, duration_ms, easing)` 和 `ui.animate_color(from, to, duration_ms, easing)` 创建补间；`*_at(start_ms, ...)` 版本用于固定起始时间。节点修饰符支持 `.opacity()`、`.offset()`、`.animate_opacity()`、`.animate_offset_x/y()` 与 `.animate_bg/fg/border()`。Native 使用现有 16 ms poll/present 循环重绘，Web 序列化为 CSS keyframes；没有新增线程。
+- **确定性时钟**：native 窗口安装单调时钟，`animations_active()` 驱动动画帧。测试/headless 可调用 `freeze_clock(ms)`、`set_clock(fn)`、`clear_clock()` 和 `animations_active_at(root, ms)`，在同一毫秒得到相同的 opacity、offset 和颜色。
+- **图片**：`ui.image(path).size(w, h).alt('...')` 在 native 走 `canvas_t.image` 光栅路径，Web 输出带 missing fallback 的 `<img>`。macOS 使用 ImageIO，Linux/Windows/GPU 使用 vendored `stb_image`；解码器启用 PNG/JPEG，当前 fixture、测试和截图验证 PNG。Native 路径按进程工作目录解析；Web 资源只允许 `assets/` 或 `examples/` 下的 PNG/JPEG，并通过 `/asset?path=` 提供。
+
+```nax
+ui.set_theme(ui.dark_theme())
+var root = ui.card()
+    .opacity(0)
+    .animate_opacity(ui.animate(0, 255, 700, ui.easing_t.EASE_OUT))
+    .offset(-28, 0)
+    .animate_offset_x(ui.animate(-28, 0, 700, ui.easing_t.EASE_OUT))
+    .with_children([
+        ui.image('examples/visuals/assets/naxui-mark.png').size(220, 140).alt('NaxUI mark'),
+    ])
+```
+
 ### 后端与载体
 
 - `naxui.native`：Linux GTK3 + `GtkGLArea`、Windows Win32 + D3D11/DXGI（GDI/DIB 回退）、macOS Cocoa + Metal present（CoreText glyph atlas 文本；CoreGraphics 非文字图元与回退）。
@@ -141,7 +181,7 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 ### 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` 运行核心、布局和 widgets 测试，当前结果分别为 **42/42**、**9/9** 和 **7/7**。
+- `scripts/test-nax.sh` / `test-nax.ps1` 运行核心、布局、widgets 和 visuals 测试，当前结果分别为 **42/42**、**9/9**、**7/7** 和 **9/9**。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 
@@ -153,6 +193,7 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 - [`examples/showcase/showcase.n`](examples/showcase/showcase.n)：布局、控件和样式组合展示。
 - [`examples/widgets/widgets.n`](examples/widgets/widgets.n)：tabs、table、10,000 行虚拟列表和原生快照/窗口。
 - [`examples/widgets_web/widgets_web.n`](examples/widgets_web/widgets_web.n)：Web 端的语义 tabs、真实 table 和 scrollTop 虚拟列表。
+- [`examples/visuals/visuals.n`](examples/visuals/visuals.n)：native 主题切换、动画和 PNG fixture；共享视图在 [`examples/visuals/view/view.n`](examples/visuals/view/view.n)，Web 入口为 [`examples/visuals/web/web.n`](examples/visuals/web/web.n)。
 - [`examples/webview_bridge/webview_bridge.n`](examples/webview_bridge/webview_bridge.n)：WebView page ↔ native 双向消息。
 
 ## 平台支持
@@ -221,6 +262,15 @@ sudo apt-get install -y --no-install-recommends \
 ./widgets
 ```
 
+主题、动画与图片示例：
+
+```bash
+./scripts/build-native.sh examples/visuals/visuals.n ./visuals
+./visuals
+./visuals --snapshot ./native-visuals-light.png --theme light --time 1350
+./visuals --snapshot ./native-visuals-dark.png --theme dark --time 1350
+```
+
 Showcase 原生窗口与离屏截图：
 
 ```bash
@@ -263,6 +313,15 @@ brew install cmake libuv
 
 ./scripts/build-native-macos.sh examples/widgets/widgets.n build-macos/widgets
 ./build-macos/widgets
+```
+
+主题、动画与图片示例：
+
+```bash
+./scripts/build-native-macos.sh examples/visuals/visuals.n build-macos/visuals
+./build-macos/visuals
+./build-macos/visuals --snapshot ./native-visuals-light.png --theme light --time 1350
+./build-macos/visuals --snapshot ./native-visuals-dark.png --theme dark --time 1350
 ```
 
 Showcase 原生窗口与离屏截图：
@@ -348,6 +407,10 @@ Linux/macOS 使用 `scripts/build-web.sh`，Windows 使用 `scripts/build-web.ps
 
 ./scripts/build-web.sh examples/widgets_web/widgets_web.n widgets_web
 ./widgets_web 8096
+
+./scripts/build-web.sh examples/visuals/web/web.n visuals_web
+./visuals_web 8097
+# 打开 http://127.0.0.1:8097
 ```
 
 `examples/todo/todo.n` 是 Web 入口，和 [`examples/todo/native.n`](examples/todo/native.n) 共用 [`examples/todo/todo_core.n`](examples/todo/todo_core.n) 的状态、视图与事件处理。
@@ -469,7 +532,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.p
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/alignment/alignment.n` **9/9**；`tests/widgets/widgets.n` **7/7** |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/alignment/alignment.n` **9/9**；`tests/widgets/widgets.n` **7/7**；`tests/visuals/visuals.n` **9/9** |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
 | Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；安全、会话、移动视口 |
 | HTTPS E2E | `./scripts/test-web-https.sh` | 自签名证书 + curl + Chromium |
@@ -480,7 +543,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.p
 | macOS native smoke | `./tests/smoke/macos_smoke.sh` | Aqua 会话中的 Metal first-frame、窗口、IME、输入、resize |
 | macOS WKWebView smoke | `./tests/smoke/webview_smoke_macos.sh -Require` | 真实 WKWebView 窗口、eval、双向消息、截图 |
 
-测试拆成两个 Nax 文件，是因为 pinned Nax 对单个测试闭包有 255 个 SSA 变量上限。
+测试拆成多个 Nax 文件，是因为 pinned Nax 对单个测试闭包有 255 个 SSA 变量上限。
 
 ### CI workflow
 
@@ -523,7 +586,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.p
 ### 其他未完成或范围外
 
 - 布局还没有嵌套滚动和完整 CSS flex/grid 语义；虚拟列表按可见窗口物化，不是惰性节点树。
-- 没有动画、主题系统、SVG/图标、图片或富文本；glyph atlas 目前只在 macOS Metal 窗口文本路径落地，Linux/Windows 原生窗口、离屏 GPU、macOS CoreGraphics/headless 回退和浏览器文本仍走各自的软件/平台路径，颜色 emoji 不走该 atlas。
+- 动画/主题/图片是 v1：动画只支持数值和颜色补间，可做 opacity、offset、背景/前景/边框颜色，不能动画布局尺寸，也没有完整 CSS timeline/keyframes 作者 API；主题是进程全局 `theme_t`，不会按 Web 会话保存；图片 fixture/测试只验证 PNG，JPEG 解码和资源 MIME 路径已接通但没有独立 fixture，也没有富文本、SVG、远程认证图片、图标系统或纹理图集。Web 动画由浏览器 CSS keyframes 执行，Native 由现有 16 ms 事件/呈现循环重绘，两者不共享逐帧时钟。
+- glyph atlas 目前只在 macOS Metal 窗口文本路径落地，Linux/Windows 原生窗口、离屏 GPU、macOS CoreGraphics/headless 回退和浏览器文本仍走各自的软件/平台路径，颜色 emoji 不走该 atlas。
 - macOS Metal 的非文字图元（矩形、圆角、描边、线段）仍由 CoreGraphics 生成 RGBA 软件帧缓冲，Metal 只上传变化的背景纹理；文本本身已由 atlas glyph quads 绘制。Windows D3D11 路径是 GDI 栅格化整帧 → GPU 纹理上传 → flip-model present，尚无 GPU 文本。
 - 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器或自动更新；Native 打包是 tar.gz/zip，不是 MSI/MSIX/DMG/AppImage。
 - Web 没有外部 IdP/OIDC/SAML、MFA、密码重置、登录限速、审计日志或多租户；CSRF 不是认证。真实 Safari 只在当前 macOS Aqua 会话验证，Playwright WebKit 不能替代 Safari。390×844 只是 viewport 证据，不是真实触控、软键盘或 IME。

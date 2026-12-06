@@ -10,6 +10,7 @@ pub type canvas_t = interface {
     fn stroke(int x, int y, int w, int h, int radius, int width, color_t c)
     fn line(int x1, int y1, int x2, int y2, int width, color_t c)
     fn text(int x, int y, string s, int size, bool bold, color_t c)
+    fn image(int x, int y, int w, int h, string path, int opacity):bool
     fn push_clip(int x, int y, int w, int h)
     fn pop_clip()
 }
@@ -22,24 +23,32 @@ fn center_text_y(int font, int y, int h):int {
     return y + (h - line_height(font)) / 2
 }
 
-fn paint_checkbox(node_t n, box_t b, canvas_t c) {
+fn scaled(color_t c, int opacity):color_t {
+    var out = c
+    if opacity < 0 { opacity = 0 }
+    if opacity > 255 { opacity = 255 }
+    out.a = ((c.a as int) * opacity / 255) as u8
+    return out
+}
+
+fn paint_checkbox(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
     var s = 18
     var bx = b.x + n.style.padding_x
     var by = b.y + (b.h - s) / 2
     if n.checked {
-        c.rect(bx, by, s, s, 4, primary_color())
-        c.line(bx + 4, by + 9, bx + 7, by + 13, 2, white())
-        c.line(bx + 7, by + 13, bx + 14, by + 5, 2, white())
+        c.rect(bx, by, s, s, 4, scaled(primary_color(), alpha))
+        c.line(bx + 4, by + 9, bx + 7, by + 13, 2, scaled(white(), alpha))
+        c.line(bx + 7, by + 13, bx + 14, by + 5, 2, scaled(white(), alpha))
     } else {
-        c.rect(bx, by, s, s, 4, white())
-        c.stroke(bx, by, s, s, 4, 1, line_color())
+        c.rect(bx, by, s, s, 4, scaled(card_color(), alpha))
+        c.stroke(bx, by, s, s, 4, 1, scaled(line_color(), alpha))
     }
     var tx = bx + s + 8
     var ty = center_text_y(n.style.font_size, b.y, b.h)
-    c.text(tx, ty, n.text, n.style.font_size, n.style.bold, n.style.fg)
+    c.text(tx, ty, n.text, n.style.font_size, n.style.bold, fg)
 }
 
-fn paint_progress(node_t n, box_t b, canvas_t c) {
+fn paint_progress(node_t n, box_t b, canvas_t c, int alpha, color_t track, color_t fill) {
     var pad_x = n.style.padding_x
     var pad_y = n.style.padding_y
     var x = b.x + pad_x
@@ -50,19 +59,45 @@ fn paint_progress(node_t n, box_t b, canvas_t c) {
     var pct = n.value
     if pct < 0 { pct = 0 }
     if pct > 100 { pct = 100 }
-    c.rect(x, y, w, h, h / 2, n.style.bg)
+    c.rect(x, y, w, h, h / 2, track)
     var fw = w * pct / 100
     if fw > 0 {
-        c.rect(x, y, fw, h, h / 2, n.style.fg)
+        c.rect(x, y, fw, h, h / 2, fill)
     }
 }
 
-pub fn paint(node_t n, box_t b, canvas_t c) {
-    if n.style.bg.a > 0 {
-        c.rect(b.x, b.y, b.w, b.h, n.style.radius, n.style.bg)
+fn paint_missing_image(node_t n, int x, int y, int w, int h, canvas_t c, int at_ms, int alpha) {
+    var box = scaled(rgba(0, 0, 0, 0), alpha)
+    if n.style.bg.a > 0 || n.style.bg_token != color_token_t.NONE {
+        box = scaled(style_bg_at(n.style, at_ms), alpha)
+    }
+    c.rect(x, y, w, h, n.style.radius, box)
+    c.stroke(x, y, w, h, n.style.radius, 1, scaled(line_color(), alpha))
+    var label = 'missing image'
+    if n.image_path.len() > 0 {
+        label = 'missing: ' + n.image_path
+    }
+    var tx = x + (w - text_width(label, 13)) / 2
+    var ty = y + (h - line_height(13)) / 2
+    c.text(tx, ty, label, 13, false, scaled(muted(), alpha))
+}
+
+fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int offset_x, int offset_y) {
+    var opacity = style_opacity_at(n.style, at_ms)
+    var alpha = parent_alpha * opacity / 255
+    var own_x = offset_x + style_offset_x_at(n.style, at_ms)
+    var own_y = offset_y + style_offset_y_at(n.style, at_ms)
+    var x = b.x + own_x
+    var y = b.y + own_y
+    var bg = scaled(style_bg_at(n.style, at_ms), alpha)
+    var fg = scaled(style_fg_at(n.style, at_ms), alpha)
+    var border = scaled(style_border_at(n.style, at_ms), alpha)
+
+    if bg.a > 0 {
+        c.rect(x, y, b.w, b.h, n.style.radius, bg)
     }
     if n.style.border_width > 0 {
-        c.stroke(b.x, b.y, b.w, b.h, n.style.radius, n.style.border_width, n.style.border_color)
+        c.stroke(x, y, b.w, b.h, n.style.radius, n.style.border_width, border)
     }
 
     var pad_x = n.style.padding_x
@@ -72,86 +107,97 @@ pub fn paint(node_t n, box_t b, canvas_t c) {
             var inner_w = b.w - pad_x * 2
             if inner_w < 0 { inner_w = 0 }
             var lines = wrap_text_weighted(n.text, n.style.font_size, inner_w, n.style.bold)
-            var ty = b.y + pad_y
+            var ty = y + pad_y
             for line in lines {
                 var line_w = text_width_weighted(line, n.style.font_size, n.style.bold)
-                var tx = align_x(n.style.align, b.x + pad_x, inner_w, line_w)
-                c.text(tx, ty, line, n.style.font_size, n.style.bold, n.style.fg)
+                var tx = align_x(n.style.align, x + pad_x, inner_w, line_w)
+                c.text(tx, ty, line, n.style.font_size, n.style.bold, fg)
                 ty += line_height(n.style.font_size)
             }
         }
         kind_t.BUTTON -> {
-            var tx = center_text_x(n.text, n.style.font_size, b.x, b.w, n.style.bold)
-            var ty = center_text_y(n.style.font_size, b.y, b.h)
-            c.text(tx, ty, n.text, n.style.font_size, n.style.bold, n.style.fg)
+            var tx = center_text_x(n.text, n.style.font_size, x, b.w, n.style.bold)
+            var ty = center_text_y(n.style.font_size, y, b.h)
+            c.text(tx, ty, n.text, n.style.font_size, n.style.bold, fg)
         }
         kind_t.PRIMARY_BUTTON -> {
-            var tx = center_text_x(n.text, n.style.font_size, b.x, b.w, n.style.bold)
-            var ty = center_text_y(n.style.font_size, b.y, b.h)
-            c.text(tx, ty, n.text, n.style.font_size, n.style.bold, n.style.fg)
+            var tx = center_text_x(n.text, n.style.font_size, x, b.w, n.style.bold)
+            var ty = center_text_y(n.style.font_size, y, b.h)
+            c.text(tx, ty, n.text, n.style.font_size, n.style.bold, fg)
         }
         kind_t.INPUT -> {
             var label = n.text
-            var col = n.style.fg
+            var col = fg
             if label.len() == 0 {
                 label = n.placeholder
-                col = muted()
+                col = scaled(muted(), alpha)
             }
             if n.style.rows > 1 {
                 var lines = split_lines(label)
-                var ty = b.y + pad_y
+                var ty = y + pad_y
                 for line in lines {
-                    c.text(b.x + pad_x, ty, line, n.style.font_size, false, col)
+                    c.text(x + pad_x, ty, line, n.style.font_size, false, col)
                     ty += line_height(n.style.font_size)
                 }
             } else {
-                c.text(b.x + pad_x, b.y + (b.h - line_height(n.style.font_size)) / 2, label, n.style.font_size, false, col)
+                c.text(x + pad_x, y + (b.h - line_height(n.style.font_size)) / 2, label, n.style.font_size, false, col)
             }
         }
         kind_t.CHECKBOX -> {
-            paint_checkbox(n, b, c)
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_checkbox(n, shifted, c, alpha, fg)
         }
         kind_t.DIVIDER -> {
-            c.line(b.x, b.y, b.x + b.w, b.y, 1, line_color())
+            c.line(x, y, x + b.w, y, 1, scaled(line_color(), alpha))
         }
         kind_t.PROGRESS -> {
-            paint_progress(n, b, c)
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_progress(n, shifted, c, alpha, bg, fg)
+        }
+        kind_t.IMAGE -> {
+            var ok = false
+            if n.image_path.len() > 0 && b.w > 0 && b.h > 0 && alpha > 0 {
+                ok = c.image(x, y, b.w, b.h, n.image_path, alpha)
+            }
+            if !ok {
+                paint_missing_image(n, x, y, b.w, b.h, c, at_ms, alpha)
+            }
         }
         kind_t.TABS -> {
         }
         kind_t.TAB -> {
             if n.checked {
-                c.rect(b.x, b.y, b.w, b.h, 8, accent_soft())
+                c.rect(x, y, b.w, b.h, 8, scaled(accent_soft(), alpha))
             }
-            var color = muted()
-            if n.checked { color = primary_color() }
-            var tx = center_text_x(n.text, n.style.font_size, b.x, b.w, n.checked)
-            var ty = center_text_y(n.style.font_size, b.y, b.h)
+            var color = scaled(muted(), alpha)
+            if n.checked { color = scaled(primary_color(), alpha) }
+            var tx = center_text_x(n.text, n.style.font_size, x, b.w, n.checked)
+            var ty = center_text_y(n.style.font_size, y, b.h)
             c.text(tx, ty, n.text, n.style.font_size, n.checked, color)
             if n.checked {
-                c.rect(b.x + 8, b.y + b.h - 3, b.w - 16, 3, 2, primary_color())
+                c.rect(x + 8, y + b.h - 3, b.w - 16, 3, 2, scaled(primary_color(), alpha))
             }
         }
         kind_t.TABLE -> {
-            var pad_x = n.style.padding_x
-            var pad_y = n.style.padding_y
-            var x = b.x + pad_x
-            var y = b.y + pad_y
-            var w = b.w - pad_x * 2
+            var table_pad_x = n.style.padding_x
+            var table_pad_y = n.style.padding_y
+            var table_x = x + table_pad_x
+            var table_y = y + table_pad_y
+            var w = b.w - table_pad_x * 2
             if w < 0 { w = 0 }
             var header_h = table_header_height(n)
             var widths = table_widths(n, w)
-            c.rect(x, y, w, header_h, 0, accent_soft())
+            c.rect(table_x, table_y, w, header_h, 0, scaled(accent_soft(), alpha))
             var offset = 0
             var col_index = 0
             for column in n.columns {
                 var col_w = 0
                 if col_index < widths.len() {
                     col_w = widths[col_index]
-                    var tx = align_x(column.align, x + offset + 12, col_w - 24, text_width_weighted(column.title, 14, true))
-                    var ty = center_text_y(14, y, header_h)
-                    c.push_clip(x + offset, y, col_w, header_h)
-                    c.text(tx, ty, column.title, 14, true, muted())
+                    var tx = align_x(column.align, table_x + offset + 12, col_w - 24, text_width_weighted(column.title, 14, true))
+                    var ty = center_text_y(14, table_y, header_h)
+                    c.push_clip(table_x + offset, table_y, col_w, header_h)
+                    c.text(tx, ty, column.title, 14, true, scaled(muted(), alpha))
                     c.pop_clip()
                 }
                 offset += col_w
@@ -159,20 +205,20 @@ pub fn paint(node_t n, box_t b, canvas_t c) {
             }
             var row_index = 0
             for row in n.children {
-                var row_y = y + header_h + row_index * n.item_height
+                var row_y = table_y + header_h + row_index * n.item_height
                 if row_index % 2 == 1 {
-                    c.rect(x, row_y, w, n.item_height, 0, paper())
+                    c.rect(table_x, row_y, w, n.item_height, 0, scaled(paper(), alpha))
                 }
-                c.line(x, row_y, x + w, row_y, 1, line_color())
+                c.line(table_x, row_y, table_x + w, row_y, 1, scaled(line_color(), alpha))
                 row_index += 1
             }
-            c.line(x, y + header_h, x + w, y + header_h, 1, line_color())
+            c.line(table_x, table_y + header_h, table_x + w, table_y + header_h, 1, scaled(line_color(), alpha))
             offset = 0
             col_index = 0
             for col_w in widths {
                 offset += col_w
                 if col_index < widths.len() - 1 {
-                    c.line(x + offset, y, x + offset, b.y + b.h - pad_y, 1, line_color())
+                    c.line(table_x + offset, table_y, table_x + offset, y + b.h - table_pad_y, 1, scaled(line_color(), alpha))
                 }
                 col_index += 1
             }
@@ -181,10 +227,10 @@ pub fn paint(node_t n, box_t b, canvas_t c) {
         }
         kind_t.TABLE_CELL -> {
             var tw = text_width_weighted(n.text, n.style.font_size, n.style.bold)
-            var tx = align_x(n.style.align, b.x + 12, b.w - 24, tw)
-            var ty = center_text_y(n.style.font_size, b.y, b.h)
-            c.push_clip(b.x, b.y, b.w, b.h)
-            c.text(tx, ty, n.text, n.style.font_size, n.style.bold, n.style.fg)
+            var tx = align_x(n.style.align, x + 12, b.w - 24, tw)
+            var ty = center_text_y(n.style.font_size, y, b.h)
+            c.push_clip(x, y, b.w, b.h)
+            c.text(tx, ty, n.text, n.style.font_size, n.style.bold, scaled(style_fg_at(n.style, at_ms), alpha))
             c.pop_clip()
         }
         kind_t.VIRTUAL_LIST -> {
@@ -202,12 +248,12 @@ pub fn paint(node_t n, box_t b, canvas_t c) {
     }
 
     if n.style.scroll {
-        c.push_clip(b.x, b.y, b.w, b.h)
+        c.push_clip(x, y, b.w, b.h)
     }
     var idx = 0
     for child in n.children {
         if idx < b.children.len() {
-            paint(child, b.children[idx], c)
+            paint_alpha(child, b.children[idx], c, at_ms, alpha, own_x, own_y)
         }
         idx += 1
     }
@@ -216,15 +262,19 @@ pub fn paint(node_t n, box_t b, canvas_t c) {
     }
 }
 
+pub fn paint(node_t n, box_t b, canvas_t c) {
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0)
+}
+
 pub fn paint_root(node_t n, box_t b, canvas_t c, int w, int h) {
     c.clear(w, h, paper())
-    paint(n, b, c)
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0)
 }
 
 pub fn paint_root_viewport(node_t n, box_t b, canvas_t c, int w, int h, int x, int y, int vw, int vh) {
     c.clear(w, h, paper())
     c.push_clip(x, y, vw, vh)
-    paint(n, b, c)
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0)
     c.pop_clip()
 }
 

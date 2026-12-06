@@ -39,7 +39,7 @@ jobs:
 
       - name: C shim syntax checks
         run: |
-          for file in native/shim.c native/gl.c native/portable.c \
+          for file in native/shim.c native/gl.c native/image.c native/portable.c \
                       native/platform.c native/text.c gpu/shim.c \
                       webview/shim.c tests/smoke/x11_ctl.c \
                       tests/smoke/x11_capture.c \

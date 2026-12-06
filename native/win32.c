@@ -27,6 +27,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "image.h"
+
 #define NU_EVENT_MAX_TEXT 1024
 #define NU_EVENT_QUEUE 64
 #define NU_CLIP_MAX 32
@@ -4828,6 +4830,32 @@ void nu_text(int x, int y, const char *text, int size, int bold, int rgb,
     SetTextColor(dc, RGB(r, g, b));
     TextOutW(dc, x, y, wide, length);
     RestoreDC(dc, saved);
+}
+
+int nu_image(int x, int y, int width, int height, const char *path,
+             int opacity) {
+    nu_dib_t *dib = active_dib();
+    naxui_image_t decoded;
+    if (!dib || !dib->bits || width <= 0 || height <= 0 || opacity <= 0) {
+        return 0;
+    }
+    if (!naxui_image_decode(path, &decoded)) return 0;
+    for (int row = 0; row < height; ++row) {
+        int sy = row * decoded.height / height;
+        if (sy < 0) sy = 0;
+        if (sy >= decoded.height) sy = decoded.height - 1;
+        for (int col = 0; col < width; ++col) {
+            int sx = col * decoded.width / width;
+            if (sx < 0) sx = 0;
+            if (sx >= decoded.width) sx = decoded.width - 1;
+            const unsigned char *pixel =
+                decoded.rgba + ((size_t) sy * (size_t) decoded.width +
+                                (size_t) sx) * 4U;
+            int alpha = (int) pixel[3] * opacity / 255;
+            blend_pixel(x + col, y + row, pixel[0], pixel[1], pixel[2], alpha);
+        }
+    }
+    return 1;
 }
 
 int nu_measure_text(const char *text, int size, int bold) {

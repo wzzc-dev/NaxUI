@@ -14,6 +14,8 @@
 #include <string.h>
 #include <math.h>
 
+#include "image.h"
+
 typedef void *EGLDisplay;
 typedef void *EGLSurface;
 typedef void *EGLContext;
@@ -98,6 +100,7 @@ typedef void (*PFN_glUseProgram)(GLuint);
 typedef GLint (*PFN_glGetAttribLocation)(GLuint, const char *);
 typedef GLint (*PFN_glGetUniformLocation)(GLuint, const char *);
 typedef void (*PFN_glUniform1i)(GLint, int);
+typedef void (*PFN_glUniform1f)(GLint, float);
 typedef void (*PFN_glGenBuffers)(int, GLuint *);
 typedef void (*PFN_glBindBuffer)(GLenum, GLuint);
 typedef void (*PFN_glBufferData)(GLenum, intptr_t, const void *, GLenum);
@@ -129,6 +132,8 @@ int ntx_render_text(const char *text, int size, int bold, int rgb, int alpha,
 #define MAX_TEXTS 4096
 #define MAX_CLIPS 64
 #define MAX_TEXT_CACHE 256
+#define MAX_IMAGES 128
+#define MAX_IMAGE_CACHE 32
 
 typedef struct {
     int is_line;
@@ -147,6 +152,13 @@ typedef struct {
 
 typedef struct {
     int x, y, w, h;
+    int opacity;
+    int clip_x, clip_y, clip_w, clip_h;
+    char *path;
+} image_cmd_t;
+
+typedef struct {
+    int x, y, w, h;
 } rect_t;
 
 typedef struct {
@@ -159,6 +171,13 @@ typedef struct {
     int h;
     GLuint texture;
 } text_cache_t;
+
+typedef struct {
+    char path[512];
+    int w;
+    int h;
+    GLuint texture;
+} image_cache_t;
 
 static void *g_egl_lib = NULL;
 static void *g_gles_lib = NULL;
@@ -193,6 +212,7 @@ static PFN_glUseProgram gl_use_program;
 static PFN_glGetAttribLocation gl_get_attrib_location;
 static PFN_glGetUniformLocation gl_get_uniform_location;
 static PFN_glUniform1i gl_uniform1i;
+static PFN_glUniform1f gl_uniform1f;
 static PFN_glGenBuffers gl_gen_buffers;
 static PFN_glBindBuffer gl_bind_buffer;
 static PFN_glBufferData gl_buffer_data;
@@ -223,12 +243,14 @@ static int g_width = 0;
 static int g_height = 0;
 static int g_shape_count = 0;
 static int g_text_count = 0;
+static int g_image_count = 0;
 static int g_clip_count = 0;
 static int g_clear_pending = 0;
 static int g_clear_rgb = 0xffffff;
 static rect_t g_clips[MAX_CLIPS];
 static shape_t g_shapes[MAX_SHAPES];
 static text_cmd_t g_texts[MAX_TEXTS];
+static image_cmd_t g_images[MAX_IMAGES];
 
 static EGLDisplay g_display = NULL;
 static EGLSurface g_surface = NULL;
@@ -246,9 +268,13 @@ static GLuint g_text_vao = 0;
 static GLint g_text_pos = -1;
 static GLint g_text_uv = -1;
 static GLint g_text_sampler = -1;
+static GLint g_text_opacity = -1;
 static text_cache_t g_text_cache[MAX_TEXT_CACHE];
 static int g_text_cache_count = 0;
 static int g_text_cache_next = 0;
+static image_cache_t g_image_cache[MAX_IMAGE_CACHE];
+static int g_image_cache_count = 0;
+static int g_image_cache_next = 0;
 
 static float *g_vertices = NULL;
 static int g_vertex_capacity = 0;
@@ -313,6 +339,7 @@ static int load_gles(void) {
     LOAD(gl_get_attrib_location, "glGetAttribLocation");
     LOAD(gl_get_uniform_location, "glGetUniformLocation");
     LOAD(gl_uniform1i, "glUniform1i");
+    LOAD(gl_uniform1f, "glUniform1f");
     LOAD(gl_gen_buffers, "glGenBuffers");
     LOAD(gl_bind_buffer, "glBindBuffer");
     LOAD(gl_buffer_data, "glBufferData");
@@ -343,7 +370,8 @@ static int load_gles(void) {
            gl_get_attrib_location && gl_get_uniform_location && gl_uniform1i &&
            gl_gen_buffers && gl_bind_buffer && gl_buffer_data && gl_enable_attrib &&
            gl_vertex_attrib && gl_draw_arrays && gl_scissor && gl_gen_textures &&
-           gl_bind_texture && gl_tex_image_2d && gl_tex_parameteri;
+           gl_bind_texture && gl_tex_image_2d && gl_tex_parameteri &&
+           gl_uniform1f;
 }
 
 static void log_shader_error(GLuint shader, const char *stage) {
@@ -460,7 +488,8 @@ static int init_text_program(void) {
     static const char *fragment_es =
         "#version 100\n"
         "precision mediump float; varying vec2 v_uv; uniform sampler2D u_tex;"
-        "void main(){gl_FragColor=texture2D(u_tex,v_uv);}";
+        "uniform float u_opacity;"
+        "void main(){gl_FragColor=texture2D(u_tex,v_uv)*u_opacity;}";
     static const char *vertex_gl =
         "#version 150\n"
         "in vec2 a_pos; in vec2 a_uv; out vec2 v_uv;"
@@ -468,13 +497,14 @@ static int init_text_program(void) {
     static const char *fragment_gl =
         "#version 150\n"
         "in vec2 v_uv; out vec4 frag_color; uniform sampler2D u_tex;"
-        "void main(){frag_color=texture(u_tex,v_uv);}";
+        "uniform float u_opacity;"
+        "void main(){frag_color=texture(u_tex,v_uv)*u_opacity;}";
     static const char *vertex_gl_legacy =
         "attribute vec2 a_pos; attribute vec2 a_uv; varying vec2 v_uv;"
         "void main(){v_uv=a_uv;gl_Position=vec4(a_pos,0.0,1.0);}";
     static const char *fragment_gl_legacy =
-        "varying vec2 v_uv; uniform sampler2D u_tex;"
-        "void main(){gl_FragColor=texture2D(u_tex,v_uv);}";
+        "varying vec2 v_uv; uniform sampler2D u_tex; uniform float u_opacity;"
+        "void main(){gl_FragColor=texture2D(u_tex,v_uv)*u_opacity;}";
     GLuint vs = compile_shader(GL_VERTEX_SHADER,
                                g_desktop_gl ? vertex_gl : vertex_es,
                                g_desktop_gl ? "desktop text vertex" : "GLES text vertex");
@@ -506,7 +536,11 @@ static int init_text_program(void) {
     g_text_pos = gl_get_attrib_location(g_text_program, "a_pos");
     g_text_uv = gl_get_attrib_location(g_text_program, "a_uv");
     g_text_sampler = gl_get_uniform_location(g_text_program, "u_tex");
-    if (g_text_pos < 0 || g_text_uv < 0 || g_text_sampler < 0) return 0;
+    g_text_opacity = gl_get_uniform_location(g_text_program, "u_opacity");
+    if (g_text_pos < 0 || g_text_uv < 0 || g_text_sampler < 0 ||
+        g_text_opacity < 0) {
+        return 0;
+    }
     gl_gen_buffers(1, &g_text_vbo);
     if (!g_text_vbo) return 0;
     gl_bind_buffer(GL_ARRAY_BUFFER, g_text_vbo);
@@ -526,6 +560,13 @@ static void release_gl(void) {
             g_texts[i].text = NULL;
         }
         g_text_count = 0;
+    }
+    if (g_image_count > 0) {
+        for (int i = 0; i < g_image_count; ++i) {
+            free(g_images[i].path);
+            g_images[i].path = NULL;
+        }
+        g_image_count = 0;
     }
     if (g_display) {
         if (egl_make_current) egl_make_current(g_display, NULL, NULL, NULL);
@@ -566,6 +607,7 @@ int ng_open(void *display, unsigned long window, int w, int h) {
     g_height = h;
     g_shape_count = 0;
     g_text_count = 0;
+    g_image_count = 0;
     g_clip_count = 0;
     g_clear_pending = 0;
     g_vertex_capacity = 0;
@@ -631,6 +673,7 @@ int ng_open_external(int w, int h, int desktop_gl) {
     g_height = h;
     g_shape_count = 0;
     g_text_count = 0;
+    g_image_count = 0;
     g_clip_count = 0;
     g_clear_pending = 0;
     g_vertex_capacity = 0;
@@ -817,6 +860,70 @@ static void evict_text_cache(text_cache_t *entry) {
     memset(entry, 0, sizeof(*entry));
 }
 
+static void evict_image_cache(image_cache_t *entry) {
+    if (entry->texture && gl_delete_textures) {
+        gl_delete_textures(1, &entry->texture);
+    }
+    memset(entry, 0, sizeof(*entry));
+}
+
+static image_cache_t *find_image_texture(const char *path) {
+    for (int i = 0; i < g_image_cache_count; ++i) {
+        if (g_image_cache[i].texture && strcmp(g_image_cache[i].path, path) == 0) {
+            return &g_image_cache[i];
+        }
+    }
+    naxui_image_t decoded;
+    if (!naxui_image_decode(path, &decoded)) return NULL;
+    int slot = 0;
+    int added = 0;
+    if (g_image_cache_count < MAX_IMAGE_CACHE) {
+        slot = g_image_cache_count++;
+        added = 1;
+    } else {
+        slot = g_image_cache_next;
+        g_image_cache_next = (g_image_cache_next + 1) % MAX_IMAGE_CACHE;
+        evict_image_cache(&g_image_cache[slot]);
+    }
+    size_t count = (size_t) decoded.width * (size_t) decoded.height;
+    unsigned char *premultiplied = (unsigned char *) malloc(count * 4U);
+    if (!premultiplied) {
+        if (added) g_image_cache_count -= 1;
+        return NULL;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        unsigned int a = decoded.rgba[i * 4 + 3];
+        premultiplied[i * 4 + 0] =
+            (unsigned char) ((unsigned int) decoded.rgba[i * 4 + 0] * a / 255U);
+        premultiplied[i * 4 + 1] =
+            (unsigned char) ((unsigned int) decoded.rgba[i * 4 + 1] * a / 255U);
+        premultiplied[i * 4 + 2] =
+            (unsigned char) ((unsigned int) decoded.rgba[i * 4 + 2] * a / 255U);
+        premultiplied[i * 4 + 3] = (unsigned char) a;
+    }
+    GLuint texture = 0;
+    gl_gen_textures(1, &texture);
+    if (!texture) {
+        free(premultiplied);
+        if (added) g_image_cache_count -= 1;
+        return NULL;
+    }
+    gl_bind_texture(GL_TEXTURE_2D, texture);
+    gl_tex_parameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl_tex_parameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl_tex_parameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl_tex_parameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl_tex_image_2d(GL_TEXTURE_2D, 0, GL_RGBA, decoded.width, decoded.height, 0,
+                    GL_RGBA, GL_UNSIGNED_BYTE, premultiplied);
+    free(premultiplied);
+    image_cache_t *entry = &g_image_cache[slot];
+    snprintf(entry->path, sizeof(entry->path), "%s", path);
+    entry->w = decoded.width;
+    entry->h = decoded.height;
+    entry->texture = texture;
+    return entry;
+}
+
 static text_cache_t *find_text_texture(text_cmd_t *cmd) {
     for (int i = 0; i < g_text_cache_count; ++i) {
         text_cache_t *c = &g_text_cache[i];
@@ -875,6 +982,7 @@ static void draw_text_overlay(void) {
     gl_use_program(g_text_program);
     if (g_desktop_gl && gl_bind_vertex_array) gl_bind_vertex_array(g_text_vao);
     gl_uniform1i(g_text_sampler, 0);
+    gl_uniform1f(g_text_opacity, 1.0f);
     gl_bind_buffer(GL_ARRAY_BUFFER, g_text_vbo);
     gl_enable_attrib(g_text_pos);
     gl_vertex_attrib(g_text_pos, 2, GL_FLOAT, GL_FALSE, 4 * (int) sizeof(float),
@@ -917,14 +1025,67 @@ static void draw_text_overlay(void) {
     gl_blend_func(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
+static void draw_image_overlay(void) {
+    if (!g_active || g_image_count == 0) return;
+    gl_use_program(g_text_program);
+    if (g_desktop_gl && gl_bind_vertex_array) gl_bind_vertex_array(g_text_vao);
+    gl_uniform1i(g_text_sampler, 0);
+    gl_bind_buffer(GL_ARRAY_BUFFER, g_text_vbo);
+    gl_enable_attrib(g_text_pos);
+    gl_vertex_attrib(g_text_pos, 2, GL_FLOAT, GL_FALSE, 4 * (int) sizeof(float),
+                     (void *) 0);
+    gl_enable_attrib(g_text_uv);
+    gl_vertex_attrib(g_text_uv, 2, GL_FLOAT, GL_FALSE, 4 * (int) sizeof(float),
+                     (void *) (2 * sizeof(float)));
+    gl_blend_func(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    gl_enable(GL_SCISSOR_TEST);
+    for (int i = 0; i < g_image_count; ++i) {
+        image_cmd_t *img = &g_images[i];
+        if (!img->path || img->clip_w <= 0 || img->clip_h <= 0) continue;
+        image_cache_t *cached = find_image_texture(img->path);
+        if (!cached) continue;
+        double x0 = img->x;
+        double y0 = img->y;
+        double x1 = x0 + img->w;
+        double y1 = y0 + img->h;
+        float quad[] = {
+            (float) (2.0 * x0 / g_width - 1.0), (float) (1.0 - 2.0 * y0 / g_height),
+            0.0f, 0.0f,
+            (float) (2.0 * x1 / g_width - 1.0), (float) (1.0 - 2.0 * y0 / g_height),
+            1.0f, 0.0f,
+            (float) (2.0 * x0 / g_width - 1.0), (float) (1.0 - 2.0 * y1 / g_height),
+            0.0f, 1.0f,
+            (float) (2.0 * x1 / g_width - 1.0), (float) (1.0 - 2.0 * y0 / g_height),
+            1.0f, 0.0f,
+            (float) (2.0 * x1 / g_width - 1.0), (float) (1.0 - 2.0 * y1 / g_height),
+            1.0f, 1.0f,
+            (float) (2.0 * x0 / g_width - 1.0), (float) (1.0 - 2.0 * y1 / g_height),
+            0.0f, 1.0f,
+        };
+        gl_uniform1f(g_text_opacity, img->opacity / 255.0f);
+        gl_scissor(img->clip_x, g_height - (img->clip_y + img->clip_h),
+                   img->clip_w, img->clip_h);
+        gl_bind_texture(GL_TEXTURE_2D, cached->texture);
+        gl_buffer_data(GL_ARRAY_BUFFER, (intptr_t) sizeof(quad), quad, GL_STATIC_DRAW);
+        gl_draw_arrays(GL_TRIANGLES, 0, 6);
+    }
+    gl_disable(GL_SCISSOR_TEST);
+    gl_blend_func(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 void ng_clear(int rgb) {
     if (!g_active) return;
     for (int i = 0; i < g_text_count; ++i) {
         free(g_texts[i].text);
         g_texts[i].text = NULL;
     }
+    for (int i = 0; i < g_image_count; ++i) {
+        free(g_images[i].path);
+        g_images[i].path = NULL;
+    }
     g_shape_count = 0;
     g_text_count = 0;
+    g_image_count = 0;
     g_clip_count = 0;
     if (g_external) {
         g_clear_pending = 1;
@@ -1044,6 +1205,28 @@ void ng_text(int x, int y, const char *text, int size, int bold, int rgb, int al
     t->text = strdup(text);
 }
 
+int ng_image(int x, int y, int w, int h, const char *path, int opacity) {
+    naxui_image_t decoded;
+    if (!g_active || !path || w <= 0 || h <= 0 || opacity <= 0 ||
+        g_image_count >= MAX_IMAGES) {
+        return 0;
+    }
+    if (!naxui_image_decode(path, &decoded)) return 0;
+    rect_t clip = current_clip();
+    image_cmd_t *img = &g_images[g_image_count++];
+    img->x = x;
+    img->y = y;
+    img->w = w;
+    img->h = h;
+    img->opacity = opacity;
+    img->clip_x = clip.x;
+    img->clip_y = clip.y;
+    img->clip_w = clip.w;
+    img->clip_h = clip.h;
+    img->path = strdup(path);
+    return img->path ? 1 : 0;
+}
+
 void ng_push_clip(int x, int y, int w, int h) {
     if (!g_active || g_clip_count >= MAX_CLIPS) return;
     rect_t parent = current_clip();
@@ -1062,8 +1245,13 @@ void ng_present(void) {
             free(g_texts[i].text);
             g_texts[i].text = NULL;
         }
+        for (int i = 0; i < g_image_count; ++i) {
+            free(g_images[i].path);
+            g_images[i].path = NULL;
+        }
         g_shape_count = 0;
         g_text_count = 0;
+        g_image_count = 0;
         g_clip_count = 0;
         return;
     }
@@ -1080,6 +1268,7 @@ void ng_present(void) {
         gl_clear(GL_COLOR_BUFFER_BIT);
     }
     flush_shapes();
+    draw_image_overlay();
     draw_text_overlay();
     if (!g_external) egl_swap_buffers(g_display, g_surface);
 }
@@ -1092,6 +1281,13 @@ void ng_close(void) {
             g_texts[i].text = NULL;
         }
     }
+    if (g_image_count > 0) {
+        for (int i = 0; i < g_image_count; ++i) {
+            free(g_images[i].path);
+            g_images[i].path = NULL;
+        }
+        g_image_count = 0;
+    }
     if (g_solid_vbo && gl_delete_buffers) gl_delete_buffers(1, &g_solid_vbo);
     if (g_text_vbo && gl_delete_buffers) gl_delete_buffers(1, &g_text_vbo);
     if (g_solid_vao && gl_delete_vertex_arrays) gl_delete_vertex_arrays(1, &g_solid_vao);
@@ -1101,6 +1297,11 @@ void ng_close(void) {
     }
     g_text_cache_count = 0;
     g_text_cache_next = 0;
+    for (int i = 0; i < g_image_cache_count; ++i) {
+        evict_image_cache(&g_image_cache[i]);
+    }
+    g_image_cache_count = 0;
+    g_image_cache_next = 0;
     if (g_solid_program && gl_delete_program) gl_delete_program(g_solid_program);
     if (g_text_program && gl_delete_program) gl_delete_program(g_text_program);
     g_solid_vbo = 0;

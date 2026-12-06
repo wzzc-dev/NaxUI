@@ -16,6 +16,8 @@
 #include <wchar.h>
 #include <locale.h>
 
+#include "image.h"
+
 typedef struct _cairo cairo_t;
 typedef struct _cairo_surface cairo_surface_t;
 
@@ -23,6 +25,8 @@ extern cairo_t *cairo_create(cairo_surface_t *);
 extern void cairo_destroy(cairo_t *);
 extern void cairo_surface_destroy(cairo_surface_t *);
 extern cairo_surface_t *cairo_image_surface_create(int format, int width, int height);
+extern cairo_surface_t *cairo_image_surface_create_for_data(unsigned char *data, int format,
+                                                            int width, int height, int stride);
 extern cairo_surface_t *cairo_xlib_surface_create(Display *dpy, Drawable drawable,
                                                  Visual *visual, int width, int height);
 extern int cairo_surface_write_to_png(cairo_surface_t *surface, const char *filename);
@@ -44,6 +48,12 @@ extern void cairo_set_font_size(cairo_t *cr, double size);
 extern void cairo_save(cairo_t *cr);
 extern void cairo_restore(cairo_t *cr);
 extern void cairo_clip(cairo_t *cr);
+extern void cairo_translate(cairo_t *cr, double x, double y);
+extern void cairo_scale(cairo_t *cr, double sx, double sy);
+extern void cairo_set_source_surface(cairo_t *cr, cairo_surface_t *surface,
+                                     double x, double y);
+extern void cairo_paint_with_alpha(cairo_t *cr, double alpha);
+extern void cairo_surface_mark_dirty(cairo_surface_t *surface);
 
 int ntx_measure_text(const char *text, int size, int bold);
 void ntx_draw_text(cairo_t *cr, const char *text, int x, int y, int size, int bold,
@@ -64,6 +74,7 @@ void ng_rect(int x, int y, int w, int h, int rgb, int alpha, int radius);
 void ng_stroke(int x, int y, int w, int h, int rgb, int alpha, int radius, int width);
 void ng_line(int x1, int y1, int x2, int y2, int rgb, int alpha, int width);
 void ng_text(int x, int y, const char *text, int size, int bold, int rgb, int alpha);
+int ng_image(int x, int y, int w, int h, const char *path, int opacity);
 void ng_resize(int w, int h);
 void ng_push_clip(int x, int y, int w, int h);
 void ng_pop_clip(void);
@@ -1226,6 +1237,48 @@ void nu_text(int x, int y, const char *text, int size, int bold, int rgb, int al
     }
     if (!g_cr || !text) return;
     ntx_draw_text(g_cr, text, x, y, size, bold, rgb, alpha);
+}
+
+int nu_image(int x, int y, int w, int h, const char *path, int opacity) {
+    if (g_use_gl && !g_is_snapshot) {
+        return ng_image(x, y, w, h, path, opacity);
+    }
+    if (!g_cr || !path || w <= 0 || h <= 0 || opacity <= 0) return 0;
+    naxui_image_t decoded;
+    if (!naxui_image_decode(path, &decoded)) return 0;
+    size_t count = (size_t) decoded.width * (size_t) decoded.height;
+    if (count == 0 || count > 268435456U) return 0;
+    unsigned char *pixels = (unsigned char *) malloc(count * 4U);
+    if (!pixels) return 0;
+    for (size_t i = 0; i < count; ++i) {
+        unsigned int a = decoded.rgba[i * 4 + 3];
+        pixels[i * 4 + 0] =
+            (unsigned char) ((unsigned int) decoded.rgba[i * 4 + 2] * a / 255U);
+        pixels[i * 4 + 1] =
+            (unsigned char) ((unsigned int) decoded.rgba[i * 4 + 1] * a / 255U);
+        pixels[i * 4 + 2] =
+            (unsigned char) ((unsigned int) decoded.rgba[i * 4 + 0] * a / 255U);
+        pixels[i * 4 + 3] = (unsigned char) a;
+    }
+    cairo_surface_t *image = cairo_image_surface_create_for_data(
+        pixels, CAIRO_FORMAT_ARGB32, decoded.width, decoded.height,
+        decoded.width * 4);
+    if (!image) {
+        free(pixels);
+        return 0;
+    }
+    cairo_surface_mark_dirty(image);
+    cairo_save(g_cr);
+    cairo_rectangle(g_cr, x, y, w, h);
+    cairo_clip(g_cr);
+    cairo_translate(g_cr, x, y);
+    cairo_scale(g_cr, (double) w / decoded.width, (double) h / decoded.height);
+    cairo_set_source_surface(g_cr, image, 0, 0);
+    cairo_paint_with_alpha(g_cr, opacity / 255.0);
+    cairo_restore(g_cr);
+    cairo_surface_destroy(image);
+    free(pixels);
+    return 1;
 }
 
 void nu_present(void) {

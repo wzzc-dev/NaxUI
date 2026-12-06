@@ -29,6 +29,9 @@ fn nu_line(int x1, int y1, int x2, int y2, int rgb, int alpha, int width)
 #linkid nu_text
 fn nu_text(int x, int y, libc.cstr text, int size, int bold, int rgb, int alpha)
 
+#linkid nu_image
+fn nu_image(int x, int y, int w, int h, libc.cstr path, int opacity):int
+
 #linkid nu_measure_text
 fn nu_measure_text(libc.cstr text, int size, int bold):int
 
@@ -176,6 +179,10 @@ fn surface_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t
     nu_text(x, y, s.to_cstr(), size, weight, c.pack(), c.a as int)
 }
 
+fn surface_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
+    return nu_image(x, y, w, h, path.to_cstr(), opacity) == 1
+}
+
 fn surface_t.push_clip(&self, int x, int y, int w, int h) {
     nu_push_clip(x, y, w, h)
 }
@@ -224,6 +231,10 @@ fn native_measure(string s, int size, bool bold):int {
         weight = 1
     }
     return nu_measure_text(s.to_cstr(), size, weight)
+}
+
+fn native_now_ms():int {
+    return (libc.uv_hrtime() / 1000000) as int
 }
 
 fn use_native_metrics() {
@@ -391,8 +402,14 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
         return false
     }
     use_native_metrics()
+    var installed_clock = false
+    if !ui.clock_installed() {
+        ui.set_clock(native_now_ms)
+        installed_clock = true
+    }
     var running = true
     var dirty = true
+    var was_animating = false
     var win_w = w
     var win_h = h
     var focus = ''
@@ -408,11 +425,13 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
         var selection_active = 0
         if focus.len() > 0 { selection_active = 1 }
         nu_set_a11y_selection(focus.to_cstr(), anchor, caret, selection_active)
-        if dirty {
+        var animating = ui.animations_active(root)
+        if dirty || animating || was_animating {
             draw_state(root, win_w, win_h, focus, anchor, caret, scroll_y)
             nu_present()
             dirty = false
         }
+        was_animating = animating
         var ev = nu_poll()
         if ev == 0 {
             co.sleep(16)
@@ -764,5 +783,8 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
     }
     nu_close()
     ui.clear_text_measure()
+    if installed_clock {
+        ui.clear_clock()
+    }
     return true
 }

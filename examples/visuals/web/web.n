@@ -1,0 +1,21 @@
+mod web
+
+import os
+import naxui.core as ui
+import naxui.examples.visuals.view
+import naxui.web as webui
+
+fn make_session():fn():ui.node_t {
+    return fn():ui.node_t {
+        return view.view(0, false)
+    }
+}
+
+fn main() {
+    var port = 8096
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    webui.serve_sessions(make_session, port, 'NaxUI Visuals')
+}

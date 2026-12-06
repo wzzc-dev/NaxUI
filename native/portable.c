@@ -52,6 +52,11 @@ void nu_text(int x, int y, const char *text, int size, int bold, int rgb, int al
     (void) x; (void) y; (void) text; (void) size; (void) bold; (void) rgb; (void) alpha;
 }
 
+int nu_image(int x, int y, int w, int h, const char *path, int opacity) {
+    (void) x; (void) y; (void) w; (void) h; (void) path; (void) opacity;
+    return 0;
+}
+
 int nu_measure_text(const char *text, int size, int bold) {
     (void) bold;
     if (!text || size <= 0) return 0;

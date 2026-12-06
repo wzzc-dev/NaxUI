@@ -1,6 +1,7 @@
 mod html
 
 import fmt
+import net.url
 import naxui.core as ui
 
 fn escape(string s):string {
@@ -49,6 +50,216 @@ fn color_css(ui.color_t c):string {
     return c.css()
 }
 
+fn token_name(ui.color_token_t token):string {
+    return match token {
+        ui.color_token_t.NONE -> 'none'
+        ui.color_token_t.WHITE -> 'white'
+        ui.color_token_t.BLACK -> 'black'
+        ui.color_token_t.INK -> 'ink'
+        ui.color_token_t.MUTED -> 'muted'
+        ui.color_token_t.LINE -> 'line'
+        ui.color_token_t.PAPER -> 'paper'
+        ui.color_token_t.CARD -> 'card'
+        ui.color_token_t.PRIMARY -> 'primary'
+        ui.color_token_t.PRIMARY_HOVER -> 'primary-hover'
+        ui.color_token_t.SUCCESS -> 'success'
+        ui.color_token_t.DANGER -> 'danger'
+        ui.color_token_t.ACCENT_SOFT -> 'accent-soft'
+        ui.color_token_t.TRACK -> 'track'
+        ui.color_token_t.TRANSPARENT -> 'transparent'
+    }
+}
+
+fn token_var(ui.color_token_t token):string {
+    return 'var(--nax-color-' + token_name(token) + ')'
+}
+
+fn theme_css():string {
+    var t = ui.theme()
+    var out = ':root{'
+    out += '--nax-color-paper:' + t.paper.css() + ';'
+    out += '--nax-color-card:' + t.card.css() + ';'
+    out += '--nax-color-ink:' + t.ink.css() + ';'
+    out += '--nax-color-muted:' + t.muted.css() + ';'
+    out += '--nax-color-line:' + t.line.css() + ';'
+    out += '--nax-color-primary:' + t.primary.css() + ';'
+    out += '--nax-color-primary-hover:' + t.primary_hover.css() + ';'
+    out += '--nax-color-success:' + t.success.css() + ';'
+    out += '--nax-color-danger:' + t.danger.css() + ';'
+    out += '--nax-color-accent-soft:' + t.accent_soft.css() + ';'
+    out += '--nax-color-track:' + t.track.css() + ';'
+    out += '--nax-color-white:' + color_css(ui.white()) + ';'
+    out += '--nax-color-black:' + color_css(ui.black()) + ';'
+    out += '--nax-color-transparent:rgba(0,0,0,0);'
+    out += '--nax-space-xs:' + px(t.space_xs) + ';'
+    out += '--nax-space-sm:' + px(t.space_sm) + ';'
+    out += '--nax-space-md:' + px(t.space_md) + ';'
+    out += '--nax-space-lg:' + px(t.space_lg) + ';'
+    out += '--nax-space-xl:' + px(t.space_xl) + ';'
+    out += '--nax-font-body:' + px(t.font_body) + ';'
+    out += '--nax-font-heading:' + px(t.font_heading) + ';'
+    out += '--nax-font-small:' + px(t.font_small) + ';'
+    out += '--nax-radius-sm:' + px(t.radius_sm) + ';'
+    out += '--nax-radius-md:' + px(t.radius_md) + ';'
+    out += '--nax-radius-lg:' + px(t.radius_lg) + ';'
+    return out + '}'
+}
+
+fn style_bg_css(ui.style_t s):string {
+    if s.bg_token != ui.color_token_t.NONE {
+        return token_var(s.bg_token)
+    }
+    return color_css(s.bg)
+}
+
+fn style_fg_css(ui.style_t s):string {
+    if s.fg_token != ui.color_token_t.NONE {
+        return token_var(s.fg_token)
+    }
+    return color_css(s.fg)
+}
+
+fn style_border_css(ui.style_t s):string {
+    if s.border_token != ui.color_token_t.NONE {
+        return token_var(s.border_token)
+    }
+    return color_css(s.border_color)
+}
+
+type style_buffer_t = struct {
+    string css
+}
+
+fn alpha_css(int value):string {
+    var v = value
+    if v < 0 { v = 0 }
+    if v > 255 { v = 255 }
+    var thousandths = v * 1000 / 255
+    var whole = thousandths / 1000
+    var frac = thousandths - whole * 1000
+    var digits = fmt.sprintf('%d', frac)
+    if frac < 10 {
+        digits = '00' + digits
+    } else if frac < 100 {
+        digits = '0' + digits
+    }
+    return fmt.sprintf('%d', whole) + '.' + digits
+}
+
+fn easing_css(ui.easing_t easing):string {
+    return match easing {
+        ui.easing_t.LINEAR -> 'linear'
+        ui.easing_t.EASE_OUT -> 'ease-out'
+        ui.easing_t.EASE_IN_OUT -> 'ease-in-out'
+    }
+}
+
+fn anim_name(string prefix, string path):string {
+    return 'nax-' + prefix + '-' + path.replace('.', '-')
+}
+
+fn anim_decl(string name, int duration_ms, ui.easing_t easing):string {
+    var duration = duration_ms
+    if duration < 1 { duration = 1 }
+    return name + ' ' + fmt.sprintf('%dms', duration) + ' ' + easing_css(easing) + ' both'
+}
+
+fn motion_css(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var s = n.style
+    var out = ''
+    if s.opacity < 255 {
+        out += 'opacity:' + alpha_css(s.opacity) + ';'
+    }
+    if s.offset_x != 0 || s.offset_y != 0 {
+        out += 'transform:translate(' + px(s.offset_x) + ',' + px(s.offset_y) + ');'
+    }
+    var animations = ''
+    match s.opacity_anim {
+        is ui.anim_t a -> {
+            var name = anim_name('opacity', path)
+            styles.css += '@keyframes ' + name + '{from{opacity:' + alpha_css(a.from)
+            styles.css += '}to{opacity:' + alpha_css(a.to) + '}}'
+            if animations.len() > 0 { animations += ',' }
+            animations += anim_decl(name, a.duration_ms, a.easing)
+        }
+        is null -> {
+        }
+    }
+    var has_offset_anim = false
+    var ox_from = s.offset_x
+    var ox_to = s.offset_x
+    var oy_from = s.offset_y
+    var oy_to = s.offset_y
+    var offset_duration = 1
+    var offset_easing = ui.easing_t.LINEAR
+    match s.offset_x_anim {
+        is ui.anim_t a -> {
+            has_offset_anim = true
+            ox_from = a.from
+            ox_to = a.to
+            offset_duration = a.duration_ms
+            offset_easing = a.easing
+        }
+        is null -> {
+        }
+    }
+    match s.offset_y_anim {
+        is ui.anim_t a -> {
+            has_offset_anim = true
+            oy_from = a.from
+            oy_to = a.to
+            offset_duration = a.duration_ms
+            offset_easing = a.easing
+        }
+        is null -> {
+        }
+    }
+    if has_offset_anim {
+        var name = anim_name('offset', path)
+        styles.css += '@keyframes ' + name + '{from{transform:translate(' + px(ox_from) + ',' + px(oy_from) + ')}'
+        styles.css += 'to{transform:translate(' + px(ox_to) + ',' + px(oy_to) + ')}}'
+        if animations.len() > 0 { animations += ',' }
+        animations += anim_decl(name, offset_duration, offset_easing)
+    }
+    match s.bg_anim {
+        is ui.color_anim_t a -> {
+            var name = anim_name('bg', path)
+            styles.css += '@keyframes ' + name + '{from{background:' + color_css(a.from)
+            styles.css += '}to{background:' + color_css(a.to) + '}}'
+            if animations.len() > 0 { animations += ',' }
+            animations += anim_decl(name, a.duration_ms, a.easing)
+        }
+        is null -> {
+        }
+    }
+    match s.fg_anim {
+        is ui.color_anim_t a -> {
+            var name = anim_name('fg', path)
+            styles.css += '@keyframes ' + name + '{from{color:' + color_css(a.from)
+            styles.css += '}to{color:' + color_css(a.to) + '}}'
+            if animations.len() > 0 { animations += ',' }
+            animations += anim_decl(name, a.duration_ms, a.easing)
+        }
+        is null -> {
+        }
+    }
+    match s.border_anim {
+        is ui.color_anim_t a -> {
+            var name = anim_name('border', path)
+            styles.css += '@keyframes ' + name + '{from{border-color:' + color_css(a.from)
+            styles.css += '}to{border-color:' + color_css(a.to) + '}}'
+            if animations.len() > 0 { animations += ',' }
+            animations += anim_decl(name, a.duration_ms, a.easing)
+        }
+        is null -> {
+        }
+    }
+    if animations.len() > 0 {
+        out += 'animation:' + animations + ';'
+    }
+    return out
+}
+
 fn box_css(ui.node_t n):string {
     var s = n.style
     var out = ''
@@ -69,14 +280,14 @@ fn box_css(ui.node_t n):string {
     if s.gap > 0 {
         out += fmt.sprintf('gap:%dpx;', s.gap)
     }
-    if s.bg.a > 0 {
-        out += 'background:' + color_css(s.bg) + ';'
+    if s.bg.a > 0 || s.bg_token != ui.color_token_t.NONE {
+        out += 'background:' + style_bg_css(s) + ';'
     }
     if s.radius > 0 {
         out += fmt.sprintf('border-radius:%dpx;', s.radius)
     }
     if s.border_width > 0 {
-        out += fmt.sprintf('border:%dpx solid %s;', s.border_width, color_css(s.border_color))
+        out += fmt.sprintf('border:%dpx solid %s;', s.border_width, style_border_css(s))
     }
     out += flex_css(n)
     return out
@@ -181,6 +392,7 @@ fn a11y_role(ui.node_t n):string {
         ui.kind_t.ROW -> ''
         ui.kind_t.CARD -> ''
         ui.kind_t.SPACER -> ''
+        ui.kind_t.IMAGE -> 'img'
     }
     if kind_role.len() > 0 {
         return kind_role
@@ -212,7 +424,7 @@ fn a11y_attrs(ui.node_t n):string {
 
 fn text_css(ui.node_t n):string {
     var s = n.style
-    var out = fmt.sprintf('font-size:%dpx;color:%s;box-sizing:border-box;', s.font_size, color_css(s.fg))
+    var out = fmt.sprintf('font-size:%dpx;color:%s;box-sizing:border-box;', s.font_size, style_fg_css(s))
     if s.padding_x > 0 || s.padding_y > 0 {
         out += padding_css(s.padding_x, s.padding_y)
     }
@@ -228,6 +440,20 @@ fn text_css(ui.node_t n):string {
     }
     if s.width >= 0 {
         out += 'width:' + px(s.width) + ';'
+    } else if s.fill_width {
+        out += 'width:100%;'
+    }
+    if s.height >= 0 {
+        out += 'height:' + px(s.height) + ';'
+    }
+    if s.bg.a > 0 || s.bg_token != ui.color_token_t.NONE {
+        out += 'background:' + style_bg_css(s) + ';'
+    }
+    if s.radius > 0 {
+        out += 'border-radius:' + px(s.radius) + ';'
+    }
+    if s.border_width > 0 {
+        out += 'border:' + px(s.border_width) + ' solid ' + style_border_css(s) + ';'
     }
     out += flex_css(n)
     return out
@@ -237,7 +463,7 @@ fn button_css(ui.node_t n):string {
     var s = n.style
     var out = 'display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;'
     out += fmt.sprintf('font-size:%dpx;font-family:inherit;', s.font_size)
-    out += 'color:' + color_css(s.fg) + ';'
+    out += 'color:' + style_fg_css(s) + ';'
     if s.bold {
         out += 'font-weight:700;'
     }
@@ -255,11 +481,11 @@ fn button_css(ui.node_t n):string {
     if s.radius > 0 {
         out += fmt.sprintf('border-radius:%dpx;', s.radius)
     }
-    if s.bg.a > 0 {
-        out += 'background:' + color_css(s.bg) + ';'
+    if s.bg.a > 0 || s.bg_token != ui.color_token_t.NONE {
+        out += 'background:' + style_bg_css(s) + ';'
     }
     if s.border_width > 0 {
-        out += fmt.sprintf('border:%dpx solid %s;', s.border_width, color_css(s.border_color))
+        out += fmt.sprintf('border:%dpx solid %s;', s.border_width, style_border_css(s))
     } else {
         out += 'border:0;'
     }
@@ -290,7 +516,7 @@ fn tabs_css(ui.node_t n):string {
     return out
 }
 
-fn render_tabs(ui.node_t n, string path):string {
+fn render_tabs(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     var selected = selected_tab_index(n)
     var out = '<div class="nax-tabs"' + data_attrs(n, path)
     if n.a11y_label.len() > 0 {
@@ -299,7 +525,7 @@ fn render_tabs(ui.node_t n, string path):string {
     if n.a11y_hint.len() > 0 {
         out += ' aria-description="' + escape(n.a11y_hint) + '"'
     }
-    out += ' style="' + tabs_css(n) + '">'
+    out += ' style="' + tabs_css(n) + motion_css(n, path, styles) + '">'
     out += '<div class="nax-tablist" role="tablist" aria-orientation="horizontal" style="display:flex;gap:4px;align-items:flex-end;flex-wrap:wrap;">'
     var tab_index = 0
     for child in n.children {
@@ -317,9 +543,9 @@ fn render_tabs(ui.node_t n, string path):string {
             var style = 'font:inherit;font-size:' + px(child.style.font_size) + ';height:38px;padding:0 14px;'
             style += 'border:0;border-radius:8px 8px 0 0;cursor:pointer;white-space:nowrap;'
             if active {
-                style += 'background:' + color_css(ui.accent_soft()) + ';color:' + color_css(ui.primary_color()) + ';font-weight:700;'
+                style += 'background:' + token_var(ui.color_token_t.ACCENT_SOFT) + ';color:' + token_var(ui.color_token_t.PRIMARY) + ';font-weight:700;'
             } else {
-                style += 'background:transparent;color:' + color_css(ui.muted()) + ';'
+                style += 'background:transparent;color:' + token_var(ui.color_token_t.MUTED) + ';'
             }
             out += '<button type="button" class="nax-tab"' + attrs + ' style="' + style + '">' + escape(child.text) + '</button>'
         }
@@ -338,7 +564,7 @@ fn render_tabs(ui.node_t n, string path):string {
             out += ' style="padding-top:10px;">'
             if child.children.len() > 0 {
                 var content_path = path + '.' + fmt.sprintf('%d', tab_index) + '.0'
-                out += render(child.children[0], content_path)
+                out += render(child.children[0], content_path, styles)
             }
             out += '</section>'
         }
@@ -369,10 +595,10 @@ fn text_align_css(ui.align_t align):string {
     }
 }
 
-fn render_table(ui.node_t n, string path):string {
+fn render_table(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     var header_h = n.item_height + 4
     if header_h < 36 { header_h = 36 }
-    var out = '<table class="nax-table"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + table_css(n) + '">'
+    var out = '<table class="nax-table"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + table_css(n) + motion_css(n, path, styles) + '">'
     out += '<colgroup>'
     for column in n.columns {
         var width_css = ''
@@ -385,8 +611,8 @@ fn render_table(ui.node_t n, string path):string {
     for column in n.columns {
         out += '<th scope="col" style="height:' + px(header_h) + ';padding:0 12px;'
         out += 'text-align:' + text_align_css(column.align) + ';font-size:14px;font-weight:700;'
-        out += 'color:' + color_css(ui.muted()) + ';background:' + color_css(ui.accent_soft()) + ';'
-        out += 'border-bottom:1px solid ' + color_css(ui.line_color()) + ';overflow:hidden;">'
+        out += 'color:' + token_var(ui.color_token_t.MUTED) + ';background:' + token_var(ui.color_token_t.ACCENT_SOFT) + ';'
+        out += 'border-bottom:1px solid ' + token_var(ui.color_token_t.LINE) + ';overflow:hidden;">'
         out += escape(column.title) + '</th>'
     }
     out += '</tr></thead><tbody>'
@@ -394,17 +620,18 @@ fn render_table(ui.node_t n, string path):string {
     for row in n.children {
         var row_path = path + '.' + fmt.sprintf('%d', row_index)
         out += '<tr class="nax-table-row"' + data_attrs(row, row_path) + ' role="row"'
-        out += ' style="height:' + px(n.item_height) + ';">'
+        out += ' style="height:' + px(n.item_height) + ';' + motion_css(row, row_path, styles) + '">'
         var cell_index = 0
         for cell in row.children {
             var cell_path = row_path + '.' + fmt.sprintf('%d', cell_index)
-            var cell_fg = cell.style.fg
+            var cell_fg = style_fg_css(cell.style)
             out += '<td' + data_attrs(cell, cell_path) + ' style="height:' + px(n.item_height)
             out += ';padding:0 12px;font-size:' + px(cell.style.font_size)
-            out += ';color:' + color_css(cell_fg)
+            out += ';color:' + cell_fg
             out += ';text-align:' + text_align_css(cell_align(row, cell_index))
-            out += ';border-bottom:1px solid ' + color_css(ui.line_color())
-            out += ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
+            out += ';border-bottom:1px solid ' + token_var(ui.color_token_t.LINE)
+            out += ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'
+            out += motion_css(cell, cell_path, styles) + '">'
             out += escape(cell.text) + '</td>'
             cell_index += 1
         }
@@ -415,21 +642,22 @@ fn render_table(ui.node_t n, string path):string {
     return out
 }
 
-fn render_virtual_list(ui.node_t n, string path):string {
+fn render_virtual_list(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     var item = n.item_height
     if item < 1 { item = 1 }
     var total_h = n.value * item
     var out = '<div class="nax-virtual-list"' + data_attrs(n, path) + a11y_attrs(n)
     out += ' data-virtual-count="' + fmt.sprintf('%d', n.value) + '"'
-    out += ' style="' + box_css(n) + 'overflow:auto;position:relative;">'
+    out += ' style="' + box_css(n) + motion_css(n, path, styles) + 'overflow:auto;position:relative;">'
     out += '<div class="nax-virtual-inner" style="position:relative;height:' + px(total_h) + ';width:100%;">'
     var index = 0
     for child in n.children {
         var child_path = path + '.' + fmt.sprintf('%d', index)
         var top = child.value * item
         out += '<div class="nax-virtual-row" data-virtual-row="' + fmt.sprintf('%d', child.value) + '"'
-        out += ' style="position:absolute;top:' + px(top) + ';left:0;right:0;height:' + px(item) + ';">'
-        out += render(child, child_path)
+        out += ' style="position:absolute;top:' + px(top) + ';left:0;right:0;height:' + px(item) + ';'
+        out += motion_css(child, child_path, styles) + '">'
+        out += render(child, child_path, styles)
         out += '</div>'
         index += 1
     }
@@ -437,26 +665,31 @@ fn render_virtual_list(ui.node_t n, string path):string {
     return out
 }
 
-fn render(ui.node_t n, string path):string {
+fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     if n.kind == ui.kind_t.TABS {
-        return render_tabs(n, path)
+        return render_tabs(n, path, styles)
     }
     if n.kind == ui.kind_t.TABLE {
-        return render_table(n, path)
+        return render_table(n, path, styles)
     }
     if n.kind == ui.kind_t.VIRTUAL_LIST {
-        return render_virtual_list(n, path)
+        return render_virtual_list(n, path, styles)
     }
     if n.kind == ui.kind_t.TAB {
         var tab_style = 'display:inline-flex;align-items:center;box-sizing:border-box;font-size:' + px(n.style.font_size) + ';'
-        tab_style += 'padding:0 14px;color:' + color_css(ui.muted()) + ';'
+        if n.checked {
+            tab_style += 'padding:0 14px;color:' + token_var(ui.color_token_t.PRIMARY) + ';'
+        } else {
+            tab_style += 'padding:0 14px;color:' + token_var(ui.color_token_t.MUTED) + ';'
+        }
+        tab_style += motion_css(n, path, styles)
         return '<div class="nax-tab-label"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + tab_style + '">' + escape(n.text) + '</div>'
     }
     if n.kind == ui.kind_t.TABLE_ROW {
-        var row_out = '<div class="nax-table-row"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + box_css(n) + '">'
+        var row_out = '<div class="nax-table-row"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + box_css(n) + motion_css(n, path, styles) + '">'
         var row_index = 0
         for cell in n.children {
-            row_out += render(cell, path + '.' + fmt.sprintf('%d', row_index))
+            row_out += render(cell, path + '.' + fmt.sprintf('%d', row_index), styles)
             row_index += 1
         }
         row_out += '</div>'
@@ -464,12 +697,13 @@ fn render(ui.node_t n, string path):string {
     }
     if n.kind == ui.kind_t.TABLE_CELL {
         var cell_style = 'box-sizing:border-box;font-size:' + px(n.style.font_size) + ';'
-        cell_style += 'color:' + color_css(n.style.fg) + ';'
+        cell_style += 'color:' + style_fg_css(n.style) + ';'
         cell_style += flex_css(n)
+        cell_style += motion_css(n, path, styles)
         return '<div class="nax-table-cell"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + cell_style + '">' + escape(n.text) + '</div>'
     }
     if n.kind == ui.kind_t.TEXT {
-        return '<div class="nax-text"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + text_css(n) + '">' + escape(n.text) + '</div>'
+        return '<div class="nax-text"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + text_css(n) + motion_css(n, path, styles) + '">' + escape(n.text) + '</div>'
     }
     if n.kind == ui.kind_t.BUTTON || n.kind == ui.kind_t.PRIMARY_BUTTON {
         var attrs = data_attrs(n, path) + a11y_attrs(n)
@@ -479,7 +713,7 @@ fn render(ui.node_t n, string path):string {
         if n.text.len() == 0 {
             attrs += ' aria-label="button"'
         }
-        return '<button type="button" class="nax-button"' + attrs + ' style="' + button_css(n) + '">' + escape(n.text) + '</button>'
+        return '<button type="button" class="nax-button"' + attrs + ' style="' + button_css(n) + motion_css(n, path, styles) + '">' + escape(n.text) + '</button>'
     }
     if n.kind == ui.kind_t.INPUT {
         var attrs = data_attrs(n, path) + ' role="textbox"'
@@ -499,13 +733,14 @@ fn render(ui.node_t n, string path):string {
         var style = 'box-sizing:border-box;font-family:inherit;font-size:' + px(s.font_size)
         style += ';' + padding_css(s.padding_x, s.padding_y)
         style += 'border-radius:' + px(s.radius) + ';'
-        style += 'color:' + color_css(s.fg) + ';'
-        style += 'background:' + color_css(s.bg) + ';'
-        style += 'border:' + px(s.border_width) + ' solid ' + color_css(s.border_color) + ';'
+        style += 'color:' + style_fg_css(s) + ';'
+        style += 'background:' + style_bg_css(s) + ';'
+        style += 'border:' + px(s.border_width) + ' solid ' + style_border_css(s) + ';'
         if s.width >= 0 {
             style += 'width:' + px(s.width) + ';'
         }
         style += flex_css(n)
+        style += motion_css(n, path, styles)
         if s.rows > 1 {
             style += 'resize:vertical;line-height:1.45;'
             return '<textarea class="nax-input nax-textarea" rows="' + fmt.sprintf('%d', s.rows) + '"' + attrs + ' placeholder="' + escape(n.placeholder) + '" style="' + style + '">' + escape(n.text) + '</textarea>'
@@ -523,13 +758,14 @@ fn render(ui.node_t n, string path):string {
             disabled = ' disabled'
         }
         var style = 'display:flex;align-items:center;gap:8px;box-sizing:border-box;'
-        style += 'font-size:' + px(n.style.font_size) + ';color:' + color_css(n.style.fg) + ';'
+        style += 'font-size:' + px(n.style.font_size) + ';color:' + style_fg_css(n.style) + ';'
         style += padding_css(n.style.padding_x, n.style.padding_y) + 'cursor:pointer;'
         style += flex_css(n)
+        style += motion_css(n, path, styles)
         if n.disabled {
             style += 'opacity:.45;cursor:not-allowed;'
         }
-        var input_style = 'accent-color:' + color_css(ui.primary_color()) + ';'
+        var input_style = 'accent-color:' + token_var(ui.color_token_t.PRIMARY) + ';'
         var check_label = n.text
         if n.a11y_label.len() > 0 { check_label = n.a11y_label }
         var check_a11y = ' aria-label="' + escape(check_label) + '"'
@@ -539,18 +775,18 @@ fn render(ui.node_t n, string path):string {
         return '<label class="nax-checkbox" style="' + style + '"><input type="checkbox"' + attrs + checked + disabled + check_a11y + ' style="' + input_style + '"><span>' + escape(n.text) + '</span></label>'
     }
     if n.kind == ui.kind_t.DIVIDER {
-        return '<div class="nax-divider"' + a11y_attrs(n) + ' style="height:1px;width:100%;background:' + color_css(ui.line_color()) + ';"></div>'
+        return '<div class="nax-divider"' + a11y_attrs(n) + ' style="height:1px;width:100%;background:' + token_var(ui.color_token_t.LINE) + ';' + motion_css(n, path, styles) + '"></div>'
     }
     if n.kind == ui.kind_t.SPACER {
-        return '<div class="nax-spacer" aria-hidden="true" style="height:' + px(n.style.height) + ';"></div>'
+        return '<div class="nax-spacer" aria-hidden="true" style="height:' + px(n.style.height) + ';' + motion_css(n, path, styles) + '"></div>'
     }
     if n.kind == ui.kind_t.PROGRESS {
         var pct = n.value
         if pct < 0 { pct = 0 }
         if pct > 100 { pct = 100 }
-        var track = 'height:' + px(n.style.height) + ';width:100%;background:' + color_css(n.style.bg) + ';'
+        var track = 'height:' + px(n.style.height) + ';width:100%;background:' + style_bg_css(n.style) + ';'
         track += 'border-radius:' + px(n.style.radius) + ';overflow:hidden;'
-        var fill = 'height:100%;width:' + fmt.sprintf('%d%%', pct) + ';background:' + color_css(n.style.fg) + ';'
+        var fill = 'height:100%;width:' + fmt.sprintf('%d%%', pct) + ';background:' + style_fg_css(n.style) + ';'
         var progress_label = n.a11y_label
         var extra = ''
         if progress_label.len() > 0 {
@@ -559,7 +795,27 @@ fn render(ui.node_t n, string path):string {
         if n.a11y_hint.len() > 0 {
             extra += ' aria-description="' + escape(n.a11y_hint) + '"'
         }
-        return '<div class="nax-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + fmt.sprintf('%d', pct) + '"' + extra + ' style="' + track + '"><div class="nax-progress-fill" style="' + fill + '"></div></div>'
+        return '<div class="nax-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + fmt.sprintf('%d', pct) + '"' + extra + ' style="' + track + motion_css(n, path, styles) + '"><div class="nax-progress-fill" style="' + fill + '"></div></div>'
+    }
+    if n.kind == ui.kind_t.IMAGE {
+        var width = n.style.width
+        if width < 0 { width = 240 }
+        var height = n.style.height
+        if height < 0 { height = 160 }
+        var src = '/asset?path=' + url.encode(n.image_path)
+        var alt = n.image_alt
+        if alt.len() == 0 { alt = 'image' }
+        var frame = 'position:relative;display:inline-block;overflow:hidden;box-sizing:border-box;'
+        frame += 'width:' + px(width) + ';height:' + px(height) + ';'
+        if n.style.radius > 0 {
+            frame += 'border-radius:' + px(n.style.radius) + ';'
+        }
+        frame += motion_css(n, path, styles)
+        var img = 'display:block;width:100%;height:100%;object-fit:fill;'
+        var missing = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;'
+        missing += 'background:' + token_var(ui.color_token_t.TRACK) + ';color:' + token_var(ui.color_token_t.MUTED) + ';'
+        missing += 'font-size:13px;'
+        return '<div class="nax-image"' + data_attrs(n, path) + ' role="img" aria-label="' + escape(alt) + '" style="' + frame + '"><img src="' + src + '" alt="' + escape(alt) + '" loading="lazy" draggable="false" style="' + img + '" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="nax-image-missing" hidden style="' + missing + '">missing image</span></div>'
     }
 
     var direction = 'column'
@@ -572,16 +828,16 @@ fn render(ui.node_t n, string path):string {
     }
     var out = ''
     if n.kind == ui.kind_t.GRID {
-        out = '<div class="nax-grid"' + extra + ' style="' + grid_css(n) + '">'
+        out = '<div class="nax-grid"' + extra + ' style="' + grid_css(n) + motion_css(n, path, styles) + '">'
     } else {
-        out = '<div class="nax-' + direction + '"' + extra + ' style="' + container_css(n, direction) + '">'
+        out = '<div class="nax-' + direction + '"' + extra + ' style="' + container_css(n, direction) + motion_css(n, path, styles) + '">'
     }
     if n.style.scroll {
         out = out.replace(' style="', ' style="overflow:auto;')
     }
     var idx = 0
     for child in n.children {
-        out += render(child, path + '.' + fmt.sprintf('%d', idx))
+        out += render(child, path + '.' + fmt.sprintf('%d', idx), styles)
         idx += 1
     }
     out += '</div>'
@@ -589,11 +845,14 @@ fn render(ui.node_t n, string path):string {
 }
 
 pub fn render_root(ui.node_t root):string {
-    return '<div id="naxui-root">' + render(root, '0') + '</div>'
+    var styles = new style_buffer_t()
+    styles.css = ''
+    var body = render(root, '0', styles)
+    return '<style>' + theme_css() + styles.css + '</style><div id="naxui-root">' + body + '</div>'
 }
 
 const BASE_CSS = `*{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#f4f6fa;color:#1f232b;font-family:"Noto Sans CJK SC","Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
+html,body{margin:0;padding:0;background:var(--nax-color-paper,#f4f6fa);color:var(--nax-color-ink,#1f232b);font-family:"Noto Sans CJK SC","Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
 body{min-height:100vh;padding:32px;}
 #naxui-root{max-width:760px;margin:0 auto;}
 .nax-button{font-family:inherit;cursor:pointer;transition:filter .12s ease,transform .12s ease;}
@@ -601,21 +860,22 @@ body{min-height:100vh;padding:32px;}
 .nax-button:active{transform:translateY(1px);}
 .nax-button:disabled{opacity:.45;cursor:not-allowed;}
 .nax-input{outline:none;}
-.nax-input:focus,.nax-input:focus-visible{border-color:#3563e9;box-shadow:0 0 0 3px rgba(53,99,233,.18);}
+.nax-input:focus,.nax-input:focus-visible{border-color:var(--nax-color-primary,#3563e9);box-shadow:0 0 0 3px rgba(53,99,233,.18);}
 .nax-input:disabled{opacity:.45;cursor:not-allowed;background:#eef1f6;}
-.nax-button:focus-visible,.nax-checkbox input:focus-visible{outline:2px solid #3563e9;outline-offset:2px;}
+.nax-button:focus-visible,.nax-checkbox input:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:2px;}
 .nax-checkbox input:disabled{cursor:not-allowed;}
 .nax-text{min-width:0;}
 .nax-checkbox{user-select:none;}
 .nax-tab{font-family:inherit;transition:background .12s ease,color .12s ease;}
-.nax-tab:focus-visible{outline:2px solid #3563e9;outline-offset:2px;}
+.nax-tab:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:2px;}
 .nax-tabpanel{min-width:0;overflow:hidden;}
-.nax-table{border-spacing:0;border-collapse:collapse;background:#fff;}
+.nax-table{border-spacing:0;border-collapse:collapse;background:var(--nax-color-card,#fff);color:var(--nax-color-ink,#1f232b);}
 .nax-table th,.nax-table td{box-sizing:border-box;}
 .nax-table tbody tr[data-click]{cursor:pointer;}
-.nax-table tbody tr[data-click]:hover td{background:#f4f6fa;}
+.nax-table tbody tr[data-click]:hover td{background:var(--nax-color-paper,#f4f6fa);}
 .nax-virtual-list{overscroll-behavior:contain;}
 .nax-virtual-row{min-width:0;}
+.nax-image-missing[hidden]{display:none!important;}
 @media (max-width:480px){
 body{padding:16px;}
 #naxui-root{max-width:100%;}

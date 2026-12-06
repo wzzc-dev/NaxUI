@@ -99,8 +99,12 @@ type fake_canvas_t:ui.canvas_t = struct {
     int last_text_x
     int last_text_y
     int last_rect_y
+    ui.color_t last_rect_color
+    ui.color_t last_text_color
     int clips
     int pops
+    int images
+    bool image_ok
     int last_clip_x
     int last_clip_y
     int last_clip_w
@@ -113,6 +117,7 @@ fn fake_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
 fn fake_canvas_t.rect(&self, int x, int y, int w, int h, int radius, ui.color_t c) {
     self.rects += 1
     self.last_rect_y = y
+    self.last_rect_color = c
 }
 
 fn fake_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int width, ui.color_t c) {
@@ -127,6 +132,12 @@ fn fake_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.col
     self.last_text = s
     self.last_text_x = x
     self.last_text_y = y
+    self.last_text_color = c
+}
+
+fn fake_canvas_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
+    self.images += 1
+    return self.image_ok
 }
 
 fn fake_canvas_t.push_clip(&self, int x, int y, int w, int h) {

@@ -26,7 +26,7 @@ $env:NAX_ROOT = (Resolve-Path $NaxSrc).Path
 $nax = Join-Path $env:NAX_ROOT 'build-release\nax.exe'
 if (-not (Test-Path $nax)) { throw "missing $nax; run scripts/bootstrap-nax.ps1 first" }
 
-foreach ($suite in @('tests/tests.n', 'tests/alignment/alignment.n', 'tests/widgets/widgets.n')) {
+foreach ($suite in @('tests/tests.n', 'tests/alignment/alignment.n', 'tests/widgets/widgets.n', 'tests/visuals/visuals.n')) {
     Write-Host "== $suite =="
     & $nax test $suite
     if ($LASTEXITCODE -ne 0) { throw "nax test failed for $suite" }
