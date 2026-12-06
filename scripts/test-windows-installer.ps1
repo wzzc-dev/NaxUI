@@ -97,11 +97,11 @@ if ($installedHash -ne $expectedHash) {
 $buildInfoPath = Join-Path $installDir 'BUILD_INFO'
 if (-not (Test-Path -LiteralPath $buildInfoPath)) { throw 'installed BUILD_INFO is missing' }
 $buildInfo = Get-Content -LiteralPath $buildInfoPath -Raw
-if ($buildInfo -notmatch "(?m)^version: $([regex]::Escape($Version))$") {
+if ($buildInfo -notmatch "(?m)^version: $([regex]::Escape($Version))\r?$") {
     throw 'installed BUILD_INFO version does not match package.toml'
 }
 $packageToml = Get-Content -LiteralPath (Join-Path $installDir 'docs\package.toml') -Raw
-if ($packageToml -notmatch "(?m)^version = `"$([regex]::Escape($Version))`"$") {
+if ($packageToml -notmatch "(?m)^version = `"$([regex]::Escape($Version))`"\r?$") {
     throw 'installed docs/package.toml version does not match package.toml'
 }
 foreach ($doc in @('docs\README.md', 'docs\DESIGN.md', 'docs\LICENSE', 'Uninstall.exe')) {
