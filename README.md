@@ -558,7 +558,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.p
 
 **CI 不等于 GUI 运行时证据。** macOS CI 不打开 Aqua 窗口、不执行 WKWebView JS 或 VoiceOver；Windows CI 不运行交互式 D3D11/UIA/NVDA；Linux CI 没有硬件 Wayland/GPU，Weston 使用 X11 backend 和软件渲染；Web CI 的 WebKit 是 Playwright WebKit，不是 Safari。上述运行时证据来自对应 bring-up 文档记录的真实主机。
 
-**当前状态：** 截至 2026-12-06，`main` 的 `ba84bb3` 上 `linux`、`macos`、`windows`、`web` 四个 workflow 均为 `success`；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
+**当前状态：** 截至 2026-12-06，`main` 的 `f3710772` 上 `linux`、`macos`、`windows`、`web` 四个 workflow 均为 `success`；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
 
 ## 无障碍与已知限制
 
@@ -575,7 +575,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.p
 
 | 限制 | 当前事实 |
 | --- | --- |
-| **NVDA 尚未播报 NaxUI（fail-closed）** | NVDA 2026.3 在 Windows Session 1 能播报窗口标题，但文本框 name/value 播报未通过；`tests/smoke/nvda_sr_e2e.ps1` 退出 1 并记录 blocker，不能声称屏幕阅读器 E2E 通过。标准 UIA 客户端确实收到 FocusChanged，`native_uia_events.ps1` 是自动化 fallback；手动 runbook 见 [`docs/windows-bringup.md`](docs/windows-bringup.md) §6.4。 |
+| **NVDA 验证范围有限（Windows 11 Session 1）** | NVDA 2026.3 在 Windows 11 Console Session 1 无人值守测试通过 9/9：窗口标题、文本框 name/blank/value、三个按钮名、复选框 `已选中` 和进度条 role/value；`tests/smoke/nvda_sr_e2e.ps1` 退出 0。仅此 Windows 11 Session 1/NVDA 2026.3 组合已验证；真实 VoiceOver、Orca/Linux 等读屏器审计未完成，其他 locale/读屏器仍未覆盖。Web 仍只有 DOM/ARIA 级检查，没有 NVDA/VoiceOver 实机审计。Windows runbook 见 [`docs/windows-bringup.md`](docs/windows-bringup.md) §6.4；macOS 边界见 [`docs/macos-bringup.md`](docs/macos-bringup.md)；Linux 边界见 [`docs/linux-bringup.md`](docs/linux-bringup.md)。 |
 | **CI 主机没有可靠的硬件 Wayland/GPU** | 主机 `/dev/dri/card0` 是 `bochs-drm`，没有 `renderD*`、没有 seat，EGL renderer 为 `llvmpipe`；Wayland smoke 使用 Weston 13 的 X11 backend 和 pixman 软件渲染。硬件 DRM/GPU compositor、桌面 Wayland session 和多显示器/输入设备没有证据。 |
 | **构建 Mac 没有 Developer ID 签名/公证，只有 ad-hoc** | 当前 macOS 打包默认执行 ad-hoc `codesign`，`BUILD_INFO` 明确写 `ad-hoc (not notarized)`；没有可用的 Developer ID 和公证凭据，ad-hoc 签名不证明发布者身份，也不是 Apple 公证。配置对应 secrets 后 release workflow 才能执行真实签名/公证。 |
 | **Web TLS 测试使用自签名证书** | `scripts/test-web-https.sh` 用 `openssl` 生成 `127.0.0.1` 自签名证书，只验证 TLS termination 接线、Secure Cookie 和浏览器行为；不能证明公共 CA 信任、证书透明度、主域名部署或生产证书轮换。生产必须使用 CA 签发的证书。 |
