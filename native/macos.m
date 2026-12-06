@@ -3648,10 +3648,11 @@ static void nui_test_emit_native_a11y(const char *tag) {
 
 static void nui_test_post_mouse_click(int x, int y) {
     NSPoint location;
-    NSEvent *event;
+    NSEvent *down;
+    NSEvent *up;
     if (!g_window) return;
     location = NSMakePoint(x, nui_content_height() - y);
-    event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
+    down = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
                               location:location
                          modifierFlags:0
                              timestamp:[[NSProcessInfo processInfo] systemUptime]
@@ -3660,7 +3661,20 @@ static void nui_test_post_mouse_click(int x, int y) {
                              eventNumber:(NSInteger) g_test_event_number++
                               clickCount:1
                                 pressure:1.0];
-    [g_app postEvent:event atStart:NO];
+    up = [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp
+                            location:location
+                       modifierFlags:0
+                           timestamp:[[NSProcessInfo processInfo] systemUptime]
+                          windowNumber:g_window.windowNumber
+                               context:nil
+                           eventNumber:(NSInteger) g_test_event_number++
+                            clickCount:1
+                              pressure:0.0];
+    // Deliver through the real view path synchronously. Posted AppKit events
+    // can be observed later than the next control-file query, making state
+    // assertions race with input consumption.
+    [g_view mouseDown:down];
+    [g_view mouseUp:up];
 }
 
 static void nui_test_post_drag(int x1, int y1, int x2, int y2) {
@@ -3681,7 +3695,7 @@ static void nui_test_post_drag(int x1, int y1, int x2, int y2) {
                              eventNumber:(NSInteger) g_test_event_number++
                               clickCount:1
                                 pressure:1.0];
-    [g_app postEvent:event atStart:NO];
+    [g_view mouseDown:event];
     for (i = 1; i <= steps; i++) {
         NSPoint point = NSMakePoint(
             start.x + (end.x - start.x) * i / steps,
@@ -3695,7 +3709,7 @@ static void nui_test_post_drag(int x1, int y1, int x2, int y2) {
                                  eventNumber:(NSInteger) g_test_event_number++
                                   clickCount:1
                                     pressure:1.0];
-        [g_app postEvent:event atStart:NO];
+        [g_view mouseDragged:event];
     }
     event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp
                               location:end
@@ -3706,7 +3720,7 @@ static void nui_test_post_drag(int x1, int y1, int x2, int y2) {
                              eventNumber:(NSInteger) g_test_event_number++
                               clickCount:1
                                 pressure:0.0];
-    [g_app postEvent:event atStart:NO];
+    [g_view mouseUp:event];
 }
 
 static void nui_test_post_text(const char *text) {
@@ -3783,7 +3797,7 @@ static void nui_test_post_named_key(const char *name) {
           charactersIgnoringModifiers:characters
                           isARepeat:NO
                             keyCode:key_code];
-    [g_app postEvent:event atStart:NO];
+    nui_handle_key_event(event);
 }
 
 static void nui_test_init(void) {
@@ -3835,6 +3849,7 @@ static void nui_test_pump(void) {
                 printf("SMOKE action=ime-mark utf16-len=%lu\n",
                        (unsigned long) text.length);
                 fflush(stdout);
+                return;
             }
         } else if (strncmp(line, "ime-select ", 11) == 0) {
             int selected = atoi(line + 11);
@@ -3850,6 +3865,7 @@ static void nui_test_pump(void) {
                   replacementRange:NSMakeRange(NSNotFound, 0)];
                 printf("SMOKE action=ime-select caret-utf16=%d\n", selected);
                 fflush(stdout);
+                return;
             }
         } else if (strncmp(line, "ime-commit ", 11) == 0) {
             NSString *text = [NSString stringWithUTF8String:line + 11];
@@ -3859,12 +3875,14 @@ static void nui_test_pump(void) {
                 printf("SMOKE action=ime-commit utf16-len=%lu\n",
                        (unsigned long) text.length);
                 fflush(stdout);
+                return;
             }
         } else if (strcmp(line, "ime-cancel") == 0) {
             if (g_view) {
                 [g_view unmarkText];
                 printf("SMOKE action=ime-cancel\n");
                 fflush(stdout);
+                return;
             }
         } else if (strncmp(line, "click ", 6) == 0) {
             int x = 0;
@@ -3873,6 +3891,7 @@ static void nui_test_pump(void) {
                 nui_test_post_mouse_click(x, y);
                 printf("SMOKE action=click x=%d y=%d\n", x, y);
                 fflush(stdout);
+                return;
             }
         } else if (strncmp(line, "drag ", 5) == 0) {
             int x1 = 0;
@@ -3884,6 +3903,7 @@ static void nui_test_pump(void) {
                 printf("SMOKE action=drag x1=%d y1=%d x2=%d y2=%d\n",
                        x1, y1, x2, y2);
                 fflush(stdout);
+                return;
             }
         } else if (strncmp(line, "scroll ", 7) == 0) {
             int x = 0;
@@ -3894,19 +3914,23 @@ static void nui_test_pump(void) {
                 printf("SMOKE action=scroll x=%d y=%d amount=%d\n",
                        x, y, amount);
                 fflush(stdout);
+                return;
             }
         } else if (strncmp(line, "type ", 5) == 0) {
             nui_test_post_text(line + 5);
             printf("SMOKE action=type text=%s\n", line + 5);
             fflush(stdout);
+            return;
         } else if (strncmp(line, "type-exact ", 11) == 0) {
             nui_test_post_exact_text(line + 11);
             printf("SMOKE action=type-exact text=%s\n", line + 11);
             fflush(stdout);
+            return;
         } else if (strncmp(line, "key ", 4) == 0) {
             nui_test_post_named_key(line + 4);
             printf("SMOKE action=key name=%s\n", line + 4);
             fflush(stdout);
+            return;
         } else if (strncmp(line, "resize ", 7) == 0) {
             int width = 0;
             int height = 0;
@@ -3917,12 +3941,14 @@ static void nui_test_pump(void) {
                        width, height, nui_content_width(),
                        nui_content_height());
                 fflush(stdout);
+                return;
             }
         } else if (strcmp(line, "close") == 0) {
             if (g_window) {
                 [g_window performClose:nil];
                 printf("SMOKE action=close requested\n");
                 fflush(stdout);
+                return;
             }
         } else {
             printf("SMOKE action=unknown command=%s\n", line);

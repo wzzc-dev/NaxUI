@@ -1238,6 +1238,38 @@ void ng_pop_clip(void) {
     if (g_clip_count > 0) g_clip_count -= 1;
 }
 
+void ng_flush_text(void) {
+    // Draw the primitives queued before this point into the current frame.
+    // Overlay painting uses this before painting popup backgrounds so earlier
+    // text cannot be layered above the popup at present time.
+    if (!g_active) return;
+    if (g_external && !init_external_gl()) return;
+    if (g_external) {
+        gl_viewport(0, 0, g_width, g_height);
+        if (g_clear_pending) {
+            gl_clear_color(((g_clear_rgb >> 16) & 255) / 255.0f,
+                           ((g_clear_rgb >> 8) & 255) / 255.0f,
+                           (g_clear_rgb & 255) / 255.0f, 1.0f);
+            gl_clear(GL_COLOR_BUFFER_BIT);
+            g_clear_pending = 0;
+        }
+    }
+    flush_shapes();
+    draw_image_overlay();
+    draw_text_overlay();
+    for (int i = 0; i < g_text_count; ++i) {
+        free(g_texts[i].text);
+        g_texts[i].text = NULL;
+    }
+    for (int i = 0; i < g_image_count; ++i) {
+        free(g_images[i].path);
+        g_images[i].path = NULL;
+    }
+    g_shape_count = 0;
+    g_text_count = 0;
+    g_image_count = 0;
+}
+
 void ng_present(void) {
     if (!g_active) return;
     if (g_external && !init_external_gl()) {

@@ -44,11 +44,14 @@ type event_t = union {
     click_ev_t click
     input_ev_t input
     change_ev_t change
+    select_value_ev_t select_value
+    range_value_ev_t range_value
+    toggle_ev_t toggle
     scroll_ev_t scroll
 }
 ```
 
-这比 `{type: string, payload: any}` 更贴近 Nax：编译器能检查分支，新增事件类型时 `match` 会强制更新。Web 把表单字符串解析成 `event_t`，Native 把 X11 键盘/滚轮事件转换成同一套 `event_t`，headless 直接构造它。`scroll_ev_t` 带像素增量，供滚动容器更新 `scroll_y`。
+这比 `{type: string, payload: any}` 更贴近 Nax：编译器能检查分支，新增事件类型时 `match` 会强制更新。Web 把表单字符串解析成 `event_t`，Native 把 X11 键盘/滚轮/拖动事件转换成同一套 `event_t`，headless 直接构造它。`scroll_ev_t` 带像素增量，供滚动容器更新 `scroll_y`；`range_value_ev_t` 承载 slider 的量化整数，`select_value_ev_t` 承载 radio/select/tree 的扁平索引，`toggle_ev_t` 承载 tree disclosure 的 path/index/expanded 组合。
 
 ## 4. canvas_t 是后端的唯一契约
 
@@ -61,12 +64,25 @@ type canvas_t = interface {
     fn stroke(...)
     fn line(...)
     fn text(...)
+    fn image(...)
     fn push_clip(...)
     fn pop_clip()
 }
 ```
 
-七个原语足够画出 0.2.2 的所有组件，`push_clip`/`pop_clip` 让滚动视口裁剪不泄漏到后端实现里。`native.surface_t`、`gpu.surface_t` 把它们转发给各自的 C shim，测试里的 `fake_canvas_t` 只计数。未来加 SVG/终端后端，不需要改 `core.paint`。
+八个原语足够画出当前组件，`push_clip`/`pop_clip` 让滚动视口裁剪不泄漏到后端实现里。`native.surface_t`、`gpu.surface_t` 把它们转发给各自的 C shim，测试里的 `fake_canvas_t` 只计数。未来加 SVG/终端后端，不需要改 `core.paint`。文本批处理是后端内部细节：Native overlay 在绘制 select 弹层前调用 `nu_flush_text`，macOS 将已排队 glyph 落到软件帧缓冲，Linux GL 立即绘制当前 shape/image/text 批次，Cairo 和 Windows GDI 本身已顺序绘制；这不增加 `canvas_t` 公共原语。
+
+### 4.1 表单控件的值语义
+
+第二波控件沿用同一条规则：公共 API 只产生 `node_t` 值，控件状态字段是 `value`、`checked`、`expanded`、`tree_selected`、`min_value`/`max_value`/`step`，回调是节点上的 `changes`/`selects`/`ranges`/`toggles` 数组。没有 retained widget 对象，也没有隐藏 DOM 或原生控件 wrapper。
+
+- `ui.radio_group` 在构造时夹紧索引并生成带扁平 `value` 的 `RADIO` 子节点；`.selected(index)` 只保留一个 checked 项，`.on_select` 递归挂到组和子项，`.on_change` 只在选中事件上发出。
+- `ui.switch` 的 checked 是输入值；Native 点击或焦点态 Space/Enter 发出 `change`，Web 用真实 checkbox + `role="switch"`。
+- `ui.slider` 的构造、点击定位、拖动和键盘都经过 `quantize_range`，因此视图拿到的永远是整数 step 值。Native 用 `nu_event_*` 的 drag 事件更新连续拖动；Web 用原生 range input 并转发 `range` 事件。
+- `ui.select_menu` 因 Nax 保留字 `select` 而改名，但语义是 combobox。Native 弹层是 NaxUI 绘制和命中的真实 overlay，选项索引直接成为 `select_value_ev_t.value`；Web 是真实 `<select>`。
+- `ui.tree_node` 只是 `node_t` 的公开包装，`ui.tree` 在构造时递归分配扁平索引和 `tree_depth`。展开/收起只影响可见子节点，`tree_steps` 返回当前可见的路径/深度/选中/禁用/expanded 快照，供 Native 键盘、Web 初始 tabindex 和测试共用；不复制隐藏 DOM，也不维护第二棵状态树。
+
+Native 的 select 弹层需要在同一帧内遮住之前的文本。macOS Metal 文本走队列，GL 文本也按批次绘制；两者都通过 `nu_flush_text()` 在弹层背景前落地已排队内容。Cairo 立即绘制，Windows GDI 顺序绘制，因此不需要额外 flush。这个实现是平台绘制细节，不改变 `canvas_t`。
 
 ## 5. 布局为什么先实现 flex 子集
 
@@ -140,17 +156,18 @@ release workflow 仍然由 `workflow_dispatch` 或 `v*` tag 手动/标签触发�
 
 MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango，能力完整但也把窗口、GPU、字体和输入法的平台细节带进框架。NaxUI 先用 X11 + EGL/GLES2 验证 GPU 加速，0.2.4 再把默认窗口后端切到 GTK3 + `GtkGLArea` + `GtkIMContext`，同时覆盖 X11 和 Wayland，并保留旧路径作为回退。无头 CI 继续用 Cairo image surface 输出 PNG，并参照 MyGo 把 WebKitGTK WebView 留在仓库内。
 
-从 MyGo 借来的方向是“视图是状态的函数”、flex/grid 布局、受控输入、WebView 和可访问性语义；0.2.5/0.2.6 先实现其中能在 Nax 值语义和多种后端上保持一致的部分。macOS Metal 已实现 glyph atlas，Linux/Windows 原生窗口仍是软件文字路径；Native 仍缺 AT-SPI 桥接和完整桌面控件；Web 仍缺完整的浏览器级键盘行为。
+从 MyGo 借来的方向是“视图是状态的函数”、flex/grid 布局、受控输入、select/radio/switch/slider/tree、WebView 和可访问性语义；0.2.5/0.2.6 先实现其中能在 Nax 值语义和多种后端上保持一致的部分。macOS Metal 已实现 glyph atlas，Linux/Windows 原生窗口仍是软件文字路径；Native 的表单控件是自己绘制而不是平台原生控件，Linux 仍缺 slider 连续拖动事件；Web 已覆盖这些控件的语义 HTML 和核心键盘路径，但仍缺完整桌面读屏器审计。
 
 ## 9. 已知取舍
 
 - Native/GPU 文本宽度来自 Pango advance，Web/headless 仍是估算值；跨后端比较布局时要预期几像素差异；
 - Native 已支持 IME 提交/preedit、剪贴板、多行输入、选区、Home/End/Delete、鼠标定位和滚轮；Web 输入逐键提交并在重渲染后恢复焦点、光标和选区；
-- 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表和滚动容器，但没有嵌套滚动和完整 CSS 语义；
-- Native 已生成 role/label/hint 语义树并发布 `_NAXUI_A11Y`，但 AT-SPI/D-Bus 屏幕阅读器桥接未完成；Web 有 `aria-*` 基础；
+- 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表、滚动容器和 radio/switch/slider/select/tree，但没有嵌套滚动和完整 CSS 语义；
+- Native 已生成 role/label/hint/checked/expanded/selected/range 语义树并发布 `_NAXUI_A11Y`，AT-SPI 已解析表单状态但未做 Orca 读屏器端到端；Web 有对应 `aria-*` 和真实表单元素，但没有 NVDA/VoiceOver Web 实机审计；
 - Linux 窗口 GPU 路径仍是 Pango + 每字符串纹理缓存，Windows 仍是 GDI 整帧栅格，离屏 GPU 后端仍是矩形/线段批处理 + Pango/Cairo 文字合成；macOS Metal 窗口文本已改为 CoreText 逐字形 R8 glyph atlas + textured quads，但圆角、描边等非文字图元仍由 CoreGraphics 软件帧缓冲生成；动画 v1 由 `node_t` 补间参数和时钟驱动 native redraw / Web CSS keyframes，图片由 ImageIO 或 vendored `stb_image` 解码并缓存，颜色 emoji 不走 alpha-only atlas；
 - WebView 覆盖 Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2 和 macOS arm64 Cocoa/WKWebView，三者共享 `window.naxui.post`/`receive` 双向桥接；macOS WKWebView 已在 matching-host Aqua 会话验证，CI 只做构建/静态检查；
 - macOS 已提供 Cocoa + Metal present、CoreText 逐字形 glyph atlas 文本、CoreGraphics 非文字图元与强制回退、`NSTextInputClient` IME、最小 NSAccessibility 桥接和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 图元和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端、WebView2 载体并在目标机验证，GPU 文本仍未实现，分别见 `docs/macos-bringup.md` 和 `docs/windows-bringup.md`；
+- 表单控件没有平台原生主题/弹层：select 是 NaxUI 绘制的紧凑按钮 + option list，slider 在 macOS/Windows 有连续拖动，Linux shim 只支持点击和键盘；tree 没有虚拟化、多选、typeahead 或拖放；radio group 的 NaxUI 自绘路径没有 roving focus；
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；
 - 没有并发渲染锁；Native 单窗口单线程，Web 由 `std/http` 协程调度；
 - `signal_t<T>` 的订阅是同步调用，没有批处理/去重。

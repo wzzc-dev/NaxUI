@@ -16,3 +16,18 @@ echo "== tests/visuals/visuals.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/visuals/visuals.n
 echo "== tests/accessibility_labels/accessibility_labels.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/accessibility_labels/accessibility_labels.n
+
+if [[ "${NAXUI_MACOS_AQUA_SMOKE:-0}" == "1" ]]; then
+    smoke_bin="${NAXUI_SMOKE_BIN:-$ROOT/build-macos/form_widgets_smoke}"
+    if [[ -z "${NAXUI_SMOKE_BIN:-}" ]]; then
+        echo "== build examples/form_widgets/form_widgets.n for Aqua smoke =="
+        NAX_ROOT="$NAX_ROOT" \
+            NAXUI_MACOS_SMOKE_OUTPUT="$smoke_bin" \
+            "$ROOT/scripts/build-native-macos.sh" \
+            "$ROOT/examples/form_widgets/form_widgets.n" \
+            "$ROOT/build-macos/form_widgets"
+    fi
+    echo "== real Aqua form widgets smoke =="
+    NAX_ROOT="$NAX_ROOT" NAXUI_SMOKE_BIN="$smoke_bin" \
+        "$ROOT/tests/smoke/form_widgets_macos_smoke.sh"
+fi

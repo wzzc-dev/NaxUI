@@ -106,7 +106,7 @@ Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
 
 一次交互的基本流程是：
 
-1. 事件（点击、输入、复选框变化、滚动）通过 `event_t` union 到达；
+1. 事件（点击、输入、复选框/开关变化、select/range/toggle、滚动）通过 `event_t` union 到达；
 2. 事件闭包更新 signal 或普通值；
 3. 重新执行视图函数，得到新的 `node_t` 树；
 4. 核心执行 `measure`/`arrange`，生成 `box_t` 布局树；
@@ -138,8 +138,44 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 - `event_t` 覆盖点击、逐键输入、复选框变化和滚动，`ui.dispatch` 按稳定路径分发。
 - column/row、`grow`/`shrink`/`basis`、`min_*`/`max_*`、`stretch`、row wrap、grid、tabs/table、滚动容器、裁剪和命中测试。
 - `ui.tabs` 的 tab strip 与活动 panel、`ui.table` 的 header/rows/columns、固定列宽/对齐和 row-click；虚拟列表按 `scroll_y` 只物化可见窗口加 overscan。
+- 表单/交互控件：`ui.radio`/`ui.radio_group`、`ui.switch`、`ui.slider`、`ui.select_menu` 和可组合的 `ui.tree_node`/`ui.tree`。它们共享 `value` 语义、禁用状态、焦点路径、原生命中/键盘路径和 Web ARIA。
 - 单行/多行受控输入、光标与选区、焦点路径；Native 与 Web 共享同一套事件语义。
-- Web 输出 `role=tablist/tab/tabpanel`、真实 `<table>`、`aria-label`、`aria-valuenow` 和 `:focus-visible` 焦点样式，Native 发布同源的语义树。
+- Web 输出 `role=tablist/tab/tabpanel`、真实 `<table>`、`role=radiogroup/radio/switch/slider`、真实 `<select>`、`role=tree/treeitem/group`、`aria-checked`/`aria-expanded`/`aria-selected`/`aria-valuemin/max/now` 和 `:focus-visible` 焦点样式，Native 发布同源的语义树。
+
+### 表单与交互控件（第二波）
+
+这一轮把常用表单控件做成真正的 immediate-mode 值树，而不是文本占位行。`node_t.value`/`checked`/`expanded` 是唯一状态载体，回调只通过 `on_change`、`on_select`、`on_range`、`on_toggle` 发出；下一次视图重建后，布局、绘制、命中测试和无障碍都读取新值。
+
+- `ui.radio(label, selected)` 与 `ui.radio_group(labels, selected_index)`：真实圆点/外环、整行 label 命中目标、组内单选、索引夹紧、`on_change`/`on_select`、禁用状态，以及 `radiogroup`/`radio` + `aria-checked`。
+- `ui.switch(label, on)`：真实 track/knob 绘制；点击或焦点态 Space/Enter 切换；`on_change`；`role="switch"` + `aria-checked`。
+- `ui.slider(value, min, max, step)`：构造时夹紧并按 step 量化；track/knob 绘制；macOS/Windows 支持连续拖动，Linux shim 路径支持点击定位和键盘；方向键、Home/End、PageUp/PageDown 走同一 `on_range`；Web 使用 `type="range"` + `role="slider"` + `aria-valuemin/max/now`。
+- `ui.select_menu(options, selected_index)`（`select` 是 Nax 保留字）：Native 是紧凑按钮 + 绘制选项弹层，支持点击和 Up/Down/Home/End/PageUp/PageDown/Enter/Space；Web 输出真实 `<select>`；共享 `on_select`、焦点/禁用和 `combobox` 语义。
+- `ui.tree_node(label, children)` / `ui.tree(nodes)`：递归、可组合的 `tree_node_t`，不复制隐藏 DOM；展开/收起、扁平索引选中、禁用节点、鼠标 disclosure 与整行命中、Up/Down/Left/Right/Enter/Space 键盘导航，以及 `tree`/`treeitem`/`group` + `aria-expanded`/`aria-selected`。
+
+```nax
+ui.column().gap(12).with_children([
+    ui.radio_group(['Alpha', 'Bravo'], 0)
+        .label('Plan')
+        .on_select(fn(int index) { plan.set(index) }),
+    ui.switch('Notifications', notifications.get())
+        .on_change(fn(bool on) { notifications.set(on) }),
+    ui.slider(volume.get(), 0, 100, 5)
+        .label('Volume')
+        .on_range(fn(int value) { volume.set(value) }),
+    ui.select_menu(['Apple', 'Banana'], fruit.get())
+        .label('Fruit')
+        .on_select(fn(int index) { fruit.set(index) }),
+    ui.tree([
+        ui.tree_node('Root', [
+            ui.tree_node('Leaf A', []),
+            ui.tree_node('Leaf B', []),
+        ]).expanded(true),
+    ])
+        .selected(tree_selected.get())
+        .on_select(fn(int index) { tree_selected.set(index) })
+        .on_toggle(fn(int index, bool expanded) { tree_open.set(expanded) }),
+])
+```
 
 ### 文本、输入与平台服务
 
@@ -181,7 +217,7 @@ var root = ui.card()
 ### 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` 运行核心、布局、widgets 和 visuals 测试，当前结果分别为 **42/42**、**9/9**、**7/7** 和 **9/9**。
+- `scripts/test-nax.sh` / `test-nax.ps1` 运行核心、布局、widgets、visuals 和无障碍标签测试，当前结果分别为 **42/42**、**9/9**、**21/21**、**9/9** 和 **1/1**。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 - `scripts/package-macos-app.sh` 生成可运行 `NaxUI.app` 和带 Applications symlink 的 DMG；`scripts/package-linux-packages.sh` 生成 deb/rpm；`scripts/package-windows-installer.ps1` 生成 per-user NSIS 安装器。
@@ -195,6 +231,7 @@ var root = ui.card()
 - [`examples/showcase/showcase.n`](examples/showcase/showcase.n)：布局、控件和样式组合展示。
 - [`examples/widgets/widgets.n`](examples/widgets/widgets.n)：tabs、table、10,000 行虚拟列表和原生快照/窗口。
 - [`examples/widgets_web/widgets_web.n`](examples/widgets_web/widgets_web.n)：Web 端的语义 tabs、真实 table 和 scrollTop 虚拟列表。
+- [`examples/form_widgets/form_widgets.n`](examples/form_widgets/form_widgets.n)：radio/switch/slider/select/tree 的值语义 native 示例，包含快照和真实窗口入口。
 - [`examples/visuals/visuals.n`](examples/visuals/visuals.n)：native 主题切换、动画和 PNG fixture；共享视图在 [`examples/visuals/view/view.n`](examples/visuals/view/view.n)，Web 入口为 [`examples/visuals/web/web.n`](examples/visuals/web/web.n)。
 - [`examples/webview_bridge/webview_bridge.n`](examples/webview_bridge/webview_bridge.n)：WebView page ↔ native 双向消息。
 
@@ -204,8 +241,8 @@ var root = ui.card()
 | --- | --- | --- | --- | --- |
 | **Linux x86_64** | 默认 GTK3 + `GtkGLArea`（X11/Wayland）；X11 + EGL/GLES2 回退；X11 + Cairo 回退 | GTK `GtkIMContext` / XIM；真实 IBus/libpinyin；AT-SPI/ATK 语义树和 action | GTK3 + WebKitGTK 4.1；同一 Nax `std/http` Web 目标 | Ubuntu 24.04 CI：Xvfb/X11、Weston 嵌套 Wayland、真实 IBus、AT-SPI；**没有硬件 Wayland/GPU 证据** |
 | **Windows x86_64** | Win32 + D3D11/DXGI flip-model；GDI/DIB 回退 | IMM32 preedit/commit；MSAA `IAccessible` 回退/兼容路径，以及真实 UIAutomationCore fragment provider | Win32 + WebView2；Windows Edge Web E2E | Windows 11 主机 Console Session 1 真实窗口、UIA probe/event 客户端、WebView2；CI 只覆盖构建、无桌面渲染和静态 marker |
-| **macOS arm64** | Cocoa + Metal present；CoreText 逐字形 R8 glyph atlas + textured quads 绘制文本；CoreGraphics 非文字图元与强制回退 | `NSTextInputClient` IME；最小 `NSAccessibilityElement` 桥接 | Cocoa + WKWebView；同一 Web 目标 | macOS 26.3 arm64 真实 Aqua 窗口、Metal atlas 文本、WKWebView、截图和输入；CI 覆盖构建、atlas 像素/装箱自测、上传字节基准、确定性协议、headless 快照和 WebKit 链接 |
-| **Web（浏览器）** | 不适用，使用服务端 HTML + DOM/HTML 序列化 | DOM `aria-*` 角色与标签；没有读屏器端到端审计 | Nax `std/http`；独立会话、CSRF、Secure Cookie、PBKDF2 认证、磁盘持久化 | Linux CI Playwright Chromium/Firefox/WebKit + HTTPS；本机真实 Chrome/Edge/Firefox/Safari 证据 |
+| **macOS arm64** | Cocoa + Metal present；CoreText 逐字形 R8 glyph atlas + textured quads 绘制文本；CoreGraphics 非文字图元与强制回退 | `NSTextInputClient` IME；最小 `NSAccessibilityElement` 桥接；radio/switch/slider/combobox/outline 角色与状态 | Cocoa + WKWebView；同一 Web 目标 | macOS 26.3 arm64 真实 Aqua 窗口、Metal atlas 文本、表单控件拖动/弹层/树键盘、WKWebView、截图和输入；CI 覆盖构建、atlas 像素/装箱自测、上传字节基准、确定性协议、headless 快照和 WebKit 链接 |
+| **Web（浏览器）** | 不适用，使用服务端 HTML + DOM/HTML 序列化 | 真实 `<input type=radio>`、`role=switch`、`type=range`、`<select>`、`role=tree` 与 DOM `aria-*`；没有读屏器端到端审计 | Nax `std/http`；独立会话、CSRF、Secure Cookie、PBKDF2 认证、磁盘持久化 | Linux CI Playwright Chromium/Firefox/WebKit + HTTPS；表单控件语义/键盘 E2E；本机真实 Chrome/Edge/Firefox/Safari 证据 |
 
 **证据说明**
 
@@ -262,6 +299,9 @@ sudo apt-get install -y --no-install-recommends \
 
 ./scripts/build-native.sh examples/widgets/widgets.n ./widgets
 ./widgets
+
+./scripts/build-native.sh examples/form_widgets/form_widgets.n ./form_widgets
+./form_widgets
 ```
 
 主题、动画与图片示例：
@@ -315,6 +355,9 @@ brew install cmake libuv
 
 ./scripts/build-native-macos.sh examples/widgets/widgets.n build-macos/widgets
 ./build-macos/widgets
+
+./scripts/build-native-macos.sh examples/form_widgets/form_widgets.n build-macos/form_widgets
+./build-macos/form_widgets
 ```
 
 主题、动画与图片示例：
@@ -356,6 +399,19 @@ mkdir -p build-macos/protocol-run
 ```
 
 `macos_smoke.sh` 需要当前登录用户的 Aqua 会话、Screen Recording 和 Automation/Accessibility 权限；它验证 Metal first-frame、真实窗口截图、点击、IME、键盘、resize、forced CoreGraphics fallback 和关闭。CI 不运行这条 GUI 路径。
+
+第二波表单控件的真实窗口证据由独立 smoke 驱动，覆盖 radio、switch、slider 连续拖动/键盘、select 弹层和 tree 键盘/展开：
+
+```bash
+NAXUI_MACOS_SMOKE_OUTPUT="$PWD/build-macos/form_widgets_smoke" \
+  ./scripts/build-native-macos.sh \
+  examples/form_widgets/form_widgets.n build-macos/form_widgets
+
+NAXUI_SMOKE_BIN="$PWD/build-macos/form_widgets_smoke" \
+  ./tests/smoke/form_widgets_macos_smoke.sh
+```
+
+截图、BMP 统计、窗口控制和 app log 写入 `build-macos/smoke/form_widgets/`（`initial.png`、`after-radio.png`、`after-switch.png`、`after-slider-drag.png`、`after-slider-keys.png`、`after-select-open.png`、`after-select.png`、`after-tree-select.png`、`after-tree-collapse.png`、`after-tree-expanded.png`）。`NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 会在跑完 Nax 测试后自动构建并执行这条 smoke；默认关闭，避免 hosted CI 在没有 Aqua 权限时失败。
 
 ### Windows x86_64
 
@@ -569,15 +625,16 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/alignment/alignment.n` **9/9**；`tests/widgets/widgets.n` **7/7**；`tests/visuals/visuals.n` **9/9** |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/alignment/alignment.n` **9/9**；`tests/widgets/widgets.n` **21/21**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1** |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
-| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；安全、会话、移动视口 |
+| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；**42/42**；安全、会话、移动视口、表单控件 |
 | HTTPS E2E | `./scripts/test-web-https.sh` | 自签名证书 + curl + Chromium |
 | Native Linux smoke | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe；resize/expose 非空 framebuffer |
 | Native Linux IME/a11y | `./tests/smoke/real_ime_smoke.sh`、`./tests/smoke/atspi_smoke.sh` | 真实 IBus/libpinyin；AT-SPI tree/value/action |
 | Wayland smoke | `./tests/smoke/wayland_smoke.sh` | Weston 13 嵌套 compositor；native 和 WebView client |
 | Windows native smoke | `tests\smoke\native_smoke.ps1` | 无桌面快照；`-Interactive -RequireD3D -RequireUIA` 覆盖真实桌面 |
 | macOS native smoke | `./tests/smoke/macos_smoke.sh` | Aqua 会话中的 Metal first-frame、窗口、IME、输入、resize |
+| macOS form widgets smoke | `NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 或 `./tests/smoke/form_widgets_macos_smoke.sh` | Aqua 会话中的 radio/switch/slider drag+keys/select popup/tree 键盘、语义角色和 10 张截图 |
 | macOS WKWebView smoke | `./tests/smoke/webview_smoke_macos.sh -Require` | 真实 WKWebView 窗口、eval、双向消息、截图 |
 | macOS app/DMG packaging | `./scripts/test-macos-app-bundle.sh` | ad-hoc app/DMG 构建、挂载、Applications symlink、卷名、strict codesign、fail-closed |
 | Update manifest verifier | `./scripts/test-update-manifest.sh` | 临时 Ed25519 key、签名成功、size/SHA tamper、错误 platform/arch、unsigned-when-required |
@@ -599,7 +656,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 **CI 不等于 GUI 运行时证据。** macOS CI 不打开 Aqua 窗口、不执行 WKWebView JS 或 VoiceOver；Windows CI 不运行交互式 D3D11/UIA/NVDA；Linux CI 没有硬件 Wayland/GPU，Weston 使用 X11 backend 和软件渲染；Web CI 的 WebKit 是 Playwright WebKit，不是 Safari。上述运行时证据来自对应 bring-up 文档记录的真实主机。
 
-**当前状态：** 截至 2026-12-07，`main` 的 `786d094`（`786d094fe4aaa9795678ad1230564b79b20d342a`）上 `linux`、`macos`、`windows`、`web` 四个 workflow 均为 `success`；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
+**当前状态：** 截至 2026-12-07，`main` 的 `b58496a`（`b58496a0a51fbf54702d630893a14d8ba5774dc9`）上 `linux`、`macos`、`windows`、`web` 四个 workflow 均为 `success`；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
 
 ## 无障碍与已知限制
 
@@ -607,10 +664,10 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 | 平台 | 已实现 | 已验证边界 |
 | --- | --- | --- |
-| **Linux** | Native 将 role/label/hint 语义树 JSON 发布到 X11 `_NAXUI_A11Y`；`native/atspi.c` 桥接 GTK/ATK | AT-SPI 读取 frame/panel/status/entry/button 的 name、value、role，并调用 `click` action；未做 Orca 等读屏器端到端，未验证 Wayland 会话下的 AT-SPI |
-| **Windows** | MSAA `IAccessible`，以及真实 UIAutomationCore fragment provider：ControlType/Name/Value/BoundingRectangle、InvokePattern、ValuePattern、TextPattern/ITextRangeProvider、TogglePattern、RangeValuePattern 和 Invoke/Text/Selection/Structure/Name/Value/Toggle/Range 事件 | 真实 UIA probe 和事件客户端在 Session 1 通过；TextPattern 只有 document/character/line 和单选区，没有 word/paragraph、多选区或完整 AutomationPeer |
-| **macOS** | `NSAccessibilityElement` 最小桥接、输入法和窗口事件 | 确定性协议测试通过；子元素 frame 由父 frame 近似，没有 VoiceOver 审计，也没有完整 GUI 无障碍自动化 |
-| **Web** | `aria-label`、`aria-description`、`role`、`aria-valuenow`、`:focus-visible` 焦点样式 | Playwright 检查 DOM 属性和角色；没有 NVDA/VoiceOver 实机读屏审计 |
+| **Linux** | Native 将 role/label/hint/checked/expanded/selected/range 语义树 JSON 发布到 X11 `_NAXUI_A11Y`；`native/atspi.c` 桥接 GTK/ATK | AT-SPI 读取 frame/panel/status/entry/button 的 name、value、role，并解析表单控件的 checked/expanded/selected/range 字段、调用 `click` action；未做 Orca 等读屏器端到端，未验证 Wayland 会话下的 AT-SPI |
+| **Windows** | MSAA `IAccessible`，以及真实 UIAutomationCore fragment provider：ControlType/Name/Value/BoundingRectangle、InvokePattern、ValuePattern、TextPattern/ITextRangeProvider、TogglePattern、RangeValuePattern、表单控件 role/state 和 Invoke/Text/Selection/Structure/Name/Value/Toggle/Range 事件 | 真实 UIA probe 和事件客户端在 Session 1 通过；TextPattern 只有 document/character/line 和单选区，没有 word/paragraph、多选区或完整 AutomationPeer |
+| **macOS** | `NSAccessibilityElement` 桥接：`AXRadioGroup`/`AXCheckBox`/`AXSlider`/`AXComboBox`/`AXOutline` 等角色，以及 checked/expanded/selected/range 状态 | 表单 smoke 通过 Cocoa a11y tree 验证角色；子元素 frame 由父 frame 近似，没有 VoiceOver 审计，也没有完整 GUI 无障碍自动化 |
+| **Web** | `aria-label`、`aria-description`、`role`、`aria-checked`、`aria-expanded`、`aria-selected`、`aria-valuemin/max/now`、`:focus-visible` 焦点样式 | Playwright 检查 DOM 属性、角色、select/radio/switch/slider/tree 键盘行为；没有 NVDA/VoiceOver 实机读屏审计 |
 
 ### 已知限制（必须明确）
 
@@ -623,10 +680,12 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | **Web 持久化是单进程** | 认证入口把用户和会话原子写入 `users.tsv`、`sessions.tsv`，目录 `0700`、文件 `0600`（POSIX）；没有跨进程文件锁、共享存储协议或分布式会话协调，不能把同一数据目录同时给多个进程。Windows 没有等价的 ACL 实现。默认 `serve_sessions` 仍是单进程内存会话表。 |
 | **Fcitx 路径未验证** | Linux 的真实输入法证据只覆盖 IBus/libpinyin；Fcitx/Fcitx5 未验证，物理 seat、桌面 Wayland session 和无人值守 IME 矩阵也未验证。 |
 | **只有 macOS Metal 窗口文本是真实 glyph atlas** | macOS Cocoa + Metal 路径用 CoreText 逐字形光栅到 R8 atlas，再以 textured quads 绘制，文本不再上传整帧 RGBA 纹理；Linux GTK/GL 仍是 Pango per-string RGBA 纹理，Windows D3D11 仍是 GDI 整帧栅格上传，离屏 GPU 仍由 Cairo 合成文字，macOS CoreGraphics/headless 回退仍是 CoreText 软件绘制。颜色 emoji 尚未走 alpha-only atlas。 |
+| **表单控件的 native 交互不是 OS 原生控件** | radio/switch/slider/select/tree 都由 NaxUI 自己布局、绘制和命中；Native select 是紧凑按钮 + 绘制选项弹层，不是 macOS `NSPopUpButton`、Windows combo box 或 GTK `GtkComboBox`。macOS 和 Windows 支持 slider 连续拖动；Linux shim 只接点击和键盘 range 事件，不发送 drag 事件，因此不声称 Linux 连续拖动 parity。Tree 没有虚拟化、多选、typeahead 或拖放重排。 |
 
 ### 其他未完成或范围外
 
 - 布局还没有嵌套滚动和完整 CSS flex/grid 语义；虚拟列表按可见窗口物化，不是惰性节点树。
+- 表单控件只实现单值/单选的常用语义：NaxUI 自绘 radio group 没有方向键 roving focus，select 没有可编辑搜索或多选，slider 只有整数步长，tree 只展开可见项且没有虚拟化/多选/拖放；这些控件也不提供平台原生主题渲染。
 - 动画/主题/图片是 v1：动画只支持数值和颜色补间，可做 opacity、offset、背景/前景/边框颜色，不能动画布局尺寸，也没有完整 CSS timeline/keyframes 作者 API；主题是进程全局 `theme_t`，不会按 Web 会话保存；图片 fixture/测试只验证 PNG，JPEG 解码和资源 MIME 路径已接通但没有独立 fixture，也没有富文本、SVG、远程认证图片、图标系统或纹理图集。Web 动画由浏览器 CSS keyframes 执行，Native 由现有 16 ms 事件/呈现循环重绘，两者不共享逐帧时钟。
 - glyph atlas 目前只在 macOS Metal 窗口文本路径落地，Linux/Windows 原生窗口、离屏 GPU、macOS CoreGraphics/headless 回退和浏览器文本仍走各自的软件/平台路径，颜色 emoji 不走该 atlas。
 - macOS Metal 的非文字图元（矩形、圆角、描边、线段）仍由 CoreGraphics 生成 RGBA 软件帧缓冲，Metal 只上传变化的背景纹理；文本本身已由 atlas glyph quads 绘制。Windows D3D11 路径是 GDI 栅格化整帧 → GPU 纹理上传 → flip-model present，尚无 GPU 文本。
@@ -646,7 +705,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | `headless/` | 无窗口节点树/布局盒输出 |
 | `web/` | Nax `std/http` 服务端 HTML、会话、认证、持久化和事件协议 |
 | `webview/` | GTK3/WebKitGTK、Win32/WebView2、Cocoa/WKWebView 适配器 |
-| `examples/` | counter、todo、showcase、widgets、widgets_web、WebView 和 bridge 示例 |
+| `examples/` | counter、todo、showcase、widgets、widgets_web、form_widgets、WebView 和 bridge 示例 |
 | `tests/` | Nax 测试文件、Web/HTTP/HTTPS 测试和运行时 smoke |
 | `scripts/` | Nax bootstrap、构建、测试、打包、TLS termination 和浏览器测试脚本 |
 | `packaging/` | 项目自有图标、Linux desktop entry 和 Windows NSIS 模板 |
