@@ -25,7 +25,6 @@ InstallDirRegKey HKCU "Software\NaxUI" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 SetCompressorDictSize 32
-SetShellVarContext current
 
 VIProductVersion "${APP_VERSION_4}"
 VIAddVersionKey "ProductName" "NaxUI"
@@ -49,6 +48,7 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 ZC Wang. MIT licensed."
 
 Section "NaxUI" SecMain
     SectionIn RO
+    SetShellVarContext current
 
     SetOutPath "$INSTDIR"
     File "${SOURCE_DIR}\naxui-native.exe"
@@ -91,6 +91,8 @@ Section "NaxUI" SecMain
 SectionEnd
 
 Section "Uninstall"
+    SetShellVarContext current
+
     Delete "$SMPROGRAMS\NaxUI\NaxUI.lnk"
     Delete "$SMPROGRAMS\NaxUI\Uninstall NaxUI.lnk"
     RMDir "$SMPROGRAMS\NaxUI"

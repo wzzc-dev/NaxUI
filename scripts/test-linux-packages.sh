@@ -76,7 +76,7 @@ if [[ ! -f /var/lib/rpm/Packages ]]; then
 fi
 echo "installing RPM package $(basename "$RPM")"
 "${SUDO[@]}" rpm -i --nodeps --replacepkgs "$RPM"
-if ! rpm -q naxui >/dev/null 2>&1; then
+if ! "${SUDO[@]}" rpm -q naxui >/dev/null 2>&1; then
     echo "error: rpm did not report naxui as installed" >&2
     exit 1
 fi
