@@ -37,6 +37,12 @@ NaxUI 的设计目标是让界面代码保持 Nax 的值语义：视图函数返
 
 以下截图均来自仓库自身示例的真实构建与运行结果；Native 图由 Cocoa/CoreGraphics 离屏快照生成，Web 图由 Playwright Chromium 访问真实 Nax `std/http` 服务捕获。
 
+Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
+
+```bash
+./build-macos/showcase --snapshot docs/screenshots/readme/native-showcase.png
+```
+
 <table>
   <tr>
     <td width="50%" valign="top">
@@ -199,6 +205,14 @@ sudo apt-get install -y --no-install-recommends \
 ./native_counter
 ```
 
+Showcase 原生窗口与离屏截图：
+
+```bash
+./scripts/build-native.sh examples/showcase/showcase.n ./showcase
+./showcase
+./showcase --snapshot ./naxui-showcase.png
+```
+
 没有物理显示器时，使用 Xvfb 原生 smoke 验证窗口 resize、expose 和非空 framebuffer，而不是用“编译通过”代替窗口验证：
 
 ```bash
@@ -223,6 +237,14 @@ brew install cmake libuv
 ./scripts/test-nax-macos.sh
 ./scripts/build-native-macos.sh
 ./build-macos/run/native_counter
+```
+
+Showcase 原生窗口与离屏截图：
+
+```bash
+./scripts/build-native-macos.sh examples/showcase/showcase.n build-macos/showcase
+./build-macos/showcase
+./build-macos/showcase --snapshot ./naxui-showcase.png
 ```
 
 无头快照、确定性协议和真实 Aqua smoke：

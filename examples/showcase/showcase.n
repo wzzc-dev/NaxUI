@@ -1,5 +1,7 @@
 mod showcase
 
+import fmt
+import os
 import naxui.core as ui
 import naxui.headless as headless
 import naxui.native as native
@@ -61,10 +63,19 @@ fn view():ui.node_t {
 }
 
 fn main() {
-    var root = view()
-    println(headless.tree(root))
-    var ok = native.snapshot(root, 680, 1040, './naxui-showcase.png')
-    if ok {
-        println('[NaxUI] wrote ./naxui-showcase.png')
+    var args = os.args()
+    if args.len() > 1 && args[1] == '--snapshot' {
+        if args.len() < 3 {
+            println('usage: showcase [--snapshot <path>]')
+            return
+        }
+        var root = view()
+        println(headless.tree(root))
+        var ok = native.snapshot(root, 680, 1040, args[2])
+        if ok {
+            println(fmt.sprintf('[NaxUI] wrote %s', args[2]))
+        }
+        return
     }
+    native.run('NaxUI Showcase', 720, 1040, view)
 }
