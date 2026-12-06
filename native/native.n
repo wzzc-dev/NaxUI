@@ -4,6 +4,7 @@ import fmt
 import co
 import libc
 import naxui.core as ui
+import naxui.desktop as desktop
 
 #linkid nu_open
 fn nu_open(int w, int h, libc.cstr title):int
@@ -651,6 +652,16 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                 focus = select_path
                 anchor = nu_event_key()
                 caret = nu_event_scroll() as int
+                dirty = true
+            }
+            continue
+        }
+        if ev == 11 {
+            if desktop.handle_desktop_event() {
+                root = view()
+                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
+                hits = hit_root(root, box, win_w, win_h)
+                publish_a11y(root, box)
                 dirty = true
             }
             continue

@@ -1,0 +1,92 @@
+mod desktop
+
+import fmt
+import naxui.desktop.model as model
+import testing
+
+fn atoi(string value):int {
+    var n = 0
+    var i = 0
+    for i < value.len() {
+        var ch = value[i] as int
+        if ch < 48 || ch > 57 {
+            return -1
+        }
+        n = n * 10 + (ch - 48)
+        i += 1
+    }
+    return n
+}
+
+test 'accelerator parsing supports primary and function keys' {
+    var primary = model.parse_accelerator('CmdOrCtrl+Shift+K')
+    testing.assert(primary.valid)
+    testing.assert(primary.primary)
+    testing.assert(primary.shift)
+    testing.assert(primary.key == 107)
+    testing.assert(primary.canonical == 'CmdOrCtrl+Shift+K')
+
+    var function_key = model.parse_accelerator('Alt+F4')
+    testing.assert(function_key.valid)
+    testing.assert(function_key.alt)
+    testing.assert(function_key.key == 1103)
+    testing.assert(function_key.canonical == 'Alt+F4')
+
+    var arrow = model.parse_accelerator('Cmd+Left')
+    testing.assert(arrow.valid)
+    testing.assert(arrow.command)
+    testing.assert(arrow.key == 1000)
+    testing.assert(!model.parse_accelerator('Cmd+Nope').valid)
+}
+
+test 'menu model serializes a nested tree and dispatches callbacks' {
+    var hits = 0
+    var menu = model.menu_bar([
+        model.menu_item('file.new', 'New').accel('CmdOrCtrl+N').action(fn() {
+            hits += 1
+        }),
+        model.submenu('file.more', 'More', [
+            model.checkbox_item('file.autosave', 'Autosave', true),
+        ]),
+        model.separator(),
+    ])
+    var installed = model.menu_model(menu, true, '')
+    testing.assert(installed.ok)
+    testing.assert(installed.model.contains('file.new'))
+    testing.assert(installed.model.contains('0\t4'))
+    testing.assert(installed.model.contains('1\t1'))
+    var first_id = 0
+    var line = installed.model.split('\n')[0]
+    var fields = line.split('\t')
+    first_id = atoi(fields[2])
+    testing.assert(first_id > 0)
+    testing.assert(model.dispatch_action(first_id, 0))
+    testing.assert(hits == 1)
+    testing.assert(!model.dispatch_action(first_id, 2))
+}
+
+test 'unsupported menu returns an explicit blocker' {
+    var result = model.menu_model(model.context_menu([
+        model.menu_item('edit.copy', 'Copy'),
+    ]), false, 'native menus unavailable')
+    testing.assert(!result.ok)
+    testing.assert(result.blocker == 'native menus unavailable')
+    testing.assert(result.model == '')
+}
+
+test 'hotkey registrations track active lifetime' {
+    var hits = 0
+    var registration = model.hotkey_prepare('CmdOrCtrl+Shift+K', fn() {
+        hits += 1
+    }, true, '')
+    testing.assert(registration.active)
+    testing.assert(registration.token > 0)
+    testing.assert(model.dispatch_action(registration.token, 2))
+    testing.assert(hits == 1)
+    testing.assert(model.hotkey_release(registration))
+    testing.assert(!model.dispatch_action(registration.token, 2))
+
+    var unsupported = model.hotkey_prepare('Alt+F4', fn() {}, false, 'Wayland')
+    testing.assert(!unsupported.active)
+    testing.assert(unsupported.blocker == 'Wayland')
+}

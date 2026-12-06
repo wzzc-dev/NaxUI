@@ -1,0 +1,568 @@
+mod model
+
+import fmt
+
+pub type menu_kind_t = enum {
+    NORMAL,
+    CHECKBOX,
+    RADIO,
+    SEPARATOR,
+    SUBMENU,
+}
+
+pub type menu_item_t = struct {
+    string id
+    string label
+    string accelerator
+    menu_kind_t kind
+    bool checked
+    bool disabled
+    [menu_item_t] children
+    fn() callback
+}
+
+pub type menu_t = struct {
+    int kind
+    [menu_item_t] items
+}
+
+pub type accelerator_t = struct {
+    bool valid
+    bool primary
+    bool ctrl
+    bool alt
+    bool shift
+    bool command
+    int key
+    string canonical
+}
+
+pub type install_result_t = struct {
+    bool ok
+    string model
+    string blocker
+}
+
+pub type hotkey_registration_t = struct {
+    int token
+    bool active
+    string accelerator
+    accelerator_t parsed
+    string blocker
+}
+
+fn noop() {}
+
+fn item_base(string id, string label, menu_kind_t kind):menu_item_t {
+    return menu_item_t{
+        id: id,
+        label: label,
+        accelerator: '',
+        kind: kind,
+        checked: false,
+        disabled: false,
+        children: [],
+        callback: noop,
+    }
+}
+
+pub fn menu_item(string id, string label):menu_item_t {
+    return item_base(id, label, menu_kind_t.NORMAL)
+}
+
+pub fn checkbox_item(string id, string label, bool checked):menu_item_t {
+    var item = item_base(id, label, menu_kind_t.CHECKBOX)
+    item.checked = checked
+    return item
+}
+
+pub fn radio_item(string id, string label, bool checked):menu_item_t {
+    var item = item_base(id, label, menu_kind_t.RADIO)
+    item.checked = checked
+    return item
+}
+
+pub fn separator():menu_item_t {
+    var item = item_base('', '', menu_kind_t.SEPARATOR)
+    item.disabled = true
+    return item
+}
+
+pub fn submenu(string id, string label, [menu_item_t] children):menu_item_t {
+    var item = item_base(id, label, menu_kind_t.SUBMENU)
+    item.children = children
+    return item
+}
+
+pub fn menu_item_t.action(self, fn() callback):menu_item_t {
+    var item = self
+    item.callback = callback
+    return item
+}
+
+pub fn menu_item_t.accel(self, string accelerator):menu_item_t {
+    var item = self
+    item.accelerator = accelerator
+    return item
+}
+
+pub fn menu_item_t.checked(self, bool checked):menu_item_t {
+    var item = self
+    item.checked = checked
+    return item
+}
+
+pub fn menu_item_t.disabled(self, bool disabled):menu_item_t {
+    var item = self
+    item.disabled = disabled
+    return item
+}
+
+pub fn menu_bar([menu_item_t] items):menu_t {
+    return menu_t{kind: 0, items: items}
+}
+
+pub fn context_menu([menu_item_t] items):menu_t {
+    return menu_t{kind: 1, items: items}
+}
+
+fn trim(string value):string {
+    var start = 0
+    var end = value.len()
+    for start < end {
+        var ch = value[start] as int
+        if ch == 32 || ch == 9 {
+            start += 1
+        } else {
+            break
+        }
+    }
+    for end > start {
+        var ch = value[end - 1] as int
+        if ch == 32 || ch == 9 {
+            end -= 1
+        } else {
+            break
+        }
+    }
+    return value.slice(start, end)
+}
+
+fn lower_ascii(string value):string {
+    var out = vec<u8>.cap_of(0)
+    var i = 0
+    for i < value.len() {
+        var ch = value[i] as int
+        if ch >= 65 && ch <= 90 {
+            out.push((ch + 32) as u8)
+        } else {
+            out.push(value[i])
+        }
+        i += 1
+    }
+    return out as string
+}
+
+fn key_from_name(string name):int {
+    var value = lower_ascii(trim(name))
+    if value.len() == 1 {
+        var ch = value[0] as int
+        if ch >= 97 && ch <= 122 {
+            return ch
+        }
+        if ch >= 48 && ch <= 57 {
+            return ch
+        }
+        if ch >= 65 && ch <= 90 {
+            return ch + 32
+        }
+    }
+    if value == 'left' { return 1000 }
+    if value == 'right' { return 1001 }
+    if value == 'up' { return 1002 }
+    if value == 'down' { return 1003 }
+    if value == 'home' { return 1004 }
+    if value == 'end' { return 1005 }
+    if value == 'pageup' || value == 'page_up' || value == 'pgup' { return 1006 }
+    if value == 'pagedown' || value == 'page_down' || value == 'pgdown' { return 1007 }
+    if value == 'delete' || value == 'del' { return 1008 }
+    if value == 'escape' || value == 'esc' { return 1009 }
+    if value == 'tab' { return 1010 }
+    if value == 'enter' || value == 'return' { return 1011 }
+    if value == 'space' { return 1012 }
+    if value == 'backspace' { return 1013 }
+    var f_digits = ''
+    if value.len() >= 2 && value[0] as int == 102 {
+        f_digits = value.slice(1, value.len())
+        var n = int_value(f_digits)
+        if n >= 1 && n <= 20 {
+            return 1099 + n
+        }
+    }
+    return -1
+}
+
+fn int_value(string value):int {
+    var n = 0
+    for i in value {
+        var ch = i as int
+        if ch < 48 || ch > 57 {
+            return -1
+        }
+        n = n * 10 + (ch - 48)
+    }
+    return n
+}
+
+fn key_label(int key):string {
+    if key >= 97 && key <= 122 {
+        var upper = vec<u8>.cap_of(1)
+        upper.push((key - 32) as u8)
+        return upper as string
+    }
+    if key >= 48 && key <= 57 {
+        var digit = vec<u8>.cap_of(1)
+        digit.push(key as u8)
+        return digit as string
+    }
+    if key == 1000 { return 'Left' }
+    if key == 1001 { return 'Right' }
+    if key == 1002 { return 'Up' }
+    if key == 1003 { return 'Down' }
+    if key == 1004 { return 'Home' }
+    if key == 1005 { return 'End' }
+    if key == 1006 { return 'PageUp' }
+    if key == 1007 { return 'PageDown' }
+    if key == 1008 { return 'Delete' }
+    if key == 1009 { return 'Escape' }
+    if key == 1010 { return 'Tab' }
+    if key == 1011 { return 'Enter' }
+    if key == 1012 { return 'Space' }
+    if key == 1013 { return 'Backspace' }
+    if key >= 1100 && key <= 1119 {
+        return fmt.sprintf('F%d', key - 1099)
+    }
+    return ''
+}
+
+pub fn parse_accelerator(string accelerator):accelerator_t {
+    var parsed = accelerator_t{
+        valid: false,
+        primary: false,
+        ctrl: false,
+        alt: false,
+        shift: false,
+        command: false,
+        key: -1,
+        canonical: '',
+    }
+    var value = trim(accelerator)
+    if value.len() == 0 {
+        return parsed
+    }
+    var parts = value.split('+')
+    var key = -1
+    for part in parts {
+        var token = lower_ascii(trim(part))
+        if token.len() == 0 {
+            continue
+        }
+        if token == 'cmdorctrl' || token == 'commandorcontrol' ||
+            token == 'primary' {
+            parsed.primary = true
+        } else if token == 'cmd' || token == 'command' ||
+                   token == 'meta' || token == 'super' {
+            parsed.command = true
+        } else if token == 'ctrl' || token == 'control' {
+            parsed.ctrl = true
+        } else if token == 'alt' || token == 'option' || token == 'opt' {
+            parsed.alt = true
+        } else if token == 'shift' {
+            parsed.shift = true
+        } else {
+            key = key_from_name(token)
+        }
+    }
+    if key < 0 {
+        return parsed
+    }
+    parsed.key = key
+    parsed.valid = true
+    var canonical = ''
+    if parsed.primary { canonical += 'CmdOrCtrl+' }
+    if parsed.command { canonical += 'Cmd+' }
+    if parsed.ctrl { canonical += 'Ctrl+' }
+    if parsed.alt { canonical += 'Alt+' }
+    if parsed.shift { canonical += 'Shift+' }
+    parsed.canonical = canonical + key_label(key)
+    return parsed
+}
+
+fn escape_field(string value):string {
+    var out = ''
+    var i = 0
+    for i < value.len() {
+        var ch = value[i] as int
+        if ch == 92 {
+            out += '\\\\'
+        } else if ch == 9 {
+            out += '\\t'
+        } else if ch == 10 {
+            out += '\\n'
+        } else if ch == 13 {
+            out += '\\r'
+        } else {
+            out += value.slice(i, i + 1)
+        }
+        i += 1
+    }
+    return out
+}
+
+type callback_state_t = struct {
+    [fn()] callbacks
+    [bool] active
+    [int] kinds
+    [int] bar_tokens
+    [int] context_tokens
+    [hotkey_registration_t] hotkeys
+}
+
+type token_list_t = struct {
+    [int] values
+}
+
+callback_state_t? g_state = null
+
+fn state():callback_state_t {
+    match g_state {
+        is callback_state_t value -> {
+            return value
+        }
+        is null -> {
+            var value = callback_state_t{
+                callbacks: [],
+                active: [],
+                kinds: [],
+                bar_tokens: [],
+                context_tokens: [],
+                hotkeys: [],
+            }
+            g_state = value
+            return value
+        }
+    }
+}
+
+fn save_state(callback_state_t value) {
+    g_state = value
+}
+
+fn register_callback(fn() callback, int kind):int {
+    var current = state()
+    current.callbacks.push(callback)
+    current.active.push(true)
+    current.kinds.push(kind)
+    save_state(current)
+    return current.callbacks.len()
+}
+
+fn deactivate_tokens([int] tokens) {
+    var current = state()
+    for token in tokens {
+        if token > 0 && token <= current.active.len() {
+            current.active[token - 1] = false
+        }
+    }
+    save_state(current)
+}
+
+fn clear_menu_tokens(int menu_kind) {
+    var snapshot = state()
+    if menu_kind == 0 {
+        deactivate_tokens(snapshot.bar_tokens)
+        var current = state()
+        current.bar_tokens = []
+        save_state(current)
+    } else {
+        deactivate_tokens(snapshot.context_tokens)
+        var current = state()
+        current.context_tokens = []
+        save_state(current)
+    }
+}
+
+pub fn discard_menu(int menu_kind) {
+    clear_menu_tokens(menu_kind)
+}
+
+fn kind_number(menu_kind_t kind):int {
+    return match kind {
+        menu_kind_t.NORMAL -> 0
+        menu_kind_t.CHECKBOX -> 1
+        menu_kind_t.RADIO -> 2
+        menu_kind_t.SEPARATOR -> 3
+        menu_kind_t.SUBMENU -> 4
+    }
+}
+
+fn flatten_item(menu_item_t item, int depth, int menu_kind, ref<token_list_t> tokens):string {
+    var token = 0
+    if item.kind != menu_kind_t.SEPARATOR &&
+        item.kind != menu_kind_t.SUBMENU {
+        token = register_callback(item.callback, menu_kind)
+        tokens.values.push(token)
+    }
+    var parsed = parse_accelerator(item.accelerator)
+    var flags = 0
+    if parsed.primary { flags += 1 }
+    if parsed.ctrl { flags += 2 }
+    if parsed.alt { flags += 4 }
+    if parsed.shift { flags += 8 }
+    if parsed.command { flags += 16 }
+    var checked = 0
+    if item.checked { checked = 1 }
+    var disabled = 0
+    if item.disabled { disabled = 1 }
+    var line = fmt.sprintf(
+        '%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%s\n',
+        depth,
+        kind_number(item.kind),
+        token,
+        checked,
+        disabled,
+        flags,
+        parsed.key,
+        escape_field(item.id),
+        escape_field(item.label),
+    )
+    if item.kind == menu_kind_t.SUBMENU {
+        for child in item.children {
+            line += flatten_item(child, depth + 1, menu_kind, tokens)
+        }
+    }
+    return line
+}
+
+pub fn menu_model(menu_t menu, bool supported, string blocker):install_result_t {
+    if !supported {
+        return install_result_t{
+            ok: false,
+            model: '',
+            blocker: blocker,
+        }
+    }
+    clear_menu_tokens(menu.kind)
+    var tokens = new token_list_t()
+    tokens.values = vec<int>.cap_of(menu.items.len())
+    var body = ''
+    for item in menu.items {
+        body += flatten_item(item, 0, menu.kind, tokens)
+    }
+    if menu.kind == 0 {
+        var current = state()
+        current.bar_tokens = tokens.values
+        save_state(current)
+    } else {
+        var current = state()
+        current.context_tokens = tokens.values
+        save_state(current)
+    }
+    return install_result_t{
+        ok: true,
+        model: body,
+        blocker: '',
+    }
+}
+
+pub fn dispatch_action(int token, int kind):bool {
+    var current = state()
+    if token <= 0 || token > current.active.len() {
+        return false
+    }
+    var idx = token - 1
+    if !current.active[idx] || current.kinds[idx] != kind {
+        return false
+    }
+    var callback = current.callbacks[idx]
+    callback()
+    return true
+}
+
+pub fn hotkey_prepare(string accelerator, fn() callback, bool supported, string blocker):hotkey_registration_t {
+    var parsed = parse_accelerator(accelerator)
+    if !supported {
+        return hotkey_registration_t{
+            token: 0,
+            active: false,
+            accelerator: accelerator,
+            parsed: parsed,
+            blocker: blocker,
+        }
+    }
+    if !parsed.valid {
+        return hotkey_registration_t{
+            token: 0,
+            active: false,
+            accelerator: accelerator,
+            parsed: parsed,
+            blocker: 'invalid accelerator',
+        }
+    }
+    var token = register_callback(callback, 2)
+    var registration = hotkey_registration_t{
+        token: token,
+        active: true,
+        accelerator: accelerator,
+        parsed: parsed,
+        blocker: '',
+    }
+    var current = state()
+    current.hotkeys.push(registration)
+    save_state(current)
+    return registration
+}
+
+pub fn hotkey_release(hotkey_registration_t registration):bool {
+    if !registration.active || registration.token <= 0 {
+        return false
+    }
+    var current = state()
+    if registration.token <= current.active.len() {
+        current.active[registration.token - 1] = false
+    }
+    var i = 0
+    for reg in current.hotkeys {
+        if reg.token == registration.token {
+            var next = reg
+            next.active = false
+            current.hotkeys[i] = next
+        }
+        i += 1
+    }
+    save_state(current)
+    return true
+}
+
+pub fn hotkey_failed(hotkey_registration_t registration, string blocker):hotkey_registration_t {
+    var failed = registration
+    failed.active = false
+    failed.blocker = blocker
+    var current = state()
+    if failed.token > 0 && failed.token <= current.active.len() {
+        current.active[failed.token - 1] = false
+    }
+    save_state(current)
+    return failed
+}
+
+pub fn hotkey_active_count():int {
+    var current = state()
+    var count = 0
+    for reg in current.hotkeys {
+        if reg.active {
+            count += 1
+        }
+    }
+    return count
+}

@@ -1,0 +1,362 @@
+mod desktop
+
+import libc
+import naxui.desktop.model as model
+
+pub const SERVICE_MENU = 0
+pub const SERVICE_DIALOG = 1
+pub const SERVICE_NOTIFICATION = 2
+pub const SERVICE_HOTKEY = 3
+
+#linkid nu_desktop_supported
+fn nu_desktop_supported(int service):int
+
+#linkid nu_desktop_blocker
+fn nu_desktop_blocker(int service):libc.cstr
+
+#linkid nu_desktop_set_menu
+fn nu_desktop_set_menu(int menu_kind, libc.cstr model):int
+
+#linkid nu_desktop_popup_context_menu
+fn nu_desktop_popup_context_menu(int x, int y):int
+
+#linkid nu_desktop_open_file
+fn nu_desktop_open_file(libc.cstr title, libc.cstr extensions):int
+
+#linkid nu_desktop_save_file
+fn nu_desktop_save_file(libc.cstr title, libc.cstr default_name, libc.cstr extensions):int
+
+#linkid nu_desktop_last_path
+fn nu_desktop_last_path():libc.cstr
+
+#linkid nu_desktop_message
+fn nu_desktop_message(int kind, libc.cstr title, libc.cstr message, libc.cstr buttons):int
+
+#linkid nu_desktop_message_result
+fn nu_desktop_message_result():int
+
+#linkid nu_desktop_notify
+fn nu_desktop_notify(libc.cstr title, libc.cstr body):int
+
+#linkid nu_desktop_hotkey_register
+fn nu_desktop_hotkey_register(int primary, int ctrl, int alt, int shift, int command, int key_code, int token):int
+
+#linkid nu_desktop_hotkey_unregister
+fn nu_desktop_hotkey_unregister(int token):int
+
+#linkid nu_desktop_hotkey_count
+fn nu_desktop_hotkey_count():int
+
+#linkid nu_event_key
+fn desktop_event_key():int
+
+#linkid nu_event_scroll
+fn desktop_event_scroll():i32
+
+pub type dialog_result_t = struct {
+    bool ok
+    string path
+    string blocker
+}
+
+pub type message_result_t = struct {
+    bool ok
+    int index
+    string blocker
+}
+
+pub type service_result_t = struct {
+    bool ok
+    string blocker
+}
+
+fn blocker_for(int service, string fallback):string {
+    var blocker = nu_desktop_blocker(service).to_string()
+    if blocker.len() == 0 {
+        blocker = fallback
+    }
+    return blocker
+}
+
+fn service_supported(int service):bool {
+    return nu_desktop_supported(service) == 1
+}
+
+pub fn menu_item(string id, string label):model.menu_item_t {
+    return model.menu_item(id, label)
+}
+
+pub fn checkbox_item(string id, string label, bool checked):model.menu_item_t {
+    return model.checkbox_item(id, label, checked)
+}
+
+pub fn radio_item(string id, string label, bool checked):model.menu_item_t {
+    return model.radio_item(id, label, checked)
+}
+
+pub fn separator():model.menu_item_t {
+    return model.separator()
+}
+
+pub fn submenu(string id, string label, [model.menu_item_t] children):model.menu_item_t {
+    return model.submenu(id, label, children)
+}
+
+pub fn menu_bar([model.menu_item_t] items):model.menu_t {
+    return model.menu_bar(items)
+}
+
+pub fn context_menu([model.menu_item_t] items):model.menu_t {
+    return model.context_menu(items)
+}
+
+pub fn menu_supported():bool {
+    return service_supported(SERVICE_MENU)
+}
+
+pub fn menu_blocker():string {
+    return blocker_for(SERVICE_MENU, "native menus are unavailable on this backend")
+}
+
+pub fn set_menu_bar(model.menu_t menu):model.install_result_t {
+    var supported = menu_supported()
+    var built = model.menu_model(menu, supported, menu_blocker())
+    if !built.ok {
+        return built
+    }
+    if nu_desktop_set_menu(0, built.model.to_cstr()) == 0 {
+        model.discard_menu(0)
+        return model.install_result_t{
+            ok: false,
+            model: '',
+            blocker: 'the native backend rejected the menu model',
+        }
+    }
+    return built
+}
+
+fn install_context_menu(model.menu_t menu):model.install_result_t {
+    var supported = menu_supported()
+    var built = model.menu_model(menu, supported, menu_blocker())
+    if !built.ok {
+        return built
+    }
+    if nu_desktop_set_menu(1, built.model.to_cstr()) == 0 {
+        model.discard_menu(1)
+        return model.install_result_t{
+            ok: false,
+            model: '',
+            blocker: 'the native backend rejected the context menu model',
+        }
+    }
+    return built
+}
+
+pub fn set_context_menu(model.menu_t menu):model.install_result_t {
+    return install_context_menu(menu)
+}
+
+pub fn popup_context_menu(model.menu_t menu, int x, int y):model.install_result_t {
+    var built = install_context_menu(menu)
+    if !built.ok {
+        return built
+    }
+    if nu_desktop_popup_context_menu(x, y) == 0 {
+        return model.install_result_t{
+            ok: false,
+            model: built.model,
+            blocker: 'the native context menu could not be shown at this point',
+        }
+    }
+    return built
+}
+
+pub fn dialog_supported():bool {
+    return service_supported(SERVICE_DIALOG)
+}
+
+pub fn dialog_blocker():string {
+    return blocker_for(SERVICE_DIALOG, "native dialogs are unavailable on this backend")
+}
+
+pub fn open_file_result(string title, string extensions):dialog_result_t {
+    if !dialog_supported() {
+        return dialog_result_t{ok: false, path: '', blocker: dialog_blocker()}
+    }
+    if nu_desktop_open_file(title.to_cstr(), extensions.to_cstr()) != 1 {
+        return dialog_result_t{ok: false, path: '', blocker: ''}
+    }
+    var path = nu_desktop_last_path().to_string()
+    return dialog_result_t{ok: path.len() > 0, path: path, blocker: ''}
+}
+
+pub fn open_file(string title, string extensions):string {
+    return open_file_result(title, extensions).path
+}
+
+pub fn save_file_result(string title, string default_name, string extensions):dialog_result_t {
+    if !dialog_supported() {
+        return dialog_result_t{ok: false, path: '', blocker: dialog_blocker()}
+    }
+    if nu_desktop_save_file(title.to_cstr(), default_name.to_cstr(), extensions.to_cstr()) != 1 {
+        return dialog_result_t{ok: false, path: '', blocker: ''}
+    }
+    var path = nu_desktop_last_path().to_string()
+    return dialog_result_t{ok: path.len() > 0, path: path, blocker: ''}
+}
+
+pub fn save_file(string title, string default_name, string extensions):string {
+    return save_file_result(title, default_name, extensions).path
+}
+
+fn join_buttons([string] buttons):string {
+    var joined = ''
+    var first = true
+    for button in buttons {
+        if !first {
+            joined += '\n'
+        }
+        joined += button
+        first = false
+    }
+    return joined
+}
+
+pub fn message_details(int kind, string title, string message, [string] buttons):message_result_t {
+    if !dialog_supported() {
+        return message_result_t{ok: false, index: -1, blocker: dialog_blocker()}
+    }
+    var value = nu_desktop_message(
+        kind,
+        title.to_cstr(),
+        message.to_cstr(),
+        join_buttons(buttons).to_cstr(),
+    )
+    if value < 0 {
+        return message_result_t{ok: false, index: -1, blocker: ''}
+    }
+    return message_result_t{ok: true, index: value, blocker: ''}
+}
+
+pub fn message(int kind, string title, string message, [string] buttons):int {
+    return message_details(kind, title, message, buttons).index
+}
+
+pub fn notification_supported():bool {
+    return service_supported(SERVICE_NOTIFICATION)
+}
+
+pub fn notification_blocker():string {
+    return blocker_for(SERVICE_NOTIFICATION, "native notifications are unavailable on this backend")
+}
+
+pub fn notification_show(string title, string body):service_result_t {
+    if !notification_supported() {
+        return service_result_t{ok: false, blocker: notification_blocker()}
+    }
+    if nu_desktop_notify(title.to_cstr(), body.to_cstr()) != 1 {
+        return service_result_t{ok: false, blocker: notification_blocker()}
+    }
+    return service_result_t{ok: true, blocker: ''}
+}
+
+pub fn hotkey_supported():bool {
+    return service_supported(SERVICE_HOTKEY)
+}
+
+pub fn hotkey_blocker():string {
+    return blocker_for(SERVICE_HOTKEY, "global shortcuts are unavailable on this backend")
+}
+
+pub fn hotkey_register(string accelerator, fn() callback):model.hotkey_registration_t {
+    var supported = hotkey_supported()
+    var registration = model.hotkey_prepare(
+        accelerator,
+        callback,
+        supported,
+        hotkey_blocker(),
+    )
+    if !registration.active {
+        return registration
+    }
+    var parsed = registration.parsed
+    var primary = 0
+    var ctrl = 0
+    var alt = 0
+    var shift = 0
+    var command = 0
+    if parsed.primary { primary = 1 }
+    if parsed.ctrl { ctrl = 1 }
+    if parsed.alt { alt = 1 }
+    if parsed.shift { shift = 1 }
+    if parsed.command { command = 1 }
+    if nu_desktop_hotkey_register(
+        primary,
+        ctrl,
+        alt,
+        shift,
+        command,
+        parsed.key,
+        registration.token,
+    ) != 1 {
+        return model.hotkey_failed(
+            registration,
+            'the native hotkey registrar rejected this accelerator',
+        )
+    }
+    return registration
+}
+
+pub fn hotkey_unregister(model.hotkey_registration_t registration):bool {
+    if registration.token <= 0 {
+        return false
+    }
+    if nu_desktop_hotkey_unregister(registration.token) != 1 {
+        return false
+    }
+    return model.hotkey_release(registration)
+}
+
+pub fn hotkey_count():int {
+    return nu_desktop_hotkey_count()
+}
+
+pub fn handle_desktop_event():bool {
+    return model.dispatch_action(desktop_event_key(), desktop_event_scroll() as int)
+}
+
+pub type notification_api_t = struct {}
+
+pub fn notification_api_t.supported(&self):bool {
+    return notification_supported()
+}
+
+pub fn notification_api_t.blocker(&self):string {
+    return notification_blocker()
+}
+
+pub fn notification_api_t.show(&self, string title, string body):service_result_t {
+    return notification_show(title, body)
+}
+
+pub var notification = notification_api_t{}
+
+pub type hotkey_api_t = struct {}
+
+pub fn hotkey_api_t.supported(&self):bool {
+    return hotkey_supported()
+}
+
+pub fn hotkey_api_t.blocker(&self):string {
+    return hotkey_blocker()
+}
+
+pub fn hotkey_api_t.register(&self, string accelerator, fn() callback):model.hotkey_registration_t {
+    return hotkey_register(accelerator, callback)
+}
+
+pub fn hotkey_api_t.unregister(&self, model.hotkey_registration_t registration):bool {
+    return hotkey_unregister(registration)
+}
+
+pub var hotkey = hotkey_api_t{}

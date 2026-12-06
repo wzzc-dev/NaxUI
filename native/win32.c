@@ -14,6 +14,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <commdlg.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <dxgi.h>
@@ -28,6 +29,7 @@
 #include <string.h>
 
 #include "image.h"
+#include "platform.h"
 
 #define NU_EVENT_MAX_TEXT 1024
 #define NU_EVENT_QUEUE 64
@@ -37,6 +39,17 @@
 #define NAXUI_TEST_HOOK_COMMIT 0x4e415843
 #define NU_WM_RANGE_VALUE (WM_APP + 1)
 #define NU_WM_SELECT (WM_APP + 2)
+#define NU_DESKTOP_MENU_DEPTH_MAX 12
+#define NU_DESKTOP_PATH_MAX 4096
+#define NU_DESKTOP_HOTKEY_MAX 16
+#define NU_DESKTOP_ACCEL_MAX 64
+#define NU_DESKTOP_CMD_BASE 10000
+#define NU_DESKTOP_CMD_APP_ABOUT 50000
+#define NU_DESKTOP_CMD_APP_QUIT 50001
+#define NU_DESKTOP_CMD_EDIT_CUT 50010
+#define NU_DESKTOP_CMD_EDIT_COPY 50011
+#define NU_DESKTOP_CMD_EDIT_PASTE 50012
+#define NU_DESKTOP_CMD_EDIT_SELECT_ALL 50013
 
 #define NU_STATE_UNAVAILABLE 0x00000001
 #define NU_STATE_SELECTED 0x00000002
@@ -157,6 +170,22 @@ static int g_queue_head;
 static int g_queue_tail;
 static int g_queue_count;
 static nu_event_t g_current;
+
+static HMENU g_desktop_menu_bar;
+static HMENU g_desktop_context_menu;
+static HACCEL g_desktop_accel;
+static ACCEL g_desktop_accels[NU_DESKTOP_ACCEL_MAX];
+static int g_desktop_accel_count;
+static char g_desktop_last_path[NU_DESKTOP_PATH_MAX];
+static int g_desktop_message_result = -1;
+static wchar_t g_desktop_title[512];
+
+typedef struct {
+    int token;
+    int used;
+} nu_desktop_hotkey_t;
+
+static nu_desktop_hotkey_t g_desktop_hotkeys[NU_DESKTOP_HOTKEY_MAX];
 
 static RECT g_clip[NU_CLIP_MAX];
 static int g_clip_depth;
@@ -892,6 +921,665 @@ static void event_push_redraw(void) {
     event_clear(&event);
     event.code = 8;
     event_push(&event);
+}
+
+static void event_push_desktop(int token, int kind) {
+    nu_event_t event;
+    event_clear(&event);
+    event.code = 11;
+    event.key = token;
+    event.scroll = kind;
+    event_push(&event);
+}
+
+static void nui_copy_wide_path(const wchar_t *wide) {
+    g_desktop_last_path[0] = 0;
+    if (!wide || !wide[0]) return;
+    if (!WideCharToMultiByte(CP_UTF8, 0, wide, -1, g_desktop_last_path,
+                             NU_DESKTOP_PATH_MAX, NULL, NULL)) {
+        g_desktop_last_path[0] = 0;
+    }
+}
+
+static char *nui_copy_text(const char *text) {
+    size_t length;
+    char *copy;
+    if (!text) text = "";
+    length = strlen(text);
+    copy = (char *) malloc(length + 1U);
+    if (!copy) return NULL;
+    memcpy(copy, text, length + 1U);
+    return copy;
+}
+
+static void nui_unescape_field(const char *input, char *output, int capacity) {
+    int at = 0;
+    if (!output || capacity < 1) return;
+    if (!input) {
+        output[0] = 0;
+        return;
+    }
+    while (*input && at + 1 < capacity) {
+        if (*input == '\\' && input[1]) {
+            input++;
+            if (*input == 't') output[at++] = '\t';
+            else if (*input == 'n') output[at++] = '\n';
+            else if (*input == 'r') output[at++] = '\r';
+            else output[at++] = *input;
+            input++;
+        } else {
+            output[at++] = *input++;
+        }
+    }
+    output[at] = 0;
+}
+
+static int nui_split_tabs(char *line, char **fields, int max_fields) {
+    int count = 0;
+    char *at;
+    if (!line || max_fields < 1) return 0;
+    fields[count++] = line;
+    for (at = line; *at && count < max_fields; at++) {
+        if (*at == '\t') {
+            *at = 0;
+            fields[count++] = at + 1;
+        }
+    }
+    return count;
+}
+
+static int nui_standard_edit_command(const char *ident) {
+    if (!ident) return 0;
+    if (_stricmp(ident, "cut") == 0 || _stricmp(ident, "edit.cut") == 0)
+        return NU_DESKTOP_CMD_EDIT_CUT;
+    if (_stricmp(ident, "copy") == 0 || _stricmp(ident, "edit.copy") == 0)
+        return NU_DESKTOP_CMD_EDIT_COPY;
+    if (_stricmp(ident, "paste") == 0 || _stricmp(ident, "edit.paste") == 0)
+        return NU_DESKTOP_CMD_EDIT_PASTE;
+    if (_stricmp(ident, "select_all") == 0 ||
+        _stricmp(ident, "selectall") == 0 ||
+        _stricmp(ident, "edit.select_all") == 0)
+        return NU_DESKTOP_CMD_EDIT_SELECT_ALL;
+    return 0;
+}
+
+static UINT nui_win_vk(int key_code) {
+    if (key_code >= 'a' && key_code <= 'z') return (UINT) (key_code - 32);
+    if (key_code >= 'A' && key_code <= 'Z') return (UINT) key_code;
+    if (key_code >= '0' && key_code <= '9') return (UINT) key_code;
+    switch (key_code) {
+        case 1000: return VK_LEFT;
+        case 1001: return VK_RIGHT;
+        case 1002: return VK_UP;
+        case 1003: return VK_DOWN;
+        case 1004: return VK_HOME;
+        case 1005: return VK_END;
+        case 1006: return VK_PRIOR;
+        case 1007: return VK_NEXT;
+        case 1008: return VK_DELETE;
+        case 1009: return VK_ESCAPE;
+        case 1010: return VK_TAB;
+        case 1011: return VK_RETURN;
+        case 1012: return VK_SPACE;
+        case 1013: return VK_BACK;
+        default:
+            break;
+    }
+    if (key_code >= 1100 && key_code <= 1119) {
+        return (UINT) (VK_F1 + (key_code - 1100));
+    }
+    return 0;
+}
+
+static void nui_accel_display(int flags, int key_code, wchar_t *out, int capacity) {
+    wchar_t key[32];
+    int at = 0;
+    if (!out || capacity < 1) return;
+    out[0] = 0;
+    if (flags & (1 | 2 | 16)) {
+        at += swprintf(out + at, (size_t) (capacity - at), L"Ctrl+");
+    }
+    if (flags & 4) {
+        at += swprintf(out + at, (size_t) (capacity - at), L"Alt+");
+    }
+    if (flags & 8) {
+        at += swprintf(out + at, (size_t) (capacity - at), L"Shift+");
+    }
+    key[0] = 0;
+    if (key_code >= 'a' && key_code <= 'z') {
+        key[0] = (wchar_t) (key_code - 32);
+        key[1] = 0;
+    } else if (key_code >= '0' && key_code <= '9') {
+        key[0] = (wchar_t) key_code;
+        key[1] = 0;
+    } else if (key_code >= 'A' && key_code <= 'Z') {
+        key[0] = (wchar_t) key_code;
+        key[1] = 0;
+    } else if (key_code >= 1000 && key_code <= 1013) {
+        const wchar_t *names[] = {
+            L"Left", L"Right", L"Up", L"Down", L"Home", L"End",
+            L"PageUp", L"PageDown", L"Delete", L"Escape", L"Tab",
+            L"Enter", L"Space", L"Backspace",
+        };
+        wcscpy(key, names[key_code - 1000]);
+    } else if (key_code >= 1100 && key_code <= 1119) {
+        swprintf(key, 32, L"F%d", key_code - 1099);
+    }
+    if (key[0]) wcscat(out, key);
+    if (at < 0) out[0] = 0;
+}
+
+static void nui_add_accel(int flags, int key_code, int command) {
+    ACCEL *accel;
+    UINT vk;
+    if (command <= 0 || g_desktop_accel_count >= NU_DESKTOP_ACCEL_MAX) return;
+    vk = nui_win_vk(key_code);
+    if (!vk) return;
+    accel = &g_desktop_accels[g_desktop_accel_count++];
+    accel->fVirt = FVIRTKEY;
+    if (flags & (1 | 2 | 16)) accel->fVirt |= FCONTROL;
+    if (flags & 4) accel->fVirt |= FALT;
+    if (flags & 8) accel->fVirt |= FSHIFT;
+    accel->key = (WORD) vk;
+    accel->cmd = (WORD) command;
+}
+
+static int nui_dispatch_desktop_command(int command) {
+    if (command == NU_DESKTOP_CMD_APP_ABOUT) {
+        MessageBoxW(g_hwnd, L"NaxUI desktop services", L"About NaxUI",
+                    MB_OK | MB_ICONINFORMATION);
+        return 1;
+    }
+    if (command == NU_DESKTOP_CMD_APP_QUIT) {
+        if (g_hwnd) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
+        return 1;
+    }
+    if (command == NU_DESKTOP_CMD_EDIT_CUT) {
+        event_push_key(1021);
+        return 1;
+    }
+    if (command == NU_DESKTOP_CMD_EDIT_COPY) {
+        event_push_key(1020);
+        return 1;
+    }
+    if (command == NU_DESKTOP_CMD_EDIT_PASTE) {
+        event_push_key(1022);
+        return 1;
+    }
+    if (command == NU_DESKTOP_CMD_EDIT_SELECT_ALL) {
+        event_push_key(1010);
+        return 1;
+    }
+    if (command >= NU_DESKTOP_CMD_BASE) {
+        event_push_desktop(command - NU_DESKTOP_CMD_BASE, 0);
+        return 1;
+    }
+    return 0;
+}
+
+static int nui_append_menu_model(HMENU root, const char *model) {
+    HMENU stack[NU_DESKTOP_MENU_DEPTH_MAX];
+    char *copy;
+    char *cursor;
+    int i;
+    if (!root) return 0;
+    for (i = 0; i < NU_DESKTOP_MENU_DEPTH_MAX; i++) stack[i] = NULL;
+    stack[0] = root;
+    if (!model || !model[0]) return 1;
+    copy = nui_copy_text(model);
+    if (!copy) return 0;
+    cursor = copy;
+    while (cursor && cursor[0]) {
+        char *line = cursor;
+        char *newline = strchr(cursor, '\n');
+        char *fields[9];
+        int count;
+        int depth;
+        int kind;
+        int token;
+        int checked;
+        int disabled;
+        int flags;
+        int key_code;
+        char id[512];
+        char label[2048];
+        wchar_t wide_label[1200];
+        wchar_t wide_key[64];
+        wchar_t wide_full[1400];
+        UINT command = 0;
+        UINT menu_flags = MF_STRING;
+        HMENU parent;
+        HMENU submenu = NULL;
+        int standard;
+
+        if (newline) {
+            *newline = 0;
+            cursor = newline + 1;
+        } else {
+            cursor = NULL;
+        }
+        if (!line[0]) continue;
+        count = nui_split_tabs(line, fields, 9);
+        if (count < 9) {
+            free(copy);
+            return 0;
+        }
+        depth = atoi(fields[0]);
+        kind = atoi(fields[1]);
+        token = atoi(fields[2]);
+        checked = atoi(fields[3]);
+        disabled = atoi(fields[4]);
+        flags = atoi(fields[5]);
+        key_code = atoi(fields[6]);
+        nui_unescape_field(fields[7], id, sizeof(id));
+        nui_unescape_field(fields[8], label, sizeof(label));
+        if (depth < 0 || depth >= NU_DESKTOP_MENU_DEPTH_MAX) {
+            free(copy);
+            return 0;
+        }
+        parent = stack[depth];
+        if (!parent) {
+            free(copy);
+            return 0;
+        }
+        if (kind == 3) {
+            AppendMenuW(parent, MF_SEPARATOR, 0, NULL);
+            continue;
+        }
+        standard = nui_standard_edit_command(id);
+        if (standard) {
+            command = (UINT) standard;
+        } else if (token > 0) {
+            command = (UINT) (NU_DESKTOP_CMD_BASE + token);
+        }
+        if (!utf8_to_utf16(label, wide_label, 1200)) {
+            wide_label[0] = 0;
+        }
+        nui_accel_display(flags, key_code, wide_key, 64);
+        if (wide_key[0]) {
+            wcscpy(wide_full, wide_label);
+            wcscat(wide_full, L"\t");
+            wcscat(wide_full, wide_key);
+            wcscpy(wide_label, wide_full);
+        }
+        if (kind == 4) {
+            submenu = CreatePopupMenu();
+            if (!submenu) {
+                free(copy);
+                return 0;
+            }
+            if (disabled) menu_flags |= MF_GRAYED;
+            AppendMenuW(parent, MF_POPUP | menu_flags, (UINT_PTR) submenu,
+                        wide_label);
+            for (i = depth + 2; i < NU_DESKTOP_MENU_DEPTH_MAX; i++)
+                stack[i] = NULL;
+            stack[depth + 1] = submenu;
+            continue;
+        }
+        if (checked) menu_flags |= MF_CHECKED;
+        if (disabled) menu_flags |= MF_GRAYED;
+        if (!AppendMenuW(parent, menu_flags, command, wide_label)) {
+            free(copy);
+            return 0;
+        }
+        if (command > 0 && flags && key_code > 0) {
+            nui_add_accel(flags, key_code, (int) command);
+        }
+    }
+    free(copy);
+    return 1;
+}
+
+static void nui_destroy_accel(void) {
+    if (g_desktop_accel) {
+        DestroyAcceleratorTable(g_desktop_accel);
+        g_desktop_accel = NULL;
+    }
+    g_desktop_accel_count = 0;
+}
+
+static HMENU nui_create_standard_app_menu(void) {
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return NULL;
+    AppendMenuW(menu, MF_STRING, NU_DESKTOP_CMD_APP_ABOUT, L"About NaxUI");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, NU_DESKTOP_CMD_APP_QUIT, L"Quit\tAlt+F4");
+    return menu;
+}
+
+static HMENU nui_create_standard_edit_menu(void) {
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return NULL;
+    AppendMenuW(menu, MF_STRING, NU_DESKTOP_CMD_EDIT_CUT, L"Cut\tCtrl+X");
+    AppendMenuW(menu, MF_STRING, NU_DESKTOP_CMD_EDIT_COPY, L"Copy\tCtrl+C");
+    AppendMenuW(menu, MF_STRING, NU_DESKTOP_CMD_EDIT_PASTE, L"Paste\tCtrl+V");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, NU_DESKTOP_CMD_EDIT_SELECT_ALL,
+                L"Select All\tCtrl+A");
+    return menu;
+}
+
+static int nui_show_context_menu(int x, int y) {
+    POINT point;
+    UINT command;
+    if (!g_desktop_context_menu || !g_hwnd) return 0;
+    point.x = x;
+    point.y = y;
+    ClientToScreen(g_hwnd, &point);
+    SetForegroundWindow(g_hwnd);
+    command = TrackPopupMenu(
+        g_desktop_context_menu,
+        TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON |
+            TPM_LEFTALIGN | TPM_TOPALIGN,
+        point.x, point.y, 0, g_hwnd, NULL);
+    if (command) (void) nui_dispatch_desktop_command((int) command);
+    return 1;
+}
+
+int nu_desktop_supported(int service) {
+    switch (service) {
+        case NU_DESKTOP_SERVICE_MENU:
+        case NU_DESKTOP_SERVICE_DIALOG:
+            return g_hwnd ? 1 : 0;
+        case NU_DESKTOP_SERVICE_HOTKEY:
+            return g_hwnd ? 1 : 0;
+        case NU_DESKTOP_SERVICE_NOTIFICATION:
+            return 0;
+        default:
+            return 0;
+    }
+}
+
+const char *nu_desktop_blocker(int service) {
+    switch (service) {
+        case NU_DESKTOP_SERVICE_MENU:
+            return g_hwnd ? "" : "Win32 menus require an open native window";
+        case NU_DESKTOP_SERVICE_DIALOG:
+            return g_hwnd ? "" : "Win32 dialogs require an open native window";
+        case NU_DESKTOP_SERVICE_HOTKEY:
+            return g_hwnd ? "" : "RegisterHotKey requires a Win32 window handle";
+        case NU_DESKTOP_SERVICE_NOTIFICATION:
+            return "Win32 toast notifications require a packaged app identity "
+                   "and WinRT/AppUserModelID integration; this raw Win32 binary "
+                   "does not deliver them";
+        default:
+            return "unknown desktop service";
+    }
+}
+
+int nu_desktop_set_menu(int menu_kind, const char *model) {
+    HMENU menu;
+    HMENU app_menu;
+    HMENU edit_menu;
+    if (!g_hwnd) return 0;
+    if (menu_kind == NU_DESKTOP_MENU_BAR) {
+        menu = CreatePopupMenu();
+        if (!menu) return 0;
+        app_menu = nui_create_standard_app_menu();
+        edit_menu = nui_create_standard_edit_menu();
+        if (!app_menu || !edit_menu) {
+            if (app_menu) DestroyMenu(app_menu);
+            if (edit_menu) DestroyMenu(edit_menu);
+            DestroyMenu(menu);
+            return 0;
+        }
+        AppendMenuW(menu, MF_POPUP, (UINT_PTR) app_menu, L"NaxUI");
+        AppendMenuW(menu, MF_POPUP, (UINT_PTR) edit_menu, L"Edit");
+        nui_destroy_accel();
+        if (!nui_append_menu_model(menu, model)) {
+            DestroyMenu(menu);
+            return 0;
+        }
+        if (g_desktop_menu_bar) {
+            SetMenu(g_hwnd, NULL);
+            DestroyMenu(g_desktop_menu_bar);
+        }
+        g_desktop_menu_bar = menu;
+        SetMenu(g_hwnd, g_desktop_menu_bar);
+        DrawMenuBar(g_hwnd);
+        if (g_desktop_accel_count > 0) {
+            g_desktop_accel = CreateAcceleratorTableW(
+                g_desktop_accels, g_desktop_accel_count);
+        }
+        return 1;
+    }
+    if (menu_kind == NU_DESKTOP_MENU_CONTEXT) {
+        menu = CreatePopupMenu();
+        if (!menu) return 0;
+        nui_destroy_accel();
+        if (!nui_append_menu_model(menu, model)) {
+            DestroyMenu(menu);
+            return 0;
+        }
+        if (g_desktop_context_menu) DestroyMenu(g_desktop_context_menu);
+        g_desktop_context_menu = menu;
+        return 1;
+    }
+    return 0;
+}
+
+int nu_desktop_popup_context_menu(int x, int y) {
+    return nui_show_context_menu(x, y);
+}
+
+const char *nu_desktop_last_path(void) {
+    return g_desktop_last_path;
+}
+
+static void nui_filter_from_extensions(const char *extensions, wchar_t *filter,
+                                       int capacity) {
+    const char *at = extensions;
+    int used = 0;
+    if (capacity < 8) return;
+    wcscpy(filter, L"Supported files");
+    used = (int) wcslen(filter) + 1;
+    while (*at && used + 8 < capacity) {
+        const char *start = at;
+        const char *end;
+        wchar_t ext[64];
+        int n;
+        while (*at && *at != ',' && *at != ';' && *at != ' ') at++;
+        end = at;
+        while (start < end && (*start == '.' || *start == '*' || *start == ' '))
+            start++;
+        if (end > start) {
+            n = (int) (end - start);
+            if (n > 60) n = 60;
+            {
+                char ascii[64];
+                int i;
+                for (i = 0; i < n; i++) ascii[i] = start[i];
+                ascii[n] = 0;
+                utf8_to_utf16(ascii, ext, 64);
+            }
+            if (ext[0]) {
+                int written = swprintf(filter + used,
+                                       (size_t) (capacity - used), L"*.%s;", ext);
+                if (written < 0) break;
+                used += written;
+            }
+        }
+        while (*at == ',' || *at == ';' || *at == ' ') at++;
+    }
+    if (used == (int) wcslen(L"Supported files") + 1) {
+        wcscpy(filter + used, L"*.*");
+        used += 4;
+    }
+    filter[used++] = 0;
+    filter[used] = 0;
+}
+
+static void nui_wide_title(const char *title, const wchar_t *fallback,
+                           wchar_t *out, int capacity) {
+    if (!title || !title[0] || !utf8_to_utf16(title, out, capacity)) {
+        wcscpy(out, fallback);
+    }
+}
+
+int nu_desktop_open_file(const char *title, const char *extensions) {
+    OPENFILENAMEW ofn;
+    wchar_t path[NU_DESKTOP_PATH_MAX];
+    wchar_t filter[2048];
+    wchar_t title_wide[512];
+    if (!g_hwnd) return 0;
+    memset(&ofn, 0, sizeof(ofn));
+    memset(path, 0, sizeof(path));
+    nui_filter_from_extensions(extensions, filter, 2048);
+    nui_wide_title(title, L"Open File", title_wide, 512);
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g_hwnd;
+    ofn.lpstrFilter = filter;
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = NU_DESKTOP_PATH_MAX;
+    ofn.lpstrTitle = title_wide;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR |
+                OFN_EXPLORER;
+    if (!GetOpenFileNameW(&ofn)) {
+        g_desktop_last_path[0] = 0;
+        return 0;
+    }
+    nui_copy_wide_path(path);
+    return g_desktop_last_path[0] ? 1 : 0;
+}
+
+int nu_desktop_save_file(const char *title, const char *default_name,
+                         const char *extensions) {
+    OPENFILENAMEW ofn;
+    wchar_t path[NU_DESKTOP_PATH_MAX];
+    wchar_t filter[2048];
+    wchar_t title_wide[512];
+    int filter_len;
+    if (!g_hwnd) return 0;
+    memset(&ofn, 0, sizeof(ofn));
+    memset(path, 0, sizeof(path));
+    nui_filter_from_extensions(extensions, filter, 2048);
+    nui_wide_title(title, L"Save File", title_wide, 512);
+    if (default_name && default_name[0])
+        utf8_to_utf16(default_name, path, NU_DESKTOP_PATH_MAX);
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g_hwnd;
+    ofn.lpstrFilter = filter;
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = NU_DESKTOP_PATH_MAX;
+    ofn.lpstrTitle = title_wide;
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR |
+                OFN_EXPLORER;
+    (void) filter_len;
+    if (!GetSaveFileNameW(&ofn)) {
+        g_desktop_last_path[0] = 0;
+        return 0;
+    }
+    nui_copy_wide_path(path);
+    return g_desktop_last_path[0] ? 1 : 0;
+}
+
+int nu_desktop_message(int kind, const char *title, const char *message,
+                       const char *buttons) {
+    wchar_t title_wide[512];
+    wchar_t message_wide[4096];
+    UINT flags = MB_OK;
+    int result;
+    const char *newline;
+    int button_count = 1;
+    (void) buttons;
+    if (!g_hwnd) return -1;
+    nui_wide_title(title, L"NaxUI", title_wide, 512);
+    if (!message || !message[0]) {
+        message_wide[0] = 0;
+    } else {
+        utf8_to_utf16(message, message_wide, 4096);
+    }
+    if (kind == 1) flags |= MB_ICONWARNING;
+    else if (kind == 2) flags |= MB_ICONERROR;
+    else flags |= MB_ICONINFORMATION;
+    if (buttons && buttons[0]) {
+        for (newline = buttons; *newline; newline++) {
+            if (*newline == '\n') button_count++;
+        }
+    }
+    if (button_count >= 2) {
+        if (strstr(buttons, "Cancel") || strstr(buttons, "cancel"))
+            flags = (flags & ~0x7U) | MB_OKCANCEL;
+        else if (strstr(buttons, "No") || strstr(buttons, "no"))
+            flags = (flags & ~0x7U) | MB_YESNO;
+    }
+    result = MessageBoxW(g_hwnd, message_wide, title_wide, flags);
+    if (result == 0) {
+        g_desktop_message_result = -1;
+        return -1;
+    }
+    if (result == IDCANCEL) g_desktop_message_result = 1;
+    else if (result == IDNO) g_desktop_message_result = 1;
+    else if (result == IDABORT) g_desktop_message_result = 2;
+    else g_desktop_message_result = 0;
+    return g_desktop_message_result;
+}
+
+int nu_desktop_message_result(void) {
+    return g_desktop_message_result;
+}
+
+int nu_desktop_notify(const char *title, const char *body) {
+    (void) title;
+    (void) body;
+    return 0;
+}
+
+static UINT nui_hotkey_modifiers(int primary, int ctrl, int alt, int shift,
+                                 int command) {
+    UINT modifiers = 0;
+    if (primary || command) modifiers |= MOD_CONTROL;
+    if (ctrl) modifiers |= MOD_CONTROL;
+    if (alt) modifiers |= MOD_ALT;
+    if (shift) modifiers |= MOD_SHIFT;
+    return modifiers;
+}
+
+int nu_desktop_hotkey_register(int primary, int ctrl, int alt, int shift,
+                               int command, int key_code, int token) {
+    UINT vk;
+    int i;
+    int slot = -1;
+    if (!g_hwnd || token <= 0) return 0;
+    vk = nui_win_vk(key_code);
+    if (!vk) return 0;
+    for (i = 0; i < NU_DESKTOP_HOTKEY_MAX; i++) {
+        if (g_desktop_hotkeys[i].used && g_desktop_hotkeys[i].token == token) {
+            UnregisterHotKey(g_hwnd, token);
+            g_desktop_hotkeys[i].used = 0;
+        }
+        if (!g_desktop_hotkeys[i].used && slot < 0) slot = i;
+    }
+    if (slot < 0) return 0;
+    if (!RegisterHotKey(g_hwnd, token,
+                        nui_hotkey_modifiers(primary, ctrl, alt, shift, command),
+                        vk)) {
+        return 0;
+    }
+    g_desktop_hotkeys[slot].token = token;
+    g_desktop_hotkeys[slot].used = 1;
+    return 1;
+}
+
+int nu_desktop_hotkey_unregister(int token) {
+    int i;
+    for (i = 0; i < NU_DESKTOP_HOTKEY_MAX; i++) {
+        if (g_desktop_hotkeys[i].used && g_desktop_hotkeys[i].token == token) {
+            UnregisterHotKey(g_hwnd, token);
+            g_desktop_hotkeys[i].used = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int nu_desktop_hotkey_count(void) {
+    int i;
+    int count = 0;
+    for (i = 0; i < NU_DESKTOP_HOTKEY_MAX; i++) {
+        if (g_desktop_hotkeys[i].used) count++;
+    }
+    return count;
 }
 
 static void event_push_preedit(void) {
@@ -4384,6 +5072,16 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
         case WM_LBUTTONUP:
             event_push_drag_end();
             return 0;
+        case WM_RBUTTONUP:
+            (void) nui_show_context_menu(GET_X_LPARAM(lparam),
+                                         GET_Y_LPARAM(lparam));
+            return 0;
+        case WM_COMMAND:
+            if (nui_dispatch_desktop_command((int) LOWORD(wparam))) return 0;
+            return DefWindowProcW(hwnd, message, wparam, lparam);
+        case WM_HOTKEY:
+            event_push_desktop((int) wparam, 2);
+            return 0;
         case WM_MOUSEWHEEL: {
             POINT point;
             point.x = GET_X_LPARAM(lparam);
@@ -5077,6 +5775,10 @@ int nu_poll(void) {
             if (message.message == WM_QUIT) {
                 event_push_close();
                 break;
+            }
+            if (g_desktop_accel &&
+                TranslateAcceleratorW(g_hwnd, g_desktop_accel, &message)) {
+                continue;
             }
             TranslateMessage(&message);
             DispatchMessageW(&message);

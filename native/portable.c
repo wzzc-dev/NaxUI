@@ -9,6 +9,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "platform.h"
+
 // Nax's linker statically pulls glibc pieces that reference this crtbegin
 // symbol; the native/GPU/WebView shims provide the same definition.
 void *__dso_handle = 0;
@@ -130,4 +132,94 @@ void nu_close(void) {
     g_preedit_active = 0;
     g_preedit[0] = 0;
     g_preedit_caret = 0;
+}
+
+int nu_desktop_supported(int service) {
+    (void) service;
+    return 0;
+}
+
+const char *nu_desktop_blocker(int service) {
+    switch (service) {
+        case NU_DESKTOP_SERVICE_MENU:
+            return "the portable scaffold has no native menu backend";
+        case NU_DESKTOP_SERVICE_DIALOG:
+            return "the portable scaffold has no native dialog backend";
+        case NU_DESKTOP_SERVICE_NOTIFICATION:
+            return "the portable scaffold has no native notification backend";
+        case NU_DESKTOP_SERVICE_HOTKEY:
+            return "the portable scaffold has no native global shortcut backend";
+        default:
+            return "unknown desktop service";
+    }
+}
+
+int nu_desktop_set_menu(int menu_kind, const char *model) {
+    (void) menu_kind;
+    (void) model;
+    return 0;
+}
+
+int nu_desktop_popup_context_menu(int x, int y) {
+    (void) x;
+    (void) y;
+    return 0;
+}
+
+int nu_desktop_open_file(const char *title, const char *extensions) {
+    (void) title;
+    (void) extensions;
+    return 0;
+}
+
+int nu_desktop_save_file(const char *title, const char *default_name,
+                         const char *extensions) {
+    (void) title;
+    (void) default_name;
+    (void) extensions;
+    return 0;
+}
+
+const char *nu_desktop_last_path(void) {
+    return "";
+}
+
+int nu_desktop_message(int kind, const char *title, const char *message,
+                       const char *buttons) {
+    (void) kind;
+    (void) title;
+    (void) message;
+    (void) buttons;
+    return -1;
+}
+
+int nu_desktop_message_result(void) {
+    return -1;
+}
+
+int nu_desktop_notify(const char *title, const char *body) {
+    (void) title;
+    (void) body;
+    return 0;
+}
+
+int nu_desktop_hotkey_register(int primary, int ctrl, int alt, int shift,
+                               int command, int key_code, int token) {
+    (void) primary;
+    (void) ctrl;
+    (void) alt;
+    (void) shift;
+    (void) command;
+    (void) key_code;
+    (void) token;
+    return 0;
+}
+
+int nu_desktop_hotkey_unregister(int token) {
+    (void) token;
+    return 0;
+}
+
+int nu_desktop_hotkey_count(void) {
+    return 0;
 }

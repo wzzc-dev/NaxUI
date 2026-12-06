@@ -17,18 +17,22 @@
 // submitted successfully.
 
 #import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
 #import <CoreText/CoreText.h>
 #import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
+#import <UserNotifications/UserNotifications.h>
 
 #include <math.h>
+#include <dispatch/dispatch.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "glyph_atlas.h"
+#include "platform.h"
 
 #define NU_EVENT_MAX_TEXT 1024
 #define NU_EVENT_QUEUE 64
@@ -42,6 +46,9 @@
 #define NU_GLYPH_BATCH_MAX 512
 #define NU_ATLAS_INITIAL_SIZE 1024
 #define NU_ATLAS_MAX_SIZE 4096
+#define NU_DESKTOP_PATH_MAX 4096
+#define NU_DESKTOP_MENU_DEPTH_MAX 12
+#define NU_DESKTOP_HOTKEY_MAX 16
 
 typedef struct {
     int x;
@@ -201,9 +208,27 @@ static NaxUIView *g_view;
 static NaxUIDelegate *g_delegate;
 static int g_window_open;
 
+static NSMenu *g_context_menu;
+static char g_desktop_last_path[NU_DESKTOP_PATH_MAX];
+static int g_desktop_message_result = -1;
+static int g_notification_auth_checked;
+static int g_notification_authorized;
+static char g_notification_blocker[512];
+static int g_hotkey_handler_installed;
+static EventHandlerRef g_hotkey_handler_ref;
+
+typedef struct {
+    EventHotKeyRef ref;
+    int token;
+    int used;
+} nu_hotkey_t;
+
+static nu_hotkey_t g_hotkeys[NU_DESKTOP_HOTKEY_MAX];
+
 #ifdef NAXUI_MACOS_TEST_CONTROL
 static FILE *g_control;
 static unsigned long g_test_event_number = 1;
+static int g_test_context_auto_select;
 #endif
 
 static void nui_event_push(const nu_event_t *event);
@@ -215,6 +240,7 @@ static void nui_event_push_close(void);
 static void nui_event_push_scroll(int x, int y, int amount);
 static void nui_event_push_paste(const char *text);
 static void nui_event_push_redraw(void);
+static void nui_event_push_desktop(int token, int kind);
 static void nui_handle_key_event(NSEvent *event);
 static void nui_refresh_backing_scale(void);
 static void nui_set_preedit(NSString *text, NSRange selected_range);
@@ -231,6 +257,7 @@ static void nui_flush_text_commands_software(void);
 static void nui_clear_text_commands(void);
 static void nui_draw_text_software(const nu_text_command_t *command);
 static void nui_a11y_rebuild(void);
+static int nui_desktop_show_context_menu(NSPoint point);
 #ifdef NAXUI_MACOS_TEST_CONTROL
 static void nui_test_log_key_down(NSEvent *event);
 static void nui_test_emit_ime_state(const char *event, NSString *committed);
@@ -845,6 +872,15 @@ static void nui_event_push_scroll(int x, int y, int amount) {
     event.x = x;
     event.y = y;
     event.scroll = amount;
+    nui_event_push(&event);
+}
+
+static void nui_event_push_desktop(int token, int kind) {
+    nu_event_t event;
+    nui_event_clear(&event);
+    event.code = 11;
+    event.key = token;
+    event.scroll = kind;
     nui_event_push(&event);
 }
 
@@ -2568,6 +2604,31 @@ static void nui_publish_frame(void) {
     nui_event_push_drag_end();
 }
 
+- (void)rightMouseDown:(NSEvent *)event {
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    (void) nui_desktop_show_context_menu(point);
+}
+
+- (void)copy:(id)sender {
+    (void) sender;
+    nui_event_push_key(1020, 0, 1, 0);
+}
+
+- (void)cut:(id)sender {
+    (void) sender;
+    nui_event_push_key(1021, 0, 1, 0);
+}
+
+- (void)paste:(id)sender {
+    (void) sender;
+    nui_event_push_key(1022, 0, 1, 0);
+}
+
+- (void)selectAll:(id)sender {
+    (void) sender;
+    nui_event_push_key(1010, 0, 1, 0);
+}
+
 - (void)keyDown:(NSEvent *)event {
     NSTextInputContext *context;
     NSUInteger flags = event.modifierFlags;
@@ -2765,9 +2826,15 @@ static void nui_publish_frame(void) {
 @end
 
 @interface NaxUIDelegate : NSObject <NSWindowDelegate, NSApplicationDelegate>
+- (void)nuiDesktopMenuAction:(NSMenuItem *)sender;
 @end
 
 @implementation NaxUIDelegate
+
+- (void)nuiDesktopMenuAction:(NSMenuItem *)sender {
+    if (!sender || sender.tag <= 0) return;
+    nui_event_push_desktop((int) sender.tag, 0);
+}
 
 - (BOOL)windowShouldClose:(NSWindow *)sender {
     (void) sender;
@@ -2807,12 +2874,55 @@ static void nui_publish_frame(void) {
 
 @end
 
+static NSMenuItem *nui_standard_app_menu_item(void) {
+    NSString *app_name = [[NSProcessInfo processInfo] processName];
+    NSMenu *app_menu = [[NSMenu alloc] initWithTitle:app_name];
+    NSMenuItem *app_item = [[NSMenuItem alloc] initWithTitle:app_name
+                                                      action:nil
+                                               keyEquivalent:@""];
+    NSMenuItem *about = [[NSMenuItem alloc]
+        initWithTitle:[@"About " stringByAppendingString:app_name]
+               action:@selector(orderFrontStandardAboutPanel:)
+        keyEquivalent:@""];
+    NSMenuItem *quit = [[NSMenuItem alloc] initWithTitle:@"Quit"
+                                                  action:@selector(terminate:)
+                                           keyEquivalent:@"q"];
+    [app_menu addItem:about];
+    [app_menu addItem:[NSMenuItem separatorItem]];
+    [app_menu addItem:quit];
+    [app_item setSubmenu:app_menu];
+    return app_item;
+}
+
+static NSMenuItem *nui_standard_edit_menu_item(void) {
+    NSMenu *edit_menu = [[NSMenu alloc] initWithTitle:@"Edit"];
+    NSMenuItem *edit_item = [[NSMenuItem alloc] initWithTitle:@"Edit"
+                                                       action:nil
+                                                keyEquivalent:@""];
+    NSMenuItem *cut = [[NSMenuItem alloc] initWithTitle:@"Cut"
+                                                 action:@selector(cut:)
+                                          keyEquivalent:@"x"];
+    NSMenuItem *copy = [[NSMenuItem alloc] initWithTitle:@"Copy"
+                                                  action:@selector(copy:)
+                                           keyEquivalent:@"c"];
+    NSMenuItem *paste = [[NSMenuItem alloc] initWithTitle:@"Paste"
+                                                   action:@selector(paste:)
+                                            keyEquivalent:@"v"];
+    NSMenuItem *select_all = [[NSMenuItem alloc]
+        initWithTitle:@"Select All"
+               action:@selector(selectAll:)
+        keyEquivalent:@"a"];
+    [edit_menu addItem:cut];
+    [edit_menu addItem:copy];
+    [edit_menu addItem:paste];
+    [edit_menu addItem:[NSMenuItem separatorItem]];
+    [edit_menu addItem:select_all];
+    [edit_item setSubmenu:edit_menu];
+    return edit_item;
+}
+
 static void nui_prepare_app(void) {
-    NSString *app_name;
     NSMenu *main_menu;
-    NSMenuItem *app_item;
-    NSMenu *app_menu;
-    NSMenuItem *quit_item;
 
     if (g_app) return;
     g_app = [NSApplication sharedApplication];
@@ -2820,20 +2930,696 @@ static void nui_prepare_app(void) {
     g_delegate = [[NaxUIDelegate alloc] init];
     [g_app setDelegate:g_delegate];
 
-    app_name = [[NSProcessInfo processInfo] processName];
     main_menu = [[NSMenu alloc] initWithTitle:@"Main"];
-    app_item = [[NSMenuItem alloc] initWithTitle:app_name
-                                          action:nil
-                                   keyEquivalent:@""];
-    [main_menu addItem:app_item];
-    app_menu = [[NSMenu alloc] initWithTitle:app_name];
-    quit_item = [[NSMenuItem alloc] initWithTitle:@"Quit"
-                                           action:@selector(terminate:)
-                                    keyEquivalent:@"q"];
-    [app_menu addItem:quit_item];
-    [app_item setSubmenu:app_menu];
+    [main_menu addItem:nui_standard_app_menu_item()];
+    [main_menu addItem:nui_standard_edit_menu_item()];
     [g_app setMainMenu:main_menu];
     [g_app finishLaunching];
+}
+
+static void nui_copy_utf8_path(NSString *value) {
+    const char *utf8;
+    g_desktop_last_path[0] = 0;
+    if (!value) return;
+    utf8 = value.UTF8String;
+    if (!utf8) return;
+    snprintf(g_desktop_last_path, sizeof(g_desktop_last_path), "%s", utf8);
+}
+
+static void nui_copy_unescaped(const char *input, char *output, int capacity) {
+    int at = 0;
+    if (!output || capacity < 1) return;
+    if (!input) {
+        output[0] = 0;
+        return;
+    }
+    while (*input && at + 1 < capacity) {
+        if (*input == '\\' && input[1]) {
+            input++;
+            if (*input == 't') {
+                output[at++] = '\t';
+            } else if (*input == 'n') {
+                output[at++] = '\n';
+            } else if (*input == 'r') {
+                output[at++] = '\r';
+            } else {
+                output[at++] = *input;
+            }
+            input++;
+        } else {
+            output[at++] = *input++;
+        }
+    }
+    output[at] = 0;
+}
+
+static int nui_split_tabs(char *line, char **fields, int max_fields) {
+    int count = 0;
+    char *at;
+    if (!line || max_fields < 1) return 0;
+    fields[count++] = line;
+    for (at = line; *at && count < max_fields; at++) {
+        if (*at == '\t') {
+            *at = 0;
+            fields[count++] = at + 1;
+        }
+    }
+    return count;
+}
+
+static NSString *nui_menu_key_equivalent(int key_code) {
+    if (key_code >= 'A' && key_code <= 'Z') key_code += 32;
+    if (key_code >= 32 && key_code <= 126 &&
+        key_code != ' ' && key_code != '\t' && key_code != '\n') {
+        return [NSString stringWithFormat:@"%c", (char) key_code];
+    }
+    switch (key_code) {
+        case 1000: return [NSString stringWithFormat:@"%C", (unichar) NSLeftArrowFunctionKey];
+        case 1001: return [NSString stringWithFormat:@"%C", (unichar) NSRightArrowFunctionKey];
+        case 1002: return [NSString stringWithFormat:@"%C", (unichar) NSUpArrowFunctionKey];
+        case 1003: return [NSString stringWithFormat:@"%C", (unichar) NSDownArrowFunctionKey];
+        case 1004: return [NSString stringWithFormat:@"%C", (unichar) NSHomeFunctionKey];
+        case 1005: return [NSString stringWithFormat:@"%C", (unichar) NSEndFunctionKey];
+        case 1006: return [NSString stringWithFormat:@"%C", (unichar) NSPageUpFunctionKey];
+        case 1007: return [NSString stringWithFormat:@"%C", (unichar) NSPageDownFunctionKey];
+        case 1009: return [NSString stringWithFormat:@"%C", (unichar) 0x1b];
+        default: break;
+    }
+    return nil;
+}
+
+static NSEventModifierFlags nui_menu_modifier_flags(int flags) {
+    NSEventModifierFlags mask = 0;
+    if (flags & 1) mask |= NSEventModifierFlagCommand;
+    if (flags & 2) mask |= NSEventModifierFlagControl;
+    if (flags & 4) mask |= NSEventModifierFlagOption;
+    if (flags & 8) mask |= NSEventModifierFlagShift;
+    if (flags & 16) mask |= NSEventModifierFlagCommand;
+    return mask;
+}
+
+static SEL nui_standard_edit_action(NSString *ident) {
+    NSString *value = ident.lowercaseString;
+    if ([value isEqualToString:@"copy"] ||
+        [value isEqualToString:@"edit.copy"]) {
+        return @selector(copy:);
+    }
+    if ([value isEqualToString:@"cut"] ||
+        [value isEqualToString:@"edit.cut"]) {
+        return @selector(cut:);
+    }
+    if ([value isEqualToString:@"paste"] ||
+        [value isEqualToString:@"edit.paste"]) {
+        return @selector(paste:);
+    }
+    if ([value isEqualToString:@"select_all"] ||
+        [value isEqualToString:@"selectall"] ||
+        [value isEqualToString:@"edit.select_all"]) {
+        return @selector(selectAll:);
+    }
+    return nil;
+}
+
+static int nui_install_menu_model(NSMenu *root, const char *model) {
+    NSMenu *stack[NU_DESKTOP_MENU_DEPTH_MAX];
+    char *copy;
+    char *cursor;
+    int i;
+    if (!root) return 0;
+    for (i = 0; i < NU_DESKTOP_MENU_DEPTH_MAX; i++) stack[i] = nil;
+    stack[0] = root;
+    if (!model || !model[0]) return 1;
+    copy = strdup(model);
+    if (!copy) return 0;
+    cursor = copy;
+    while (cursor && cursor[0]) {
+        char *line = cursor;
+        char *newline = strchr(cursor, '\n');
+        char *fields[9];
+        int count;
+        int depth;
+        int kind;
+        int token;
+        int checked;
+        int disabled;
+        int flags;
+        int key_code;
+        char id[512];
+        char label[2048];
+        NSMenu *parent;
+        NSMenu *submenu = nil;
+        NSMenuItem *item;
+        NSString *ident;
+        SEL action;
+        if (newline) {
+            *newline = 0;
+            cursor = newline + 1;
+        } else {
+            cursor = NULL;
+        }
+        if (!line[0]) continue;
+        count = nui_split_tabs(line, fields, 9);
+        if (count < 9) {
+            free(copy);
+            return 0;
+        }
+        depth = atoi(fields[0]);
+        kind = atoi(fields[1]);
+        token = atoi(fields[2]);
+        checked = atoi(fields[3]);
+        disabled = atoi(fields[4]);
+        flags = atoi(fields[5]);
+        key_code = atoi(fields[6]);
+        nui_copy_unescaped(fields[7], id, sizeof(id));
+        nui_copy_unescaped(fields[8], label, sizeof(label));
+        if (depth < 0 || depth >= NU_DESKTOP_MENU_DEPTH_MAX) {
+            free(copy);
+            return 0;
+        }
+        parent = stack[depth];
+        if (!parent) {
+            free(copy);
+            return 0;
+        }
+        if (kind == 3) {
+            [parent addItem:[NSMenuItem separatorItem]];
+            continue;
+        }
+        ident = [NSString stringWithUTF8String:id];
+        if (!ident) ident = @"";
+        item = [[NSMenuItem alloc] initWithTitle:[NSString stringWithUTF8String:label]
+                                           action:nil
+                                    keyEquivalent:@""];
+        [item setRepresentedObject:ident];
+        [item setTag:token];
+        action = nui_standard_edit_action(ident);
+        if (action) {
+            [item setAction:action];
+            [item setTarget:nil];
+        } else if (token > 0) {
+            [item setAction:@selector(nuiDesktopMenuAction:)];
+            [item setTarget:g_delegate];
+        }
+        if (kind == 1 || kind == 2) {
+            [item setState:checked ? NSControlStateValueOn
+                                    : NSControlStateValueOff];
+        }
+        if (disabled) [item setEnabled:NO];
+        if (kind == 4) {
+            submenu = [[NSMenu alloc] initWithTitle:[NSString stringWithUTF8String:label]];
+            [item setSubmenu:submenu];
+        }
+        if (flags & (1 | 16)) {
+            NSString *equivalent = nui_menu_key_equivalent(key_code);
+            if (equivalent) {
+                [item setKeyEquivalent:equivalent];
+                [item setKeyEquivalentModifierMask:
+                    nui_menu_modifier_flags(flags)];
+            }
+        }
+        [parent addItem:item];
+        if (kind == 4) {
+            for (i = depth + 2; i < NU_DESKTOP_MENU_DEPTH_MAX; i++)
+                stack[i] = nil;
+            stack[depth + 1] = submenu;
+        }
+    }
+    free(copy);
+    return 1;
+}
+
+int nu_desktop_supported(int service) {
+    switch (service) {
+        case NU_DESKTOP_SERVICE_MENU:
+        case NU_DESKTOP_SERVICE_DIALOG:
+        case NU_DESKTOP_SERVICE_HOTKEY:
+            return 1;
+        case NU_DESKTOP_SERVICE_NOTIFICATION: {
+            NSString *bundle_id = [[NSBundle mainBundle] bundleIdentifier];
+            return bundle_id.length > 0 &&
+                NSClassFromString(@"UNUserNotificationCenter") != nil;
+        }
+        default:
+            return 0;
+    }
+}
+
+const char *nu_desktop_blocker(int service) {
+    if (service == NU_DESKTOP_SERVICE_NOTIFICATION) {
+        NSString *bundle_id = [[NSBundle mainBundle] bundleIdentifier];
+        if (bundle_id.length == 0) {
+            return "macOS notifications require an .app bundle with a "
+                   "CFBundleIdentifier and a UserNotifications authorization "
+                   "grant; a raw Nax executable has no notification identity";
+        }
+        if (NSClassFromString(@"UNUserNotificationCenter") == nil) {
+            return "UNUserNotificationCenter is unavailable on this macOS host";
+        }
+        if (g_notification_blocker[0]) return g_notification_blocker;
+        return "";
+    }
+    if (service == NU_DESKTOP_SERVICE_MENU ||
+        service == NU_DESKTOP_SERVICE_DIALOG ||
+        service == NU_DESKTOP_SERVICE_HOTKEY) {
+        return "";
+    }
+    return "unknown desktop service";
+}
+
+int nu_desktop_set_menu(int menu_kind, const char *model) {
+    NSMenu *menu;
+    if (menu_kind != NU_DESKTOP_MENU_BAR &&
+        menu_kind != NU_DESKTOP_MENU_CONTEXT) {
+        return 0;
+    }
+    nui_prepare_app();
+    menu = [[NSMenu alloc] initWithTitle:
+        menu_kind == NU_DESKTOP_MENU_BAR ? @"Main" : @"Context"];
+    if (!nui_install_menu_model(menu, model)) return 0;
+    if (menu_kind == NU_DESKTOP_MENU_CONTEXT) {
+        g_context_menu = menu;
+        return 1;
+    }
+    {
+        NSMenu *main_menu = [[NSMenu alloc] initWithTitle:@"Main"];
+        [main_menu addItem:nui_standard_app_menu_item()];
+        [main_menu addItem:nui_standard_edit_menu_item()];
+        while (menu.numberOfItems > 0) {
+            NSMenuItem *item = [menu itemAtIndex:0];
+            [menu removeItem:item];
+            [main_menu addItem:item];
+        }
+        [g_app setMainMenu:main_menu];
+    }
+    return 1;
+}
+
+static int nui_desktop_show_context_menu(NSPoint point) {
+    if (!g_context_menu || g_context_menu.numberOfItems == 0 ||
+        !g_view || !g_window) {
+        return 0;
+    }
+    [g_window makeKeyAndOrderFront:nil];
+#ifdef NAXUI_MACOS_TEST_CONTROL
+    {
+        const char *autoselect = getenv("NAXUI_MACOS_CONTEXT_AUTO_SELECT");
+        const char *delay_env = getenv("NAXUI_MACOS_TEST_DELAY_MS");
+        int delay_ms = delay_env && delay_env[0] ? atoi(delay_env) : 1200;
+        int selected = g_test_context_auto_select;
+        if (autoselect && autoselect[0]) selected = atoi(autoselect);
+        if (selected > 0) {
+            int index = selected - 1;
+            NSMenu *menu = g_context_menu;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                         (int64_t) delay_ms * 1000000LL),
+                           dispatch_get_main_queue(), ^{
+                if (index >= 0 && index < (int) menu.numberOfItems) {
+                    [menu performActionForItemAtIndex:index];
+                    [menu cancelTracking];
+                }
+            });
+        }
+    }
+#endif
+    [g_context_menu popUpMenuPositioningItem:nil
+                                  atLocation:point
+                                      inView:g_view];
+    return 1;
+}
+
+int nu_desktop_popup_context_menu(int x, int y) {
+    return nui_desktop_show_context_menu(NSMakePoint(x, y));
+}
+
+const char *nu_desktop_last_path(void) {
+    return g_desktop_last_path;
+}
+
+static NSArray<NSString *> *nui_allowed_types(const char *extensions) {
+    NSMutableArray<NSString *> *types = [NSMutableArray array];
+    const char *at = extensions;
+    if (!extensions || !extensions[0]) return nil;
+    while (*at) {
+        const char *start = at;
+        const char *end;
+        NSString *value;
+        while (*at && *at != ',' && *at != ';' && *at != ' ') at++;
+        end = at;
+        while (*start == '.' || *start == '*' || *start == ' ') start++;
+        if (end > start) {
+            value = [[NSString alloc] initWithBytes:start
+                                             length:(NSUInteger) (end - start)
+                                           encoding:NSUTF8StringEncoding];
+            if (value.length > 0) [types addObject:value];
+        }
+        while (*at == ',' || *at == ';' || *at == ' ') at++;
+    }
+    return types.count > 0 ? types : nil;
+}
+
+int nu_desktop_open_file(const char *title, const char *extensions) {
+    NSOpenPanel *panel;
+    NSArray<NSString *> *types;
+    if (![NSThread isMainThread]) return 0;
+    nui_prepare_app();
+    panel = [NSOpenPanel openPanel];
+    [panel setTitle:title ? [NSString stringWithUTF8String:title] : @"Open File"];
+    [panel setCanChooseFiles:YES];
+    [panel setCanChooseDirectories:NO];
+    [panel setAllowsMultipleSelection:NO];
+    types = nui_allowed_types(extensions);
+    if (types) [panel setAllowedFileTypes:types];
+    if ([panel runModal] == NSModalResponseOK) {
+        nui_copy_utf8_path(panel.URL.path);
+        return g_desktop_last_path[0] ? 1 : 0;
+    }
+    g_desktop_last_path[0] = 0;
+    return 0;
+}
+
+int nu_desktop_save_file(const char *title, const char *default_name,
+                         const char *extensions) {
+    NSSavePanel *panel;
+    NSArray<NSString *> *types;
+    if (![NSThread isMainThread]) return 0;
+    nui_prepare_app();
+    panel = [NSSavePanel savePanel];
+    [panel setTitle:title ? [NSString stringWithUTF8String:title] : @"Save File"];
+    if (default_name && default_name[0]) {
+        [panel setNameFieldStringValue:
+            [NSString stringWithUTF8String:default_name]];
+    }
+    types = nui_allowed_types(extensions);
+    if (types) [panel setAllowedFileTypes:types];
+    if ([panel runModal] == NSModalResponseOK) {
+        nui_copy_utf8_path(panel.URL.path);
+        return g_desktop_last_path[0] ? 1 : 0;
+    }
+    g_desktop_last_path[0] = 0;
+    return 0;
+}
+
+static void nui_alert_auto_choose(NSAlert *alert) {
+#ifdef NAXUI_MACOS_TEST_CONTROL
+    if (getenv("NAXUI_MACOS_AUTO_DIALOGS")) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * 1000000LL),
+                       dispatch_get_main_queue(), ^{
+            NSArray<NSButton *> *buttons = alert.buttons;
+            if (buttons.count > 0) [buttons[0] performClick:nil];
+        });
+    }
+#else
+    (void) alert;
+#endif
+}
+
+int nu_desktop_message(int kind, const char *title, const char *message,
+                       const char *buttons) {
+    NSAlert *alert;
+    NSString *button_text;
+    NSInteger response;
+    if (![NSThread isMainThread]) return -1;
+    nui_prepare_app();
+    alert = [[NSAlert alloc] init];
+    [alert setMessageText:title ? [NSString stringWithUTF8String:title]
+                                : @"NaxUI"];
+    [alert setInformativeText:message ? [NSString stringWithUTF8String:message]
+                                      : @""];
+    if (kind == 1) {
+        [alert setAlertStyle:NSAlertStyleWarning];
+    } else if (kind == 2) {
+        [alert setAlertStyle:NSAlertStyleCritical];
+    } else {
+        [alert setAlertStyle:NSAlertStyleInformational];
+    }
+    button_text = buttons ? [NSString stringWithUTF8String:buttons] : nil;
+    if (button_text.length == 0) button_text = @"OK";
+    for (NSString *button in [button_text componentsSeparatedByString:@"\n"]) {
+        if (button.length > 0) [alert addButtonWithTitle:button];
+    }
+    if (alert.buttons.count == 0) [alert addButtonWithTitle:@"OK"];
+    nui_alert_auto_choose(alert);
+    response = [alert runModal];
+    if (response >= NSAlertFirstButtonReturn) {
+        g_desktop_message_result =
+            (int) (response - NSAlertFirstButtonReturn);
+    } else {
+        g_desktop_message_result = -1;
+    }
+    return g_desktop_message_result;
+}
+
+int nu_desktop_message_result(void) {
+    return g_desktop_message_result;
+}
+
+static int nui_notification_authorization(void) {
+    UNUserNotificationCenter *center;
+    dispatch_semaphore_t semaphore;
+    if (g_notification_auth_checked) return g_notification_authorized;
+    g_notification_auth_checked = 1;
+    center = [UNUserNotificationCenter currentNotificationCenter];
+    if (!center) {
+        snprintf(g_notification_blocker, sizeof(g_notification_blocker),
+                 "UNUserNotificationCenter is unavailable");
+        return 0;
+    }
+    semaphore = dispatch_semaphore_create(0);
+    [center getNotificationSettingsWithCompletionHandler:
+        ^(UNNotificationSettings *settings) {
+            UNAuthorizationStatus status = settings.authorizationStatus;
+            if (status == UNAuthorizationStatusNotDetermined) {
+                [center requestAuthorizationWithOptions:
+                    (UNAuthorizationOptionAlert | UNAuthorizationOptionSound |
+                     UNAuthorizationOptionBadge)
+                    completionHandler:^(BOOL granted, NSError *error) {
+                        g_notification_authorized = granted ? 1 : 0;
+                        if (!granted) {
+                            snprintf(g_notification_blocker,
+                                     sizeof(g_notification_blocker),
+                                     "notification authorization was not granted");
+                        } else if (error) {
+                            snprintf(g_notification_blocker,
+                                     sizeof(g_notification_blocker),
+                                     "authorization error: %s",
+                                     error.localizedDescription.UTF8String);
+                        }
+                        dispatch_semaphore_signal(semaphore);
+                    }];
+            } else {
+                g_notification_authorized =
+                    (status == UNAuthorizationStatusAuthorized ||
+                     status == UNAuthorizationStatusProvisional) ? 1 : 0;
+                if (!g_notification_authorized) {
+                    snprintf(g_notification_blocker,
+                             sizeof(g_notification_blocker),
+                             "notification authorization status=%ld",
+                             (long) status);
+                }
+                dispatch_semaphore_signal(semaphore);
+            }
+        }];
+    if (dispatch_semaphore_wait(
+            semaphore,
+            dispatch_time(DISPATCH_TIME_NOW, 2 * 1000000000LL)) != 0) {
+        snprintf(g_notification_blocker, sizeof(g_notification_blocker),
+                 "notification authorization timed out");
+        return 0;
+    }
+    return g_notification_authorized;
+}
+
+int nu_desktop_notify(const char *title, const char *body) {
+    NSString *bundle_id = [[NSBundle mainBundle] bundleIdentifier];
+    UNUserNotificationCenter *center;
+    UNMutableNotificationContent *content;
+    UNNotificationRequest *request;
+    dispatch_semaphore_t semaphore;
+    __block int delivered = 0;
+    if (bundle_id.length == 0) {
+        snprintf(g_notification_blocker, sizeof(g_notification_blocker),
+                 "raw executable has no CFBundleIdentifier; package as a .app "
+                 "bundle with UserNotifications usage and request authorization");
+        return 0;
+    }
+    if (!nui_notification_authorization()) return 0;
+    center = [UNUserNotificationCenter currentNotificationCenter];
+    if (!center) return 0;
+    content = [[UNMutableNotificationContent alloc] init];
+    [content setTitle:title ? [NSString stringWithUTF8String:title] : @"NaxUI"];
+    [content setBody:body ? [NSString stringWithUTF8String:body] : @""];
+    request = [UNNotificationRequest requestWithIdentifier:
+                   [NSUUID UUID].UUIDString
+                                              content:content
+                                              trigger:nil];
+    semaphore = dispatch_semaphore_create(0);
+    [center addNotificationRequest:request
+             withCompletionHandler:^(NSError *error) {
+        delivered = error ? 0 : 1;
+        if (error) {
+            snprintf(g_notification_blocker, sizeof(g_notification_blocker),
+                     "addNotificationRequest failed: %s",
+                     error.localizedDescription.UTF8String);
+        }
+        dispatch_semaphore_signal(semaphore);
+    }];
+    if (dispatch_semaphore_wait(
+            semaphore,
+            dispatch_time(DISPATCH_TIME_NOW, 2 * 1000000000LL)) != 0) {
+        snprintf(g_notification_blocker, sizeof(g_notification_blocker),
+                 "addNotificationRequest timed out");
+        return 0;
+    }
+    return delivered;
+}
+
+static UInt32 nui_carbon_keycode(int key_code) {
+    if (key_code >= 'a' && key_code <= 'z') key_code -= 32;
+    switch (key_code) {
+        case 'A': return kVK_ANSI_A;
+        case 'B': return kVK_ANSI_B;
+        case 'C': return kVK_ANSI_C;
+        case 'D': return kVK_ANSI_D;
+        case 'E': return kVK_ANSI_E;
+        case 'F': return kVK_ANSI_F;
+        case 'G': return kVK_ANSI_G;
+        case 'H': return kVK_ANSI_H;
+        case 'I': return kVK_ANSI_I;
+        case 'J': return kVK_ANSI_J;
+        case 'K': return kVK_ANSI_K;
+        case 'L': return kVK_ANSI_L;
+        case 'M': return kVK_ANSI_M;
+        case 'N': return kVK_ANSI_N;
+        case 'O': return kVK_ANSI_O;
+        case 'P': return kVK_ANSI_P;
+        case 'Q': return kVK_ANSI_Q;
+        case 'R': return kVK_ANSI_R;
+        case 'S': return kVK_ANSI_S;
+        case 'T': return kVK_ANSI_T;
+        case 'U': return kVK_ANSI_U;
+        case 'V': return kVK_ANSI_V;
+        case 'W': return kVK_ANSI_W;
+        case 'X': return kVK_ANSI_X;
+        case 'Y': return kVK_ANSI_Y;
+        case 'Z': return kVK_ANSI_Z;
+        case '0': return kVK_ANSI_0;
+        case '1': return kVK_ANSI_1;
+        case '2': return kVK_ANSI_2;
+        case '3': return kVK_ANSI_3;
+        case '4': return kVK_ANSI_4;
+        case '5': return kVK_ANSI_5;
+        case '6': return kVK_ANSI_6;
+        case '7': return kVK_ANSI_7;
+        case '8': return kVK_ANSI_8;
+        case '9': return kVK_ANSI_9;
+        case 1000: return kVK_LeftArrow;
+        case 1001: return kVK_RightArrow;
+        case 1002: return kVK_UpArrow;
+        case 1003: return kVK_DownArrow;
+        case 1004: return kVK_Home;
+        case 1005: return kVK_End;
+        case 1006: return kVK_PageUp;
+        case 1007: return kVK_PageDown;
+        case 1008: return kVK_ForwardDelete;
+        case 1009: return kVK_Escape;
+        case 1010: return kVK_Tab;
+        case 1011: return kVK_Return;
+        case 1012: return kVK_Space;
+        case 1013: return kVK_Delete;
+        default:
+            break;
+    }
+    if (key_code >= 1100 && key_code <= 1119) {
+        static const UInt32 function_keys[20] = {
+            kVK_F1,  kVK_F2,  kVK_F3,  kVK_F4,  kVK_F5,
+            kVK_F6,  kVK_F7,  kVK_F8,  kVK_F9,  kVK_F10,
+            kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15,
+            kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20,
+        };
+        return function_keys[key_code - 1100];
+    }
+    return 0;
+}
+
+static OSStatus nui_hotkey_handler(EventHandlerCallRef next_handler,
+                                   EventRef event, void *user_data) {
+    EventHotKeyID hotkey_id;
+    (void) next_handler;
+    (void) user_data;
+    if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID,
+                          NULL, sizeof(hotkey_id), NULL, &hotkey_id) == noErr) {
+        nui_event_push_desktop((int) hotkey_id.id, 2);
+    }
+    return noErr;
+}
+
+static void nui_install_hotkey_handler(void) {
+    EventTypeSpec type;
+    if (g_hotkey_handler_installed) return;
+    nui_prepare_app();
+    type.eventClass = kEventClassKeyboard;
+    type.eventKind = kEventHotKeyPressed;
+    InstallApplicationEventHandler(nui_hotkey_handler, 1, &type, NULL,
+                                   &g_hotkey_handler_ref);
+    g_hotkey_handler_installed = 1;
+}
+
+int nu_desktop_hotkey_register(int primary, int ctrl, int alt, int shift,
+                               int command, int key_code, int token) {
+    EventHotKeyID hotkey_id;
+    EventHotKeyRef ref = NULL;
+    UInt32 modifiers = 0;
+    UInt32 keycode;
+    OSStatus status;
+    int i;
+    int slot = -1;
+    if (token <= 0) return 0;
+    keycode = nui_carbon_keycode(key_code);
+    if (keycode == 0) return 0;
+    for (i = 0; i < NU_DESKTOP_HOTKEY_MAX; i++) {
+        if (g_hotkeys[i].used && g_hotkeys[i].token == token) {
+            UnregisterEventHotKey(g_hotkeys[i].ref);
+            g_hotkeys[i].used = 0;
+        }
+        if (!g_hotkeys[i].used && slot < 0) slot = i;
+    }
+    if (slot < 0) return 0;
+    nui_install_hotkey_handler();
+    if (primary || command) modifiers |= cmdKey;
+    if (ctrl) modifiers |= controlKey;
+    if (alt) modifiers |= optionKey;
+    if (shift) modifiers |= shiftKey;
+    hotkey_id.signature = 'NaxD';
+    hotkey_id.id = (UInt32) token;
+    status = RegisterEventHotKey(keycode, modifiers, hotkey_id,
+                                 GetApplicationEventTarget(), 0, &ref);
+    if (status != noErr || !ref) return 0;
+    g_hotkeys[slot].ref = ref;
+    g_hotkeys[slot].token = token;
+    g_hotkeys[slot].used = 1;
+    return 1;
+}
+
+int nu_desktop_hotkey_unregister(int token) {
+    int i;
+    for (i = 0; i < NU_DESKTOP_HOTKEY_MAX; i++) {
+        if (g_hotkeys[i].used && g_hotkeys[i].token == token) {
+            UnregisterEventHotKey(g_hotkeys[i].ref);
+            g_hotkeys[i].ref = NULL;
+            g_hotkeys[i].used = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int nu_desktop_hotkey_count(void) {
+    int i;
+    int count = 0;
+    for (i = 0; i < NU_DESKTOP_HOTKEY_MAX; i++) {
+        if (g_hotkeys[i].used) count++;
+    }
+    return count;
 }
 
 static void nui_refresh_backing_scale(void) {
