@@ -28,14 +28,14 @@ NaxUI 的设计目标是让界面代码保持 Nax 的值语义：视图函数返
 
 在 0.2.x 中，NaxUI 同时覆盖以下运行形态：
 
-- **Native**：Linux 使用 GTK3 + `GtkGLArea`（X11 与 Wayland 共用窗口路径），并保留 X11 + EGL/GLES2 和 X11 + Cairo 回退；Windows 使用 Win32 + D3D11/DXGI flip-model，带 GDI/DIB 回退；macOS arm64 使用 Cocoa + Metal present，CoreGraphics/CoreText 负责光栅和回退。
+- **Native**：Linux 使用 GTK3 + `GtkGLArea`（X11 与 Wayland 共用窗口路径），并保留 X11 + EGL/GLES2 和 X11 + Cairo 回退；Windows 使用 Win32 + D3D11/DXGI flip-model，带 GDI/DIB 回退；macOS arm64 使用 Cocoa + Metal present，文本走 CoreText 逐字形 R8 atlas + GPU textured quads，非文字图元仍由 CoreGraphics 软件帧缓冲生成，并保留 CoreGraphics/CoreText 强制或自动回退。
 - **Web**：同一棵节点树序列化为 HTML，由 Nax `std/http` 服务端渲染，浏览器事件 `POST` 回服务端后重新执行视图；支持会话、CSRF、认证、持久化和 TLS termination。
 - **WebView**：仓库内的原生 WebView 适配器分别使用 GTK3/WebKitGTK 4.1、Win32/WebView2 和 Cocoa/WKWebView，并共享双向消息 API。
 - **辅助目标**：`headless` 输出节点树和布局盒，`gpu` 提供 EGL/GLES2 离屏快照，`portable` 在缺少桌面运行时的情况下保留 `nu_*` ABI 脚手架。
 
 ## 截图
 
-以下截图均来自仓库自身示例的真实构建与运行结果；Native 图由 Cocoa/CoreGraphics 离屏快照生成，Web 图由 Playwright Chromium 访问真实 Nax `std/http` 服务捕获。
+以下截图均来自仓库自身示例的真实构建与运行结果；Native 示例图由 Cocoa/CoreGraphics 离屏快照生成，Web 图由 Playwright Chromium 访问真实 Nax `std/http` 服务捕获。macOS 真实窗口的 glyph-atlas 文本证据另见 [`docs/macos-bringup.md`](docs/macos-bringup.md)。
 
 Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
 
@@ -127,11 +127,11 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 - Linux 默认使用 GTK `GtkIMContext`；X11 回退路径保留 XIM/Xutf8LookupString；已验证真实 IBus/libpinyin 中文输入。
 - Windows 使用 IMM32 composition/result/spot/candidate，保留 MSAA `IAccessible` 回退/兼容路径，并提供真实 UIAutomationCore fragment provider。
 - macOS 使用 Cocoa `NSTextInputClient`/`NSTextInputContext`，并提供最小 `NSAccessibilityElement` 桥接。
-- Pango 字体度量与渲染；窗口 GPU 路径按文本/字号/颜色缓存纹理，离屏 GPU 路径将文字用 Cairo 合成到 EGL/GLES2 输出。
+- Pango/CoreText 字体度量；Linux 窗口 GPU 路径按文本/字号/颜色缓存 per-string 纹理，Windows 是 GDI 整帧栅格；macOS Metal 窗口文本按 `(font, size, weight, glyph)` 缓存到 R8 glyph atlas，并用 textured quads 绘制；离屏 GPU 路径仍将文字用 Cairo 合成到 EGL/GLES2 输出。
 
 ### 后端与载体
 
-- `naxui.native`：Linux GTK3 + `GtkGLArea`、Windows Win32 + D3D11/DXGI（GDI/DIB 回退）、macOS Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）。
+- `naxui.native`：Linux GTK3 + `GtkGLArea`、Windows Win32 + D3D11/DXGI（GDI/DIB 回退）、macOS Cocoa + Metal present（CoreText glyph atlas 文本；CoreGraphics 非文字图元与回退）。
 - `naxui.gpu`：EGL/GLES2 pbuffer 离屏渲染和 PNG 快照；缺少 EGL 时回退 Cairo。
 - `naxui.headless`：不创建窗口或 DOM，直接输出节点树和布局盒，适合无头 CI 和界面审查。
 - `naxui.web`：Nax `std/http` 服务端 HTML、逐键 input、滚动事件、焦点/光标恢复、独立会话、CSRF 与同源校验、PBKDF2 认证和磁盘持久化。
@@ -161,14 +161,14 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 | --- | --- | --- | --- | --- |
 | **Linux x86_64** | 默认 GTK3 + `GtkGLArea`（X11/Wayland）；X11 + EGL/GLES2 回退；X11 + Cairo 回退 | GTK `GtkIMContext` / XIM；真实 IBus/libpinyin；AT-SPI/ATK 语义树和 action | GTK3 + WebKitGTK 4.1；同一 Nax `std/http` Web 目标 | Ubuntu 24.04 CI：Xvfb/X11、Weston 嵌套 Wayland、真实 IBus、AT-SPI；**没有硬件 Wayland/GPU 证据** |
 | **Windows x86_64** | Win32 + D3D11/DXGI flip-model；GDI/DIB 回退 | IMM32 preedit/commit；MSAA `IAccessible` 回退/兼容路径，以及真实 UIAutomationCore fragment provider | Win32 + WebView2；Windows Edge Web E2E | Windows 11 主机 Console Session 1 真实窗口、UIA probe/event 客户端、WebView2；CI 只覆盖构建、无桌面渲染和静态 marker |
-| **macOS arm64** | Cocoa + Metal present；CoreGraphics/CoreText 光栅与强制回退 | `NSTextInputClient` IME；最小 `NSAccessibilityElement` 桥接 | Cocoa + WKWebView；同一 Web 目标 | macOS 26.3 arm64 真实 Aqua 窗口、WKWebView、截图和输入；CI 只覆盖构建、确定性协议、headless 快照和 WebKit 链接 |
+| **macOS arm64** | Cocoa + Metal present；CoreText 逐字形 R8 glyph atlas + textured quads 绘制文本；CoreGraphics 非文字图元与强制回退 | `NSTextInputClient` IME；最小 `NSAccessibilityElement` 桥接 | Cocoa + WKWebView；同一 Web 目标 | macOS 26.3 arm64 真实 Aqua 窗口、Metal atlas 文本、WKWebView、截图和输入；CI 覆盖构建、atlas 像素/装箱自测、上传字节基准、确定性协议、headless 快照和 WebKit 链接 |
 | **Web（浏览器）** | 不适用，使用服务端 HTML + DOM/HTML 序列化 | DOM `aria-*` 角色与标签；没有读屏器端到端审计 | Nax `std/http`；独立会话、CSRF、Secure Cookie、PBKDF2 认证、磁盘持久化 | Linux CI Playwright Chromium/Firefox/WebKit + HTTPS；本机真实 Chrome/Edge/Firefox/Safari 证据 |
 
 **证据说明**
 
 - Linux 的 native、WebView、真实 IBus/libpinyin、AT-SPI 和 Weston 嵌套 Wayland 验证发生在 Ubuntu 24.04 容器或主机；硬件 DRM/GPU 只看到 `bochs-drm`、无 `renderD*`、无 seat，EGL renderer 为 `llvmpipe`，因此不能把软件渲染结果当作硬件 GPU 证据。
 - Windows 的 D3D11、IMM32、MSAA、UIAutomationCore、UIA 事件和 WebView2 结果来自 Windows 11 的真实 Console Session 1。CI 运行在无桌面 service session，`native_uia_probe.ps1`、`native_uia_events.ps1` 和 NVDA 脚本不在 CI 中运行。
-- macOS 的 Metal first-frame、点击、IME、resize、Cocoa accessibility、WKWebView 双向消息和截图来自匹配的 macOS 26.3 arm64 主机；`macos.yml` 不声称做过 GUI 运行时验证。
+- macOS 的 Metal first-frame、atlas 文本渲染、点击、IME、resize、Cocoa accessibility、WKWebView 双向消息和截图来自匹配的 macOS 26.3 arm64 主机；`macos.yml` 运行 atlas 自测/基准和协议检查，但不声称做过 GUI 运行时验证。
 - Web 的 Playwright WebKit 证明 WebKit 引擎行为，不等同于真实 Safari；Safari 证据要求当前用户的 Aqua 会话和 Remote Automation。
 - Web 后端本身是明文 `std/http`。HTTPS 由 [`scripts/web-tls-terminate.mjs`](scripts/web-tls-terminate.mjs) 在前端终止；测试使用自签名证书，生产必须配置 CA 签发的证书。
 
@@ -518,12 +518,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package-native.p
 | **Web TLS 测试使用自签名证书** | `scripts/test-web-https.sh` 用 `openssl` 生成 `127.0.0.1` 自签名证书，只验证 TLS termination 接线、Secure Cookie 和浏览器行为；不能证明公共 CA 信任、证书透明度、主域名部署或生产证书轮换。生产必须使用 CA 签发的证书。 |
 | **Web 持久化是单进程** | 认证入口把用户和会话原子写入 `users.tsv`、`sessions.tsv`，目录 `0700`、文件 `0600`（POSIX）；没有跨进程文件锁、共享存储协议或分布式会话协调，不能把同一数据目录同时给多个进程。Windows 没有等价的 ACL 实现。默认 `serve_sessions` 仍是单进程内存会话表。 |
 | **Fcitx 路径未验证** | Linux 的真实输入法证据只覆盖 IBus/libpinyin；Fcitx/Fcitx5 未验证，物理 seat、桌面 Wayland session 和无人值守 IME 矩阵也未验证。 |
+| **只有 macOS Metal 窗口文本是真实 glyph atlas** | macOS Cocoa + Metal 路径用 CoreText 逐字形光栅到 R8 atlas，再以 textured quads 绘制，文本不再上传整帧 RGBA 纹理；Linux GTK/GL 仍是 Pango per-string RGBA 纹理，Windows D3D11 仍是 GDI 整帧栅格上传，离屏 GPU 仍由 Cairo 合成文字，macOS CoreGraphics/headless 回退仍是 CoreText 软件绘制。颜色 emoji 尚未走 alpha-only atlas。 |
 
 ### 其他未完成或范围外
 
 - 布局还没有嵌套滚动和完整 CSS flex/grid 语义；虚拟列表按可见窗口物化，不是惰性节点树。
-- 没有动画、主题系统、SVG/图标、图片、富文本或 glyph atlas；Native 窗口 GPU 文本是逐字符串纹理，离屏 GPU 文本仍由 Cairo 合成。
-- macOS Metal 路径是 CoreGraphics/CoreText 软件帧缓冲 + Metal 纹理 present，不是全 GPU 文本；Windows D3D11 路径是 GDI 栅格化整帧 → GPU 纹理上传 → flip-model present。
+- 没有动画、主题系统、SVG/图标、图片或富文本；glyph atlas 目前只在 macOS Metal 窗口文本路径落地，Linux/Windows 原生窗口、离屏 GPU、macOS CoreGraphics/headless 回退和浏览器文本仍走各自的软件/平台路径，颜色 emoji 不走该 atlas。
+- macOS Metal 的非文字图元（矩形、圆角、描边、线段）仍由 CoreGraphics 生成 RGBA 软件帧缓冲，Metal 只上传变化的背景纹理；文本本身已由 atlas glyph quads 绘制。Windows D3D11 路径是 GDI 栅格化整帧 → GPU 纹理上传 → flip-model present，尚无 GPU 文本。
 - 没有窗口菜单、托盘、对话框、多窗口、热重载、安装器或自动更新；Native 打包是 tar.gz/zip，不是 MSI/MSIX/DMG/AppImage。
 - Web 没有外部 IdP/OIDC/SAML、MFA、密码重置、登录限速、审计日志或多租户；CSRF 不是认证。真实 Safari 只在当前 macOS Aqua 会话验证，Playwright WebKit 不能替代 Safari。390×844 只是 viewport 证据，不是真实触控、软键盘或 IME。
 - Linux/Windows 只支持 x86_64，macOS 只支持 arm64；`naxui-native` 不保证字节级可复现，校验应使用同目录的 `.sha256`。

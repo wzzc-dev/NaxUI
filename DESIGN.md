@@ -107,9 +107,9 @@ Web 端把同一组约束翻译成内联 `flex-grow`/`flex-shrink`/`flex-basis`/
 - `native/portable.c` 把全部 `nu_*` ABI 落成无窗口脚手架，`scripts/build-portable.sh` 可以在没有 X11/Cairo/GTK/EGL 的环境里构建同一个示例。它验证的是 ABI 和构建边界，不是窗口能力。
 - `scripts/package-native.sh` 在 Linux/macOS 上把二进制、README/DESIGN、`package.toml`、`BUILD_INFO` 打成 tar.gz，`scripts/package-native.ps1` 在 Windows 上生成 zip；两者都写出 SHA-256。macOS 默认 ad-hoc `codesign`，只有显式提供 Developer ID 和公证凭据时才执行真实签名与 `notarytool --wait`；Windows `signtool` 签名带 RFC 3161 时间戳。要求签名但材料不可用时 fail-closed，不产出归档。这是可交付的打包，不是安装器、`.app`/DMG 或 stapled 分发流程。
 
-没有在 Linux 上伪造 Cocoa/Metal 或 Win32/D3D11 实现：这两个后端必须在目标系统上编译、运行、截图和输入法测试，否则“支持”只是文字声明。随后 Windows 侧没有用 WSL/交叉编译充数，而是在 Windows 11 主机上用 `native/win32.c` 实现真实 Win32 + GDI 窗口，并完成窗口、截图、点击/键盘和 resize 验证。macOS 侧同样没有用跨平台构建充数：在 macOS 26.3 arm64 主机上用 `native/macos.m` 实现 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）、`NSTextInputClient` IME 和最小 `NSAccessibility` 桥接，并完成 Metal first-frame、真实窗口截图、点击、IME、键盘、resize、forced fallback 和关闭验证。`canvas_t`、`surface_t`、`nu_*` ABI 与 portable 构建已经把插入点固定下来，窗口层不需要改 `core`。
+没有在 Linux 上伪造 Cocoa/Metal 或 Win32/D3D11 实现：这两个后端必须在目标系统上编译、运行、截图和输入法测试，否则“支持”只是文字声明。随后 Windows 侧没有用 WSL/交叉编译充数，而是在 Windows 11 主机上用 `native/win32.c` 实现真实 Win32 + GDI 窗口，并完成窗口、截图、点击/键盘和 resize 验证。macOS 侧同样没有用跨平台构建充数：在 macOS 26.3 arm64 主机上用 `native/macos.m` 实现 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）、`NSTextInputClient` IME 和最小 `NSAccessibility` 桥接，并完成 Metal first-frame、真实窗口截图、点击、IME、键盘、resize、forced fallback 和关闭验证。2026-12-06 又把 macOS Metal 窗口文本升级为 CoreText 逐字形 R8 glyph atlas + textured quads：`nu_text` 只排队文本命令，字形按 `(font, size, weight, glyph)` 缓存并采用 shelf 装箱，Metal 只上传 atlas 脏矩形；非文字图元仍由 CoreGraphics 软件帧缓冲生成。`canvas_t`、`surface_t`、`nu_*` ABI 与 portable 构建已经把插入点固定下来，窗口层不需要改 `core`。
 
-这不是最终形态。跨平台桌面后端还需要 macOS 全 GPU 文本/WebView、Windows GPU/WebView、glyph atlas、AT-SPI/UI Automation 屏幕阅读器、VoiceOver 审计和更完整的 GPU 管线；`canvas_t`、`surface_t` 与 `text_measure_fn_t` 是这些工作的插入点。
+这不是最终形态。跨平台桌面后端还需要 Windows GPU 文本/WebView、Linux/Windows glyph atlas、macOS 非文字图元 GPU 化、AT-SPI/UI Automation 屏幕阅读器、VoiceOver 审计和更完整的 GPU 管线；`canvas_t`、`surface_t` 与 `text_measure_fn_t` 是这些工作的插入点。
 
 ## 7. Web 为什么先做服务端 HTML
 
@@ -127,7 +127,7 @@ Web 端把同一组约束翻译成内联 `flex-grow`/`flex-shrink`/`flex-basis`/
 
 MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango，能力完整但也把窗口、GPU、字体和输入法的平台细节带进框架。NaxUI 先用 X11 + EGL/GLES2 验证 GPU 加速，0.2.4 再把默认窗口后端切到 GTK3 + `GtkGLArea` + `GtkIMContext`，同时覆盖 X11 和 Wayland，并保留旧路径作为回退。无头 CI 继续用 Cairo image surface 输出 PNG，并参照 MyGo 把 WebKitGTK WebView 留在仓库内。
 
-从 MyGo 借来的方向是“视图是状态的函数”、flex/grid 布局、受控输入、WebView 和可访问性语义；0.2.5/0.2.6 先实现其中能在 Nax 值语义和多种后端上保持一致的部分。Native 仍缺 AT-SPI 桥接、glyph atlas 和完整桌面控件；Web 仍缺完整的浏览器级键盘行为。
+从 MyGo 借来的方向是“视图是状态的函数”、flex/grid 布局、受控输入、WebView 和可访问性语义；0.2.5/0.2.6 先实现其中能在 Nax 值语义和多种后端上保持一致的部分。macOS Metal 已实现 glyph atlas，Linux/Windows 原生窗口仍是软件文字路径；Native 仍缺 AT-SPI 桥接和完整桌面控件；Web 仍缺完整的浏览器级键盘行为。
 
 ## 9. 已知取舍
 
@@ -135,9 +135,9 @@ MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango�
 - Native 已支持 IME 提交/preedit、剪贴板、多行输入、选区、Home/End/Delete、鼠标定位和滚轮；Web 输入逐键提交并在重渲染后恢复焦点、光标和选区；
 - 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表和滚动容器，但没有嵌套滚动和完整 CSS 语义；
 - Native 已生成 role/label/hint 语义树并发布 `_NAXUI_A11Y`，但 AT-SPI/D-Bus 屏幕阅读器桥接未完成；Web 有 `aria-*` 基础；
-- Native 窗口 GPU 路径使用 Pango + 每字符串纹理缓存，离屏 GPU 后端仍是矩形/线段批处理 + Pango 文字合成；圆角用三角扇/折线弧段近似，尚无 glyph atlas、动画/图片管线；
+- Linux 窗口 GPU 路径仍是 Pango + 每字符串纹理缓存，Windows 仍是 GDI 整帧栅格，离屏 GPU 后端仍是矩形/线段批处理 + Pango/Cairo 文字合成；macOS Metal 窗口文本已改为 CoreText 逐字形 R8 glyph atlas + textured quads，但圆角、描边等非文字图元仍由 CoreGraphics 软件帧缓冲生成；尚无动画/图片管线，颜色 emoji 不走 alpha-only atlas；
 - WebView 覆盖 Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2 和 macOS arm64 Cocoa/WKWebView，三者共享 `window.naxui.post`/`receive` 双向桥接；macOS WKWebView 已在 matching-host Aqua 会话验证，CI 只做构建/静态检查；
-- macOS 已提供 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）、`NSTextInputClient` IME、最小 NSAccessibility 桥接和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 文本和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端、WebView2 载体并在目标机验证，GPU 文本仍未实现，分别见 `docs/macos-bringup.md` 和 `docs/windows-bringup.md`；
+- macOS 已提供 Cocoa + Metal present、CoreText 逐字形 glyph atlas 文本、CoreGraphics 非文字图元与强制回退、`NSTextInputClient` IME、最小 NSAccessibility 桥接和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 图元和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端、WebView2 载体并在目标机验证，GPU 文本仍未实现，分别见 `docs/macos-bringup.md` 和 `docs/windows-bringup.md`；
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；
 - 没有并发渲染锁；Native 单窗口单线程，Web 由 `std/http` 协程调度；
 - `signal_t<T>` 的订阅是同步调用，没有批处理/去重。

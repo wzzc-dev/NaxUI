@@ -168,7 +168,7 @@ CONTENT_SIZE="$(state_field content "$INITIAL_STATE")"
 CONTENT_W="${CONTENT_SIZE%x*}"
 CONTENT_H="${CONTENT_SIZE#*x}"
 SCALE="$(state_field scale "$INITIAL_STATE")"
-INITIAL_HASH="$(state_field framebuffer "$INITIAL_STATE")"
+INITIAL_HASH="$(state_field framehash "$INITIAL_STATE")"
 INITIAL_RENDER="$(state_field render "$INITIAL_STATE")"
 INITIAL_METAL_FRAMES="$(state_field metal-frames "$INITIAL_STATE")"
 if [[ "$CONTENT_W" != "$INITIAL_W" || "$CONTENT_H" != "$INITIAL_H" ]]; then
@@ -204,7 +204,7 @@ sleep 0.25
 control "state after-scroll"
 wait_log "SMOKE state label=after-scroll"
 AFTER_SCROLL_STATE="$(state_line after-scroll)"
-AFTER_SCROLL_HASH="$(state_field framebuffer "$AFTER_SCROLL_STATE")"
+AFTER_SCROLL_HASH="$(state_field framehash "$AFTER_SCROLL_STATE")"
 if [[ "$AFTER_SCROLL_HASH" == "$INITIAL_HASH" ]]; then
     fail "wheel scroll did not move the tall window content"
 fi
@@ -216,7 +216,7 @@ wait_log "SMOKE action=scroll x=240 y=300 amount=480"
 sleep 0.25
 control "state after-scroll-back"
 wait_log "SMOKE state label=after-scroll-back"
-AFTER_SCROLL_BACK_HASH="$(state_field framebuffer "$(state_line after-scroll-back)")"
+AFTER_SCROLL_BACK_HASH="$(state_field framehash "$(state_line after-scroll-back)")"
 if [[ "$AFTER_SCROLL_BACK_HASH" != "$INITIAL_HASH" ]]; then
     fail "wheel scroll did not return the window content to the top"
 fi
@@ -227,7 +227,7 @@ wait_log "SMOKE action=key name=down"
 sleep 0.25
 control "state after-key-down"
 wait_log "SMOKE state label=after-key-down"
-AFTER_KEY_DOWN_HASH="$(state_field framebuffer "$(state_line after-key-down)")"
+AFTER_KEY_DOWN_HASH="$(state_field framehash "$(state_line after-key-down)")"
 if [[ "$AFTER_KEY_DOWN_HASH" == "$INITIAL_HASH" ]]; then
     fail "down arrow did not scroll the tall window content"
 fi
@@ -238,7 +238,7 @@ wait_log "SMOKE action=key name=end"
 sleep 0.25
 control "state after-key-end"
 wait_log "SMOKE state label=after-key-end"
-AFTER_KEY_END_HASH="$(state_field framebuffer "$(state_line after-key-end)")"
+AFTER_KEY_END_HASH="$(state_field framehash "$(state_line after-key-end)")"
 if [[ "$AFTER_KEY_END_HASH" == "$INITIAL_HASH" ||
       "$AFTER_KEY_END_HASH" == "$AFTER_KEY_DOWN_HASH" ]]; then
     fail "end key did not scroll to the bottom of the tall window content"
@@ -250,7 +250,7 @@ wait_log "SMOKE action=key name=pageup"
 sleep 0.25
 control "state after-key-pageup"
 wait_log "SMOKE state label=after-key-pageup"
-AFTER_KEY_PAGEUP_HASH="$(state_field framebuffer "$(state_line after-key-pageup)")"
+AFTER_KEY_PAGEUP_HASH="$(state_field framehash "$(state_line after-key-pageup)")"
 if [[ "$AFTER_KEY_PAGEUP_HASH" != "$INITIAL_HASH" ]]; then
     fail "page up did not return the window content to the top"
 fi
@@ -261,7 +261,7 @@ wait_log "SMOKE action=key name=pagedown"
 sleep 0.25
 control "state after-key-pagedown"
 wait_log "SMOKE state label=after-key-pagedown"
-AFTER_KEY_PAGEDOWN_HASH="$(state_field framebuffer "$(state_line after-key-pagedown)")"
+AFTER_KEY_PAGEDOWN_HASH="$(state_field framehash "$(state_line after-key-pagedown)")"
 if [[ "$AFTER_KEY_PAGEDOWN_HASH" == "$INITIAL_HASH" ]]; then
     fail "page down did not scroll the tall window content"
 fi
@@ -272,7 +272,7 @@ wait_log "SMOKE action=key name=home"
 sleep 0.25
 control "state after-key-home"
 wait_log "SMOKE state label=after-key-home"
-AFTER_KEY_HOME_HASH="$(state_field framebuffer "$(state_line after-key-home)")"
+AFTER_KEY_HOME_HASH="$(state_field framehash "$(state_line after-key-home)")"
 if [[ "$AFTER_KEY_HOME_HASH" != "$INITIAL_HASH" ]]; then
     fail "home key did not return the window content to the top"
 fi
@@ -299,7 +299,7 @@ sleep 0.25
 control "state after-click"
 wait_log "SMOKE state label=after-click"
 AFTER_CLICK_STATE="$(state_line after-click)"
-AFTER_CLICK_HASH="$(state_field framebuffer "$AFTER_CLICK_STATE")"
+AFTER_CLICK_HASH="$(state_field framehash "$AFTER_CLICK_STATE")"
 if [[ "$AFTER_CLICK_HASH" == "$INITIAL_HASH" ]]; then
     fail "click did not change the framebuffer"
 fi
@@ -332,7 +332,7 @@ sleep 0.25
 control "state after-focus"
 wait_log "SMOKE state label=after-focus"
 AFTER_FOCUS_STATE="$(state_line after-focus)"
-AFTER_FOCUS_HASH="$(state_field framebuffer "$AFTER_FOCUS_STATE")"
+AFTER_FOCUS_HASH="$(state_field framehash "$AFTER_FOCUS_STATE")"
 if [[ "$AFTER_FOCUS_HASH" == "$AFTER_CLICK_HASH" ]]; then
     fail "input click did not change focus/repaint"
 fi
@@ -343,7 +343,7 @@ wait_log "SMOKE ime-state event=mark active=1 text=にほん utf16-len=3 caret-u
 control "state after-ime-mark"
 wait_log "SMOKE state label=after-ime-mark"
 IME_MARK_STATE="$(state_line after-ime-mark)"
-IME_MARK_HASH="$(state_field framebuffer "$IME_MARK_STATE")"
+IME_MARK_HASH="$(state_field framehash "$IME_MARK_STATE")"
 IME_MARK_RENDER="$(state_field render "$IME_MARK_STATE")"
 if [[ "$IME_MARK_HASH" == "$AFTER_FOCUS_HASH" ]]; then
     fail "marked text did not repaint the framebuffer"
@@ -358,7 +358,7 @@ control "ime-select 1"
 wait_log "SMOKE ime-state event=mark active=1 text=にほん utf16-len=3 caret-utf16=1 caret-bytes=3"
 control "state after-ime-select"
 wait_log "SMOKE state label=after-ime-select"
-IME_SELECT_HASH="$(state_field framebuffer "$(state_line after-ime-select)")"
+IME_SELECT_HASH="$(state_field framehash "$(state_line after-ime-select)")"
 if [[ "$IME_SELECT_HASH" == "$IME_MARK_HASH" ]]; then
     fail "IME caret movement did not repaint the framebuffer"
 fi
@@ -368,7 +368,7 @@ control "ime-cancel"
 wait_log "SMOKE ime-state event=cancel active=0 text= utf16-len=0 caret-utf16=0 caret-bytes=0"
 control "state after-ime-cancel"
 wait_log "SMOKE state label=after-ime-cancel"
-IME_CANCEL_HASH="$(state_field framebuffer "$(state_line after-ime-cancel)")"
+IME_CANCEL_HASH="$(state_field framehash "$(state_line after-ime-cancel)")"
 if [[ "$IME_CANCEL_HASH" != "$AFTER_FOCUS_HASH" ]]; then
     fail "IME cancel did not restore the focused framebuffer"
 fi
@@ -381,7 +381,7 @@ wait_log "SMOKE ime-state event=commit active=0 text= utf16-len=0 caret-utf16=0 
 control "state after-ime-commit"
 wait_log "SMOKE state label=after-ime-commit"
 IME_COMMIT_STATE="$(state_line after-ime-commit)"
-IME_COMMIT_HASH="$(state_field framebuffer "$IME_COMMIT_STATE")"
+IME_COMMIT_HASH="$(state_field framehash "$IME_COMMIT_STATE")"
 if [[ "$IME_COMMIT_HASH" == "$AFTER_FOCUS_HASH" || "$IME_COMMIT_HASH" == "$IME_CANCEL_HASH" ]]; then
     fail "IME commit did not update the shared model/framebuffer"
 fi
@@ -413,7 +413,7 @@ sleep 0.25
 control "state after-keyboard"
 wait_log "SMOKE state label=after-keyboard"
 AFTER_KEYBOARD_STATE="$(state_line after-keyboard)"
-AFTER_KEYBOARD_HASH="$(state_field framebuffer "$AFTER_KEYBOARD_STATE")"
+AFTER_KEYBOARD_HASH="$(state_field framehash "$AFTER_KEYBOARD_STATE")"
 if [[ "$AFTER_KEYBOARD_HASH" == "$AFTER_FOCUS_HASH" ]]; then
     fail "keyboard input did not change the framebuffer"
 fi
@@ -444,7 +444,7 @@ wait_log "SMOKE state label=after-resize"
 RESIZED_STATE="$(state_line after-resize)"
 RESIZED_CONTENT="$(state_field content "$RESIZED_STATE")"
 RESIZED_PIXELS="$(state_field pixels "$RESIZED_STATE")"
-RESIZED_HASH="$(state_field framebuffer "$RESIZED_STATE")"
+RESIZED_HASH="$(state_field framehash "$RESIZED_STATE")"
 RESIZED_RENDER="$(state_field render "$RESIZED_STATE")"
 RESIZED_METAL_FRAMES="$(state_field metal-frames "$RESIZED_STATE")"
 if [[ "$RESIZED_CONTENT" != "${RESIZED_W}x${RESIZED_H}" ]]; then

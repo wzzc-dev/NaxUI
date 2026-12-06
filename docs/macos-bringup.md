@@ -107,25 +107,40 @@ CoreGraphics 强制回退和关闭。
 
 ## 3. 后端实现
 
-### 3.1 Cocoa 窗口与 Metal present
+### 3.1 Cocoa 窗口、Metal present 与 glyph atlas
 
 `native/macos.m` 使用 AppKit/Cocoa 的 `NSApplication`、`NSWindow` 和翻转
 坐标的自定义 `NSView`。共享的 `node_t`、`canvas_t`、布局、绘制命令和事件
 分发仍由 `core` 与 `native/native.n` 提供，macOS 文件只实现既有 `nu_*`
 ABI。
 
-本轮新增的 Metal 路径是**真实的 GPU present 路径**，但仍然是混合渲染：
+本轮 Metal 路径把**窗口文本**升级为真实的 glyph-atlas GPU 路径，但非文字
+图元仍是 CoreGraphics 软件光栅，因此整体仍是混合渲染：
 
-1. `CGBitmapContext` + CoreText 继续生成 RGBA 软件帧缓冲；
-2. 帧缓冲上传到 `MTLTexture`；
-3. `MTLDevice`/`MTLCommandQueue` 和运行时编译的渲染管线把纹理绘制到
-   `CAMetalLayer` 的 drawable；
-4. 只有 `nextDrawable`、命令缓冲区提交和完成都成功后，运行时 backend 才
-   标记为 `metal`，并打印 `RENDER backend=metal first-frame=1`。
+1. Metal + atlas 可用时，`nu_text` 不立即调用 CoreText，而是把文本和裁剪
+   信息放进有界命令队列；超出队列/单条文本上限时，本帧整体退回软件文本，
+   避免部分文本走不同路径；
+2. `nui_metal_present` 用 `CTLine`/`CTRun` 取出字形、字体和相对 advance；
+   只有 cache miss 的字形才由 CoreGraphics/CoreText 光栅化；
+3. 字形按 `(PostScript font, size, weight, glyph)` 缓存到单通道 R8 coverage
+   atlas，采用 shelf 装箱和脏矩形跟踪；初始 1024×1024，最大 4096×4096，
+   翻倍时保留已有位置，到上限后清空并重放当前帧，内存有界；
+4. 每个字形生成带 UV/颜色的三角形 quad，Metal pipeline 采样 R8 atlas，
+   按裁剪 scissor 分批绘制到 `CAMetalLayer` 的 drawable；
+5. 不含 deferred 文本的 RGBA 背景帧只在 hash 变化时上传；atlas 只上传新增
+   或重建后的脏矩形，所以重复文本不再产生每帧整帧纹理上传；
+6. 矩形、圆角、描边和线段仍由 `CGBitmapContext` + CoreGraphics 生成背景帧；
+   文本、CJK/Latin fallback 字体和 advance 都来自同一条 CoreText line，
+   `nu_measure_text` 不变，布局宽度与 quad 位置使用同一组 advances；
+7. 只有 `nextDrawable`、命令缓冲区提交和完成都成功后，运行时 backend 才
+   标记为 `metal`，并打印 `RENDER backend=metal first-frame=1 ... text=glyph-atlas`。
 
-这不是 glyph atlas 或全 GPU 文本光栅；文本、圆角和描边仍由 CoreGraphics
-逐命令绘制，Metal 只负责最后一帧的纹理采样和屏幕呈现。这个边界是刻意的，
-因为本轮验收优先要求真实、可观测、可回退的 first-frame 路径。
+回退边界：`NAXUI_MACOS_RENDER=coregraphics`、Metal 设备/队列/shader/pipeline/
+texture/drawable 失败、atlas 初始化失败或 atlas 重放失败时，清空 deferred
+命令并用 CoreText 直接绘制到 RGBA 帧缓冲，再走 `NSImage` 路径。文本命令队列
+超限时同样在当帧全部走软件绘制，避免 caret/selection 与字形位置分叉。
+显示器 backing scale 改变时，现有 atlas 会被销毁并按新像素比例重建，避免
+Retina/非 Retina 切换后继续复用旧分辨率字形。
 
 运行时状态通过以下 API/输出可观察：
 
@@ -145,6 +160,19 @@ ABI。
 `nu_metal_selftest()` 不依赖窗口：创建 128×128 render target，渲染四象限
 红/绿/蓝/白，blit 读回并检查四色、PNG 写出和哈希。它用真实
 `MTLCommandBuffer` 完成和 `MTLBlitCommandEncoder` 读回，不只检查设备存在。
+
+同一协议二进制还运行 `nu_atlas_selftest()` 和 `nu_atlas_benchmark()`，二者不
+依赖窗口和 Metal drawable：
+
+- `nu_atlas_selftest()` 把 `Atlas 日本 国 g A — 你好` 分别通过 atlas quad
+  合成和旧的 `CTLineDraw` 软件路径渲染到 800×120 alpha mask，按 3×3 邻域
+  检查 90% 以上覆盖互相命中；同时断言第二次遍历零新光栅、CJK/Latin glyph
+  数/atlas occupancy 一致，并用 32×32 小 atlas 验证溢出、翻倍、最大值失败和
+  reset 后重新插入。它在工作目录写出 `naxui-glyph-atlas.png` 与
+  `.old.png` 供人工对照；
+- `nu_atlas_benchmark()` 用 480×620、60 帧的重复混合文本比较旧 macOS 每帧
+  整帧上传与新路径“背景一次 + atlas 脏矩形一次”的纹理上传量，输出 upload
+  bytes 和 reduction。
 
 ### 3.2 IME preedit
 
@@ -247,45 +275,65 @@ VoiceOver 会话审计，因此本文不声称 VoiceOver parity。
 | `./scripts/bootstrap-nax.sh` | macOS 26.3 arm64 + Xcode 26.3 + CMake 4.2.1 + libuv 1.53.0 | SHA-256 校验通过；构建 `nax v0.7.4` 和 `darwin_arm64/libruntime.a` | 工具链构建 |
 | `./scripts/test-nax-macos.sh` | 无窗口，pinned Nax | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 | 运行（单元测试） |
 | 两次 `xcrun clang -fsyntax-only ... native/macos.m` | Apple clang 17；普通和 `-DNAXUI_MACOS_TEST_CONTROL` 变体 | 两份语法检查均通过，无警告/错误 | 编译检查 |
-| `./scripts/build-native-macos.sh` | Apple clang 17 + Nax Darwin linker | `native_counter` 1,648,144 字节、`native_counter_smoke` 1,708,912 字节、`macos_snapshot` 1,478,656 字节、`macos_protocols` 704,000 字节；都是 Mach-O 64-bit arm64，含 `macos-cocoa-metal-coregraphics` 标记 | 仅构建 |
+| `./scripts/build-native-macos.sh` | Apple clang 17 + Nax Darwin linker | `native_counter`、`native_counter_smoke`、`macos_snapshot`、`macos_protocols` 均为 Mach-O 64-bit arm64，含 `macos-cocoa-metal-coregraphics` 标记；本次分别 1,839,504 / 1,900,528 / 1,603,504 / 743,920 字节 | 仅构建 |
 | `./scripts/build-portable-macos.sh` + `./build-macos/native_counter_portable` | 无窗口 | 构建成功；打印 `portable-stub` 和 no-window 消息，退出 0 | 无头运行 |
 | `./scripts/build-headless-macos.sh` + `./build-macos/headless_report` | 无窗口 | 输出 `column` 节点树和 `0 @ 0,0 178x134` 布局盒 | 无头运行 |
 | `./scripts/build-web.sh` + `./tests/smoke/web_smoke.sh` | HTTP/curl | 构建成功；`text/html; charset=utf-8`，滚动 `0->40->50`，scroll listener 存在 | 无头运行 |
-| `mkdir -p build-macos/protocol-run && cd build-macos/protocol-run && ../macos_protocols` | 无窗口，Metal device 可用 | IME=1、A11Y=1、Metal offscreen=1；128×128 四色 PNG | 运行（确定性协议） |
+| `mkdir -p build-macos/protocol-run && cd build-macos/protocol-run && ../macos_protocols` | 无窗口，Metal device 可用 | IME=1、A11Y=1、Metal offscreen=1、atlas=1、benchmark=1；128×128 四色 PNG、800×120 atlas/old PNG、60 帧重复文本上传字节对比 | 运行（确定性协议） |
 | `mkdir -p build-macos/snapshot-run && cd build-macos/snapshot-run && ../macos_snapshot` | 无窗口，CoreGraphics/CoreText | 写出 480×620 PNG，33,383 字节，采样 599 色 | 无头快照 |
-| `./tests/smoke/macos_smoke.sh` | 当前登录用户的 Aqua 桌面 | 找到真实窗口 id 7203、onscreen=1；Metal first-frame=1，drawable 960×1240 | 窗口运行 + Metal 首帧 |
-| 同一 smoke 的 `screencapture -l` | 真实窗口 | 初始 PNG 960×1304、114,693 字节、431 色、含 64 px chrome | 截图 |
-| 同一 smoke 的点击 | 真实窗口 | 计数器 12→13；framebuffer 改变；窗口截图改变 | 窗口运行 + 输入 + 截图 |
-| 同一 smoke 的 IME | 真实窗口 + 确定性 `NSTextInputClient` hook | marked `にほん`、caret 3→1 UTF-16、取消恢复、提交 `日本`；截图 960×1304、414 色 | 窗口运行 + IME + 截图 |
-| 同一 smoke 的键盘 | System Events 真实输入源 | 依次收到 marked `N`/`Na`/`N'a'x`，Return 提交 `Nax`；截图 960×1304、418 色 | 窗口运行 + 真实输入源 |
-| 同一 smoke 的 resize | 真实窗口 | 480×620 → 620×420；像素 1240×840；`render=metal` 且 `metal-frames=11`；截图宽 1240 | 窗口运行 + Metal resize + 截图 |
-| 同一 smoke 的 forced fallback | 真实窗口，`NAXUI_MACOS_RENDER=coregraphics` | `render=coregraphics reason=forced-by-env`；framebuffer 96 色；截图 960×1308、691 色 | 窗口运行 + 回退 |
+| `./tests/smoke/macos_smoke.sh` | 当前登录用户的 Aqua 桌面 | 找到真实窗口、onscreen=1；Metal first-frame=1，drawable 960×1240，`text=glyph-atlas glyphs=12 quads=117 atlas=1024x1024 atlas-glyphs=85` | 窗口运行 + Metal 首帧 |
+| 同一 smoke 的 `screencapture -l` | 真实窗口 | 初始 PNG 960×1304、113,425 字节、536 色、含 64 px chrome | 截图 |
+| 同一 smoke 的点击 | 真实窗口 | 计数器 12→13；`framehash` 改变；窗口截图改变 | 窗口运行 + 输入 + 截图 |
+| 同一 smoke 的 IME | 真实窗口 + 确定性 `NSTextInputClient` hook | marked `にほん`、caret 3→1 UTF-16、取消恢复、提交 `日本`；截图 960×1304、523 色 | 窗口运行 + IME + 截图 |
+| 同一 smoke 的键盘 | System Events 真实输入源 | 依次收到 marked `N`/`Na`/`N'a'x`，Return 提交 `Nax`；截图 960×1304、534 色 | 窗口运行 + 真实输入源 |
+| 同一 smoke 的 resize | 真实窗口 | 480×620 → 620×420；像素 1240×840；`render=metal`；截图 1240×904、554 色 | 窗口运行 + Metal resize + 截图 |
+| 同一 smoke 的 forced fallback | 真实窗口，`NAXUI_MACOS_RENDER=coregraphics` | `render=coregraphics reason=forced-by-env`；截图 960×1304、426 色 | 窗口运行 + 回退 |
 | 同一 smoke 的 close | 真实窗口 | 事件循环退出码 0；窗口从 `CGWindowList` 消失 | 窗口运行 + 关闭 |
 | `.github/workflows/macos.yml` | `macos-latest` arm64 | CI 新增语法检查、协议测试、条件 Metal probe、marker 和无头快照检查；不启动 GUI | CI |
 
 ### Metal 首帧、状态和截图
 
 ```text
-RENDER backend=metal first-frame=1 frames=1 drawable=960x1240 device=Apple M4
+RENDER backend=metal first-frame=1 frames=1 drawable=960x1240 device=Apple M4 \
+text=glyph-atlas glyphs=12 quads=117 atlas=1024x1024 atlas-glyphs=85
 SMOKE state label=initial content=480x620 pixels=960x1240 scale=2 \
-framebuffer=1eab45209f5ef448 colors=96 render=metal present-frames=1 \
+framebuffer=e470e3d76dd34278 framehash=54c4d760145b3f51 colors=16 render=metal present-frames=1 \
 metal-frames=1 reason=-
-PASS initial screenshot bytes=114693 width=960 height=1304 colors=431 \
-hash=674ad2b7fd12b46af57fb8bbff87a0b640fe0dade60f40a360e8b99fb472e05e chrome=64px
+PASS initial screenshot bytes=113425 width=960 height=1304 colors=536 \
+hash=6ab460c0277ba90fa01c75f5fb2f16c5ff3618dc202989fb94bb359870fd804f chrome=64px
 ```
+
+`framehash` 是软件帧缓冲 hash 与 deferred 文本命令签名的组合。atlas 文本不再
+写入 `CGBitmapContext`，所以只比较 `framebuffer` 会漏掉文本-only 变化；smoke
+用 `framehash` 验证点击、IME、键盘和滚动后的状态变化，`framebuffer` 仍保留
+用于观察非文字图元。
 
 Metal 离屏确定性读回：
 
 ```text
 METAL offscreen ok=1 device=Apple M4 size=128x128 quadrants=4 colors=4 \
 hash=93b557e4ede98383 png=./naxui-metal-probe.png
-[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1
+GLYPH atlas-selftest ok=1 text="Atlas 日本 国 g A — 你好" quads=13 unique=12 \
+rasters=12 second-rasters=0 occupancy=22359 atlas=512x512 \
+old-pixels=11185 atlas-pixels=11185 overflow-glyphs=4 grew=1 \
+rebuilds=0 png=./naxui-glyph-atlas.png
+GLYPH atlas-benchmark ok=1 text="NaxUI 你好 日本 atlas 123" frames=60 \
+frame=480x620 quads=17 unique-glyphs=15 rasters=15 second-rasters=0 \
+old-texture-uploads=60 old-upload-bytes=71424000 \
+atlas-texture-uploads=2 atlas-upload-bytes=1193630 \
+saved-bytes=70230370 reduction=98%
+[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1 atlas=1 benchmark=1
 ```
 
 probe 文件为 128×128 RGBA PNG，621 字节；BMP 像素统计
 `colors=4 sha256=c7394dbfd5a5901e588d342847bfc8e204a6924c4470862d4fd332288877f285`；
 PNG 文件 SHA-256 为
 `44e14cc1be34cd27320cd9b863cefd78855b649c72743e79ba8f80d95ad7a3b5`。
+
+`naxui-glyph-atlas.png` 和 `naxui-glyph-atlas.png.old.png` 都是 800×120 RGBA
+PNG；仓库内分别复制为 `docs/macos-glyph-atlas.png` 和
+`docs/macos-glyph-atlas-old.png`。旧路径像素覆盖率与 atlas 输出一致
+（`old-pixels=11185 atlas-pixels=11185`），二者的人工对照见本节末尾。
 
 无头快照为 480×620 RGBA PNG，33,383 字节；BMP 像素统计
 `colors=599 sha256=b04563f7e8bafa7140abd4cf18dcb2eefb4dfcbbe2ae4cc5d90728cf7d4c2f47`；
@@ -296,25 +344,22 @@ PNG 文件 SHA-256 为
 
 ```text
 PASS IME marked text にほん caret-utf16=3 caret-bytes=9 \
-shot=bytes=117521 width=960 height=1304 colors=445 \
-hash=51f833861f1c6427ba57371e6e20f2c97f8c14e67b608a05db00be02e5bf39de
-PASS IME caret move caret-utf16=1 caret-bytes=3 framebuffer=834f6235e4e03396
-PASS IME cancel restored framebuffer=1664b2ede9d4b330
-PASS IME commit 日本 framebuffer=e24fee714b383792 \
-shot=bytes=107859 width=960 height=1304 colors=414 \
-hash=7e01c02cbd0c472fbc85cbcda282f2e52b89b0960241f0aad6fad81818623323
-PASS keyboard system-events framebuffer=690233072781daeb \
-shot=bytes=110923 width=960 height=1304 colors=418 \
-hash=60bf8ad2ecbac56d53cc0296193609611f332f362defc0279bc120c1c73427fb
+shot=bytes=117053 width=960 height=1304 colors=563 \
+hash=6b29be63713439c08074291678d032a8a63e2ec1271caae2b544ee243d235d7f
+PASS IME caret move caret-utf16=1 caret-bytes=3 framebuffer=79007301eb1c7c6c
+PASS IME cancel restored framebuffer=1c4694a52c2d28d3
+PASS IME commit 日本 framebuffer=d66ef7a7385f570f \
+shot=bytes=107658 width=960 height=1304 colors=523 \
+hash=8b3a1ce9445fc73679f2102a93279dcff2916e7ce3df3b97cc71d64ad20e806d
+PASS keyboard system-events framebuffer=67d8935b10bd183d \
+shot=bytes=111092 width=960 height=1304 colors=534 \
+hash=fa13016287999848a63c1ea1459bf03952f1cbc853443789b271ed5d0cc5f889
 PASS resize 480x620->620x420 pixels=1240x840 \
-shot=bytes=87026 width=1240 height=904 colors=450 \
-hash=9471f682015c79bfd9d44527aadf86ace48c042579aa72159f95ae4d89cb3ab5
-SMOKE state label=after-resize content=620x420 pixels=1240x840 scale=2 \
-framebuffer=7c6e2937466af68c colors=104 render=metal present-frames=11 \
-metal-frames=11 reason=-
+shot=bytes=81704 width=1240 height=904 colors=554 \
+hash=850dce1acc8b951bab5de6eebe75645c3ab8cf32b6400f95958283f5496c139e
 PASS CoreGraphics fallback render=coregraphics reason=forced-by-env \
-shot=bytes=132286 width=960 height=1308 colors=691 \
-hash=b8d892840c90bc02bbac9d6459b974b7e0b4c8a93c1b6dbea6cdb7df8711b259
+shot=bytes=114025 width=960 height=1304 colors=426 \
+hash=d6c9e4385cb159f73e94aa3d0d5ddf504c2a647ff953f5b13cb385e20805186e
 PASS close event-loop exit=0 window-removed
 SUMMARY PASS
 ```
@@ -326,16 +371,22 @@ SUMMARY PASS
 - `build-macos/smoke/after-ime-commit.png`（960×1304）
 - `build-macos/smoke/after-keyboard.png`（960×1304）
 - `build-macos/smoke/resized.png`（1240×904）
-- `build-macos/smoke/fallback.png`（960×1308；WindowServer 本次抓取包含
-  68 px 窗口 chrome）
+- `build-macos/smoke/fallback.png`（960×1304）
 - `build-macos/snapshot-run/naxui-native-macos.png`（480×620）
 
-仓库内附一张真实窗口截图：`docs/macos-bringup-window.png`，由
-`build-macos/smoke/after-keyboard.png` 原样复制而来。它包含窗口标题栏和
-真实桌面合成后的窗口像素；正文显示计数器 13、输入框 `日本Nax`，副标题显示
-`macos-cocoa-metal-coregraphics`。
+仓库内新增真实窗口 atlas 证据：`docs/macos-glyph-atlas-window.png`，由
+`build-macos/smoke/after-ime-commit.png` 原样复制而来。它包含窗口标题栏和
+真实桌面合成后的窗口像素；正文显示计数器 13、focused 输入框 `日本`、
+Latin/CJK 文案和按钮，文本由 Metal atlas quad 绘制。
 
-![macOS Metal present window](macos-bringup-window.png)
+![macOS Metal glyph-atlas window](macos-glyph-atlas-window.png)
+
+确定性 atlas 对照（左为 atlas quad 合成，右为旧 `CTLineDraw` 软件路径）。
+两者都是 800×120 单通道覆盖率放大后的 RGBA：
+
+![atlas glyph render](macos-glyph-atlas.png)
+
+![old CoreText glyph render](macos-glyph-atlas-old.png)
 
 ### Accessibility 证据
 
@@ -358,14 +409,16 @@ SMOKE a11y-native child7 role=AXProgressIndicator label=progressbar ...
 - `macos-latest` arm64；安装 Homebrew `cmake`/`libuv`，运行固定版本
   bootstrap；
 - 运行两个 Nax 测试套件；
-- 编译普通和 `NAXUI_MACOS_TEST_CONTROL` 两份 Objective-C 后端；
+- 编译普通和 `NAXUI_MACOS_TEST_CONTROL` 两份 Objective-C 后端，并对
+  `native/glyph_atlas.c` 做 `-Wall -Wextra` 语法检查；
 - 编译 `webview/macos.m`，并检查 `tests/smoke/webview_smoke_macos.sh` 的
   shell 语法；
 - 构建 native/portable/headless/protocol targets、headless snapshot 和
   `webview_runtime_smoke` WebView target；
-- 运行 `macos_protocols`，断言 IME=1、A11Y=1；Metal device 可用时断言
+- 运行 `macos_protocols`，断言 IME=1、A11Y=1、atlas=1、benchmark=1；
+  检查 800×120 atlas/old PNG 和 benchmark 输出；Metal device 可用时断言
   offscreen Metal=1、128×128 四色 PNG；不可用时接受并明确输出
-  `metal=0 metal-available=0`；
+  `metal=0 metal-available=0 atlas=1 benchmark=1`；
 - 运行 `./scripts/build-web.sh` 和 `./tests/smoke/web_smoke.sh`；
 - 断言四份 Mach-O 产物是 arm64、包含
   `macos-cocoa-metal-coregraphics`；
@@ -373,17 +426,17 @@ SMOKE a11y-native child7 role=AXProgressIndicator label=progressbar ...
   `webview-macos-wkwebview` marker；
 - 不启动 GUI 窗口、不调用 `screencapture`、不注入键盘，也不运行 VoiceOver。
 
-因此 CI 绿勾只代表构建、core/alignment 测试、确定性 IME/a11y/Metal 探针、
-无头渲染、Web HTTP 和 WebView 构建/静态检查，不代表真实 WKWebView 窗口、
-JS eval、双向消息、窗口截图、System Events 输入、Metal drawable resize、
-VoiceOver 或完整输入法矩阵。真实窗口证据只在本文第 4 节和第 8 节的 Aqua
-会话结果中成立。
+因此 CI 绿勾只代表构建、core/alignment 测试、确定性 IME/a11y/Metal/atlas
+探针、上传字节基准、无头渲染、Web HTTP 和 WebView 构建/静态检查，不代表
+真实 WKWebView 窗口、JS eval、双向消息、窗口截图、System Events 输入、
+Metal drawable resize、VoiceOver 或完整输入法矩阵。真实窗口 atlas 证据只
+在本文第 4 节和第 8 节的 Aqua 会话结果中成立。
 
 ## 6. 后端状态
 
 | 后端 | 本轮构建 | 本轮运行 | 说明 |
 | --- | --- | --- | --- |
-| `naxui.native`（macOS Cocoa + Metal present） | 是 | 是 | 真实窗口、Metal first-frame、resize、点击、IME、键盘、截图、Cocoa a11y；本机目标验证 |
+| `naxui.native`（macOS Cocoa + Metal present） | 是 | 是 | 真实窗口、Metal first-frame、CoreText R8 glyph atlas 文本、resize、点击、IME、键盘、截图、Cocoa a11y；本机目标验证 |
 | `naxui.native`（macOS CoreGraphics fallback） | 是 | 是 | `NAXUI_MACOS_RENDER=coregraphics` 强制真实窗口路径；截图非空 |
 | `naxui.native`（Linux GTK3） | Linux 基线 | Linux 历史验证 | 本轮新增跨后端 ABI stub，未重新执行 Linux GUI |
 | `naxui.native`（Windows Win32 + GDI） | Windows 基线 | Windows 历史验证 | 本轮新增跨后端 ABI stub，未重新执行 Windows GUI |
@@ -395,8 +448,9 @@ VoiceOver 或完整输入法矩阵。真实窗口证据只在本文第 4 节和�
 
 ## 7. 已知限制与交接
 
-- Metal 路径是 CoreGraphics/CoreText 软件帧缓冲 + Metal 纹理 present，不是
-  全 GPU 文本/glyph 渲染；没有 glyph atlas、GPU 矢量图和图片管线。
+- macOS Metal 文本已经是 CoreText 逐字形 R8 atlas + textured quads，不是
+  每帧整帧文本纹理；但矩形/圆角/描边/线段仍由 CoreGraphics 软件帧缓冲生成，
+  颜色 emoji 不走 alpha-only atlas，也没有 GPU 矢量图和图片管线。
 - IME 已走真实 `NSTextInputClient`/`NSTextInputContext`，并用当前输入源观察到
   ASCII marked text 和 Return 提交；尚未建立日文/中文等多个真实输入法的
   自动化矩阵，不能声称完整 IME parity。
@@ -536,8 +590,8 @@ snapshot。
 | --- | --- |
 | `./scripts/test-nax-macos.sh` | `tests/tests.n` 41/41；`tests/alignment/alignment.n` 9/9 |
 | `./scripts/build-native-macos.sh` | `native_counter`、`native_counter_smoke`、`macos_snapshot`、`macos_protocols` 均为 Mach-O arm64 |
-| `(cd build-macos/protocol-run && ../macos_protocols)` | `IME selftest ok=1`、`A11Y selftest ok=1`、`METAL offscreen ok=1`、`metal-available=1` |
-| `./tests/smoke/macos_smoke.sh` | Metal first-frame、点击、IME、键盘、resize、forced CoreGraphics fallback 和关闭均 `PASS` |
+| `(cd build-macos/protocol-run && ../macos_protocols)` | `IME selftest ok=1`、`A11Y selftest ok=1`、`METAL offscreen ok=1`、`GLYPH atlas-selftest ok=1`、`GLYPH atlas-benchmark ok=1`、`atlas=1 benchmark=1` |
+| `./tests/smoke/macos_smoke.sh` | Metal first-frame `text=glyph-atlas`、点击、IME、键盘、resize、forced CoreGraphics fallback 和关闭均 `PASS` |
 
 `.github/workflows/macos.yml` 新增 `webview/macos.m` 语法检查、
 `webview_smoke_macos.sh` shell 语法检查、WebView target 构建，以及

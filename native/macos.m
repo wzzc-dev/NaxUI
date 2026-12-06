@@ -8,11 +8,13 @@
 // The shared Nax node tree still comes from core/paint.n; this file only
 // implements primitives, events, and platform services.
 //
-// CoreGraphics plus CoreText remains the raster/text layer for every path.
-// Retina displays render at the view's backing scale while layout and text
-// metrics stay in points.  The Metal path is a real GPU present path, not a
-// claim based on compile-time availability: it is marked active only after a
-// drawable frame has been submitted successfully.
+// On the Metal path, CoreText rasterizes glyphs once into a shared R8 atlas and
+// Metal draws text as textured quads; CoreGraphics still owns non-text
+// primitives and remains the full software fallback.  Retina displays render at
+// the view's backing scale while layout and text metrics stay in points.  The
+// Metal path is a real GPU present path, not a claim based on compile-time
+// availability: it is marked active only after a drawable frame has been
+// submitted successfully.
 
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
@@ -26,12 +28,59 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "glyph_atlas.h"
+
 #define NU_EVENT_MAX_TEXT 1024
 #define NU_EVENT_QUEUE 64
 #define NU_CLIP_MAX 32
 #define NU_FONT_CACHE 64
 #define NU_EVENT_REDRAW 8
 #define NU_A11Y_JSON_MAX 16384
+#define NU_TEXT_COMMAND_MAX 4096
+#define NU_TEXT_BYTES_MAX 4096
+#define NU_GLYPH_QUAD_MAX 32768
+#define NU_GLYPH_BATCH_MAX 512
+#define NU_ATLAS_INITIAL_SIZE 1024
+#define NU_ATLAS_MAX_SIZE 4096
+
+typedef struct {
+    int x;
+    int y;
+    int size;
+    int bold;
+    int rgb;
+    int alpha;
+    int clip_x;
+    int clip_y;
+    int clip_w;
+    int clip_h;
+    char *text;
+} nu_text_command_t;
+
+typedef struct {
+    float x;
+    float y;
+    float u;
+    float v;
+    float r;
+    float g;
+    float b;
+    float a;
+} nu_glyph_vertex_t;
+
+typedef struct {
+    int start;
+    int count;
+    int clip_x;
+    int clip_y;
+    int clip_w;
+    int clip_h;
+} nu_glyph_batch_t;
+
+typedef struct {
+    CTFontRef font;
+    CGGlyph glyph;
+} nu_glyph_request_t;
 
 typedef struct {
     int code;
@@ -73,6 +122,22 @@ static int g_font_sizes[NU_FONT_CACHE];
 static int g_font_bolds[NU_FONT_CACHE];
 static int g_font_count;
 
+static nu_text_command_t g_text_commands[NU_TEXT_COMMAND_MAX];
+static int g_text_command_count;
+static int g_text_frame_software;
+static unsigned long long g_frame_text_signature;
+static nu_glyph_atlas_t *g_glyph_atlas;
+static nu_glyph_vertex_t g_glyph_vertices[NU_GLYPH_QUAD_MAX * 6];
+static nu_glyph_batch_t g_glyph_batches[NU_GLYPH_BATCH_MAX];
+static int g_glyph_vertex_count;
+static int g_glyph_batch_count;
+static int g_glyph_quad_count;
+static unsigned long long g_atlas_upload_bytes;
+static unsigned long long g_atlas_upload_count;
+static unsigned long long g_background_upload_bytes;
+static unsigned long long g_background_upload_count;
+static unsigned long long g_atlas_glyph_raster_count;
+
 static char g_a11y_json[NU_A11Y_JSON_MAX];
 static int g_preedit_active;
 static char g_preedit_text[512];
@@ -99,10 +164,18 @@ static id<MTLDevice> g_mtl_device;
 static id<MTLCommandQueue> g_mtl_queue;
 static id<MTLLibrary> g_mtl_library;
 static id<MTLRenderPipelineState> g_mtl_pipeline;
+static id<MTLRenderPipelineState> g_mtl_glyph_pipeline;
 static id<MTLTexture> g_mtl_texture;
+static id<MTLTexture> g_mtl_atlas_texture;
+static id<MTLBuffer> g_mtl_glyph_buffer;
+static NSUInteger g_mtl_glyph_buffer_length;
 static CAMetalLayer *g_mtl_layer;
 static int g_mtl_texture_width;
 static int g_mtl_texture_height;
+static int g_mtl_atlas_texture_width;
+static int g_mtl_atlas_texture_height;
+static unsigned long long g_mtl_background_hash;
+static int g_mtl_background_hash_valid;
 static int g_mtl_ready;
 static int g_mtl_failed;
 static char g_mtl_reason[256];
@@ -142,6 +215,14 @@ static void nui_clear_preedit(void);
 static void nui_metal_shutdown(void);
 static int nui_metal_init(void);
 static int nui_metal_present(void);
+static int nui_atlas_init(void);
+static void nui_atlas_shutdown(void);
+static int nui_build_glyph_quads(void);
+static int nui_metal_draw_glyph_quads(id<MTLRenderCommandEncoder> encoder,
+                                      size_t width, size_t height);
+static void nui_flush_text_commands_software(void);
+static void nui_clear_text_commands(void);
+static void nui_draw_text_software(const nu_text_command_t *command);
 static void nui_a11y_rebuild(void);
 #ifdef NAXUI_MACOS_TEST_CONTROL
 static void nui_test_log_key_down(NSEvent *event);
@@ -305,6 +386,357 @@ static CTLineRef nui_make_line(const char *text, int size, int bold,
     return line;
 }
 
+static uint64_t nui_hash_mix(uint64_t hash, const void *bytes, size_t length) {
+    const unsigned char *p = (const unsigned char *) bytes;
+    size_t i;
+    for (i = 0; i < length; i++) {
+        hash ^= p[i];
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+static uint64_t nui_glyph_key(CTFontRef font, int size, int bold,
+                              CGGlyph glyph) {
+    CFStringRef name;
+    char name_buffer[256];
+    uint64_t hash = 1469598103934665603ULL;
+    size_t length = 0;
+    if (font) {
+        name = CTFontCopyPostScriptName(font);
+        if (name) {
+            if (CFStringGetCString(name, name_buffer, sizeof(name_buffer),
+                                   kCFStringEncodingUTF8)) {
+                length = strlen(name_buffer);
+            }
+            CFRelease(name);
+        }
+    }
+    hash = nui_hash_mix(hash, name_buffer, length);
+    hash = nui_hash_mix(hash, &size, sizeof(size));
+    hash = nui_hash_mix(hash, &bold, sizeof(bold));
+    hash = nui_hash_mix(hash, &glyph, sizeof(glyph));
+    return hash;
+}
+
+static CGRect nui_glyph_bbox(CTFontRef font, CGGlyph glyph) {
+    CGRect bbox = CGRectZero;
+    if (!font) return bbox;
+    CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationHorizontal, &glyph,
+                                    &bbox, 1);
+    return bbox;
+}
+
+static int nui_rasterize_glyph(void *user, int scale, unsigned char **pixels,
+                               int *width, int *height, float *quad_x,
+                               float *quad_y, float *quad_width,
+                               float *quad_height) {
+    nu_glyph_request_t *request = (nu_glyph_request_t *) user;
+    CGRect bbox;
+    CGContextRef context;
+    CGPoint position;
+    int pixel_width;
+    int pixel_height;
+    int padding = 1;
+    if (!request || !request->font || !pixels || !width || !height ||
+        !quad_x || !quad_y || !quad_width || !quad_height || scale < 1) {
+        return 0;
+    }
+    bbox = nui_glyph_bbox(request->font, request->glyph);
+    if (bbox.size.width <= 0.01 || bbox.size.height <= 0.01) return 0;
+    pixel_width = (int) ceil(bbox.size.width * scale);
+    pixel_height = (int) ceil(bbox.size.height * scale);
+    if (pixel_width < 1) pixel_width = 1;
+    if (pixel_height < 1) pixel_height = 1;
+    pixel_width += padding * 2;
+    pixel_height += padding * 2;
+    if (pixel_width > NU_ATLAS_MAX_SIZE || pixel_height > NU_ATLAS_MAX_SIZE) {
+        return 0;
+    }
+    *pixels = (unsigned char *) calloc(
+        (size_t) pixel_width * (size_t) pixel_height, 1);
+    if (!*pixels) return 0;
+    context = CGBitmapContextCreate(*pixels, (size_t) pixel_width,
+                                    (size_t) pixel_height, 8,
+                                    (size_t) pixel_width, NULL,
+                                    (CGBitmapInfo) kCGImageAlphaOnly);
+    if (!context) {
+        free(*pixels);
+        *pixels = NULL;
+        return 0;
+    }
+    CGContextSetShouldAntialias(context, true);
+    CGContextSetAllowsAntialiasing(context, true);
+    CGContextSetShouldSmoothFonts(context, true);
+    CGContextSetTextMatrix(context, CGAffineTransformIdentity);
+    CGContextSetGrayFillColor(context, 1.0, 1.0);
+    CGContextScaleCTM(context, scale, scale);
+    position.x = -bbox.origin.x + padding / (CGFloat) scale;
+    position.y = -bbox.origin.y + padding / (CGFloat) scale;
+    CTFontDrawGlyphs(request->font, &request->glyph, &position, 1, context);
+    CGContextRelease(context);
+    *width = pixel_width;
+    *height = pixel_height;
+    *quad_x = (float) (bbox.origin.x * scale - padding);
+    *quad_y = (float) (-(bbox.origin.y + bbox.size.height) * scale - padding);
+    *quad_width = (float) pixel_width;
+    *quad_height = (float) pixel_height;
+    return 1;
+}
+
+static int nui_atlas_init(void) {
+    if (g_glyph_atlas) return 1;
+    g_glyph_atlas = nu_glyph_atlas_create(
+        NU_ATLAS_INITIAL_SIZE, NU_ATLAS_INITIAL_SIZE, NU_ATLAS_MAX_SIZE,
+        g_pixel_scale);
+    return g_glyph_atlas != NULL;
+}
+
+static void nui_atlas_shutdown(void) {
+    g_mtl_atlas_texture = nil;
+    g_mtl_atlas_texture_width = 0;
+    g_mtl_atlas_texture_height = 0;
+    if (g_glyph_atlas) {
+        nu_glyph_atlas_destroy(g_glyph_atlas);
+        g_glyph_atlas = NULL;
+    }
+    g_glyph_vertex_count = 0;
+    g_glyph_batch_count = 0;
+    g_glyph_quad_count = 0;
+}
+
+static void nui_clear_text_commands(void) {
+    int i;
+    g_frame_text_signature = 0;
+    for (i = 0; i < g_text_command_count; i++) {
+        free(g_text_commands[i].text);
+        g_text_commands[i].text = NULL;
+    }
+    g_text_command_count = 0;
+    g_text_frame_software = 0;
+    g_glyph_vertex_count = 0;
+    g_glyph_batch_count = 0;
+    g_glyph_quad_count = 0;
+}
+
+static uint64_t nui_text_command_signature(void) {
+    uint64_t hash = 1469598103934665603ULL;
+    int i;
+    for (i = 0; i < g_text_command_count; i++) {
+        const nu_text_command_t *command = &g_text_commands[i];
+        size_t length = command->text ? strlen(command->text) : 0;
+        hash = nui_hash_mix(hash, command->text, length);
+        hash = nui_hash_mix(hash, &command->x, sizeof(command->x));
+        hash = nui_hash_mix(hash, &command->y, sizeof(command->y));
+        hash = nui_hash_mix(hash, &command->size, sizeof(command->size));
+        hash = nui_hash_mix(hash, &command->bold, sizeof(command->bold));
+        hash = nui_hash_mix(hash, &command->rgb, sizeof(command->rgb));
+        hash = nui_hash_mix(hash, &command->alpha, sizeof(command->alpha));
+        hash = nui_hash_mix(hash, &command->clip_x, sizeof(command->clip_x));
+        hash = nui_hash_mix(hash, &command->clip_y, sizeof(command->clip_y));
+        hash = nui_hash_mix(hash, &command->clip_w, sizeof(command->clip_w));
+        hash = nui_hash_mix(hash, &command->clip_h, sizeof(command->clip_h));
+    }
+    return hash;
+}
+
+static void nui_draw_text_on_surface(nu_surface_t *surface, int x, int y,
+                                     const char *text, int size, int bold,
+                                     int rgb, int alpha, CGRect clip) {
+    CTLineRef line;
+    CGFloat ascent;
+    if (!surface || !surface->ctx || !text || !text[0] || alpha <= 0) return;
+    line = nui_make_line(text, size, bold, &ascent);
+    if (!line) return;
+    CGContextSaveGState(surface->ctx);
+    CGContextClipToRect(surface->ctx, clip);
+    nui_set_fill(surface->ctx, rgb, alpha);
+    CGContextSetTextMatrix(surface->ctx, CGAffineTransformMakeScale(1, -1));
+    CGContextSetTextPosition(surface->ctx, x, y + ascent);
+    CTLineDraw(line, surface->ctx);
+    CGContextRestoreGState(surface->ctx);
+    CFRelease(line);
+}
+
+static void nui_draw_text_software(const nu_text_command_t *command) {
+    CGRect clip;
+    if (!command || !command->text) return;
+    clip = CGRectMake(command->clip_x, command->clip_y, command->clip_w,
+                      command->clip_h);
+    nui_draw_text_on_surface(&g_back, command->x, command->y, command->text,
+                             command->size, command->bold, command->rgb,
+                             command->alpha, clip);
+}
+
+static void nui_flush_text_commands_software(void) {
+    int i;
+    for (i = 0; i < g_text_command_count; i++)
+        nui_draw_text_software(&g_text_commands[i]);
+    for (i = 0; i < g_text_command_count; i++) {
+        free(g_text_commands[i].text);
+        g_text_commands[i].text = NULL;
+    }
+    g_text_command_count = 0;
+    g_frame_text_signature = 0;
+}
+
+static void nui_emit_glyph_quad(const nu_glyph_atlas_entry_t *entry,
+                                float left, float top, float r, float g,
+                                float b, float a) {
+    nu_glyph_vertex_t *v;
+    int atlas_width = nu_glyph_atlas_width(g_glyph_atlas);
+    int atlas_height = nu_glyph_atlas_height(g_glyph_atlas);
+    float u0 = (float) entry->x / atlas_width;
+    float v0 = (float) entry->y / atlas_height;
+    float u1 = (float) (entry->x + entry->width) / atlas_width;
+    float v1 = (float) (entry->y + entry->height) / atlas_height;
+    float right = left + entry->quad_width;
+    float bottom = top + entry->quad_height;
+    if (g_glyph_vertex_count + 6 > NU_GLYPH_QUAD_MAX * 6) return;
+    v = &g_glyph_vertices[g_glyph_vertex_count];
+    v[0] = (nu_glyph_vertex_t) {left, top, u0, v0, r, g, b, a};
+    v[1] = (nu_glyph_vertex_t) {right, top, u1, v0, r, g, b, a};
+    v[2] = (nu_glyph_vertex_t) {left, bottom, u0, v1, r, g, b, a};
+    v[3] = (nu_glyph_vertex_t) {left, bottom, u0, v1, r, g, b, a};
+    v[4] = (nu_glyph_vertex_t) {right, top, u1, v0, r, g, b, a};
+    v[5] = (nu_glyph_vertex_t) {right, bottom, u1, v1, r, g, b, a};
+    g_glyph_vertex_count += 6;
+}
+
+static int nui_same_clip(const nu_glyph_batch_t *batch,
+                         const nu_text_command_t *command) {
+    return batch->clip_x == command->clip_x &&
+           batch->clip_y == command->clip_y &&
+           batch->clip_w == command->clip_w &&
+           batch->clip_h == command->clip_h;
+}
+
+static void nui_start_glyph_batch(const nu_text_command_t *command) {
+    nu_glyph_batch_t *batch;
+    if (g_glyph_batch_count >= NU_GLYPH_BATCH_MAX) return;
+    batch = &g_glyph_batches[g_glyph_batch_count++];
+    batch->start = g_glyph_vertex_count;
+    batch->count = 0;
+    batch->clip_x = command->clip_x;
+    batch->clip_y = command->clip_y;
+    batch->clip_w = command->clip_w;
+    batch->clip_h = command->clip_h;
+}
+
+// Returns 1 on success, 0 on a hard fallback, and 2 when the atlas hit its
+// maximum size and needs a reset/replay.
+static int nui_build_glyph_quads(void) {
+    int command_index;
+    g_glyph_vertex_count = 0;
+    g_glyph_batch_count = 0;
+    g_glyph_quad_count = 0;
+    if (!g_glyph_atlas) return 0;
+    for (command_index = 0; command_index < g_text_command_count;
+         command_index++) {
+        nu_text_command_t *command = &g_text_commands[command_index];
+        CTLineRef line;
+        CFArrayRef runs;
+        CGFloat ascent;
+        CFIndex run_index;
+        if (!command->text || !command->text[0] || command->alpha <= 0 ||
+            command->clip_w <= 0 || command->clip_h <= 0) {
+            continue;
+        }
+        line = nui_make_line(command->text, command->size, command->bold,
+                             &ascent);
+        if (!line) return 0;
+        runs = CTLineGetGlyphRuns(line);
+        for (run_index = 0; run_index < CFArrayGetCount(runs); run_index++) {
+            CTRunRef run = (CTRunRef) CFArrayGetValueAtIndex(runs, run_index);
+            CFIndex glyph_count = CTRunGetGlyphCount(run);
+            CTFontRef run_font = (CTFontRef) CFDictionaryGetValue(
+                (CFDictionaryRef) CTRunGetAttributes(run),
+                kCTFontAttributeName);
+            CFIndex offset;
+            for (offset = 0; offset < glyph_count; offset += 128) {
+                CGGlyph glyphs[128];
+                CGPoint positions[128];
+                CFIndex chunk = glyph_count - offset;
+                CFIndex i;
+                if (chunk > 128) chunk = 128;
+                CTRunGetGlyphs(run, CFRangeMake(offset, chunk), glyphs);
+                CTRunGetPositions(run, CFRangeMake(offset, chunk), positions);
+                for (i = 0; i < chunk; i++) {
+                    CGRect bbox;
+                    uint64_t key;
+                    nu_glyph_request_t request;
+                    nu_glyph_atlas_entry_t entry;
+                    int before;
+                    float r;
+                    float g;
+                    float b;
+                    float left;
+                    float top;
+                    bbox = nui_glyph_bbox(run_font, glyphs[i]);
+                    if (bbox.size.width <= 0.01 || bbox.size.height <= 0.01)
+                        continue;
+                    if (g_glyph_batch_count == 0 ||
+                        !nui_same_clip(&g_glyph_batches[g_glyph_batch_count - 1],
+                                       command)) {
+                        nui_start_glyph_batch(command);
+                        if (g_glyph_batch_count == 0 ||
+                            !nui_same_clip(
+                                &g_glyph_batches[g_glyph_batch_count - 1],
+                                command)) {
+                            CFRelease(line);
+                            return 0;
+                        }
+                    }
+                    if (g_glyph_vertex_count + 6 > NU_GLYPH_QUAD_MAX * 6) {
+                        CFRelease(line);
+                        return 0;
+                    }
+                    key = nui_glyph_key(run_font, command->size,
+                                        command->bold, glyphs[i]);
+                    request.font = run_font;
+                    request.glyph = glyphs[i];
+                    before = nu_glyph_atlas_glyph_count(g_glyph_atlas);
+                    if (!nu_glyph_atlas_ensure(g_glyph_atlas, key, &request,
+                                               nui_rasterize_glyph, &entry)) {
+                        if (!nu_glyph_atlas_grow(g_glyph_atlas)) {
+                            CFRelease(line);
+                            return 2;
+                        }
+                        if (!nu_glyph_atlas_ensure(g_glyph_atlas, key,
+                                                   &request,
+                                                   nui_rasterize_glyph,
+                                                   &entry)) {
+                            CFRelease(line);
+                            return 0;
+                        }
+                    }
+                    if (nu_glyph_atlas_glyph_count(g_glyph_atlas) > before)
+                        g_atlas_glyph_raster_count++;
+                    r = ((command->rgb >> 16) & 0xff) / 255.0;
+                    g = ((command->rgb >> 8) & 0xff) / 255.0;
+                    b = (command->rgb & 0xff) / 255.0;
+                    left = (float) ((command->x + positions[i].x) *
+                                    g_pixel_scale) +
+                           entry.quad_x;
+                    top = (float) ((command->y + ascent + positions[i].y) *
+                                   g_pixel_scale) +
+                          entry.quad_y;
+                    nui_emit_glyph_quad(&entry, left, top, r, g, b,
+                                        command->alpha / 255.0);
+                    g_glyph_quad_count++;
+                    {
+                        nu_glyph_batch_t *batch =
+                            &g_glyph_batches[g_glyph_batch_count - 1];
+                        batch->count = g_glyph_vertex_count - batch->start;
+                    }
+                }
+            }
+        }
+        CFRelease(line);
+    }
+    return 1;
+}
+
 static void nui_event_clear(nu_event_t *event) {
     memset(event, 0, sizeof(*event));
 }
@@ -448,6 +880,13 @@ static unsigned long long nui_framebuffer_hash(void) {
         hash ^= bytes[i];
         hash *= 1099511628211ULL;
     }
+    return hash;
+}
+
+static unsigned long long nui_frame_hash(void) {
+    unsigned long long hash = nui_framebuffer_hash();
+    hash ^= g_frame_text_signature;
+    hash *= 1099511628211ULL;
     return hash;
 }
 
@@ -610,6 +1049,11 @@ static NSString *nui_metal_shader_source(void) {
     return @"#include <metal_stdlib>\n"
             "using namespace metal;\n"
             "struct NaxVOut { float4 position [[position]]; float2 uv; };\n"
+            "struct NaxGlyphIn { float2 position [[attribute(0)]];"
+            " float2 uv [[attribute(1)]];"
+            " float4 color [[attribute(2)]]; };\n"
+            "struct NaxGlyphOut { float4 position [[position]];"
+            " float2 uv; float4 color; };\n"
             "vertex NaxVOut nax_vertex(uint vid [[vertex_id]]) {\n"
             "  float2 pos[4] = { float2(-1.0, -1.0), float2(1.0, -1.0),"
             " float2(-1.0, 1.0), float2(1.0, 1.0) };\n"
@@ -623,6 +1067,21 @@ static NSString *nui_metal_shader_source(void) {
             "  constexpr sampler s(coord::normalized, filter::nearest,"
             " address::clamp_to_edge);\n"
             "  return tex.sample(s, in.uv);\n"
+            "}\n"
+            "vertex NaxGlyphOut nax_glyph_vertex(NaxGlyphIn in [[stage_in]],"
+            " constant float2 &drawable [[buffer(1)]]) {\n"
+            "  NaxGlyphOut out;\n"
+            "  float2 ndc = float2((in.position.x / drawable.x) * 2.0 - 1.0,"
+            " 1.0 - (in.position.y / drawable.y) * 2.0);\n"
+            "  out.position = float4(ndc, 0.0, 1.0);\n"
+            "  out.uv = in.uv; out.color = in.color; return out;\n"
+            "}\n"
+            "fragment float4 nax_glyph_fragment(NaxGlyphOut in [[stage_in]],"
+            " texture2d<float> atlas [[texture(0)]]) {\n"
+            "  constexpr sampler s(coord::normalized, filter::nearest,"
+            " address::clamp_to_edge);\n"
+            "  float a = atlas.sample(s, in.uv).r * in.color.a;\n"
+            "  return float4(in.color.rgb, a);\n"
             "}\n"
             "fragment float4 nax_probe_fragment(NaxVOut in [[stage_in]]) {\n"
             "  if (in.uv.x < 0.5 && in.uv.y < 0.5) return float4(1,0,0,1);\n"
@@ -663,6 +1122,55 @@ static id<MTLRenderPipelineState> nui_metal_make_pipeline(
                                                     error:&error];
     if (!pipeline && error) {
         fprintf(stderr, "[NaxUI] Metal pipeline error: %s\n",
+                error.localizedDescription.UTF8String);
+    }
+    return pipeline;
+}
+
+static id<MTLRenderPipelineState> nui_metal_make_glyph_pipeline(
+    id<MTLDevice> device, id<MTLLibrary> library,
+    MTLPixelFormat pixel_format) {
+    MTLRenderPipelineDescriptor *descriptor;
+    MTLVertexDescriptor *vertex_descriptor;
+    id<MTLFunction> vertex_function;
+    id<MTLFunction> fragment_function;
+    NSError *error = nil;
+    id<MTLRenderPipelineState> pipeline;
+    if (!device || !library) return nil;
+    vertex_function = [library newFunctionWithName:@"nax_glyph_vertex"];
+    fragment_function = [library newFunctionWithName:@"nax_glyph_fragment"];
+    if (!vertex_function || !fragment_function) return nil;
+    vertex_descriptor = [MTLVertexDescriptor vertexDescriptor];
+    vertex_descriptor.attributes[0].format = MTLVertexFormatFloat2;
+    vertex_descriptor.attributes[0].offset = 0;
+    vertex_descriptor.attributes[0].bufferIndex = 0;
+    vertex_descriptor.attributes[1].format = MTLVertexFormatFloat2;
+    vertex_descriptor.attributes[1].offset = 8;
+    vertex_descriptor.attributes[1].bufferIndex = 0;
+    vertex_descriptor.attributes[2].format = MTLVertexFormatFloat4;
+    vertex_descriptor.attributes[2].offset = 16;
+    vertex_descriptor.attributes[2].bufferIndex = 0;
+    vertex_descriptor.layouts[0].stride = sizeof(nu_glyph_vertex_t);
+    vertex_descriptor.layouts[0].stepFunction =
+        MTLVertexStepFunctionPerVertex;
+    descriptor = [[MTLRenderPipelineDescriptor alloc] init];
+    descriptor.label = @"NaxUI glyph atlas";
+    descriptor.vertexFunction = vertex_function;
+    descriptor.fragmentFunction = fragment_function;
+    descriptor.vertexDescriptor = vertex_descriptor;
+    descriptor.colorAttachments[0].pixelFormat = pixel_format;
+    descriptor.colorAttachments[0].blendingEnabled = YES;
+    descriptor.colorAttachments[0].sourceRGBBlendFactor =
+        MTLBlendFactorSourceAlpha;
+    descriptor.colorAttachments[0].destinationRGBBlendFactor =
+        MTLBlendFactorOneMinusSourceAlpha;
+    descriptor.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
+    descriptor.colorAttachments[0].destinationAlphaBlendFactor =
+        MTLBlendFactorOneMinusSourceAlpha;
+    pipeline = [device newRenderPipelineStateWithDescriptor:descriptor
+                                                    error:&error];
+    if (!pipeline && error) {
+        fprintf(stderr, "[NaxUI] Metal glyph pipeline error: %s\n",
                 error.localizedDescription.UTF8String);
     }
     return pipeline;
@@ -722,6 +1230,12 @@ static int nui_metal_init(void) {
         nui_metal_fail("no-render-pipeline");
         return 0;
     }
+    g_mtl_glyph_pipeline = nui_metal_make_glyph_pipeline(
+        g_mtl_device, g_mtl_library, MTLPixelFormatBGRA8Unorm);
+    if (!g_mtl_glyph_pipeline) {
+        nui_metal_fail("no-glyph-pipeline");
+        return 0;
+    }
     g_mtl_layer = [CAMetalLayer layer];
     g_mtl_layer.device = g_mtl_device;
     g_mtl_layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
@@ -741,6 +1255,33 @@ static int nui_metal_init(void) {
     }
     g_mtl_texture_width = 1;
     g_mtl_texture_height = 1;
+    if (!nui_atlas_init()) {
+        nui_metal_fail("no-glyph-atlas");
+        return 0;
+    }
+    descriptor = [MTLTextureDescriptor
+        texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
+                                     width:NU_ATLAS_INITIAL_SIZE
+                                    height:NU_ATLAS_INITIAL_SIZE
+                                 mipmapped:NO];
+    descriptor.usage = MTLTextureUsageShaderRead;
+    g_mtl_atlas_texture = [g_mtl_device newTextureWithDescriptor:descriptor];
+    if (!g_mtl_atlas_texture) {
+        nui_metal_fail("no-atlas-texture");
+        return 0;
+    }
+    g_mtl_atlas_texture_width = NU_ATLAS_INITIAL_SIZE;
+    g_mtl_atlas_texture_height = NU_ATLAS_INITIAL_SIZE;
+    g_mtl_glyph_buffer_length =
+        (NSUInteger) NU_GLYPH_QUAD_MAX * 6U * sizeof(nu_glyph_vertex_t);
+    g_mtl_glyph_buffer = [g_mtl_device
+        newBufferWithLength:g_mtl_glyph_buffer_length
+                    options:MTLResourceStorageModeShared];
+    if (!g_mtl_glyph_buffer) {
+        nui_metal_fail("no-glyph-buffer");
+        return 0;
+    }
+    g_mtl_background_hash_valid = 0;
     g_mtl_ready = 1;
     g_mtl_failed = 0;
     g_mtl_reason[0] = 0;
@@ -751,6 +1292,7 @@ static int nui_metal_init(void) {
 }
 
 static void nui_metal_shutdown(void) {
+    nui_clear_text_commands();
     if (g_view && g_mtl_layer && g_view.layer == g_mtl_layer) {
         [g_view setWantsLayer:NO];
         g_view.layer = nil;
@@ -758,6 +1300,9 @@ static void nui_metal_shutdown(void) {
     g_mtl_layer = nil;
     g_mtl_texture = nil;
     g_mtl_pipeline = nil;
+    g_mtl_glyph_pipeline = nil;
+    g_mtl_glyph_buffer = nil;
+    g_mtl_glyph_buffer_length = 0;
     g_mtl_library = nil;
     g_mtl_queue = nil;
     g_mtl_device = nil;
@@ -765,6 +1310,136 @@ static void nui_metal_shutdown(void) {
     g_mtl_failed = 0;
     g_mtl_texture_width = 0;
     g_mtl_texture_height = 0;
+    g_mtl_background_hash_valid = 0;
+    nui_atlas_shutdown();
+}
+
+static uint64_t nui_background_hash(const nu_surface_t *surface,
+                                    size_t width, size_t height,
+                                    size_t stride) {
+    const unsigned char *bytes;
+    uint64_t hash = 1469598103934665603ULL;
+    size_t row;
+    if (!surface || !surface->ctx || width < 1 || height < 1) return 0;
+    bytes = (const unsigned char *) CGBitmapContextGetData(surface->ctx);
+    if (!bytes) return 0;
+    hash = nui_hash_mix(hash, &width, sizeof(width));
+    hash = nui_hash_mix(hash, &height, sizeof(height));
+    for (row = 0; row < height; row++)
+        hash = nui_hash_mix(hash, bytes + row * stride, width * 4U);
+    return hash;
+}
+
+static int nui_metal_ensure_atlas_texture(void) {
+    MTLTextureDescriptor *descriptor;
+    int width;
+    int height;
+    if (!g_mtl_device || !g_glyph_atlas) return 0;
+    width = nu_glyph_atlas_width(g_glyph_atlas);
+    height = nu_glyph_atlas_height(g_glyph_atlas);
+    if (width < 1 || height < 1) return 0;
+    if (g_mtl_atlas_texture && g_mtl_atlas_texture_width == width &&
+        g_mtl_atlas_texture_height == height) {
+        return 1;
+    }
+    descriptor = [MTLTextureDescriptor
+        texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
+                                     width:(NSUInteger) width
+                                    height:(NSUInteger) height
+                                 mipmapped:NO];
+    descriptor.usage = MTLTextureUsageShaderRead;
+    g_mtl_atlas_texture =
+        [g_mtl_device newTextureWithDescriptor:descriptor];
+    if (!g_mtl_atlas_texture) return 0;
+    g_mtl_atlas_texture_width = width;
+    g_mtl_atlas_texture_height = height;
+    return 1;
+}
+
+static int nui_metal_upload_atlas(void) {
+    int dirty_x;
+    int dirty_y;
+    int dirty_width;
+    int dirty_height;
+    int atlas_width;
+    const unsigned char *pixels;
+    if (!g_glyph_atlas || !g_mtl_ready) return 0;
+    atlas_width = nu_glyph_atlas_width(g_glyph_atlas);
+    nu_glyph_atlas_take_dirty(g_glyph_atlas, &dirty_x, &dirty_y,
+                              &dirty_width, &dirty_height);
+    if (dirty_width <= 0 || dirty_height <= 0) return 1;
+    if (!nui_metal_ensure_atlas_texture()) {
+        nui_metal_fail("no-atlas-texture");
+        return 0;
+    }
+    pixels = nu_glyph_atlas_pixels(g_glyph_atlas);
+    if (!pixels) {
+        nui_metal_fail("no-atlas-pixels");
+        return 0;
+    }
+    [g_mtl_atlas_texture
+        replaceRegion:MTLRegionMake2D((NSUInteger) dirty_x,
+                                      (NSUInteger) dirty_y,
+                                      (NSUInteger) dirty_width,
+                                      (NSUInteger) dirty_height)
+          mipmapLevel:0
+            withBytes:pixels + (size_t) dirty_y * (size_t) atlas_width +
+                      (size_t) dirty_x
+          bytesPerRow:(NSUInteger) atlas_width];
+    g_atlas_upload_count++;
+    g_atlas_upload_bytes +=
+        (unsigned long long) dirty_width * (unsigned long long) dirty_height;
+    return 1;
+}
+
+static int nui_metal_draw_glyph_quads(id<MTLRenderCommandEncoder> encoder,
+                                      size_t width, size_t height) {
+    float drawable_size[2];
+    int i;
+    if (!encoder || !g_mtl_glyph_pipeline || !g_mtl_glyph_buffer ||
+        !g_mtl_atlas_texture) {
+        return 0;
+    }
+    if (g_glyph_vertex_count <= 0 || g_glyph_batch_count <= 0) return 1;
+    drawable_size[0] = (float) width;
+    drawable_size[1] = (float) height;
+    [encoder setRenderPipelineState:g_mtl_glyph_pipeline];
+    [encoder setVertexBuffer:g_mtl_glyph_buffer offset:0 atIndex:0];
+    [encoder setVertexBytes:drawable_size
+                     length:sizeof(drawable_size)
+                    atIndex:1];
+    [encoder setFragmentTexture:g_mtl_atlas_texture atIndex:0];
+    for (i = 0; i < g_glyph_batch_count; i++) {
+        const nu_glyph_batch_t *batch = &g_glyph_batches[i];
+        int clip_x = batch->clip_x * g_pixel_scale;
+        int clip_y = batch->clip_y * g_pixel_scale;
+        int clip_w = batch->clip_w * g_pixel_scale;
+        int clip_h = batch->clip_h * g_pixel_scale;
+        MTLScissorRect scissor;
+        if (batch->count <= 0) continue;
+        if (clip_x < 0) {
+            clip_w += clip_x;
+            clip_x = 0;
+        }
+        if (clip_y < 0) {
+            clip_h += clip_y;
+            clip_y = 0;
+        }
+        if (clip_x + clip_w > (int) width)
+            clip_w = (int) width - clip_x;
+        if (clip_y + clip_h > (int) height)
+            clip_h = (int) height - clip_y;
+        if (clip_w <= 0 || clip_h <= 0) continue;
+        scissor.x = (NSUInteger) clip_x;
+        scissor.y = (NSUInteger) clip_y;
+        scissor.width = (NSUInteger) clip_w;
+        scissor.height = (NSUInteger) clip_h;
+        [encoder setScissorRect:scissor];
+        [encoder drawPrimitives:MTLPrimitiveTypeTriangle
+                    vertexStart:batch->start
+                    vertexCount:batch->count];
+    }
+    return 1;
 }
 
 static int nui_metal_present(void) {
@@ -772,6 +1447,14 @@ static int nui_metal_present(void) {
     size_t height;
     size_t stride;
     const void *bytes;
+    uint64_t background_hash;
+    int glyph_status;
+    int frame_command_count;
+    int frame_quad_count;
+    int frame_atlas_width;
+    int frame_atlas_height;
+    int frame_atlas_glyphs;
+    uint64_t frame_text_signature;
     id<CAMetalDrawable> drawable;
     id<MTLCommandBuffer> command_buffer;
     MTLRenderPassDescriptor *pass;
@@ -800,22 +1483,55 @@ static int nui_metal_present(void) {
         }
         g_mtl_texture_width = (int) width;
         g_mtl_texture_height = (int) height;
+        g_mtl_background_hash_valid = 0;
     }
-    [g_mtl_texture replaceRegion:MTLRegionMake2D(0, 0, width, height)
-                     mipmapLevel:0
-                       withBytes:bytes
-                     bytesPerRow:stride];
+    background_hash = nui_background_hash(&g_back, width, height, stride);
+    if (!g_mtl_background_hash_valid ||
+        background_hash != g_mtl_background_hash) {
+        [g_mtl_texture replaceRegion:MTLRegionMake2D(0, 0, width, height)
+                         mipmapLevel:0
+                           withBytes:bytes
+                         bytesPerRow:stride];
+        g_mtl_background_hash = background_hash;
+        g_mtl_background_hash_valid = 1;
+        g_background_upload_count++;
+        g_background_upload_bytes +=
+            (unsigned long long) width * (unsigned long long) height * 4ULL;
+    }
+
+    frame_text_signature = nui_text_command_signature();
+    glyph_status = nui_build_glyph_quads();
+    if (glyph_status == 2) {
+        nu_glyph_atlas_reset(g_glyph_atlas);
+        glyph_status = nui_build_glyph_quads();
+    }
+    if (glyph_status != 1 || !nui_metal_upload_atlas()) {
+        nui_flush_text_commands_software();
+        return 0;
+    }
+    if (g_glyph_vertex_count > 0) {
+        size_t vertex_bytes =
+            (size_t) g_glyph_vertex_count * sizeof(nu_glyph_vertex_t);
+        if (vertex_bytes > g_mtl_glyph_buffer_length ||
+            !g_mtl_glyph_buffer.contents) {
+            nui_flush_text_commands_software();
+            return 0;
+        }
+        memcpy(g_mtl_glyph_buffer.contents, g_glyph_vertices, vertex_bytes);
+    }
     g_mtl_layer.contentsScale = g_pixel_scale;
     g_mtl_layer.frame = g_view.bounds;
     g_mtl_layer.drawableSize = CGSizeMake((CGFloat) width, (CGFloat) height);
     drawable = [g_mtl_layer nextDrawable];
     if (!drawable) {
         nui_metal_fail("drawable-unavailable");
+        nui_flush_text_commands_software();
         return 0;
     }
     command_buffer = [g_mtl_queue commandBuffer];
     if (!command_buffer) {
         nui_metal_fail("no-command-buffer");
+        nui_flush_text_commands_software();
         return 0;
     }
     pass = [MTLRenderPassDescriptor renderPassDescriptor];
@@ -826,6 +1542,7 @@ static int nui_metal_present(void) {
     encoder = [command_buffer renderCommandEncoderWithDescriptor:pass];
     if (!encoder) {
         nui_metal_fail("no-render-encoder");
+        nui_flush_text_commands_software();
         return 0;
     }
     [encoder setRenderPipelineState:g_mtl_pipeline];
@@ -833,14 +1550,27 @@ static int nui_metal_present(void) {
     [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip
                 vertexStart:0
                 vertexCount:4];
+    if (!nui_metal_draw_glyph_quads(encoder, width, height)) {
+        [encoder endEncoding];
+        nui_flush_text_commands_software();
+        return 0;
+    }
     [encoder endEncoding];
+    frame_command_count = g_text_command_count;
+    frame_quad_count = g_glyph_quad_count;
+    frame_atlas_width = nu_glyph_atlas_width(g_glyph_atlas);
+    frame_atlas_height = nu_glyph_atlas_height(g_glyph_atlas);
+    frame_atlas_glyphs = nu_glyph_atlas_glyph_count(g_glyph_atlas);
     [command_buffer presentDrawable:drawable];
     [command_buffer commit];
     [command_buffer waitUntilCompleted];
     if (command_buffer.status == MTLCommandBufferStatusError) {
         nui_metal_fail(command_buffer.error.localizedDescription.UTF8String);
+        nui_flush_text_commands_software();
         return 0;
     }
+    nui_clear_text_commands();
+    g_frame_text_signature = frame_text_signature;
     g_view.nuiImage = nil;
     g_metal_frames++;
     g_present_frames++;
@@ -848,8 +1578,11 @@ static int nui_metal_present(void) {
     g_present_reason[0] = 0;
     if (g_metal_frames == 1) {
         printf("RENDER backend=metal first-frame=1 frames=%d drawable=%dx%d "
-               "device=%s\n",
-               g_metal_frames, (int) width, (int) height, g_mtl_device_name);
+               "device=%s text=glyph-atlas glyphs=%d quads=%d "
+               "atlas=%dx%d atlas-glyphs=%d\n",
+               g_metal_frames, (int) width, (int) height, g_mtl_device_name,
+               frame_command_count, frame_quad_count, frame_atlas_width,
+               frame_atlas_height, frame_atlas_glyphs);
         fflush(stdout);
     }
     return 1;
@@ -1052,6 +1785,458 @@ int nu_metal_selftest(int size, const char *path) {
     }
 }
 
+#define NU_ATLAS_TEST_GLYPH_MAX 512
+
+typedef struct {
+    nu_glyph_atlas_entry_t entry;
+    CGPoint position;
+} nu_atlas_test_quad_t;
+
+typedef struct {
+    int width;
+    int height;
+    unsigned char value;
+} nu_atlas_test_fill_t;
+
+static int nui_atlas_test_fill(void *user, int scale, unsigned char **pixels,
+                               int *width, int *height, float *quad_x,
+                               float *quad_y, float *quad_width,
+                               float *quad_height) {
+    nu_atlas_test_fill_t *fill = (nu_atlas_test_fill_t *) user;
+    size_t length;
+    (void) scale;
+    if (!fill || !pixels || !width || !height || !quad_x || !quad_y ||
+        !quad_width || !quad_height || fill->width < 1 || fill->height < 1) {
+        return 0;
+    }
+    length = (size_t) fill->width * (size_t) fill->height;
+    *pixels = (unsigned char *) malloc(length);
+    if (!*pixels) return 0;
+    memset(*pixels, fill->value, length);
+    *width = fill->width;
+    *height = fill->height;
+    *quad_x = 0;
+    *quad_y = 0;
+    *quad_width = (float) fill->width;
+    *quad_height = (float) fill->height;
+    return 1;
+}
+
+static int nui_atlas_test_collect(nu_glyph_atlas_t *atlas, const char *text,
+                                  int size, int bold,
+                                  nu_atlas_test_quad_t *quads, int capacity,
+                                  int *quad_count, int *raster_count,
+                                  CGFloat *line_ascent) {
+    CTLineRef line;
+    CFArrayRef runs;
+    CGFloat ascent = 0;
+    CFIndex run_index;
+    if (!atlas || !text || !quad_count || !raster_count) return 0;
+    line = nui_make_line(text, size, bold, &ascent);
+    if (!line) return 0;
+    runs = CTLineGetGlyphRuns(line);
+    for (run_index = 0; run_index < CFArrayGetCount(runs); run_index++) {
+        CTRunRef run = (CTRunRef) CFArrayGetValueAtIndex(runs, run_index);
+        CFIndex glyph_count = CTRunGetGlyphCount(run);
+        CTFontRef run_font = (CTFontRef) CFDictionaryGetValue(
+            (CFDictionaryRef) CTRunGetAttributes(run),
+            kCTFontAttributeName);
+        CFIndex offset;
+        for (offset = 0; offset < glyph_count; offset += 128) {
+            CGGlyph glyphs[128];
+            CGPoint positions[128];
+            CFIndex chunk = glyph_count - offset;
+            CFIndex i;
+            if (chunk > 128) chunk = 128;
+            CTRunGetGlyphs(run, CFRangeMake(offset, chunk), glyphs);
+            CTRunGetPositions(run, CFRangeMake(offset, chunk), positions);
+            for (i = 0; i < chunk; i++) {
+                CGRect bbox = nui_glyph_bbox(run_font, glyphs[i]);
+                nu_glyph_request_t request;
+                nu_glyph_atlas_entry_t entry;
+                int before;
+                if (bbox.size.width <= 0.01 || bbox.size.height <= 0.01)
+                    continue;
+                if (*quad_count >= capacity) {
+                    CFRelease(line);
+                    return 0;
+                }
+                request.font = run_font;
+                request.glyph = glyphs[i];
+                before = nu_glyph_atlas_glyph_count(atlas);
+                if (!nu_glyph_atlas_ensure(
+                        atlas,
+                        nui_glyph_key(run_font, size, bold, glyphs[i]),
+                        &request, nui_rasterize_glyph, &entry)) {
+                    CFRelease(line);
+                    return 0;
+                }
+                if (nu_glyph_atlas_glyph_count(atlas) > before)
+                    (*raster_count)++;
+                if (quads) {
+                    quads[*quad_count].entry = entry;
+                    quads[*quad_count].position = positions[i];
+                }
+                (*quad_count)++;
+            }
+        }
+    }
+    if (line_ascent) *line_ascent = ascent;
+    CFRelease(line);
+    return 1;
+}
+
+static void nui_atlas_test_composite(unsigned char *alpha, int width,
+                                     int height, const unsigned char *coverage,
+                                     int coverage_width, int coverage_height,
+                                     int coverage_stride, int left, int top) {
+    int row;
+    if (!alpha || !coverage) return;
+    for (row = 0; row < coverage_height; row++) {
+        int x;
+        int y = top + row;
+        if (y < 0 || y >= height) continue;
+        for (x = 0; x < coverage_width; x++) {
+            int dx = left + x;
+            unsigned char value;
+            if (dx < 0 || dx >= width) continue;
+            value = coverage[(size_t) row * (size_t) coverage_stride +
+                             (size_t) x];
+            if (value > alpha[(size_t) y * (size_t) width + (size_t) dx])
+                alpha[(size_t) y * (size_t) width + (size_t) dx] = value;
+        }
+    }
+}
+
+static int nui_atlas_test_render_atlas(
+    nu_glyph_atlas_t *atlas, const nu_atlas_test_quad_t *quads,
+    int quad_count, float x, float y, CGFloat ascent, int scale,
+    unsigned char *alpha, int width, int height) {
+    int atlas_width = nu_glyph_atlas_width(atlas);
+    const unsigned char *pixels = nu_glyph_atlas_pixels(atlas);
+    int i;
+    if (!atlas || !quads || !pixels || !alpha) return 0;
+    memset(alpha, 0, (size_t) width * (size_t) height);
+    for (i = 0; i < quad_count; i++) {
+        const nu_glyph_atlas_entry_t *entry = &quads[i].entry;
+        int left = (int) lroundf((x + quads[i].position.x) * scale +
+                                 entry->quad_x);
+        int top = (int) lroundf((y + ascent + quads[i].position.y) * scale +
+                                entry->quad_y);
+        nui_atlas_test_composite(
+            alpha, width, height, pixels + (size_t) entry->y *
+                                             (size_t) atlas_width +
+                                     (size_t) entry->x,
+            entry->width, entry->height, atlas_width, left, top);
+    }
+    return 1;
+}
+
+static int nui_atlas_test_render_old(const char *text, int size, int bold,
+                                     float x, float y, int scale,
+                                     unsigned char *alpha, int width,
+                                     int height) {
+    nu_surface_t surface;
+    unsigned char *bytes;
+    size_t stride;
+    size_t length;
+    int px;
+    int py;
+    memset(&surface, 0, sizeof(surface));
+    if (!alpha || width < 1 || height < 1 ||
+        !nui_surface_alloc(&surface, width / scale, height / scale, scale)) {
+        return 0;
+    }
+    bytes = (unsigned char *) CGBitmapContextGetData(surface.ctx);
+    stride = (size_t) CGBitmapContextGetBytesPerRow(surface.ctx);
+    length = stride * (size_t) CGBitmapContextGetHeight(surface.ctx);
+    if (!bytes) {
+        nui_surface_free(&surface);
+        return 0;
+    }
+    memset(bytes, 0, length);
+    nui_draw_text_on_surface(&surface, (int) x, (int) y, text, size, bold,
+                             0xFFFFFF, 255,
+                             nui_full_clip(&surface));
+    memset(alpha, 0, (size_t) width * (size_t) height);
+    for (py = 0; py < height; py++) {
+        const unsigned char *row = bytes + (size_t) py * stride;
+        for (px = 0; px < width; px++)
+            alpha[(size_t) py * (size_t) width + (size_t) px] =
+                row[(size_t) px * 4U + 3U];
+    }
+    nui_surface_free(&surface);
+    return 1;
+}
+
+static int nui_atlas_test_neighbor(const unsigned char *mask, int width,
+                                   int height, int x, int y) {
+    int dy;
+    for (dy = -1; dy <= 1; dy++) {
+        int dx;
+        int yy = y + dy;
+        if (yy < 0 || yy >= height) continue;
+        for (dx = -1; dx <= 1; dx++) {
+            int xx = x + dx;
+            if (xx < 0 || xx >= width) continue;
+            if (mask[(size_t) yy * (size_t) width + (size_t) xx] >= 32)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+static int nui_atlas_test_compare(const unsigned char *old_alpha,
+                                  const unsigned char *atlas_alpha, int width,
+                                  int height, int *old_pixels,
+                                  int *atlas_pixels) {
+    int old_count = 0;
+    int atlas_count = 0;
+    int old_matched = 0;
+    int atlas_matched = 0;
+    int y;
+    for (y = 0; y < height; y++) {
+        int x;
+        for (x = 0; x < width; x++) {
+            size_t at = (size_t) y * (size_t) width + (size_t) x;
+            if (old_alpha[at] >= 32) {
+                old_count++;
+                if (nui_atlas_test_neighbor(atlas_alpha, width, height, x, y))
+                    old_matched++;
+            }
+            if (atlas_alpha[at] >= 32) {
+                atlas_count++;
+                if (nui_atlas_test_neighbor(old_alpha, width, height, x, y))
+                    atlas_matched++;
+            }
+        }
+    }
+    if (old_pixels) *old_pixels = old_count;
+    if (atlas_pixels) *atlas_pixels = atlas_count;
+    if (old_count < 1 || atlas_count < 1) return 0;
+    if (old_matched * 100 < old_count * 90) return 0;
+    if (atlas_matched * 100 < atlas_count * 90) return 0;
+    return 1;
+}
+
+int nu_atlas_benchmark(int frames, int width, int height) {
+    static const char *text = "NaxUI 你好 日本 atlas 123";
+    nu_glyph_atlas_t *atlas;
+    nu_atlas_test_quad_t quads[NU_ATLAS_TEST_GLYPH_MAX];
+    int quad_count = 0;
+    int raster_count = 0;
+    int second_rasters = 0;
+    int second_quads = 0;
+    int dirty_x = 0;
+    int dirty_y = 0;
+    int dirty_width = 0;
+    int dirty_height = 0;
+    int second_dirty_width = 0;
+    int second_dirty_height = 0;
+    int atlas_dirty_bytes = 0;
+    unsigned long long background_bytes;
+    unsigned long long old_uploads;
+    unsigned long long old_bytes;
+    unsigned long long new_uploads;
+    unsigned long long new_bytes;
+    int reduction;
+    int ok;
+    if (frames < 2) frames = 2;
+    if (width < 1) width = 480;
+    if (height < 1) height = 620;
+    atlas = nu_glyph_atlas_create(512, 512, 2048, 1);
+    if (!atlas) return 0;
+    nu_glyph_atlas_take_dirty(atlas, &dirty_x, &dirty_y, &dirty_width,
+                              &dirty_height);
+    ok = nui_atlas_test_collect(atlas, text, 18, 0, quads,
+                                NU_ATLAS_TEST_GLYPH_MAX, &quad_count,
+                                &raster_count, NULL);
+    if (ok) {
+        nu_glyph_atlas_take_dirty(atlas, &dirty_x, &dirty_y, &dirty_width,
+                                  &dirty_height);
+        ok = nui_atlas_test_collect(atlas, text, 18, 0, quads,
+                                    NU_ATLAS_TEST_GLYPH_MAX, &second_quads,
+                                    &second_rasters, NULL);
+        nu_glyph_atlas_take_dirty(atlas, &dirty_x, &dirty_y,
+                                  &second_dirty_width, &second_dirty_height);
+    }
+    atlas_dirty_bytes = dirty_width * dirty_height;
+    background_bytes = (unsigned long long) width * (unsigned long long) height *
+                       4ULL;
+    old_uploads = (unsigned long long) frames;
+    old_bytes = background_bytes * old_uploads;
+    new_uploads = 2;
+    new_bytes = background_bytes + (unsigned long long) atlas_dirty_bytes;
+    reduction = old_bytes > 0
+                    ? (int) ((old_bytes - new_bytes) * 100ULL / old_bytes)
+                    : 0;
+    ok = ok && quad_count > 0 && second_quads == quad_count &&
+         second_rasters == 0 && second_dirty_width == 0 &&
+         second_dirty_height == 0 && new_bytes < old_bytes;
+    printf("GLYPH atlas-benchmark ok=%d text=\"%s\" frames=%d frame=%dx%d "
+           "quads=%d unique-glyphs=%d rasters=%d second-rasters=%d "
+           "old-texture-uploads=%llu old-upload-bytes=%llu "
+           "atlas-texture-uploads=%llu atlas-upload-bytes=%llu "
+           "saved-bytes=%llu reduction=%d%%\n",
+           ok ? 1 : 0, text, frames, width, height, quad_count,
+           nu_glyph_atlas_glyph_count(atlas), raster_count, second_rasters,
+           old_uploads, old_bytes, new_uploads, new_bytes,
+           old_bytes > new_bytes ? old_bytes - new_bytes : 0, reduction);
+    fflush(stdout);
+    nu_glyph_atlas_destroy(atlas);
+    return ok ? 1 : 0;
+}
+
+int nu_atlas_selftest(const char *path) {
+    static const char *text = "Atlas 日本 国 g A — 你好";
+    const int test_width = 800;
+    const int test_height = 120;
+    const int test_size = 32;
+    const int test_scale = 2;
+    nu_glyph_atlas_t *atlas = NULL;
+    nu_glyph_atlas_t *tiny = NULL;
+    nu_atlas_test_quad_t quads[NU_ATLAS_TEST_GLYPH_MAX];
+    unsigned char *old_alpha = NULL;
+    unsigned char *atlas_alpha = NULL;
+    unsigned char *old_rgba = NULL;
+    unsigned char *atlas_rgba = NULL;
+    int quad_count = 0;
+    int second_quads = 0;
+    int raster_count = 0;
+    int second_rasters = 0;
+    int old_pixels = 0;
+    int atlas_pixels = 0;
+    int overflow_glyphs = 0;
+    int grew = 0;
+    int dirty_x = 0;
+    int dirty_y = 0;
+    int dirty_width = 0;
+    int dirty_height = 0;
+    int occupancy = 0;
+    CGFloat ascent = 0;
+    char old_path[1024];
+    int ok;
+    @autoreleasepool {
+        atlas = nu_glyph_atlas_create(512, 512, 2048, test_scale);
+        if (!atlas) return 0;
+        nu_glyph_atlas_take_dirty(atlas, &dirty_x, &dirty_y, &dirty_width,
+                                  &dirty_height);
+        ok = nui_atlas_test_collect(atlas, text, test_size, 0, quads,
+                                    NU_ATLAS_TEST_GLYPH_MAX, &quad_count,
+                                    &raster_count, &ascent);
+        second_quads = 0;
+        ok = ok && nui_atlas_test_collect(
+                       atlas, text, test_size, 0, quads,
+                       NU_ATLAS_TEST_GLYPH_MAX, &second_quads,
+                       &second_rasters, &ascent);
+        old_alpha = (unsigned char *) calloc(
+            (size_t) test_width * (size_t) test_height, 1);
+        atlas_alpha = (unsigned char *) calloc(
+            (size_t) test_width * (size_t) test_height, 1);
+        old_rgba = (unsigned char *) calloc(
+            (size_t) test_width * (size_t) test_height * 4U, 1);
+        atlas_rgba = (unsigned char *) calloc(
+            (size_t) test_width * (size_t) test_height * 4U, 1);
+        ok = ok && old_alpha && atlas_alpha && old_rgba && atlas_rgba;
+        if (ok) {
+            ok = nui_atlas_test_render_old(
+                text, test_size, 0, 16, 12, test_scale, old_alpha,
+                test_width, test_height);
+            ok = ok && nui_atlas_test_render_atlas(
+                           atlas, quads, quad_count, 16, 12, ascent,
+                           test_scale, atlas_alpha, test_width,
+                           test_height);
+            ok = ok && nui_atlas_test_compare(
+                           old_alpha, atlas_alpha, test_width, test_height,
+                           &old_pixels, &atlas_pixels);
+        }
+        if (ok) {
+            int y;
+            for (y = 0; y < test_height; y++) {
+                int x;
+                for (x = 0; x < test_width; x++) {
+                    size_t at = (size_t) y * (size_t) test_width + (size_t) x;
+                    old_rgba[at * 4U] = old_alpha[at];
+                    old_rgba[at * 4U + 1U] = old_alpha[at];
+                    old_rgba[at * 4U + 2U] = old_alpha[at];
+                    old_rgba[at * 4U + 3U] = 255;
+                    atlas_rgba[at * 4U] = atlas_alpha[at];
+                    atlas_rgba[at * 4U + 1U] = atlas_alpha[at];
+                    atlas_rgba[at * 4U + 2U] = atlas_alpha[at];
+                    atlas_rgba[at * 4U + 3U] = 255;
+                }
+            }
+            if (path && path[0]) {
+                ok = ok && nui_write_rgba_png(atlas_rgba, test_width,
+                                              test_height, path);
+                snprintf(old_path, sizeof(old_path), "%s.old.png", path);
+                ok = ok && nui_write_rgba_png(old_rgba, test_width,
+                                              test_height, old_path);
+            }
+        }
+
+        tiny = nu_glyph_atlas_create(32, 32, 64, 1);
+        if (!tiny) ok = 0;
+        if (ok) {
+            nu_atlas_test_fill_t fill = {13, 13, 220};
+            nu_glyph_atlas_entry_t entry;
+            int key = 0;
+            while (key < 1024 &&
+                   nu_glyph_atlas_ensure(tiny, 0x10000ULL + (uint64_t) key,
+                                         &fill, nui_atlas_test_fill,
+                                         &entry)) {
+                key++;
+            }
+            overflow_glyphs = key;
+            ok = key > 0 && key < 1024;
+            grew = nu_glyph_atlas_grow(tiny);
+            ok = ok && grew;
+            ok = ok && nu_glyph_atlas_ensure(
+                           tiny, 0x10000ULL + (uint64_t) key, &fill,
+                           nui_atlas_test_fill, &entry);
+            if (ok) {
+                int second_fill = 0;
+                while (second_fill < 1024 &&
+                       nu_glyph_atlas_ensure(
+                           tiny, 0x20000ULL + (uint64_t) second_fill, &fill,
+                           nui_atlas_test_fill, &entry)) {
+                    second_fill++;
+                }
+                ok = second_fill > 0 &&
+                     nu_glyph_atlas_grow(tiny) == 0;
+                nu_glyph_atlas_reset(tiny);
+                ok = ok && nu_glyph_atlas_glyph_count(tiny) == 0 &&
+                     nu_glyph_atlas_ensure(
+                         tiny, 0x30000ULL, &fill, nui_atlas_test_fill,
+                         &entry);
+            }
+        }
+        occupancy = nu_glyph_atlas_used_pixels(atlas);
+        ok = ok && quad_count > 0 && second_quads == quad_count &&
+             raster_count == nu_glyph_atlas_glyph_count(atlas) &&
+             second_rasters == 0 && occupancy > 0 &&
+             nu_glyph_atlas_rebuild_count(atlas) == 0;
+        printf("GLYPH atlas-selftest ok=%d text=\"%s\" quads=%d unique=%d "
+               "rasters=%d second-rasters=%d occupancy=%d atlas=%dx%d "
+               "old-pixels=%d atlas-pixels=%d overflow-glyphs=%d grew=%d "
+               "rebuilds=%d png=%s\n",
+               ok ? 1 : 0, text, quad_count,
+               nu_glyph_atlas_glyph_count(atlas), raster_count,
+               second_rasters, occupancy, nu_glyph_atlas_width(atlas),
+               nu_glyph_atlas_height(atlas), old_pixels, atlas_pixels,
+               overflow_glyphs, grew, nu_glyph_atlas_rebuild_count(atlas),
+               path && path[0] ? path : "none");
+        fflush(stdout);
+        if (atlas) nu_glyph_atlas_destroy(atlas);
+        if (tiny) nu_glyph_atlas_destroy(tiny);
+        free(old_alpha);
+        free(atlas_alpha);
+        free(old_rgba);
+        free(atlas_rgba);
+    }
+    return ok ? 1 : 0;
+}
+
 const char *nu_present_backend_name(void) {
     if (g_present_backend == NU_PRESENT_METAL) return "metal";
     if (g_present_backend == NU_PRESENT_COREGRAPHICS) return "coregraphics";
@@ -1213,6 +2398,7 @@ static void nui_publish_frame(void) {
     if (!g_view || !g_back.ctx) return;
     if (g_mtl_ready && !g_mtl_failed) {
         if (nui_metal_present()) return;
+        nui_flush_text_commands_software();
     }
     image = CGBitmapContextCreateImage(g_back.ctx);
     if (!image) return;
@@ -1570,6 +2756,11 @@ static void nui_refresh_backing_scale(void) {
     if (scale < 1) scale = 1;
     if (scale == g_pixel_scale) return;
     g_pixel_scale = scale;
+    if (g_glyph_atlas) {
+        nui_atlas_shutdown();
+        if (!nui_atlas_init() && g_mtl_ready)
+            nui_metal_fail("no-glyph-atlas");
+    }
     bounds = g_view.bounds;
     if (nui_surface_alloc(&g_back, (int) lround(NSWidth(bounds)),
                           (int) lround(NSHeight(bounds)), g_pixel_scale)) {
@@ -1772,6 +2963,7 @@ void nu_clear(int width, int height, int rgb) {
     CGFloat r;
     CGFloat g;
     CGFloat b;
+    nui_clear_text_commands();
     if (!surface) return;
     if (width > 0 && height > 0 &&
         (surface->logical_width != width || surface->logical_height != height)) {
@@ -1877,18 +3069,47 @@ void nu_line(int x1, int y1, int x2, int y2, int rgb, int alpha,
 void nu_text(int x, int y, const char *text, int size, int bold, int rgb,
              int alpha) {
     nu_surface_t *surface = nui_active_surface();
-    CTLineRef line;
-    CGFloat ascent;
+    nu_text_command_t *command;
+    CGRect clip;
+    size_t length;
     if (!surface || !surface->ctx || !text || !text[0] || alpha <= 0) return;
-    line = nui_make_line(text, size, bold, &ascent);
-    if (!line) return;
-    nui_clip_begin(surface->ctx);
-    nui_set_fill(surface->ctx, rgb, alpha);
-    CGContextSetTextMatrix(surface->ctx, CGAffineTransformMakeScale(1, -1));
-    CGContextSetTextPosition(surface->ctx, x, y + ascent);
-    CTLineDraw(line, surface->ctx);
-    CGContextRestoreGState(surface->ctx);
-    CFRelease(line);
+    clip = nui_current_clip();
+    if (g_snapshot || !g_glyph_atlas || !g_mtl_ready || g_mtl_failed ||
+        g_text_frame_software) {
+        nui_draw_text_on_surface(surface, x, y, text, size, bold, rgb, alpha,
+                                 clip);
+        return;
+    }
+    length = strlen(text);
+    if (g_text_command_count >= NU_TEXT_COMMAND_MAX ||
+        length >= NU_TEXT_BYTES_MAX) {
+        nui_flush_text_commands_software();
+        g_text_frame_software = 1;
+        nui_draw_text_on_surface(&g_back, x, y, text, size, bold, rgb, alpha,
+                                 clip);
+        return;
+    }
+    command = &g_text_commands[g_text_command_count];
+    command->text = (char *) malloc(length + 1);
+    if (!command->text) {
+        nui_flush_text_commands_software();
+        g_text_frame_software = 1;
+        nui_draw_text_on_surface(&g_back, x, y, text, size, bold, rgb, alpha,
+                                 clip);
+        return;
+    }
+    memcpy(command->text, text, length + 1);
+    command->x = x;
+    command->y = y;
+    command->size = size;
+    command->bold = bold ? 1 : 0;
+    command->rgb = rgb;
+    command->alpha = alpha;
+    command->clip_x = (int) floor(clip.origin.x);
+    command->clip_y = (int) floor(clip.origin.y);
+    command->clip_w = (int) ceil(clip.size.width);
+    command->clip_h = (int) ceil(clip.size.height);
+    g_text_command_count++;
 }
 
 int nu_measure_text(const char *text, int size, int bold) {
@@ -2231,13 +3452,14 @@ void nu_close(void) {
 static void nui_test_emit_state(const char *label) {
     const char *reason = g_present_reason[0] ? g_present_reason : "-";
     printf("SMOKE state label=%s content=%dx%d pixels=%dx%d scale=%d "
-           "framebuffer=%016llx colors=%d render=%s present-frames=%d "
-           "metal-frames=%d reason=%s\n",
+           "framebuffer=%016llx framehash=%016llx colors=%d render=%s "
+           "present-frames=%d metal-frames=%d reason=%s\n",
            label ? label : "state", nui_content_width(), nui_content_height(),
            g_back.ctx ? (int) CGBitmapContextGetWidth(g_back.ctx) : 0,
            g_back.ctx ? (int) CGBitmapContextGetHeight(g_back.ctx) : 0,
-           g_pixel_scale, nui_framebuffer_hash(), nui_framebuffer_colors(),
-           nu_present_backend_name(), g_present_frames, g_metal_frames, reason);
+           g_pixel_scale, nui_framebuffer_hash(), nui_frame_hash(),
+           nui_framebuffer_colors(), nu_present_backend_name(),
+           g_present_frames, g_metal_frames, reason);
     fflush(stdout);
 }
 

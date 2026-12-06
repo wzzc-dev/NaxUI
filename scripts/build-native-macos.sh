@@ -21,11 +21,13 @@ xcrun clang -fobjc-arc -fblocks -O2 -Wall -Wextra -Wno-unused-parameter \
 xcrun clang -fobjc-arc -fblocks -O2 -Wall -Wextra -Wno-unused-parameter \
     -DNAXUI_MACOS_TEST_CONTROL \
     -c "$ROOT/native/macos.m" -o "$OBJ_DIR/macos_smoke.o"
+xcrun clang -O2 -Wall -Wextra -c "$ROOT/native/glyph_atlas.c" \
+    -o "$OBJ_DIR/glyph_atlas.o"
 xcrun clang -O2 -Wall -Wextra -c "$ROOT/native/platform.c" \
     -o "$OBJ_DIR/platform.o"
 
-LINK_FLAGS="$OBJ_DIR/macos.o $OBJ_DIR/platform.o -framework Cocoa -framework CoreText -framework ImageIO -framework Metal -framework QuartzCore -lobjc"
-SMOKE_LINK_FLAGS="$OBJ_DIR/macos_smoke.o $OBJ_DIR/platform.o -framework Cocoa -framework CoreText -framework ImageIO -framework Metal -framework QuartzCore -lobjc"
+LINK_FLAGS="$OBJ_DIR/macos.o $OBJ_DIR/glyph_atlas.o $OBJ_DIR/platform.o -framework Cocoa -framework CoreText -framework ImageIO -framework Metal -framework QuartzCore -lobjc"
+SMOKE_LINK_FLAGS="$OBJ_DIR/macos_smoke.o $OBJ_DIR/glyph_atlas.o $OBJ_DIR/platform.o -framework Cocoa -framework CoreText -framework ImageIO -framework Metal -framework QuartzCore -lobjc"
 
 cd "$ROOT"
 echo "== link $(basename "$OUTPUT") =="

@@ -40,6 +40,7 @@ jobs:
             -Wno-unused-parameter native/macos.m
           xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
             -Wno-unused-parameter -DNAXUI_MACOS_TEST_CONTROL native/macos.m
+          xcrun clang -fsyntax-only -Wall -Wextra native/glyph_atlas.c
           xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
             -Wno-unused-parameter webview/macos.m
           bash -n tests/smoke/webview_smoke_macos.sh
@@ -89,9 +90,17 @@ jobs:
           printf '%s\n' "$output"
           printf '%s\n' "$output" | grep -F "IME selftest ok=1"
           printf '%s\n' "$output" | grep -F "A11Y selftest ok=1"
+          printf '%s\n' "$output" | grep -F "GLYPH atlas-selftest ok=1"
+          printf '%s\n' "$output" | grep -F "GLYPH atlas-benchmark ok=1"
+          test -s build-macos/protocol-run/naxui-glyph-atlas.png
+          test -s build-macos/protocol-run/naxui-glyph-atlas.png.old.png
+          test "$(sips -g pixelWidth build-macos/protocol-run/naxui-glyph-atlas.png \
+            | awk '/pixelWidth/{print $2}')" = "800"
+          test "$(sips -g pixelHeight build-macos/protocol-run/naxui-glyph-atlas.png \
+            | awk '/pixelHeight/{print $2}')" = "120"
           if printf '%s\n' "$output" | grep -F "metal-available=1"; then
             printf '%s\n' "$output" \
-              | grep -F "[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1"
+              | grep -F "[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1 atlas=1 benchmark=1"
             file build-macos/protocol-run/naxui-metal-probe.png
             test "$(sips -g pixelWidth build-macos/protocol-run/naxui-metal-probe.png \
               | awk '/pixelWidth/{print $2}')" = "128"
@@ -106,7 +115,7 @@ jobs:
             test -n "$colors"
             test "$colors" -ge 4
           else
-            printf '%s\n' "$output" | grep -F "metal=0 metal-available=0"
+            printf '%s\n' "$output" | grep -F "metal=0 metal-available=0 atlas=1 benchmark=1"
             echo "Metal device unavailable on this CI host; on-screen and offscreen Metal evidence is local-only."
           fi
 
