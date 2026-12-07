@@ -601,8 +601,8 @@ System Events 输入、Metal drawable resize、VoiceOver 或完整输入法矩�
   `.app`/`CFBundleIdentifier` blocker。可识别的 `.app` bundle、用户
   authorization grant 和实际 notification delivery 尚未验证，不能把
   `UNUserNotificationCenter` 链接存在当作投递成功。
-- `naxui.desktop` 只覆盖单窗口菜单/对话框/通知/hotkey façade；托盘、
-  菜单栏常驻应用、多窗口、深链接、最近文档和 start-at-login 不在本轮范围。
+- `naxui.desktop` 的菜单/对话框/通知/hotkey façade 继续按 key/focused 窗口
+  工作；托盘、菜单栏常驻应用、深链接、最近文档和 start-at-login 不在本轮范围。
   Windows 通知 unsupported，Linux GTK 菜单/通知 unsupported，Wayland 全局
   快捷键 blocked，详见各自 bring-up 文档。
 - CI 不执行 GUI、截图、System Events 输入或 VoiceOver；这些证据只在本机
@@ -617,8 +617,50 @@ System Events 输入、Metal drawable resize、VoiceOver 或完整输入法矩�
   `macos-latest-large` 不在本轮支持范围；需要使用 arm64 runner。
 - 打包脚本支持可选 `codesign`（配置 `NAXUI_MACOS_SIGNING_IDENTITY` 时），但
   没有 notarization、Hardened Runtime/entitlements、安装器、菜单栏常驻应用/
-  托盘打包、多窗口或崩溃恢复；未配置签名时产物记录 `signing: skipped`。本轮
-  提交的是源码、测试和本机证据。
+  托盘打包或崩溃恢复；未配置签名时产物记录 `signing: skipped`。多窗口基础见
+  7.1，本轮提交的是源码、测试和本机证据。
+
+### 7.1 macOS 多窗口基础与 Aqua 证据（2026-12-08）
+
+本分支以 `main` 的 `f179a33352b20fe53f2fa562b277218bd5544771` 为基线。native
+API 为 `window_spec_t`、`run_windows`/`run_all`、`close_window(id)`、
+`focus_window(id)`、`window_count()`、`window_exists/title/width/height(id)` 和
+`quit()`；id 是输入下标 `[0,15]`，`native.run` 保持为 id 0 的单窗口兼容包装。
+
+Cocoa backend 不再使用一个 `NSWindow *g_window`/`NSView *g_view`。每个窗口拥有
+独立 `NaxUIWindowContext`（NSWindow、view、delegate 身份、关闭状态、backing
+scale、CoreGraphics surface、Metal layer/texture 和 present 计数器）。Metal
+device、pipeline 和 glyph atlas 是进程共享的，但每个窗口的 CAMetalLayer、
+texture、surface 与呈现统计独立，绘制前由 `nu_select_window(id)` 选择目标，避免
+一个窗口覆盖另一个窗口。delegate 的 close/resize/key/resign/mouse/IME/scroll
+事件都从通知对象或 view 反查 window id；Nax loop 只 poll 一次并按 id 路由。
+
+Aqua 复现命令：
+
+```bash
+NAXUI_MACOS_SMOKE_OUTPUT=build-macos/multiwindow_smoke \
+  ./scripts/build-native-macos.sh examples/multiwindow/multiwindow.n \
+    build-macos/multiwindow
+NAXUI_SMOKE_BIN="$PWD/build-macos/multiwindow_smoke" \
+  ./tests/smoke/multiwindow_macos_smoke.sh
+```
+
+最近一次本机运行输出 `SUMMARY PASS`，并逐项打印 `PASS real Cocoa windows`、
+`PASS screenshots A/B/both`、独立计数/note/focus/scroll/modal、`close-one kept B
+responsive`、`last close exited status=0`。证据在
+`build-macos/smoke/multiwindow/`：`initial-a.png`、`initial-b.png`、
+`initial-both.png`、`app.log`、`controls.txt`。smoke 通过
+`CGWindowList` 枚举两个 on-screen Cocoa window，要求 window id 与 Cocoa
+window number 一致、bounds 不重叠，并逐窗口截图；`NAXUI_MACOS_CONTROL_FILE`
+只负责确定性点击/输入/scroll/modal/close 驱动，不替代真实窗口或截图证据。
+
+纯模型套件 `tests/multiwindow/multiwindow.n` 在本机为 **7/7**，覆盖两窗口独立
+状态、key/pointer/window 路由、close-one/last-close、背景 close 不抢 key、
+focus 切换、每窗口 scroll/modal/select 和 `native.run` id 0 兼容。
+
+CI 的 macOS job 只构建 `build-macos/multiwindow` 与
+`build-macos/multiwindow_smoke`，检查 arm64 Mach-O、Cocoa/Metal backend 和
+test-control marker；它不运行 Aqua GUI，也不把 CI 构建当作截图证据。
 
 ## 8. macOS WebView P2 addendum (2026-12-05)
 

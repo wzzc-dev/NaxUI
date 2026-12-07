@@ -45,6 +45,7 @@ jobs:
             -Wno-unused-parameter webview/macos.m
           bash -n tests/smoke/webview_smoke_macos.sh
           bash -n tests/smoke/macos_desktop_smoke.sh
+          bash -n tests/smoke/multiwindow_macos_smoke.sh
 
       - name: Build macOS targets
         run: |
@@ -52,6 +53,9 @@ jobs:
           NAXUI_MACOS_SMOKE_OUTPUT=build-macos/desktop_smoke \
             ./scripts/build-native-macos.sh examples/desktop/desktop.n \
               build-macos/desktop
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/multiwindow_smoke \
+            ./scripts/build-native-macos.sh examples/multiwindow/multiwindow.n \
+              build-macos/multiwindow
           ./scripts/build-portable-macos.sh
           ./scripts/build-headless-macos.sh
           ./scripts/build-web.sh
@@ -77,6 +81,21 @@ jobs:
           strings build-macos/desktop_smoke | grep -F "SMOKE control=%s" >/dev/null
           echo "CI covers the AppKit NSMenu/panels/alert, Carbon hotkey, and UserNotifications build/link markers."
           echo "Real Aqua menu popup, right-click, dialog cancellation, callbacks, and screenshot evidence are local-only."
+
+      - name: Verify multi-window Mach-O identity and deterministic driver markers
+        run: |
+          for binary in build-macos/multiwindow build-macos/multiwindow_smoke; do
+            test -x "$binary"
+            file "$binary"
+            file "$binary" | grep -F "Mach-O 64-bit executable arm64"
+            strings "$binary" | grep -F "macos-cocoa-metal-coregraphics" >/dev/null
+            strings "$binary" | grep -F "NaxUI Multi-Window A" >/dev/null
+            strings "$binary" | grep -F "NaxUI Multi-Window B" >/dev/null
+            strings "$binary" | grep -F "run_windows supports at most 16 windows" >/dev/null
+          done
+          strings build-macos/multiwindow_smoke | grep -F "SMOKE control=%s" >/dev/null
+          echo "CI covers the real per-window Cocoa/Metal build and multiwindow test-control driver."
+          echo "The Aqua two-window screenshot and close-one/last-close lifecycle evidence is local-only."
 
       - name: Native packaging ad-hoc and fail-closed test
         run: ./scripts/test-native-signing.sh

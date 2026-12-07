@@ -1,6 +1,6 @@
 [NaxUI] render candidate=metal device=Apple M4
-[NaxUI] macOS Cocoa present-candidates=metal,coregraphics candidate=metal reason=-
-[NaxUI] macOS window id=18929 content=920x820 scale=2
+[NaxUI] macOS Cocoa present-candidates=metal,coregraphics candidate=metal reason=- window-id=0 window-count=1
+[NaxUI] macOS window id=0 cocoa-window=19146 title=NaxUI Layout Primitives content=920x820 scale=2
 [NaxUI geometry] aspect.row path=0.2.0.2.0 x=68 y=240 w=92 h=52
 [NaxUI geometry] aspect.column path=0.2.0.2.1.0 x=172 y=240 w=180 h=101
 [NaxUI geometry] absolute.stage path=0.2.1.2 x=504 y=240 w=380 h=130

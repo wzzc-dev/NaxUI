@@ -5,9 +5,43 @@ import co
 import libc
 import naxui.core as ui
 import naxui.desktop as desktop
+import naxui.native.model as window_model
 
 #linkid nu_open
 fn nu_open(int w, int h, libc.cstr title):int
+
+#linkid nu_window_open
+fn nu_window_open(int id, int w, int h, libc.cstr title):int
+
+#linkid nu_window_close
+fn nu_window_close(int id):int
+
+#linkid nu_window_focus
+fn nu_window_focus(int id):int
+
+#linkid nu_window_count
+fn nu_window_count():int
+
+#linkid nu_window_exists
+fn nu_window_exists(int id):int
+
+#linkid nu_select_window
+fn nu_select_window(int id):int
+
+#linkid nu_window_title
+fn nu_window_title(int id):libc.cstr
+
+#linkid nu_window_width
+fn nu_window_width(int id):int
+
+#linkid nu_window_height
+fn nu_window_height(int id):int
+
+#linkid nu_event_window
+fn nu_event_window():int
+
+#linkid nu_quit
+fn nu_quit()
 
 #linkid nu_snapshot_begin
 fn nu_snapshot_begin(int w, int h):int
@@ -138,6 +172,8 @@ fn nu_metal_available():int
 // Nax interface implementation: core.paint() drives these calls, so all
 // drawing logic stays in Nax and the shim only knows primitives.
 type surface_t:ui.canvas_t = struct {}
+
+pub type window_view_fn_t = fn():ui.node_t
 
 // Compile-time backend family for this binary. Linux resolves to linux-gtk3,
 // Windows to windows-win32-gdi, and macOS to
@@ -572,8 +608,7 @@ type run_view_t = struct {
     string modal_return_focus
 }
 
-fn settle_run_view(fn():ui.node_t view, int w, int h, int scroll_y, string active_modal, string modal_return_focus, string focus):run_view_t {
-    var root = view()
+fn settle_run_view(ui.node_t root, int w, int h, int scroll_y, string active_modal, string modal_return_focus, string focus):run_view_t {
     var box = layout_root_scrolled(root, w, h, scroll_y)
     var hits = hit_root(root, box, w, h)
     var next_modal = ui.open_modal_path(root)
@@ -658,843 +693,347 @@ fn caret_position(ui.node_t root, ui.box_t box, string path, int px, int py):int
     }
 }
 
-// Open a native window. Returns false when no window backend is available (CI).
-pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
-    if nu_open(w, h, title.to_cstr()) == 0 {
-        println(fmt.sprintf('[NaxUI] no window backend available (%s); use native.snapshot() or another backend', backend_name()))
+fn empty_window_view():ui.node_t {
+    return ui.text('')
+}
+
+pub type window_spec_t = struct {
+    string title
+    int width
+    int height
+    window_view_fn_t view = empty_window_view as window_view_fn_t
+}
+
+type run_window_t = struct {
+    window_model.window_state_t state
+    window_view_fn_t view = empty_window_view as window_view_fn_t
+    int view_epoch_ms
+    ui.node_t root = ui.text('')
+    ui.box_t box
+    [ui.hit_t] hits
+}
+
+fn eval_window_view(ref<run_window_t> w):ui.node_t {
+    ui.set_motion_epoch(w.view_epoch_ms)
+    var root = w.view()
+    ui.clear_motion_epoch()
+    return root
+}
+
+fn rebuild_window(ref<run_window_t> w) {
+    if nu_select_window(w.state.id) == 0 {
+        w.state.open = false
+        return
+    }
+    w.view_epoch_ms = ui.now_ms()
+    w.root = eval_window_view(w)
+    w.box = layout_root_scrolled(w.root, w.state.width, w.state.height, w.state.scroll_y)
+    w.hits = hit_root(w.root, w.box, w.state.width, w.state.height)
+    publish_a11y(w.root, w.box)
+    w.state.dirty = true
+}
+
+fn relayout_window(ref<run_window_t> w) {
+    w.box = layout_root_scrolled(w.root, w.state.width, w.state.height, w.state.scroll_y)
+    w.hits = hit_root(w.root, w.box, w.state.width, w.state.height)
+    publish_a11y(w.root, w.box)
+    w.state.dirty = true
+}
+
+fn settle_window(ref<run_window_t> w) {
+    if nu_select_window(w.state.id) == 0 {
+        w.state.open = false
+        return
+    }
+    var previous_focus = w.state.focus
+    var root = eval_window_view(w)
+    var settled = settle_run_view(
+        root,
+        w.state.width,
+        w.state.height,
+        w.state.scroll_y,
+        w.state.active_modal,
+        w.state.modal_return_focus,
+        w.state.focus,
+    )
+    w.root = settled.root
+    w.box = settled.box
+    w.hits = settled.hits
+    w.state.focus = settled.focus
+    w.state.focus_editable = settled.focus_editable
+    w.state.active_modal = settled.active_modal
+    w.state.modal_return_focus = settled.modal_return_focus
+    if w.state.focus != previous_focus {
+        nu_preedit_reset()
+        w.state.caret = -1
+        w.state.anchor = 0
+    }
+    w.state.dirty = true
+}
+
+fn settle_window_event(ref<run_window_t> w) {
+    w.view_epoch_ms = ui.now_ms()
+    settle_window(w)
+}
+
+fn window_index([ref<run_window_t>] windows, int id):int {
+    var i = 0
+    for w in windows {
+        if w.state.id == id {
+            return i
+        }
+        i += 1
+    }
+    return -1
+}
+
+fn drop_window([ref<run_window_t>] windows, int id):[ref<run_window_t>] {
+    var next = vec<ref<run_window_t>>.cap_of(windows.len())
+    for w in windows {
+        if w.state.id != id {
+            next.push(w)
+        }
+    }
+    return next
+}
+
+fn next_open_id([ref<run_window_t>] windows, int after):int {
+    var saw_after = false
+    for w in windows {
+        if !w.state.open { continue }
+        if saw_after { return w.state.id }
+        if w.state.id == after { saw_after = true }
+    }
+    for w in windows {
+        if w.state.open { return w.state.id }
+    }
+    return -1
+}
+
+fn key_after_close_window([ref<run_window_t>] windows, int closed_id,
+                          int key_id):int {
+    for w in windows {
+        if w.state.open && w.state.id == key_id && w.state.id != closed_id {
+            return key_id
+        }
+    }
+    return next_open_id(windows, closed_id)
+}
+
+fn make_run_window(int id, window_spec_t spec):ref<run_window_t> {
+    var w = new run_window_t()
+    var width = spec.width
+    var height = spec.height
+    if width < 1 { width = 480 }
+    if height < 1 { height = 620 }
+    w.state = window_model.new_window_state(id, spec.title, width, height)
+    w.view = spec.view as window_view_fn_t
+    w.view_epoch_ms = ui.now_ms()
+    nu_select_window(id)
+    w.root = eval_window_view(w)
+    w.box = layout_root_scrolled(w.root, width, height, 0)
+    w.hits = hit_root(w.root, w.box, width, height)
+    w.state.active_modal = ui.open_modal_path(w.root)
+    if w.state.active_modal.len() > 0 {
+        w.state.focus = ui.first_focusable_in(w.hits, w.state.active_modal)
+        w.state.focus_editable = focus_is_editable(w.hits, w.state.focus)
+    }
+    publish_a11y(w.root, w.box)
+    return w
+}
+
+pub fn run_windows([window_spec_t] specs):bool {
+    if specs.len() == 0 {
+        println('[NaxUI] run_windows requires at least one window')
         return false
     }
+    if specs.len() > 16 {
+        println(fmt.sprintf('[NaxUI] run_windows supports at most 16 windows; got %d', specs.len()))
+        return false
+    }
+    var opened = vec<int>.cap_of(specs.len())
+    var i = 0
+    for spec in specs {
+        nu_select_window(-1)
+        if nu_window_open(i, spec.width, spec.height, spec.title.to_cstr()) == 0 {
+            println(fmt.sprintf(
+                '[NaxUI] backend %s could not create window id=%d title=%s; multi-window request failed closed',
+                backend_name(), i, spec.title,
+            ))
+            for opened_id in opened {
+                nu_window_close(opened_id)
+            }
+            nu_close()
+            return false
+        }
+        opened.push(i)
+        i += 1
+    }
+    return run_open_windows(specs)
+}
+
+pub fn run_all([window_spec_t] specs):bool {
+    return run_windows(specs)
+}
+
+pub fn close_window(int id):bool {
+    if nu_window_exists(id) == 0 {
+        return false
+    }
+    return nu_window_close(id) == 1
+}
+
+pub fn focus_window(int id):bool {
+    return nu_window_focus(id) == 1
+}
+
+pub fn window_count():int {
+    return nu_window_count()
+}
+
+pub fn window_exists(int id):bool {
+    return nu_window_exists(id) == 1
+}
+
+pub fn window_title(int id):string {
+    return nu_window_title(id).to_string()
+}
+
+pub fn window_width(int id):int {
+    return nu_window_width(id)
+}
+
+pub fn window_height(int id):int {
+    return nu_window_height(id)
+}
+
+pub fn quit() {
+    nu_quit()
+}
+
+// Open a native window. Returns false when no window backend is available (CI).
+pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
+    var specs = vec<window_spec_t>.cap_of(1)
+    specs.push(window_spec_t{
+        title: title,
+        width: w,
+        height: h,
+        view: view as window_view_fn_t,
+    })
+    return run_windows(specs)
+}
+
+fn run_open_windows([window_spec_t] specs):bool {
     use_native_metrics()
     var installed_clock = false
     if !ui.clock_installed() {
         ui.set_clock(native_now_ms)
         installed_clock = true
     }
-    var running = true
-    var dirty = true
-    var was_animating = false
-    var win_w = w
-    var win_h = h
-    var focus = ''
-    var focus_editable = false
-    var anchor = 0
-    var caret = 0
-    var root = view()
-    var scroll_y = 0
-    var drag_slider = ''
-    var open_select = ''
-    var select_cursor = 0
-    var box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-    var hits = hit_root(root, box, win_w, win_h)
-    var active_modal = ui.open_modal_path(root)
-    var modal_return_focus = ''
-    if active_modal.len() > 0 {
-        focus = ui.first_focusable_in(hits, active_modal)
-        focus_editable = focus_is_editable(hits, focus)
+    var windows = vec<ref<run_window_t>>.cap_of(specs.len())
+    var i = 0
+    for spec in specs {
+        windows.push(make_run_window(i, spec))
+        i += 1
     }
-    publish_a11y(root, box)
-
-    for running {
-        if ui.expire_toasts(root, ui.now_ms()) > 0 {
-            var previous_focus = focus
-            var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
-            root = settled.root
-            box = settled.box
-            hits = settled.hits
-            focus = settled.focus
-            focus_editable = settled.focus_editable
-            active_modal = settled.active_modal
-            modal_return_focus = settled.modal_return_focus
-            if focus != previous_focus {
-                nu_preedit_reset()
-                caret = -1
-                anchor = 0
+    var key_id = 0
+    if windows.len() > 0 {
+        key_id = windows[windows.len() - 1].state.id
+    }
+    for windows.len() > 0 {
+        var next = vec<ref<run_window_t>>.cap_of(windows.len())
+        for w in windows {
+            if w.state.open && nu_window_exists(w.state.id) == 1 {
+                next.push(w)
             }
-            dirty = true
         }
-        var selection_active = 0
-        if focus.len() > 0 { selection_active = 1 }
-        nu_set_a11y_selection(focus.to_cstr(), anchor, caret, selection_active)
-        var animating = ui.animations_active(root)
-        if dirty || animating || was_animating {
-            draw_state_ui(root, win_w, win_h, focus, anchor, caret, scroll_y, open_select, select_cursor)
-            nu_present()
-            dirty = false
+        windows = next
+        if windows.len() == 0 {
+            break
         }
-        was_animating = animating
+        if nu_window_exists(key_id) == 0 {
+            key_id = next_open_id(windows, key_id)
+        }
+        var now = ui.now_ms()
+        for w in windows {
+            if !w.state.open {
+                continue
+            }
+            if ui.expire_toasts(w.root, now) > 0 {
+                w.view_epoch_ms = now
+            }
+            settle_window(w)
+            if !w.state.open {
+                continue
+            }
+            if nu_select_window(w.state.id) == 0 {
+                w.state.open = false
+                continue
+            }
+            var selection_active = 0
+            if w.state.focus.len() > 0 { selection_active = 1 }
+            nu_set_a11y_selection(
+                w.state.focus.to_cstr(),
+                w.state.anchor,
+                w.state.caret,
+                selection_active,
+            )
+            var animating = ui.animations_active(w.root)
+            if w.state.dirty || animating || w.state.was_animating {
+                draw_state_ui(
+                    w.root,
+                    w.state.width,
+                    w.state.height,
+                    w.state.focus,
+                    w.state.anchor,
+                    w.state.caret,
+                    w.state.scroll_y,
+                    w.state.open_select,
+                    w.state.select_cursor,
+                )
+                nu_present()
+                w.state.dirty = false
+            }
+            w.state.was_animating = animating
+        }
         var ev = nu_poll()
         if ev == 0 {
             co.sleep(16)
             continue
         }
+        var event_id = nu_event_window()
         if ev == 2 {
-            running = false
-            continue
-        }
-        if ev == 9 {
-            var range_path = nu_event_text().to_string()
-            if range_path.len() > 0 {
-                ui.dispatch(root, ui.range_value(range_path, nu_event_key()))
-                root = view()
-                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                hits = hit_root(root, box, win_w, win_h)
-                publish_a11y(root, box)
-                dirty = true
+            if event_id >= 0 && nu_window_exists(event_id) == 1 {
+                nu_window_close(event_id)
+            }
+            windows = drop_window(windows, event_id)
+            var previous_key = key_id
+            key_id = key_after_close_window(windows, event_id, key_id)
+            if key_id >= 0 && key_id != previous_key {
+                nu_window_focus(key_id)
             }
             continue
         }
-        if ev == 10 {
-            var select_path = nu_event_text().to_string()
-            if select_path.len() > 0 {
-                focus = select_path
-                anchor = nu_event_key()
-                caret = nu_event_scroll() as int
-                dirty = true
-            }
-            continue
+        if ev == 1 && event_id >= 0 {
+            key_id = event_id
         }
-        if ev == 11 {
-            if desktop.handle_desktop_event() {
-                root = view()
-                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                hits = hit_root(root, box, win_w, win_h)
-                publish_a11y(root, box)
-                dirty = true
+        if event_id >= 0 {
+            match window_model.route_kind(ev) {
+                window_model.route_t.KEY -> {
+                    key_id = event_id
+                }
+                window_model.route_t.POINTER -> {
+                }
+                window_model.route_t.WINDOW -> {
+                }
+                window_model.route_t.NONE -> {
+                }
             }
-            continue
         }
-        if ev == 8 {
-            dirty = true
-            continue
-        }
-        if ev == 7 {
-            var next_w = nu_event_width()
-            var next_h = nu_event_height()
-            if next_w > 0 && next_h > 0 && (next_w != win_w || next_h != win_h) {
-                win_w = next_w
-                win_h = next_h
-                nu_resize(win_w, win_h)
-                var probe = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                scroll_y = clamp_scroll(scroll_y, scroll_limit(probe, win_h))
-                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                hits = hit_root(root, box, win_w, win_h)
-                publish_a11y(root, box)
-                dirty = true
-            }
-            continue
-        }
-        if ev == 8 {
-            dirty = true
-            continue
-        }
-        if ev == 5 {
-            var px = nu_event_x()
-            var py = nu_event_y()
-            var delta = 0 - (nu_event_scroll() as int)
-            var chain = ui.scroll_chain_at(hits, px, py)
-            var remaining = delta
-            for target in chain {
-                if remaining == 0 {
-                    break
-                }
-                var current = ui.style_at(root, target).scroll_y
-                var limit = ui.scroll_limit_at(root, box, target)
-                var next_scroll = clamp_scroll(current + remaining, limit)
-                var applied = next_scroll - current
-                if applied != 0 {
-                    ui.dispatch(root, ui.scroll(target, applied))
-                    root = view()
-                    box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                    hits = hit_root(root, box, win_w, win_h)
-                    publish_a11y(root, box)
-                    dirty = true
-                    remaining -= applied
-                }
-            }
-            if remaining != 0 {
-                var next_scroll = clamp_scroll(scroll_y + remaining, scroll_limit(box, win_h))
-                if next_scroll != scroll_y {
-                    scroll_y = next_scroll
-                    box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                    hits = hit_root(root, box, win_w, win_h)
-                    publish_a11y(root, box)
-                    dirty = true
-                }
-            }
-            continue
-        }
-        if ev == 11 {
-            if drag_slider.len() > 0 {
-                match ui.node_at_path(root, drag_slider) {
-                    is ui.node_t node -> {
-                        if node.kind == ui.kind_t.SLIDER && !node.disabled {
-                            match ui.box_at_path(box, drag_slider) {
-                                is ui.box_t bb -> {
-                                    var local = nu_event_x() - bb.x
-                                    var value = ui.slider_value_at(node, local, bb.w)
-                                    if value != node.value {
-                                        ui.dispatch(root, ui.range_value(drag_slider, value))
-                                        root = view()
-                                        box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                                        hits = hit_root(root, box, win_w, win_h)
-                                        publish_a11y(root, box)
-                                        dirty = true
-                                    }
-                                }
-                                is null -> {
-                                }
-                            }
-                        }
-                    }
-                    is null -> {
-                        drag_slider = ''
-                    }
-                }
-            }
-            continue
-        }
-        if ev == 12 {
-            drag_slider = ''
-            continue
-        }
-        if ev == 1 {
-            var px = nu_event_x()
-            var py = nu_event_y()
-            var shift_click = nu_event_shift() == 1
-            if open_select.len() > 0 {
-                var option_index = select_popup_index(root, box, open_select, px, py)
-                if option_index >= 0 {
-                    var select_path = open_select
-                    open_select = ''
-                    focus = select_path
-                    focus_editable = false
-                    caret = -1
-                    drag_slider = ''
-                    ui.dispatch(root, ui.select_value(select_path, option_index))
-                    root = view()
-                    box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                    hits = hit_root(root, box, win_w, win_h)
-                    publish_a11y(root, box)
-                    dirty = true
-                    continue
-                }
-                match ui.box_at_path(box, open_select) {
-                    is ui.box_t bb -> {
-                        if px >= bb.x && px < bb.x + bb.w && py >= bb.y && py < bb.y + bb.h {
-                            open_select = ''
-                            dirty = true
-                            continue
-                        }
-                    }
-                    is null -> {
-                    }
-                }
-                open_select = ''
-                dirty = true
-            }
-            var hit_path = ui.hit_at(hits, px, py)
-            if active_modal.len() > 0 {
-                var outside_modal = true
-                match ui.box_at_path(box, active_modal) {
-                    is ui.box_t mb -> {
-                        if mb.children.len() > 0 {
-                            var body = mb.children[0]
-                            if px >= body.x && px < body.x + body.w &&
-                               py >= body.y && py < body.y + body.h {
-                                outside_modal = false
-                            }
-                        }
-                    }
-                    is null -> {
-                    }
-                }
-                if outside_modal {
-                    ui.dispatch(root, ui.dismiss(active_modal))
-                    var previous_focus = focus
-                    var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
-                    root = settled.root
-                    box = settled.box
-                    hits = settled.hits
-                    focus = settled.focus
-                    focus_editable = settled.focus_editable
-                    active_modal = settled.active_modal
-                    modal_return_focus = settled.modal_return_focus
-                    if focus != previous_focus {
-                        nu_preedit_reset()
-                        caret = -1
-                        anchor = 0
-                    }
-                    dirty = true
-                    continue
-                }
-            }
-            if active_modal.len() == 0 {
-                var open_popover = ui.open_popover_path(root)
-                if open_popover.len() > 0 && (hit_path.len() == 0 || !ui.path_within(hit_path, open_popover)) {
-                    ui.dispatch(root, ui.dismiss(open_popover))
-                    var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
-                    root = settled.root
-                    box = settled.box
-                    hits = settled.hits
-                    focus = settled.focus
-                    focus_editable = settled.focus_editable
-                    active_modal = settled.active_modal
-                    modal_return_focus = settled.modal_return_focus
-                    dirty = true
-                    continue
-                }
-            }
-            var popover_owner = ui.popover_ancestor_for_path(root, hit_path)
-            if popover_owner.len() > 0 && !ui.path_within(hit_path, popover_owner + '.1') {
-                match ui.node_at_path(root, popover_owner) {
-                    is ui.node_t owner -> {
-                        ui.dispatch(root, ui.toggle_value(popover_owner, 0, !owner.open))
-                        var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
-                        root = settled.root
-                        box = settled.box
-                        hits = settled.hits
-                        focus = settled.focus
-                        focus_editable = settled.focus_editable
-                        active_modal = settled.active_modal
-                        modal_return_focus = settled.modal_return_focus
-                        dirty = true
-                        continue
-                    }
-                    is null -> {
-                    }
-                }
-            }
-            match ui.hit_node_at(hits, px, py) {
-                is ui.hit_t hit -> {
-                    if hit.editable {
-                        var same = focus == hit.path
-                        if !same {
-                            nu_preedit_reset()
-                            focus = hit.path
-                            focus_editable = true
-                            anchor = ui.node_text_at(root, focus).len()
-                        }
-                        caret = caret_position(root, box, focus, px, py)
-                        if !shift_click || !same {
-                            anchor = caret
-                        }
-                        dirty = true
-                    } else {
-                        if focus.len() > 0 {
-                            nu_preedit_reset()
-                        }
-                        drag_slider = ''
-                        if hit.focusable {
-                            focus = hit.path
-                            focus_editable = false
-                            caret = -1
-                            anchor = 0
-                        } else {
-                            focus = ''
-                            focus_editable = false
-                            caret = -1
-                        }
-                        match ui.node_at_path(root, hit.path) {
-                            is ui.node_t node -> {
-                                if node.kind == ui.kind_t.SELECT {
-                                    if !node.disabled {
-                                        open_select = hit.path
-                                        select_cursor = node.value
-                                        if select_cursor < 0 { select_cursor = 0 }
-                                        focus = hit.path
-                                        focus_editable = false
-                                        caret = -1
-                                        dirty = true
-                                    }
-                                } else if node.kind == ui.kind_t.SLIDER {
-                                    if !node.disabled {
-                                        match ui.box_at_path(box, hit.path) {
-                                            is ui.box_t bb -> {
-                                                var value = ui.slider_value_at(node, px - bb.x, bb.w)
-                                                drag_slider = hit.path
-                                                ui.dispatch(root, ui.range_value(hit.path, value))
-                                                root = view()
-                                                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                                                hits = hit_root(root, box, win_w, win_h)
-                                                publish_a11y(root, box)
-                                                dirty = true
-                                            }
-                                            is null -> {
-                                            }
-                                        }
-                                    }
-                                } else if node.kind == ui.kind_t.TREE_ITEM {
-                                    if !node.disabled {
-                                        var steps = tree_steps_for_path(root, hit.path)
-                                        var index = tree_step_index(steps, hit.path)
-                                        var depth = 0
-                                        if index >= 0 { depth = steps[index].depth }
-                                        var disclosure_right = 6 + depth * 16 + 18
-                                        match ui.box_at_path(box, hit.path) {
-                                            is ui.box_t bb -> {
-                                                var local_x = px - bb.x
-                                                if node.children.len() > 0 && local_x <= disclosure_right {
-                                                    ui.dispatch(root, ui.toggle_value(hit.path, node.value, !node.expanded))
-                                                } else {
-                                                    ui.dispatch(root, ui.select_value(hit.path, node.value))
-                                                }
-                                                root = view()
-                                                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                                                hits = hit_root(root, box, win_w, win_h)
-                                                publish_a11y(root, box)
-                                                dirty = true
-                                            }
-                                            is null -> {
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    if hit.path != active_modal {
-                                        ui.tap(root, hit.path)
-                                    }
-                                    var previous_focus = focus
-                                    var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
-                                    root = settled.root
-                                    box = settled.box
-                                    hits = settled.hits
-                                    focus = settled.focus
-                                    focus_editable = settled.focus_editable
-                                    active_modal = settled.active_modal
-                                    modal_return_focus = settled.modal_return_focus
-                                    if focus != previous_focus {
-                                        nu_preedit_reset()
-                                        caret = -1
-                                        anchor = 0
-                                    }
-                                    dirty = true
-                                }
-                            }
-                            is null -> {
-                            }
-                        }
-                    }
-                }
-                is null -> {
-                    if focus.len() > 0 {
-                        nu_preedit_reset()
-                    }
-                    focus = ''
-                    focus_editable = false
-                    caret = -1
-                    dirty = true
-                }
-            }
-            continue
-        }
-        if ev == 4 {
-            if !focus_editable {
-                continue
-            }
-            var committed = nu_event_text().to_string()
-            if committed.len() == 0 {
-                continue
-            }
-            var current = ui.node_text_at(root, focus)
-            caret = caret_clamp(current, caret)
-            anchor = caret_clamp(current, anchor)
-            var start = min_int(anchor, caret)
-            var end = max_int(anchor, caret)
-            var next = ui.remove_range(current, start, end)
-            next = ui.insert_at(next, start, committed)
-            var next_caret = start + committed.len()
-            ui.dispatch(root, ui.input_event(focus, next))
-            root = view()
-            box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-            hits = hit_root(root, box, win_w, win_h)
-            publish_a11y(root, box)
-            var refreshed = ui.node_text_at(root, focus)
-            caret = caret_clamp(refreshed, next_caret)
-            anchor = caret
-            dirty = true
-            continue
-        }
-        if ev == 6 {
-            if !focus_editable {
-                continue
-            }
-            var pasted = nu_event_text().to_string()
-            if pasted.len() == 0 {
-                continue
-            }
-            var current = ui.node_text_at(root, focus)
-            caret = caret_clamp(current, caret)
-            anchor = caret_clamp(current, anchor)
-            var start = min_int(anchor, caret)
-            var end = max_int(anchor, caret)
-            var next = ui.remove_range(current, start, end)
-            next = ui.insert_at(next, start, pasted)
-            var next_caret = start + pasted.len()
-            ui.dispatch(root, ui.input_event(focus, next))
-            root = view()
-            box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-            hits = hit_root(root, box, win_w, win_h)
-            publish_a11y(root, box)
-            var refreshed = ui.node_text_at(root, focus)
-            caret = caret_clamp(refreshed, next_caret)
-            anchor = caret
-            dirty = true
-            continue
-        }
-        if ev == 3 {
-            var key = nu_event_key()
-            if key == 27 {
-                if open_select.len() > 0 {
-                    open_select = ''
-                    dirty = true
-                    continue
-                }
-                if ui.dismiss_top_overlay(root) {
-                    var previous_focus = focus
-                    var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
-                    root = settled.root
-                    box = settled.box
-                    hits = settled.hits
-                    focus = settled.focus
-                    focus_editable = settled.focus_editable
-                    active_modal = settled.active_modal
-                    modal_return_focus = settled.modal_return_focus
-                    if focus != previous_focus {
-                        nu_preedit_reset()
-                        caret = -1
-                        anchor = 0
-                    }
-                    dirty = true
-                    continue
-                }
-                running = false
-                continue
-            }
-            if key == 9 {
-                open_select = ''
-                drag_slider = ''
-                var previous = focus
-                if active_modal.len() > 0 {
-                    if nu_event_shift() == 1 {
-                        focus = ui.previous_focusable_in(hits, focus, active_modal)
-                    } else {
-                        focus = ui.next_focusable_in(hits, focus, active_modal)
-                    }
-                } else {
-                    focus = next_focus(hits, focus)
-                }
-                if focus != previous {
-                    nu_preedit_reset()
-                }
-                focus_editable = focus_is_editable(hits, focus)
-                if focus.len() > 0 {
-                    if focus_editable {
-                        var value = ui.node_text_at(root, focus)
-                        caret = value.len()
-                        anchor = caret
-                    } else {
-                        caret = -1
-                        anchor = 0
-                    }
-                }
-                dirty = true
-                continue
-            }
-            if focus.len() == 0 {
-                var limit = scroll_limit(box, win_h)
-                var page = viewport_height(win_h) - 40
-                if page < 40 { page = 40 }
-                var next_scroll = scroll_y
-                if key == 1005 { next_scroll = scroll_y - 40 }
-                if key == 1006 { next_scroll = scroll_y + 40 }
-                if key == 1008 { next_scroll = scroll_y - page }
-                if key == 1009 { next_scroll = scroll_y + page }
-                if key == 1003 { next_scroll = 0 }
-                if key == 1004 { next_scroll = limit }
-                next_scroll = clamp_scroll(next_scroll, limit)
-                if next_scroll != scroll_y {
-                    scroll_y = next_scroll
-                    box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                    hits = hit_root(root, box, win_w, win_h)
-                    publish_a11y(root, box)
-                    dirty = true
-                }
-                continue
-            }
-            if !focus_editable {
-                match ui.node_at_path(root, focus) {
-                    is ui.node_t node -> {
-                        if node.kind == ui.kind_t.SLIDER {
-                            if !node.disabled {
-                                var next_value = ui.slider_key_value(node, key)
-                                if next_value != node.value {
-                                    ui.dispatch(root, ui.range_value(focus, next_value))
-                                    root = view()
-                                    box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                                    hits = hit_root(root, box, win_w, win_h)
-                                    publish_a11y(root, box)
-                                    dirty = true
-                                }
-                            }
-                            continue
-                        }
-                        if node.kind == ui.kind_t.SELECT {
-                            if open_select == focus {
-                                if key == 1005 || key == 1008 || key == 1003 {
-                                    if key == 1003 {
-                                        select_cursor = 0
-                                    } else if key == 1008 {
-                                        select_cursor -= 5
-                                    } else {
-                                        select_cursor -= 1
-                                    }
-                                    if select_cursor < 0 { select_cursor = 0 }
-                                    dirty = true
-                                } else if key == 1006 || key == 1009 || key == 1004 {
-                                    if key == 1004 {
-                                        select_cursor = node.options.len() - 1
-                                    } else if key == 1009 {
-                                        select_cursor += 5
-                                    } else {
-                                        select_cursor += 1
-                                    }
-                                    if select_cursor >= node.options.len() {
-                                        select_cursor = node.options.len() - 1
-                                    }
-                                    if select_cursor < 0 { select_cursor = 0 }
-                                    dirty = true
-                                } else if key == 13 || key == 32 {
-                                    if node.options.len() > 0 {
-                                        var picked = select_cursor
-                                        if picked < 0 { picked = 0 }
-                                        if picked >= node.options.len() {
-                                            picked = node.options.len() - 1
-                                        }
-                                        open_select = ''
-                                        ui.dispatch(root, ui.select_value(focus, picked))
-                                        root = view()
-                                        box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                                        hits = hit_root(root, box, win_w, win_h)
-                                        publish_a11y(root, box)
-                                        dirty = true
-                                    }
-                                }
-                            } else if !node.disabled && node.options.len() > 0 &&
-                                      (key == 13 || key == 32 || key == 1006 || key == 1005) {
-                                open_select = focus
-                                select_cursor = node.value
-                                if select_cursor < 0 { select_cursor = 0 }
-                                if select_cursor >= node.options.len() {
-                                    select_cursor = node.options.len() - 1
-                                }
-                                dirty = true
-                            }
-                            continue
-                        }
-                        if node.kind == ui.kind_t.TREE_ITEM {
-                            var tree_changed = false
-                            var tree_focus = focus
-                            var steps = tree_steps_for_path(root, focus)
-                            var at = tree_step_index(steps, focus)
-                            if key == 13 || key == 32 {
-                                ui.dispatch(root, ui.select_value(focus, node.value))
-                                tree_changed = true
-                            } else if key == 1005 && at > 0 {
-                                var previous = tree_focus_step(steps, at, -1)
-                                if previous.len() > 0 { tree_focus = previous }
-                            } else if key == 1006 && at >= 0 && at + 1 < steps.len() {
-                                var next = tree_focus_step(steps, at, 1)
-                                if next.len() > 0 { tree_focus = next }
-                            } else if key == 1002 {
-                                if node.children.len() > 0 {
-                                    if !node.expanded {
-                                        ui.dispatch(root, ui.toggle_value(focus, node.value, true))
-                                        tree_changed = true
-                                    } else if at >= 0 && at + 1 < steps.len() &&
-                                              steps[at + 1].depth == steps[at].depth + 1 {
-                                        var first = tree_first_child_step(steps, at)
-                                        if first.len() > 0 { tree_focus = first }
-                                    }
-                                }
-                            } else if key == 1001 {
-                                if node.children.len() > 0 && node.expanded {
-                                    ui.dispatch(root, ui.toggle_value(focus, node.value, false))
-                                    tree_changed = true
-                                } else if at >= 0 {
-                                    var parent_at = tree_parent_step_index(steps, at, steps[at].depth)
-                                    if parent_at >= 0 {
-                                        tree_focus = steps[parent_at].path
-                                    }
-                                }
-                            }
-                            if tree_focus != focus {
-                                focus = tree_focus
-                                dirty = true
-                            }
-                            if tree_changed {
-                                root = view()
-                                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                                hits = hit_root(root, box, win_w, win_h)
-                                publish_a11y(root, box)
-                                dirty = true
-                            }
-                            continue
-                        }
-                        if key == 13 || key == 32 {
-                            ui.tap(root, focus)
-                            var previous_focus = focus
-                            var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
-                            root = settled.root
-                            box = settled.box
-                            hits = settled.hits
-                            focus = settled.focus
-                            focus_editable = settled.focus_editable
-                            active_modal = settled.active_modal
-                            modal_return_focus = settled.modal_return_focus
-                            if focus != previous_focus {
-                                nu_preedit_reset()
-                                caret = -1
-                                anchor = 0
-                            }
-                            dirty = true
-                        }
-                    }
-                    is null -> {
-                    }
-                }
-                continue
-            }
-            var current = ui.node_text_at(root, focus)
-            caret = caret_clamp(current, caret)
-            anchor = caret_clamp(current, anchor)
-            var shift = nu_event_shift() == 1
-            var ctrl = nu_event_ctrl() == 1
-            if key == 1010 || (ctrl && (key == 97 || key == 65)) {
-                anchor = 0
-                caret = current.len()
-                dirty = true
-                continue
-            }
-            if key == 1022 {
-                nu_request_paste()
-                continue
-            }
-            if key == 1020 || key == 1021 {
-                var start = min_int(anchor, caret)
-                var end = max_int(anchor, caret)
-                if start < end {
-                    var picked = ui.slice_range(current, start, end)
-                    nu_set_clipboard(picked.to_cstr())
-                    if key == 1021 {
-                        var next = ui.remove_range(current, start, end)
-                        ui.dispatch(root, ui.input_event(focus, next))
-                        root = view()
-                        box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                        hits = hit_root(root, box, win_w, win_h)
-                        publish_a11y(root, box)
-                        var refreshed = ui.node_text_at(root, focus)
-                        caret = caret_clamp(refreshed, start)
-                        anchor = caret
-                    }
-                    dirty = true
-                }
-                continue
-            }
-            if key == 1001 {
-                caret = ui.prev_char(current, caret)
-                if !shift { anchor = caret }
-                dirty = true
-                continue
-            }
-            if key == 1002 {
-                caret = ui.next_char(current, caret)
-                if !shift { anchor = caret }
-                dirty = true
-                continue
-            }
-            if key == 1003 {
-                caret = 0
-                if !shift { anchor = caret }
-                dirty = true
-                continue
-            }
-            if key == 1004 {
-                caret = current.len()
-                if !shift { anchor = caret }
-                dirty = true
-                continue
-            }
-            if key == 1005 || key == 1006 {
-                var style = ui.style_at(root, focus)
-                if style.rows > 1 {
-                    var lines = ui.split_lines(current)
-                    var line = ui.line_index_at(current, caret)
-                    var start = line_offset(current, line)
-                    var column = ui.x_for_caret_weighted(lines[line], caret - start, style.font_size, style.bold)
-                    var target = line
-                    if key == 1005 && line > 0 {
-                        target = line - 1
-                    }
-                    if key == 1006 && line + 1 < lines.len() {
-                        target = line + 1
-                    }
-                    var target_start = line_offset(current, target)
-                    caret = target_start + ui.caret_for_x_weighted(lines[target], column, style.font_size, style.bold)
-                    if !shift { anchor = caret }
-                    dirty = true
-                }
-                continue
-            }
-            var next = current
-            var edited = false
-            var next_caret = caret
-            if key == 8 {
-                if anchor != caret {
-                    var start = min_int(anchor, caret)
-                    var end = max_int(anchor, caret)
-                    next = ui.remove_range(current, start, end)
-                    next_caret = start
-                    edited = true
-                } else if caret > 0 {
-                    var start = ui.prev_char(current, caret)
-                    next = ui.remove_range(current, start, caret)
-                    next_caret = start
-                    edited = true
-                }
-            } else if key == 1007 {
-                if anchor != caret {
-                    var start = min_int(anchor, caret)
-                    var end = max_int(anchor, caret)
-                    next = ui.remove_range(current, start, end)
-                    next_caret = start
-                    edited = true
-                } else if caret < current.len() {
-                    var end = ui.next_char(current, caret)
-                    next = ui.remove_range(current, caret, end)
-                    next_caret = caret
-                    edited = true
-                }
-            } else if key == 13 {
-                if ui.style_at(root, focus).rows > 1 {
-                    var start = min_int(anchor, caret)
-                    var end = max_int(anchor, caret)
-                    next = ui.remove_range(current, start, end)
-                    next = ui.insert_at(next, start, "\n")
-                    next_caret = start + 1
-                    edited = true
-                }
-            }
-            if edited {
-                ui.dispatch(root, ui.input_event(focus, next))
-                root = view()
-                box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                hits = hit_root(root, box, win_w, win_h)
-                publish_a11y(root, box)
-                var refreshed = ui.node_text_at(root, focus)
-                caret = caret_clamp(refreshed, next_caret)
-                anchor = caret
-                dirty = true
-            }
-            continue
+        var target = window_model.route_target(key_id, event_id, ev)
+        var at = window_index(windows, target)
+        if at >= 0 {
+            handle_window_event(windows[at], ev)
         }
     }
     nu_close()
@@ -1504,4 +1043,689 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
         ui.clear_clock()
     }
     return true
+}
+
+fn handle_window_event(ref<run_window_t> w, int ev) {
+    if !w.state.open {
+        return
+    }
+    if nu_select_window(w.state.id) == 0 {
+        w.state.open = false
+        return
+    }
+    if ev == 9 {
+        var range_path = nu_event_text().to_string()
+        if range_path.len() > 0 {
+            ui.dispatch(w.root, ui.range_value(range_path, nu_event_key()))
+            rebuild_window(w)
+        }
+        return
+    }
+    if ev == 10 {
+        var select_path = nu_event_text().to_string()
+        if select_path.len() > 0 {
+            w.state.focus = select_path
+            w.state.anchor = nu_event_key()
+            w.state.caret = nu_event_scroll() as int
+            w.state.dirty = true
+        }
+        return
+    }
+    if ev == 11 {
+        if desktop.handle_desktop_event() {
+            rebuild_window(w)
+        }
+        return
+    }
+    if ev == 8 {
+        w.state.dirty = true
+        return
+    }
+    if ev == 7 {
+        var next_w = nu_event_width()
+        var next_h = nu_event_height()
+        if next_w > 0 && next_h > 0 &&
+           (next_w != w.state.width || next_h != w.state.height) {
+            w.state.width = next_w
+            w.state.height = next_h
+            nu_resize(w.state.width, w.state.height)
+            var probe = layout_root_scrolled(
+                w.root, w.state.width, w.state.height, w.state.scroll_y,
+            )
+            w.state.scroll_y = clamp_scroll(
+                w.state.scroll_y, scroll_limit(probe, w.state.height),
+            )
+            relayout_window(w)
+        }
+        return
+    }
+    if ev == 5 {
+        var px = nu_event_x()
+        var py = nu_event_y()
+        var delta = 0 - (nu_event_scroll() as int)
+        var chain = ui.scroll_chain_at(w.hits, px, py)
+        var remaining = delta
+        for target in chain {
+            if remaining == 0 {
+                break
+            }
+            var current = ui.style_at(w.root, target).scroll_y
+            var limit = ui.scroll_limit_at(w.root, w.box, target)
+            var next_scroll = clamp_scroll(current + remaining, limit)
+            var applied = next_scroll - current
+            if applied != 0 {
+                ui.dispatch(w.root, ui.scroll(target, applied))
+                rebuild_window(w)
+                remaining -= applied
+            }
+        }
+        if remaining != 0 {
+            var next_scroll = clamp_scroll(
+                w.state.scroll_y + remaining,
+                scroll_limit(w.box, w.state.height),
+            )
+            if next_scroll != w.state.scroll_y {
+                w.state.scroll_y = next_scroll
+                relayout_window(w)
+            }
+        }
+        return
+    }
+    if ev == 13 {
+        if w.state.drag_slider.len() > 0 {
+            match ui.node_at_path(w.root, w.state.drag_slider) {
+                is ui.node_t node -> {
+                    if node.kind == ui.kind_t.SLIDER && !node.disabled {
+                        match ui.box_at_path(w.box, w.state.drag_slider) {
+                            is ui.box_t bb -> {
+                                var local = nu_event_x() - bb.x
+                                var value = ui.slider_value_at(node, local, bb.w)
+                                if value != node.value {
+                                    ui.dispatch(w.root, ui.range_value(w.state.drag_slider, value))
+                                    rebuild_window(w)
+                                }
+                            }
+                            is null -> {
+                            }
+                        }
+                    }
+                }
+                is null -> {
+                    w.state.drag_slider = ''
+                }
+            }
+        }
+        return
+    }
+    if ev == 12 {
+        w.state.drag_slider = ''
+        return
+    }
+    if ev == 1 {
+        var px = nu_event_x()
+        var py = nu_event_y()
+        var shift_click = nu_event_shift() == 1
+        if w.state.open_select.len() > 0 {
+            var option_index = select_popup_index(
+                w.root, w.box, w.state.open_select, px, py,
+            )
+            if option_index >= 0 {
+                var select_path = w.state.open_select
+                w.state.open_select = ''
+                w.state.focus = select_path
+                w.state.focus_editable = false
+                w.state.caret = -1
+                w.state.drag_slider = ''
+                ui.dispatch(w.root, ui.select_value(select_path, option_index))
+                rebuild_window(w)
+                return
+            }
+            match ui.box_at_path(w.box, w.state.open_select) {
+                is ui.box_t bb -> {
+                    if px >= bb.x && px < bb.x + bb.w &&
+                       py >= bb.y && py < bb.y + bb.h {
+                        w.state.open_select = ''
+                        w.state.dirty = true
+                        return
+                    }
+                }
+                is null -> {
+                }
+            }
+            w.state.open_select = ''
+            w.state.dirty = true
+        }
+        var hit_path = ui.hit_at(w.hits, px, py)
+        if w.state.active_modal.len() > 0 {
+            var outside_modal = true
+            match ui.box_at_path(w.box, w.state.active_modal) {
+                is ui.box_t mb -> {
+                    if mb.children.len() > 0 {
+                        var body = mb.children[0]
+                        if px >= body.x && px < body.x + body.w &&
+                           py >= body.y && py < body.y + body.h {
+                            outside_modal = false
+                        }
+                    }
+                }
+                is null -> {
+                }
+            }
+            if outside_modal {
+                ui.dispatch(w.root, ui.dismiss(w.state.active_modal))
+                settle_window_event(w)
+                return
+            }
+        }
+        if w.state.active_modal.len() == 0 {
+            var open_popover = ui.open_popover_path(w.root)
+            if open_popover.len() > 0 &&
+               (hit_path.len() == 0 || !ui.path_within(hit_path, open_popover)) {
+                ui.dispatch(w.root, ui.dismiss(open_popover))
+                settle_window_event(w)
+                return
+            }
+        }
+        var popover_owner = ui.popover_ancestor_for_path(w.root, hit_path)
+        if popover_owner.len() > 0 &&
+           !ui.path_within(hit_path, popover_owner + '.1') {
+            match ui.node_at_path(w.root, popover_owner) {
+                is ui.node_t owner -> {
+                    ui.dispatch(w.root, ui.toggle_value(popover_owner, 0, !owner.open))
+                    settle_window_event(w)
+                    return
+                }
+                is null -> {
+                }
+            }
+        }
+        match ui.hit_node_at(w.hits, px, py) {
+            is ui.hit_t hit -> {
+                if hit.editable {
+                    var same = w.state.focus == hit.path
+                    if !same {
+                        nu_preedit_reset()
+                        w.state.focus = hit.path
+                        w.state.focus_editable = true
+                        w.state.anchor = ui.node_text_at(w.root, w.state.focus).len()
+                    }
+                    w.state.caret = caret_position(
+                        w.root, w.box, w.state.focus, px, py,
+                    )
+                    if !shift_click || !same {
+                        w.state.anchor = w.state.caret
+                    }
+                    w.state.dirty = true
+                } else {
+                    if w.state.focus.len() > 0 {
+                        nu_preedit_reset()
+                    }
+                    w.state.drag_slider = ''
+                    if hit.focusable {
+                        w.state.focus = hit.path
+                        w.state.focus_editable = false
+                        w.state.caret = -1
+                        w.state.anchor = 0
+                    } else {
+                        w.state.focus = ''
+                        w.state.focus_editable = false
+                        w.state.caret = -1
+                    }
+                    match ui.node_at_path(w.root, hit.path) {
+                        is ui.node_t node -> {
+                            if node.kind == ui.kind_t.SELECT {
+                                if !node.disabled {
+                                    w.state.open_select = hit.path
+                                    w.state.select_cursor = node.value
+                                    if w.state.select_cursor < 0 {
+                                        w.state.select_cursor = 0
+                                    }
+                                    w.state.focus = hit.path
+                                    w.state.focus_editable = false
+                                    w.state.caret = -1
+                                    w.state.dirty = true
+                                }
+                            } else if node.kind == ui.kind_t.SLIDER {
+                                if !node.disabled {
+                                    match ui.box_at_path(w.box, hit.path) {
+                                        is ui.box_t bb -> {
+                                            var value = ui.slider_value_at(
+                                                node, px - bb.x, bb.w,
+                                            )
+                                            w.state.drag_slider = hit.path
+                                            ui.dispatch(w.root, ui.range_value(hit.path, value))
+                                            rebuild_window(w)
+                                        }
+                                        is null -> {
+                                        }
+                                    }
+                                }
+                            } else if node.kind == ui.kind_t.TREE_ITEM {
+                                if !node.disabled {
+                                    var steps = tree_steps_for_path(w.root, hit.path)
+                                    var index = tree_step_index(steps, hit.path)
+                                    var depth = 0
+                                    if index >= 0 { depth = steps[index].depth }
+                                    var disclosure_right = 6 + depth * 16 + 18
+                                    match ui.box_at_path(w.box, hit.path) {
+                                        is ui.box_t bb -> {
+                                            var local_x = px - bb.x
+                                            if node.children.len() > 0 &&
+                                               local_x <= disclosure_right {
+                                                ui.dispatch(w.root, ui.toggle_value(
+                                                    hit.path, node.value,
+                                                    !node.expanded,
+                                                ))
+                                            } else {
+                                                ui.dispatch(w.root, ui.select_value(
+                                                    hit.path, node.value,
+                                                ))
+                                            }
+                                            rebuild_window(w)
+                                        }
+                                        is null -> {
+                                        }
+                                    }
+                                }
+                            } else {
+                                if hit.path != w.state.active_modal {
+                                    ui.tap(w.root, hit.path)
+                                }
+                                settle_window_event(w)
+                            }
+                        }
+                        is null -> {
+                        }
+                    }
+                }
+            }
+            is null -> {
+                if w.state.focus.len() > 0 {
+                    nu_preedit_reset()
+                }
+                w.state.focus = ''
+                w.state.focus_editable = false
+                w.state.caret = -1
+                w.state.dirty = true
+            }
+        }
+        return
+    }
+    if ev == 4 {
+        if !w.state.focus_editable {
+            return
+        }
+        var committed = nu_event_text().to_string()
+        if committed.len() == 0 {
+            return
+        }
+        var current = ui.node_text_at(w.root, w.state.focus)
+        w.state.caret = caret_clamp(current, w.state.caret)
+        w.state.anchor = caret_clamp(current, w.state.anchor)
+        var start = min_int(w.state.anchor, w.state.caret)
+        var end = max_int(w.state.anchor, w.state.caret)
+        var next = ui.remove_range(current, start, end)
+        next = ui.insert_at(next, start, committed)
+        var next_caret = start + committed.len()
+        ui.dispatch(w.root, ui.input_event(w.state.focus, next))
+        rebuild_window(w)
+        var refreshed = ui.node_text_at(w.root, w.state.focus)
+        w.state.caret = caret_clamp(refreshed, next_caret)
+        w.state.anchor = w.state.caret
+        w.state.dirty = true
+        return
+    }
+    if ev == 6 {
+        if !w.state.focus_editable {
+            return
+        }
+        var pasted = nu_event_text().to_string()
+        if pasted.len() == 0 {
+            return
+        }
+        var current = ui.node_text_at(w.root, w.state.focus)
+        w.state.caret = caret_clamp(current, w.state.caret)
+        w.state.anchor = caret_clamp(current, w.state.anchor)
+        var start = min_int(w.state.anchor, w.state.caret)
+        var end = max_int(w.state.anchor, w.state.caret)
+        var next = ui.remove_range(current, start, end)
+        next = ui.insert_at(next, start, pasted)
+        var next_caret = start + pasted.len()
+        ui.dispatch(w.root, ui.input_event(w.state.focus, next))
+        rebuild_window(w)
+        var refreshed = ui.node_text_at(w.root, w.state.focus)
+        w.state.caret = caret_clamp(refreshed, next_caret)
+        w.state.anchor = w.state.caret
+        w.state.dirty = true
+        return
+    }
+    if ev == 3 {
+        var key = nu_event_key()
+        if key == 27 {
+            if w.state.open_select.len() > 0 {
+                w.state.open_select = ''
+                w.state.dirty = true
+                return
+            }
+            if ui.dismiss_top_overlay(w.root) {
+                settle_window_event(w)
+                return
+            }
+            w.state.open = false
+            nu_window_close(w.state.id)
+            return
+        }
+        if key == 9 {
+            w.state.open_select = ''
+            w.state.drag_slider = ''
+            var previous = w.state.focus
+            if w.state.active_modal.len() > 0 {
+                if nu_event_shift() == 1 {
+                    w.state.focus = ui.previous_focusable_in(
+                        w.hits, w.state.focus, w.state.active_modal,
+                    )
+                } else {
+                    w.state.focus = ui.next_focusable_in(
+                        w.hits, w.state.focus, w.state.active_modal,
+                    )
+                }
+            } else {
+                w.state.focus = next_focus(w.hits, w.state.focus)
+            }
+            if w.state.focus != previous {
+                nu_preedit_reset()
+            }
+            w.state.focus_editable = focus_is_editable(w.hits, w.state.focus)
+            if w.state.focus.len() > 0 {
+                if w.state.focus_editable {
+                    var value = ui.node_text_at(w.root, w.state.focus)
+                    w.state.caret = value.len()
+                    w.state.anchor = w.state.caret
+                } else {
+                    w.state.caret = -1
+                    w.state.anchor = 0
+                }
+            }
+            w.state.dirty = true
+            return
+        }
+        if w.state.focus.len() == 0 {
+            var limit = scroll_limit(w.box, w.state.height)
+            var page = viewport_height(w.state.height) - 40
+            if page < 40 { page = 40 }
+            var next_scroll = w.state.scroll_y
+            if key == 1005 { next_scroll = w.state.scroll_y - 40 }
+            if key == 1006 { next_scroll = w.state.scroll_y + 40 }
+            if key == 1008 { next_scroll = w.state.scroll_y - page }
+            if key == 1009 { next_scroll = w.state.scroll_y + page }
+            if key == 1003 { next_scroll = 0 }
+            if key == 1004 { next_scroll = limit }
+            next_scroll = clamp_scroll(next_scroll, limit)
+            if next_scroll != w.state.scroll_y {
+                w.state.scroll_y = next_scroll
+                relayout_window(w)
+            }
+            return
+        }
+        if !w.state.focus_editable {
+            match ui.node_at_path(w.root, w.state.focus) {
+                is ui.node_t node -> {
+                    if node.kind == ui.kind_t.SLIDER {
+                        if !node.disabled {
+                            var next_value = ui.slider_key_value(node, key)
+                            if next_value != node.value {
+                                ui.dispatch(w.root, ui.range_value(w.state.focus, next_value))
+                                rebuild_window(w)
+                            }
+                        }
+                        return
+                    }
+                    if node.kind == ui.kind_t.SELECT {
+                        if w.state.open_select == w.state.focus {
+                            if key == 1005 || key == 1008 || key == 1003 {
+                                if key == 1003 {
+                                    w.state.select_cursor = 0
+                                } else if key == 1008 {
+                                    w.state.select_cursor -= 5
+                                } else {
+                                    w.state.select_cursor -= 1
+                                }
+                                if w.state.select_cursor < 0 {
+                                    w.state.select_cursor = 0
+                                }
+                                w.state.dirty = true
+                            } else if key == 1006 || key == 1009 || key == 1004 {
+                                if key == 1004 {
+                                    w.state.select_cursor = node.options.len() - 1
+                                } else if key == 1009 {
+                                    w.state.select_cursor += 5
+                                } else {
+                                    w.state.select_cursor += 1
+                                }
+                                if w.state.select_cursor >= node.options.len() {
+                                    w.state.select_cursor = node.options.len() - 1
+                                }
+                                if w.state.select_cursor < 0 {
+                                    w.state.select_cursor = 0
+                                }
+                                w.state.dirty = true
+                            } else if key == 13 || key == 32 {
+                                if node.options.len() > 0 {
+                                    var picked = w.state.select_cursor
+                                    if picked < 0 { picked = 0 }
+                                    if picked >= node.options.len() {
+                                        picked = node.options.len() - 1
+                                    }
+                                    w.state.open_select = ''
+                                    ui.dispatch(w.root, ui.select_value(w.state.focus, picked))
+                                    rebuild_window(w)
+                                }
+                            }
+                        } else if !node.disabled && node.options.len() > 0 &&
+                                  (key == 13 || key == 32 || key == 1006 || key == 1005) {
+                            w.state.open_select = w.state.focus
+                            w.state.select_cursor = node.value
+                            if w.state.select_cursor < 0 {
+                                w.state.select_cursor = 0
+                            }
+                            if w.state.select_cursor >= node.options.len() {
+                                w.state.select_cursor = node.options.len() - 1
+                            }
+                            w.state.dirty = true
+                        }
+                        return
+                    }
+                    if node.kind == ui.kind_t.TREE_ITEM {
+                        var tree_changed = false
+                        var tree_focus = w.state.focus
+                        var steps = tree_steps_for_path(w.root, w.state.focus)
+                        var at = tree_step_index(steps, w.state.focus)
+                        if key == 13 || key == 32 {
+                            ui.dispatch(w.root, ui.select_value(w.state.focus, node.value))
+                            tree_changed = true
+                        } else if key == 1005 && at > 0 {
+                            var previous = tree_focus_step(steps, at, -1)
+                            if previous.len() > 0 { tree_focus = previous }
+                        } else if key == 1006 && at >= 0 && at + 1 < steps.len() {
+                            var next = tree_focus_step(steps, at, 1)
+                            if next.len() > 0 { tree_focus = next }
+                        } else if key == 1002 {
+                            if node.children.len() > 0 {
+                                if !node.expanded {
+                                    ui.dispatch(w.root, ui.toggle_value(
+                                        w.state.focus, node.value, true,
+                                    ))
+                                    tree_changed = true
+                                } else if at >= 0 && at + 1 < steps.len() &&
+                                          steps[at + 1].depth == steps[at].depth + 1 {
+                                    var first = tree_first_child_step(steps, at)
+                                    if first.len() > 0 { tree_focus = first }
+                                }
+                            }
+                        } else if key == 1001 {
+                            if node.children.len() > 0 && node.expanded {
+                                ui.dispatch(w.root, ui.toggle_value(
+                                    w.state.focus, node.value, false,
+                                ))
+                                tree_changed = true
+                            } else if at >= 0 {
+                                var parent_at = tree_parent_step_index(
+                                    steps, at, steps[at].depth,
+                                )
+                                if parent_at >= 0 {
+                                    tree_focus = steps[parent_at].path
+                                }
+                            }
+                        }
+                        if tree_focus != w.state.focus {
+                            w.state.focus = tree_focus
+                            w.state.dirty = true
+                        }
+                        if tree_changed {
+                            rebuild_window(w)
+                        }
+                        return
+                    }
+                    if key == 13 || key == 32 {
+                        ui.tap(w.root, w.state.focus)
+                        settle_window_event(w)
+                    }
+                }
+                is null -> {
+                }
+            }
+            return
+        }
+        var current = ui.node_text_at(w.root, w.state.focus)
+        w.state.caret = caret_clamp(current, w.state.caret)
+        w.state.anchor = caret_clamp(current, w.state.anchor)
+        var shift = nu_event_shift() == 1
+        var ctrl = nu_event_ctrl() == 1
+        if key == 1010 || (ctrl && (key == 97 || key == 65)) {
+            w.state.anchor = 0
+            w.state.caret = current.len()
+            w.state.dirty = true
+            return
+        }
+        if key == 1022 {
+            nu_request_paste()
+            return
+        }
+        if key == 1020 || key == 1021 {
+            var start = min_int(w.state.anchor, w.state.caret)
+            var end = max_int(w.state.anchor, w.state.caret)
+            if start < end {
+                var picked = ui.slice_range(current, start, end)
+                nu_set_clipboard(picked.to_cstr())
+                if key == 1021 {
+                    var next = ui.remove_range(current, start, end)
+                    ui.dispatch(w.root, ui.input_event(w.state.focus, next))
+                    rebuild_window(w)
+                    var refreshed = ui.node_text_at(w.root, w.state.focus)
+                    w.state.caret = caret_clamp(refreshed, start)
+                    w.state.anchor = w.state.caret
+                }
+                w.state.dirty = true
+            }
+            return
+        }
+        if key == 1001 {
+            w.state.caret = ui.prev_char(current, w.state.caret)
+            if !shift { w.state.anchor = w.state.caret }
+            w.state.dirty = true
+            return
+        }
+        if key == 1002 {
+            w.state.caret = ui.next_char(current, w.state.caret)
+            if !shift { w.state.anchor = w.state.caret }
+            w.state.dirty = true
+            return
+        }
+        if key == 1003 {
+            w.state.caret = 0
+            if !shift { w.state.anchor = w.state.caret }
+            w.state.dirty = true
+            return
+        }
+        if key == 1004 {
+            w.state.caret = current.len()
+            if !shift { w.state.anchor = w.state.caret }
+            w.state.dirty = true
+            return
+        }
+        if key == 1005 || key == 1006 {
+            var style = ui.style_at(w.root, w.state.focus)
+            if style.rows > 1 {
+                var lines = ui.split_lines(current)
+                var line = ui.line_index_at(current, w.state.caret)
+                var start = line_offset(current, line)
+                var column = ui.x_for_caret_weighted(
+                    lines[line], w.state.caret - start,
+                    style.font_size, style.bold,
+                )
+                var target = line
+                if key == 1005 && line > 0 {
+                    target = line - 1
+                }
+                if key == 1006 && line + 1 < lines.len() {
+                    target = line + 1
+                }
+                var target_start = line_offset(current, target)
+                w.state.caret = target_start + ui.caret_for_x_weighted(
+                    lines[target], column, style.font_size, style.bold,
+                )
+                if !shift { w.state.anchor = w.state.caret }
+                w.state.dirty = true
+            }
+            return
+        }
+        var next = current
+        var edited = false
+        var next_caret = w.state.caret
+        if key == 8 {
+            if w.state.anchor != w.state.caret {
+                var start = min_int(w.state.anchor, w.state.caret)
+                var end = max_int(w.state.anchor, w.state.caret)
+                next = ui.remove_range(current, start, end)
+                next_caret = start
+                edited = true
+            } else if w.state.caret > 0 {
+                var start = ui.prev_char(current, w.state.caret)
+                next = ui.remove_range(current, start, w.state.caret)
+                next_caret = start
+                edited = true
+            }
+        } else if key == 1007 {
+            if w.state.anchor != w.state.caret {
+                var start = min_int(w.state.anchor, w.state.caret)
+                var end = max_int(w.state.anchor, w.state.caret)
+                next = ui.remove_range(current, start, end)
+                next_caret = start
+                edited = true
+            } else if w.state.caret < current.len() {
+                var end = ui.next_char(current, w.state.caret)
+                next = ui.remove_range(current, w.state.caret, end)
+                next_caret = w.state.caret
+                edited = true
+            }
+        } else if key == 13 {
+            if ui.style_at(w.root, w.state.focus).rows > 1 {
+                var start = min_int(w.state.anchor, w.state.caret)
+                var end = max_int(w.state.anchor, w.state.caret)
+                next = ui.remove_range(current, start, end)
+                next = ui.insert_at(next, start, "\n")
+                next_caret = start + 1
+                edited = true
+            }
+        }
+        if edited {
+            ui.dispatch(w.root, ui.input_event(w.state.focus, next))
+            rebuild_window(w)
+            var refreshed = ui.node_text_at(w.root, w.state.focus)
+            w.state.caret = caret_clamp(refreshed, next_caret)
+            w.state.anchor = w.state.caret
+            w.state.dirty = true
+        }
+        return
+    }
 }

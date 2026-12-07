@@ -127,7 +127,7 @@ echo "== launch real Cocoa window =="
 APP_PID=$!
 
 wait_log "macOS window id=" 20
-WINDOW_ID="$(sed -n 's/.*macOS window id=\([0-9][0-9]*\).*/\1/p' "$LOG" |
+WINDOW_ID="$(sed -n 's/.*cocoa-window=\([0-9][0-9]*\).*/\1/p' "$LOG" |
     tail -n 1)"
 if [[ -z "$WINDOW_ID" ]]; then
     fail "backend did not report a window id"
@@ -388,7 +388,7 @@ fi
 control "a11y after-ime-commit"
 wait_log "SMOKE a11y label=after-ime-commit"
 if ! grep -Fq 'SMOKE a11y label=after-ime-commit json=' "$LOG" ||
-        ! grep -Fq '"label":"日本"' "$LOG"; then
+        ! grep -Fq '"value":"日本"' "$LOG"; then
     fail "IME commit did not reach the shared input model"
 fi
 IME_COMMIT_SHOT="$(shot after-ime-commit)"
@@ -426,7 +426,7 @@ if [[ "$KEYBOARD_MODE" == "system-events" ]]; then
 fi
 control "a11y after-keyboard"
 wait_log "SMOKE a11y label=after-keyboard"
-if ! grep -Fq '"label":"日本Nax"' "$LOG"; then
+if ! grep -Fq '"value":"日本Nax"' "$LOG"; then
     fail "keyboard commit did not reach the shared input model"
 fi
 AFTER_KEYBOARD_SHOT="$(shot after-keyboard)"
@@ -516,7 +516,7 @@ LOG="$FALLBACK_LOG"
 APP_PID=$!
 wait_log "RENDER backend=coregraphics fallback=1 reason=forced-by-env" 20
 wait_log "macOS window id=" 20
-FALLBACK_WINDOW_ID="$(sed -n 's/.*macOS window id=\([0-9][0-9]*\).*/\1/p' "$LOG" |
+FALLBACK_WINDOW_ID="$(sed -n 's/.*cocoa-window=\([0-9][0-9]*\).*/\1/p' "$LOG" |
     tail -n 1)"
 if [[ -z "$FALLBACK_WINDOW_ID" ]]; then
     fail "fallback backend did not report a window id"

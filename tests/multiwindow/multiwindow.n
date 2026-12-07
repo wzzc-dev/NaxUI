@@ -1,0 +1,187 @@
+mod multiwindow
+
+import naxui.native.model as window_model
+import testing
+
+fn make_state(int id, string title, int width, int height):ref<window_model.window_state_t> {
+    var state = new window_model.window_state_t()
+    state.id = id
+    state.title = title
+    state.width = width
+    state.height = height
+    state.open = true
+    state.focus = ''
+    state.focus_editable = false
+    state.anchor = 0
+    state.caret = -1
+    state.scroll_y = 0
+    state.open_select = ''
+    state.select_cursor = 0
+    state.drag_slider = ''
+    state.active_modal = ''
+    state.modal_return_focus = ''
+    state.dirty = true
+    state.was_animating = false
+    return state
+}
+
+fn make_states():[ref<window_model.window_state_t>] {
+    var states = vec<ref<window_model.window_state_t>>.cap_of(2)
+    var first = make_state(0, 'First', 420, 520)
+    var second = make_state(1, 'Second', 320, 400)
+    states.push(first)
+    states.push(second)
+    return states
+}
+
+test 'two window states stay independent' {
+    var states = make_states()
+    testing.assert(window_model.open_count(states) == 2)
+    testing.assert(states[0].title == 'First')
+    testing.assert(states[1].title == 'Second')
+    testing.assert(states[0].width == 420 && states[1].width == 320)
+    testing.assert(states[0].height == 520 && states[1].height == 400)
+
+    states[0].focus = 'first.note'
+    states[0].focus_editable = true
+    states[0].anchor = 2
+    states[0].caret = 7
+    states[0].scroll_y = 96
+    states[0].open_select = 'first.select'
+    states[0].select_cursor = 3
+    states[0].drag_slider = 'first.slider'
+    states[0].active_modal = 'first.modal'
+    states[0].modal_return_focus = 'first.note'
+
+    testing.assert(states[1].focus == '')
+    testing.assert(!states[1].focus_editable)
+    testing.assert(states[1].anchor == 0 && states[1].caret == -1)
+    testing.assert(states[1].scroll_y == 0)
+    testing.assert(states[1].open_select == '')
+    testing.assert(states[1].select_cursor == 0)
+    testing.assert(states[1].drag_slider == '')
+    testing.assert(states[1].active_modal == '')
+    testing.assert(states[1].modal_return_focus == '')
+}
+
+test 'event routing sends keys to key window and pointer to hit window' {
+    testing.assert(window_model.route_kind(3) == window_model.route_t.KEY)
+    testing.assert(window_model.route_kind(4) == window_model.route_t.KEY)
+    testing.assert(window_model.route_kind(6) == window_model.route_t.KEY)
+    testing.assert(window_model.route_kind(1) == window_model.route_t.POINTER)
+    testing.assert(window_model.route_kind(5) == window_model.route_t.POINTER)
+    testing.assert(window_model.route_kind(2) == window_model.route_t.WINDOW)
+    testing.assert(window_model.route_kind(7) == window_model.route_t.WINDOW)
+    testing.assert(window_model.route_kind(8) == window_model.route_t.WINDOW)
+    testing.assert(window_model.route_kind(9) == window_model.route_t.WINDOW)
+    testing.assert(window_model.route_kind(10) == window_model.route_t.WINDOW)
+    testing.assert(window_model.route_kind(11) == window_model.route_t.WINDOW)
+    testing.assert(window_model.route_kind(12) == window_model.route_t.WINDOW)
+    testing.assert(window_model.route_kind(13) == window_model.route_t.WINDOW)
+    testing.assert(window_model.route_kind(99) == window_model.route_t.NONE)
+
+    testing.assert(window_model.route_target(1, 0, 3) == 1)
+    testing.assert(window_model.route_target(1, 0, 4) == 1)
+    testing.assert(window_model.route_target(1, 0, 6) == 1)
+    testing.assert(window_model.route_target(1, 0, 1) == 0)
+    testing.assert(window_model.route_target(1, 0, 5) == 0)
+    testing.assert(window_model.route_target(1, 0, 2) == 0)
+    testing.assert(window_model.route_target(1, 0, 7) == 0)
+    testing.assert(window_model.route_target(1, 0, 13) == 0)
+    testing.assert(window_model.route_target(1, 0, 99) == -1)
+}
+
+test 'closing one window keeps the other and closes the app on last close' {
+    var states = make_states()
+    var first_close = window_model.close_window(states, 0)
+    testing.assert(first_close == window_model.close_result_t.CLOSED)
+    testing.assert(!states[0].open)
+    testing.assert(states[1].open)
+    testing.assert(window_model.open_count(states) == 1)
+
+    states[1].focus = 'second.note'
+    states[1].scroll_y = 64
+    testing.assert(window_model.close_window(states, 2) ==
+                    window_model.close_result_t.NOT_FOUND)
+    testing.assert(states[1].focus == 'second.note')
+    testing.assert(states[1].scroll_y == 64)
+    testing.assert(window_model.open_count(states) == 1)
+
+    var last_close = window_model.close_window(states, 1)
+    testing.assert(last_close == window_model.close_result_t.LAST_CLOSED)
+    testing.assert(!states[1].open)
+    testing.assert(window_model.open_count(states) == 0)
+}
+
+test 'closing a background window does not steal key focus' {
+    var states = make_states()
+    testing.assert(window_model.key_after_close(states, 1, 0) == 0)
+    testing.assert(window_model.key_after_close(states, 0, 0) == 1)
+    testing.assert(window_model.key_after_close(states, 0, 1) == 1)
+
+    window_model.close_window(states, 1)
+    testing.assert(window_model.key_after_close(states, 1, 0) == 0)
+
+    window_model.close_window(states, 0)
+    testing.assert(window_model.key_after_close(states, 0, 0) == -1)
+}
+
+test 'focus switching skips closed windows and wraps' {
+    var states = make_states()
+    testing.assert(window_model.next_key_id(states, 0) == 1)
+    testing.assert(window_model.next_key_id(states, 1) == 0)
+
+    window_model.close_window(states, 1)
+    testing.assert(window_model.next_key_id(states, 0) == 0)
+    testing.assert(window_model.next_key_id(states, 1) == 0)
+    testing.assert(window_model.next_key_id(states, 9) == 0)
+}
+
+test 'native.run compatibility keeps the id-zero single-window lifecycle' {
+    var windows = vec<ref<window_model.window_state_t>>.cap_of(1)
+    windows.push(make_state(0, 'NaxUI Native Counter', 480, 620))
+    testing.assert(window_model.open_count(windows) == 1)
+    testing.assert(window_model.next_key_id(windows, 0) == 0)
+    testing.assert(window_model.route_target(0, 0, 3) == 0)
+    testing.assert(window_model.route_target(0, 0, 1) == 0)
+    testing.assert(window_model.close_window(windows, 0) ==
+                    window_model.close_result_t.LAST_CLOSED)
+    testing.assert(window_model.open_count(windows) == 0)
+}
+
+test 'scroll modal overlay and selection state are per window' {
+    var states = make_states()
+    states[0].scroll_y = 140
+    states[0].open_select = 'a.select'
+    states[0].select_cursor = 2
+    states[0].active_modal = 'a.modal'
+    states[0].modal_return_focus = 'a.input'
+    states[0].open = false
+
+    testing.assert(states[1].scroll_y == 0)
+    testing.assert(states[1].open_select == '')
+    testing.assert(states[1].select_cursor == 0)
+    testing.assert(states[1].active_modal == '')
+    testing.assert(states[1].modal_return_focus == '')
+    testing.assert(states[1].open)
+
+    var found_ok = false
+    match window_model.find(states, 1) {
+        is ref<window_model.window_state_t> found -> {
+            found_ok = found.id == 1 && found.title == 'Second'
+        }
+        is null -> {
+        }
+    }
+    testing.assert(found_ok)
+
+    var missing_ok = false
+    match window_model.find(states, 4) {
+        is ref<window_model.window_state_t> ignored -> {
+        }
+        is null -> {
+            missing_ok = true
+        }
+    }
+    testing.assert(missing_ok)
+}

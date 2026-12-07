@@ -180,7 +180,7 @@ MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango�
 
 从 MyGo 借来的方向是“视图是状态的函数”、flex/grid 布局、受控输入、select/radio/switch/slider/tree、WebView 和可访问性语义；0.2.5/0.2.6 先实现其中能在 Nax 值语义和多种后端上保持一致的部分。布局侧的 aspect/absolute/sticky/嵌套滚动/baseline 完成度与剩余 gap 见 §5.1；这些名称只用于能力对照，不代表与 MyGo API 或完整 CSS 语义兼容。macOS Metal 已实现 glyph atlas，Linux/Windows 原生窗口仍是软件文字路径；Native 的表单控件是自己绘制而不是平台原生控件，Linux 仍缺 slider 连续拖动事件；Web 已覆盖这些控件的语义 HTML 和核心键盘路径，但仍缺完整桌面读屏器审计。
 
-### 8.1 单窗口桌面服务
+### 8.1 桌面服务与多窗口生命周期
 
 `desktop/model/model.n` 把菜单定义为纯 Nax 值：`menu_item_t` 有稳定 `id`、`label`、
 `accelerator`、`normal/checkbox/radio/separator/submenu` 类型、`checked`、
@@ -195,8 +195,9 @@ MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango�
 `notification.show`、`hotkey.register`/`unregister`，以及对应的
 `*_supported()`/`*_blocker()`。平台不支持或身份/权限不足时返回 `false`、
 空路径、`-1` 或显式 blocker；没有 console-only 对话框，也没有把 unsupported
-伪装成成功。原生窗口仍保持单窗口、单线程模型，事件泵只增加 `11`，现有
-click/close/IME/scroll/resize/focus 编码和路径不变。
+伪装成成功。桌面菜单、对话框和全局快捷键继续按 key/focused 窗口工作；native
+窗口生命周期已扩展为多窗口单线程事件循环，新增 window id 路由，现有
+click/close/IME/scroll/resize/focus 编码不变。
 
 | 平台 | 菜单 | 文件/消息对话框 | 通知 | 全局快捷键 |
 | --- | --- | --- | --- | --- |
@@ -211,6 +212,46 @@ callback、三种 panel/alert 和 hotkey 注册/注销；它不合成右键菜�
 [`docs/macos-bringup.md`](docs/macos-bringup.md) 的手册 runbook 中。Windows/Linux
 CI 只做构建和静态 marker，不声称交互式 GUI 运行时。通知和 Wayland 的精确
 blocker 见对应 bring-up 文档。
+
+#### 8.1.1 多窗口 API 与状态模型
+
+公开规格是值语义的 `window_spec_t { title, width, height, view: fn(): ui.node_t }`。
+`native.run_windows([window_spec_t])` 和等价的 `run_all` 按数组下标创建真实 OS
+窗口，id 为 `[0, 15]` 内稳定下标；`window_title/width/height(id)` 提供 id 到
+title/size 的查询映射。`native.close_window(id)`、`focus_window(id)`、
+`window_count()`、`window_exists(id)` 和显式 `quit()` 管理生命周期。
+`native.run(title,w,h,view)` 保留为兼容包装，严格等价于一个 id 0 的 window spec。
+
+每窗口状态包括 view closure、root tree、layout box、hits、focus/focus_editable、
+anchor/caret、scroll_y、open_select/select_cursor、drag_slider、
+active_modal/modal_return_focus、dirty、was_animating、size 和 title。view 回调
+每窗口每帧单独求值；signal 或 overlay 状态只属于该窗口。事件循环只 poll 一次，
+`nu_event_window()` 返回事件所属 id，路由规则是：
+
+| 事件 | 目标 |
+| --- | --- |
+| key/text/paste | key window |
+| click/scroll | 事件命中的窗口；click 同时成为 key window |
+| close/resize/redraw/range/select/desktop/drag/drag-end | 事件所属窗口 |
+| 未知编码 | 丢弃 |
+
+关闭一个窗口只移除该窗口状态和 OS 窗口；只要还有窗口就继续循环。最后一个窗口关闭
+后退出，`run_windows` 返回成功。backend 的通用 ABI 是 `nu_window_open/close/
+focus/count/exists/select/title/width/height`、`nu_event_window` 和 `nu_quit`；
+Nax 在绘制/呈现每个窗口前调用 `nu_select_window(id)`，避免共用目标覆盖其他窗口。
+
+| 平台 | 多窗口实现与诚实证据 |
+| --- | --- |
+| macOS arm64 | 真实每窗口 `NSWindow`/view/delegate 表，共享 Metal device/pipelines 但每窗口独立 layer/texture/backing surface；Aqua smoke 打开两个真实 Cocoa 窗口，验证独立状态、截图、close-one 和 last-close |
+| Windows x86_64 | 每窗口 HWND、DIB 和 D3D11 swap chain；WndProc 通过 HWND 映射并显式携带 window id；CI 构建/PE marker 通过，无交互式 Windows 运行证据 |
+| Linux x86_64 | id 0 的真实 GTK/X11 单窗口路径保留；id > 0 因 `native/gl.c` 全局 GLCanvas/EGL/texture cache 明确 fail-closed，不伪造窗口 |
+| portable | 相同 ABI 全部返回失败并打印精确无 backend blocker |
+
+多窗口纯模型测试在 `tests/multiwindow/multiwindow.n`，覆盖独立状态、事件路由、
+close-one/last-close、背景 close 不抢 key、focus 切换、每窗口 scroll/modal/select
+以及 `native.run` 的 id 0 兼容语义。真实 GUI 证据只来自 macOS Aqua；Windows/Linux
+CI 只证明构建和 backend marker，不声称 GUI parity。托盘、深链接、最近文档和
+start-at-login 仍明确 out of scope。
 
 ### 8.2 共享 overlay 原语
 
@@ -263,10 +304,10 @@ core 测试和构建。
 - WebView 覆盖 Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2 和 macOS arm64 Cocoa/WKWebView，三者共享 `window.naxui.post`/`receive` 双向桥接；macOS WKWebView 已在 matching-host Aqua 会话验证，CI 只做构建/静态检查；
 - macOS 已提供 Cocoa + Metal present、CoreText 逐字形 glyph atlas 文本、CoreGraphics 非文字图元与强制回退、`NSTextInputClient` IME、最小 NSAccessibility 桥接和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 图元和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端、WebView2 载体并在目标机验证，GPU 文本仍未实现，分别见 `docs/macos-bringup.md` 和 `docs/windows-bringup.md`；
 - 表单控件没有平台原生主题/弹层：select 是 NaxUI 绘制的紧凑按钮 + option list，slider 在 macOS/Windows 有连续拖动，Linux shim 只支持点击和键盘；tree 没有虚拟化、多选、typeahead 或拖放；radio group 的 NaxUI 自绘路径没有 roving focus；
-- 桌面服务是单窗口能力：macOS 有真实 NSMenu/panel/alert/Carbon hotkey，Windows 有 Win32 menu/dialog/hotkey，Linux 有 GTK dialog/X11 hotkey；Linux GTK 菜单/通知、Windows 通知和 raw macOS 二进制通知均显式 unsupported，Wayland 全局快捷键 blocked。没有托盘、多窗口、深链接、最近文档或 start-at-login；macOS 的自动化菜单选择不作为通过证据，真实右键和物理全局快捷键仍需 bring-up runbook 手测；
+- 桌面服务按 key/focused 窗口工作：macOS 有真实 NSMenu/panel/alert/Carbon hotkey，Windows 有 Win32 menu/dialog/hotkey，Linux 有 GTK dialog/X11 hotkey；Linux GTK 菜单/通知、Windows 通知和 raw macOS 二进制通知均显式 unsupported，Wayland 全局快捷键 blocked。多窗口基础已落地，但 macOS 的自动化菜单选择不作为通过证据，真实右键和物理全局快捷键仍需 bring-up runbook 手测；托盘、深链接、最近文档和 start-at-login 仍 out of scope；
 - overlay v1 复用单一值树和共享 hit/paint/focus 契约，但 popover 只支持 trigger 下方基本 placement，toast 没有 hover 暂停/队列上限，Web 也没有原生 dialog top-layer；tooltip/hover 在事件模型加入真实 mouse-move 之前保持 deferred；
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；
-- 没有并发渲染锁；Native 单窗口单线程，Web 由 `std/http` 协程调度；
+- 没有并发渲染锁；Native 多窗口单线程，每窗口状态隔离但没有跨窗口同步/批处理；Web 由 `std/http` 协程调度；
 - `signal_t<T>` 的订阅是同步调用，没有批处理/去重。
 - 安装交付覆盖 macOS `.app`/DMG、Linux deb/rpm 和 Windows per-user NSIS，但没有 MSI/MSIX/AppImage；更新清单只是签名验证基础，不含运行时 updater/delta；macOS 本机只有 ad-hoc，Linux rpm 在 Ubuntu 上以 `--nodeps` 验证且未做真实 Fedora/SUSE 依赖求解。
 

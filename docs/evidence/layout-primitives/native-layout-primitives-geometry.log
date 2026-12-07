@@ -13,3 +13,4 @@
 [NaxUI geometry] baseline.big path=0.4.2.1 x=112 y=775 w=41 h=36
 [NaxUI geometry] baseline.button path=0.4.2.2 x=171 y=776 w=139 h=40
 [NaxUI metrics] available=yes ascent10=10 ascent26=26
+RENDER backend=metal first-frame=1 frames=1 drawable=1840x1640 device=Apple M4 text=glyph-atlas glyphs=27 quads=697 atlas=1024x1024 atlas-glyphs=133

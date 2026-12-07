@@ -297,7 +297,12 @@ static int g_gtk_active = 0;
 static void *g_gtk_window = NULL;
 static void *g_gtk_area = NULL;
 static void *g_gtk_im = NULL;
+static int g_window_count = 0;
+static char g_window_title[512] = "";
 static GdkAtom g_gtk_clipboard_atom = NULL;
+
+int nu_open(int w, int h, const char *title);
+void nu_close(void);
 static char g_a11y_json[65536];
 
 #define NU_DESKTOP_PATH_MAX 4096
@@ -1591,6 +1596,9 @@ int nu_open(int w, int h, const char *title) {
             }
             fprintf(stderr, "native: GTK3 + GtkGLArea window backend (%s)\n",
                     display_name ? display_name : "unknown display");
+            g_window_count = 1;
+            snprintf(g_window_title, sizeof(g_window_title), "%s",
+                     title ? title : "NaxUI");
             return 1;
         }
         if (g_gtk_active) {
@@ -1687,13 +1695,76 @@ int nu_open(int w, int h, const char *title) {
     if (g_use_gl) {
         fprintf(stderr, "native: EGL/GLES2 window backend\n");
         g_is_snapshot = 0;
+        g_window_count = 1;
+        snprintf(g_window_title, sizeof(g_window_title), "%s",
+                 title ? title : "NaxUI");
         return 1;
     }
     g_surface = cairo_xlib_surface_create(g_dpy, g_win, DefaultVisual(g_dpy, screen), w, h);
     g_cr = cairo_create(g_surface);
     fprintf(stderr, "native: Cairo window backend\n");
     g_is_snapshot = 0;
+    g_window_count = 1;
+    snprintf(g_window_title, sizeof(g_window_title), "%s",
+             title ? title : "NaxUI");
     return 1;
+}
+
+int nu_window_open(int id, int width, int height, const char *title) {
+    if (id < 0 || id >= 16) {
+        fprintf(stderr,
+                "native: Linux window id %d is outside the supported [0,15] range\n",
+                id);
+        return 0;
+    }
+    if (id != 0) {
+        fprintf(stderr,
+                "native: Linux GTK multi-window is fail-closed for window id %d: "
+                "native/gl.c owns one global GtkGLArea/EGL surface and one global "
+                "texture cache; only window id 0 is created\n",
+                id);
+        return 0;
+    }
+    if (g_window_count > 0) return 1;
+    return nu_open(width, height, title);
+}
+
+int nu_window_close(int id) {
+    if (id != 0 || g_window_count <= 0) return 0;
+    nu_close();
+    return 1;
+}
+
+int nu_window_focus(int id) {
+    if (id != 0 || g_window_count <= 0) return 0;
+    if (g_gtk_active && g_gtk_window && gtk_window_present) {
+        gtk_window_present(g_gtk_window);
+        return 1;
+    }
+    if (g_dpy && g_win) {
+        XRaiseWindow(g_dpy, g_win);
+        XSetInputFocus(g_dpy, g_win, RevertToParent, CurrentTime);
+        XFlush(g_dpy);
+        return 1;
+    }
+    return 0;
+}
+
+int nu_window_count(void) { return g_window_count; }
+int nu_window_exists(int id) { return id == 0 && g_window_count > 0 ? 1 : 0; }
+int nu_select_window(int id) { return nu_window_exists(id) ? 1 : 0; }
+const char *nu_window_title(int id) {
+    return id == 0 && g_window_count > 0 ? g_window_title : "";
+}
+int nu_window_width(int id) {
+    return id == 0 && g_window_count > 0 ? g_width : 0;
+}
+int nu_window_height(int id) {
+    return id == 0 && g_window_count > 0 ? g_height : 0;
+}
+int nu_event_window(void) { return g_window_count > 0 ? 0 : -1; }
+void nu_quit(void) {
+    if (g_window_count > 0) nu_close();
 }
 
 int nu_snapshot_begin(int w, int h) {
@@ -2087,6 +2158,8 @@ void nu_set_a11y_selection(const char *path, int byte_anchor, int byte_caret,
 }
 
 void nu_close(void) {
+    g_window_count = 0;
+    g_window_title[0] = 0;
     nax_hotkey_shutdown();
     if (g_use_gtk) {
         if (g_gtk_area && gtk_gl_area_make_current) {

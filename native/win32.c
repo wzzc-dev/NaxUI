@@ -34,6 +34,7 @@
 
 #define NU_EVENT_MAX_TEXT 1024
 #define NU_EVENT_QUEUE 64
+#define NU_MAX_WINDOWS 16
 #define NU_CLIP_MAX 32
 #define NU_FONT_CACHE 64
 #define NAXUI_TEST_HOOK_PREEDIT 0x4e415850
@@ -83,6 +84,7 @@ typedef struct {
 
 typedef struct {
     int code;
+    int window_id;
     int x;
     int y;
     int key;
@@ -121,6 +123,22 @@ typedef struct {
     int ready;
 } nu_d3d_t;
 
+typedef struct {
+    int id;
+    int used;
+    HWND hwnd;
+    int width;
+    int height;
+    nu_dib_t back;
+    nu_d3d_t d3d;
+    int backend_d3d;
+    int force_backend; // 0 = auto, 1 = require D3D11, 2 = force GDI
+    int backend_fail_closed;
+    int destroying;
+    wchar_t base_title[512];
+    char title[512];
+} nu_win32_window_t;
+
 typedef struct nu_a11y_node {
     char *path;
     char *role;
@@ -152,17 +170,69 @@ typedef struct nu_acc {
     struct nu_acc *parent;
 } nu_acc_t;
 
-static HWND g_hwnd;
-static int g_win_w;
-static int g_win_h;
 static int g_snapshot;
-static nu_dib_t g_back;
 static nu_dib_t g_snap;
-static nu_d3d_t g_d3d;
-static int g_backend_d3d;
-static int g_force_backend; // 0 = auto, 1 = require D3D11, 2 = force GDI
 static int g_test_hooks;
-static int g_backend_fail_closed;
+
+static nu_win32_window_t g_windows[NU_MAX_WINDOWS];
+static nu_win32_window_t g_empty_window;
+static int g_active_window = -1;
+static int g_focus_window = -1;
+
+static nu_win32_window_t *nui_active_window(void) {
+    if (g_active_window < 0 || g_active_window >= NU_MAX_WINDOWS) {
+        return &g_empty_window;
+    }
+    return &g_windows[g_active_window];
+}
+
+static nu_win32_window_t *nui_window_for_hwnd(HWND hwnd) {
+    int i;
+    if (!hwnd) return NULL;
+    for (i = 0; i < NU_MAX_WINDOWS; i++) {
+        if (g_windows[i].used && g_windows[i].hwnd == hwnd) {
+            return &g_windows[i];
+        }
+    }
+    return NULL;
+}
+
+static HWND nui_focus_hwnd(void) {
+    if (g_focus_window >= 0 && g_focus_window < NU_MAX_WINDOWS &&
+        g_windows[g_focus_window].used && g_windows[g_focus_window].hwnd) {
+        return g_windows[g_focus_window].hwnd;
+    }
+    if (g_active_window >= 0 && g_active_window < NU_MAX_WINDOWS &&
+        g_windows[g_active_window].used && g_windows[g_active_window].hwnd) {
+        return g_windows[g_active_window].hwnd;
+    }
+    return NULL;
+}
+
+static int nui_focus_window_id(void) {
+    if (g_focus_window >= 0 && g_focus_window < NU_MAX_WINDOWS &&
+        g_windows[g_focus_window].used && g_windows[g_focus_window].hwnd) {
+        return g_focus_window;
+    }
+    if (g_active_window >= 0 && g_active_window < NU_MAX_WINDOWS &&
+        g_windows[g_active_window].used && g_windows[g_active_window].hwnd) {
+        return g_active_window;
+    }
+    for (int i = 0; i < NU_MAX_WINDOWS; i++) {
+        if (g_windows[i].used && g_windows[i].hwnd) return i;
+    }
+    return -1;
+}
+
+#define g_hwnd (nui_active_window()->hwnd)
+#define g_win_w (nui_active_window()->width)
+#define g_win_h (nui_active_window()->height)
+#define g_back (nui_active_window()->back)
+#define g_d3d (nui_active_window()->d3d)
+#define g_backend_d3d (nui_active_window()->backend_d3d)
+#define g_force_backend (nui_active_window()->force_backend)
+#define g_backend_fail_closed (nui_active_window()->backend_fail_closed)
+#define g_base_title (nui_active_window()->base_title)
 
 void nu_close(void);
 
@@ -210,7 +280,6 @@ static nu_acc_t g_root_acc;
 static int g_preedit_active;
 static char g_preedit_text[512];
 static int g_preedit_caret;
-static wchar_t g_base_title[512];
 static int g_ime_spot_x;
 static int g_ime_spot_y;
 static int g_ime_spot_valid;
@@ -816,18 +885,21 @@ static void event_clear(nu_event_t *event) {
     memset(event, 0, sizeof(*event));
 }
 
-static void event_push(const nu_event_t *event) {
+static void event_push(int window_id, const nu_event_t *event) {
+    nu_event_t tagged = *event;
+    if (window_id < 0 || window_id >= NU_MAX_WINDOWS) return;
+    tagged.window_id = window_id;
     if (g_queue_count >= NU_EVENT_QUEUE) {
         // Drop the oldest event rather than blocking the window procedure.
         g_queue_head = (g_queue_head + 1) % NU_EVENT_QUEUE;
         g_queue_count--;
     }
-    g_queue[g_queue_tail] = *event;
+    g_queue[g_queue_tail] = tagged;
     g_queue_tail = (g_queue_tail + 1) % NU_EVENT_QUEUE;
     g_queue_count++;
 }
 
-static void event_push_key(int key) {
+static void event_push_key(int window_id, int key) {
     nu_event_t event;
     event_clear(&event);
     event.code = 3;
@@ -835,10 +907,10 @@ static void event_push_key(int key) {
     event.shift = (GetKeyState(VK_SHIFT) & 0x8000) ? 1 : 0;
     event.ctrl = (GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0;
     event.alt = (GetKeyState(VK_MENU) & 0x8000) ? 1 : 0;
-    event_push(&event);
+    event_push(window_id, &event);
 }
 
-static void event_push_text_w(const wchar_t *text) {
+static void event_push_text_w(int window_id, const wchar_t *text) {
     nu_event_t event;
     int bytes;
     event_clear(&event);
@@ -851,10 +923,10 @@ static void event_push_text_w(const wchar_t *text) {
         fprintf(stderr, "native: text event utf8=<%s>\n", event.text);
         fflush(stderr);
     }
-    event_push(&event);
+    event_push(window_id, &event);
 }
 
-static void event_push_click(int x, int y) {
+static void event_push_click(int window_id, int x, int y) {
     nu_event_t event;
     event_clear(&event);
     event.code = 1;
@@ -863,74 +935,74 @@ static void event_push_click(int x, int y) {
     event.shift = (GetKeyState(VK_SHIFT) & 0x8000) ? 1 : 0;
     event.ctrl = (GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0;
     event.alt = (GetKeyState(VK_MENU) & 0x8000) ? 1 : 0;
-    event_push(&event);
+    event_push(window_id, &event);
 }
 
-static void event_push_drag(int x, int y) {
+static void event_push_drag(int window_id, int x, int y) {
     nu_event_t event;
     event_clear(&event);
-    event.code = 11;
+    event.code = 13;
     event.x = x;
     event.y = y;
-    event_push(&event);
+    event_push(window_id, &event);
 }
 
-static void event_push_drag_end(void) {
+static void event_push_drag_end(int window_id) {
     nu_event_t event;
     event_clear(&event);
     event.code = 12;
-    event_push(&event);
+    event_push(window_id, &event);
 }
 
-static void event_push_scroll(int x, int y, int amount) {
+static void event_push_scroll(int window_id, int x, int y, int amount) {
     nu_event_t event;
     event_clear(&event);
     event.code = 5;
     event.x = x;
     event.y = y;
     event.scroll = amount;
-    event_push(&event);
+    event_push(window_id, &event);
 }
 
-static void event_push_resize(int width, int height) {
+static void event_push_resize(int window_id, int width, int height) {
     nu_event_t event;
     event_clear(&event);
     event.code = 7;
     event.width = width;
     event.height = height;
-    event_push(&event);
+    event_push(window_id, &event);
 }
 
-static void event_push_close(void) {
+static void event_push_close(int window_id) {
     nu_event_t event;
     event_clear(&event);
     event.code = 2;
-    event_push(&event);
+    event_push(window_id, &event);
 }
 
-static void event_push_paste(const char *text) {
+static void event_push_paste(int window_id, const char *text) {
     nu_event_t event;
     event_clear(&event);
     if (!text || !*text) return;
     snprintf(event.text, sizeof(event.text), "%s", text);
     event.code = 6;
-    event_push(&event);
+    event_push(window_id, &event);
 }
 
-static void event_push_redraw(void) {
+static void event_push_redraw(int window_id) {
     nu_event_t event;
     event_clear(&event);
     event.code = 8;
-    event_push(&event);
+    event_push(window_id, &event);
 }
 
-static void event_push_desktop(int token, int kind) {
+static void event_push_desktop(int window_id, int token, int kind) {
     nu_event_t event;
     event_clear(&event);
     event.code = 11;
     event.key = token;
     event.scroll = kind;
-    event_push(&event);
+    event_push(window_id, &event);
 }
 
 static void nui_copy_wide_path(const wchar_t *wide) {
@@ -1071,6 +1143,7 @@ static void nui_add_accel(int flags, int key_code, int command) {
 }
 
 static int nui_dispatch_desktop_command(int command) {
+    int window_id = nui_focus_window_id();
     if (command == NU_DESKTOP_CMD_APP_ABOUT) {
         MessageBoxW(g_hwnd, L"NaxUI desktop services", L"About NaxUI",
                     MB_OK | MB_ICONINFORMATION);
@@ -1081,23 +1154,23 @@ static int nui_dispatch_desktop_command(int command) {
         return 1;
     }
     if (command == NU_DESKTOP_CMD_EDIT_CUT) {
-        event_push_key(1021);
+        event_push_key(window_id, 1021);
         return 1;
     }
     if (command == NU_DESKTOP_CMD_EDIT_COPY) {
-        event_push_key(1020);
+        event_push_key(window_id, 1020);
         return 1;
     }
     if (command == NU_DESKTOP_CMD_EDIT_PASTE) {
-        event_push_key(1022);
+        event_push_key(window_id, 1022);
         return 1;
     }
     if (command == NU_DESKTOP_CMD_EDIT_SELECT_ALL) {
-        event_push_key(1010);
+        event_push_key(window_id, 1010);
         return 1;
     }
     if (command >= NU_DESKTOP_CMD_BASE) {
-        event_push_desktop(command - NU_DESKTOP_CMD_BASE, 0);
+        event_push_desktop(window_id, command - NU_DESKTOP_CMD_BASE, 0);
         return 1;
     }
     return 0;
@@ -1726,21 +1799,22 @@ int nu_desktop_hotkey_count(void) {
     return count;
 }
 
-static void event_push_preedit(void) {
-    event_push_redraw();
+static void event_push_preedit(int window_id) {
+    event_push_redraw(window_id);
 }
 
-static void event_push_range_value(const char *path, int value) {
+static void event_push_range_value(int window_id, const char *path, int value) {
     nu_event_t event;
     event_clear(&event);
     if (!path || !path[0]) return;
     snprintf(event.text, sizeof(event.text), "%s", path);
     event.code = 9;
     event.key = value;
-    event_push(&event);
+    event_push(window_id, &event);
 }
 
-static void event_push_selection(const char *path, int start, int end) {
+static void event_push_selection(int window_id, const char *path,
+                                 int start, int end) {
     nu_event_t event;
     event_clear(&event);
     if (!path || !path[0]) return;
@@ -1748,7 +1822,7 @@ static void event_push_selection(const char *path, int start, int end) {
     event.code = 10;
     event.key = start;
     event.scroll = end;
-    event_push(&event);
+    event_push(window_id, &event);
 }
 
 static void imm_load(void) {
@@ -1863,6 +1937,8 @@ static void ime_handle_composition(HWND hwnd, LPARAM lparam) {
     wchar_t result[2048];
     LONG bytes;
     int chars;
+    nu_win32_window_t *window = nui_window_for_hwnd(hwnd);
+    int window_id = window ? window->id : nui_focus_window_id();
     imm_load();
     if (lparam & GCS_RESULTSTR) {
         context = g_imm_get_context ? g_imm_get_context(hwnd) : NULL;
@@ -1876,7 +1952,7 @@ static void ime_handle_composition(HWND hwnd, LPARAM lparam) {
                     chars = (int) (bytes / (LONG) sizeof(wchar_t));
                     result[chars] = 0;
                     if (chars > 0) {
-                        event_push_text_w(result);
+                        event_push_text_w(window_id, result);
                         g_suppress_wm_chars = chars;
                         g_suppress_wm_chars_deadline = GetTickCount() + 100;
                     }
@@ -1886,19 +1962,20 @@ static void ime_handle_composition(HWND hwnd, LPARAM lparam) {
         if (context && g_imm_release_context)
             g_imm_release_context(hwnd, context);
         preedit_clear();
-        event_push_preedit();
+        event_push_preedit(window_id);
     }
     if (lparam & GCS_COMPSTR) {
         ime_refresh_composition(hwnd);
-        event_push_preedit();
+        event_push_preedit(window_id);
     } else if (!(lparam & GCS_RESULTSTR)) {
         preedit_clear();
-        event_push_preedit();
+        event_push_preedit(window_id);
     }
 }
 
 static void test_hook_preedit(const unsigned char *data, DWORD size) {
     int caret;
+    int window_id = nui_focus_window_id();
     DWORD text_length;
     if (!data || size < 4) return;
     memcpy(&caret, data, 4);
@@ -1914,18 +1991,19 @@ static void test_hook_preedit(const unsigned char *data, DWORD size) {
         fprintf(stderr, "native: test hook preedit caret=%d bytes=%lu\n",
                 g_preedit_caret, (unsigned long) text_length);
     }
-    event_push_preedit();
+    event_push_preedit(window_id);
 }
 
 static void test_hook_commit(const unsigned char *data, DWORD size) {
     wchar_t wide[2048];
     int chars;
+    int window_id = nui_focus_window_id();
     if (!data || size == 0) return;
     chars = MultiByteToWideChar(CP_UTF8, 0, (const char *) data, (int) size,
                                 wide, (int) (sizeof(wide) / sizeof(wide[0])) - 1);
     if (chars > 0) {
         wide[chars] = 0;
-        event_push_text_w(wide);
+        event_push_text_w(window_id, wide);
         if (getenv("NAXUI_TRACE_IME")) {
             fprintf(stderr, "native: test hook commit bytes=%lu chars=%d\n",
                     (unsigned long) size, chars);
@@ -1937,7 +2015,7 @@ static void test_hook_commit(const unsigned char *data, DWORD size) {
         }
     }
     preedit_clear();
-    event_push_preedit();
+    event_push_preedit(window_id);
 }
 
 static const char *backend_name(void) {
@@ -4024,7 +4102,7 @@ static HRESULT STDMETHODCALLTYPE uia_range_value_SetValue(void *This, double val
     new_value = (int) (value < 0 ? value - 0.5 : value + 0.5);
     if (new_value < minimum) new_value = minimum;
     if (new_value > maximum) new_value = maximum;
-    event_push_range_value(object->path, new_value);
+    event_push_range_value(nui_focus_window_id(), object->path, new_value);
     ReleaseSRWLockShared(&g_a11y_lock);
     if (g_uia_raise_property_changed) {
         VARIANT before;
@@ -4542,7 +4620,7 @@ static HRESULT STDMETHODCALLTYPE uia_text_range_Select(void *This) {
     g_a11y_sel_active = 1;
     snprintf(path, sizeof(path), "%s", range->path);
     ReleaseSRWLockExclusive(&g_a11y_lock);
-    event_push_selection(path, byte_start, byte_end);
+    event_push_selection(nui_focus_window_id(), path, byte_start, byte_end);
     uia_raise_selection_event(path);
     return S_OK;
 }
@@ -4567,7 +4645,7 @@ static HRESULT STDMETHODCALLTYPE uia_text_range_RemoveFromSelection(void *This) 
         byte_end = 0;
     }
     ReleaseSRWLockExclusive(&g_a11y_lock);
-    event_push_selection(path, byte_start, byte_end);
+    event_push_selection(nui_focus_window_id(), path, byte_start, byte_end);
     return S_OK;
 }
 
@@ -5164,20 +5242,40 @@ static void paint_dib_to_dc(HDC dc, int width, int height) {
 
 static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
                                        WPARAM wparam, LPARAM lparam) {
+    nu_win32_window_t *window;
+    int window_id;
+    if (message == WM_NCCREATE) {
+        CREATESTRUCTW *create = (CREATESTRUCTW *) lparam;
+        window_id = (int) (intptr_t) create->lpCreateParams;
+        if (window_id < 0 || window_id >= NU_MAX_WINDOWS) {
+            return FALSE;
+        }
+        window = &g_windows[window_id];
+        window->id = window_id;
+        window->used = 1;
+        window->hwnd = hwnd;
+        g_active_window = window_id;
+        g_focus_window = window_id;
+    } else {
+        window = nui_window_for_hwnd(hwnd);
+        if (!window) return DefWindowProcW(hwnd, message, wparam, lparam);
+        window_id = window->id;
+        g_active_window = window_id;
+    }
     switch (message) {
         case WM_SIZE: {
             int width = (int) LOWORD(lparam);
             int height = (int) HIWORD(lparam);
             if (width < 1 || height < 1) {
-                g_win_w = width;
-                g_win_h = height;
+                window->width = width;
+                window->height = height;
                 return 0;
             }
-            g_win_w = width;
-            g_win_h = height;
-            dib_resize(&g_back, width, height);
+            window->width = width;
+            window->height = height;
+            dib_resize(&window->back, width, height);
             clip_reset();
-            event_push_resize(width, height);
+            event_push_resize(window_id, width, height);
             InvalidateRect(hwnd, NULL, FALSE);
             return 0;
         }
@@ -5186,7 +5284,7 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
             HDC dc = BeginPaint(hwnd, &paint);
             RECT client;
             if (GetClientRect(hwnd, &client)) {
-                if (g_backend_d3d && g_d3d.ready) {
+                if (window->backend_d3d && window->d3d.ready) {
                     d3d_present(rect_width(&client), rect_height(&client));
                 } else {
                     paint_dib_to_dc(dc, rect_width(&client), rect_height(&client));
@@ -5197,24 +5295,39 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
         }
         case WM_ERASEBKGND:
             return 1;
+        case WM_SETFOCUS:
+            g_focus_window = window_id;
+            g_active_window = window_id;
+            event_push_redraw(window_id);
+            return 0;
+        case WM_ACTIVATE:
+            if (LOWORD(wparam) != WA_INACTIVE) {
+                g_focus_window = window_id;
+                g_active_window = window_id;
+                event_push_redraw(window_id);
+            }
+            return DefWindowProcW(hwnd, message, wparam, lparam);
         case WM_ACTIVATEAPP:
         case WM_SHOWWINDOW:
             if (wparam) {
                 InvalidateRect(hwnd, NULL, FALSE);
-                event_push_redraw();
+                event_push_redraw(window_id);
             }
             return DefWindowProcW(hwnd, message, wparam, lparam);
         case WM_LBUTTONDOWN:
             SetFocus(hwnd);
-            event_push_click(GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
+            g_focus_window = window_id;
+            event_push_click(window_id, GET_X_LPARAM(lparam),
+                             GET_Y_LPARAM(lparam));
             return 0;
         case WM_MOUSEMOVE:
             if (wparam & MK_LBUTTON) {
-                event_push_drag(GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
+                event_push_drag(window_id, GET_X_LPARAM(lparam),
+                                GET_Y_LPARAM(lparam));
             }
             return 0;
         case WM_LBUTTONUP:
-            event_push_drag_end();
+            event_push_drag_end(window_id);
             return 0;
         case WM_RBUTTONUP:
             (void) nui_show_context_menu(GET_X_LPARAM(lparam),
@@ -5224,7 +5337,7 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
             if (nui_dispatch_desktop_command((int) LOWORD(wparam))) return 0;
             return DefWindowProcW(hwnd, message, wparam, lparam);
         case WM_HOTKEY:
-            event_push_desktop((int) wparam, 2);
+            event_push_desktop(window_id, (int) wparam, 2);
             return 0;
         case WM_MOUSEWHEEL: {
             POINT point;
@@ -5234,44 +5347,44 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
             int delta = (int) (short) HIWORD(wparam);
             int steps = delta / WHEEL_DELTA;
             if (steps == 0 && delta != 0) steps = delta > 0 ? 1 : -1;
-            event_push_scroll(point.x, point.y, steps);
+            event_push_scroll(window_id, point.x, point.y, steps);
             return 0;
         }
         case WM_KEYDOWN: {
             int ctrl = (GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0;
             if (ctrl) {
                 if (wparam == 'A') {
-                    event_push_key(1010);
+                    event_push_key(window_id, 1010);
                     return 0;
                 }
                 if (wparam == 'C') {
-                    event_push_key(1020);
+                    event_push_key(window_id, 1020);
                     return 0;
                 }
                 if (wparam == 'X') {
-                    event_push_key(1021);
+                    event_push_key(window_id, 1021);
                     return 0;
                 }
                 if (wparam == 'V') {
-                    event_push_key(1022);
+                    event_push_key(window_id, 1022);
                     return 0;
                 }
             }
             switch (wparam) {
-                case VK_BACK: event_push_key(8); return 0;
-                case VK_TAB: event_push_key(9); return 0;
-                case VK_RETURN: event_push_key(13); return 0;
-                case VK_SPACE: event_push_key(32); return 0;
-                case VK_ESCAPE: event_push_key(27); return 0;
-                case VK_LEFT: event_push_key(1001); return 0;
-                case VK_RIGHT: event_push_key(1002); return 0;
-                case VK_HOME: event_push_key(1003); return 0;
-                case VK_END: event_push_key(1004); return 0;
-                case VK_UP: event_push_key(1005); return 0;
-                case VK_DOWN: event_push_key(1006); return 0;
-                case VK_PRIOR: event_push_key(1008); return 0;
-                case VK_NEXT: event_push_key(1009); return 0;
-                case VK_DELETE: event_push_key(1007); return 0;
+                case VK_BACK: event_push_key(window_id, 8); return 0;
+                case VK_TAB: event_push_key(window_id, 9); return 0;
+                case VK_RETURN: event_push_key(window_id, 13); return 0;
+                case VK_SPACE: event_push_key(window_id, 32); return 0;
+                case VK_ESCAPE: event_push_key(window_id, 27); return 0;
+                case VK_LEFT: event_push_key(window_id, 1001); return 0;
+                case VK_RIGHT: event_push_key(window_id, 1002); return 0;
+                case VK_HOME: event_push_key(window_id, 1003); return 0;
+                case VK_END: event_push_key(window_id, 1004); return 0;
+                case VK_UP: event_push_key(window_id, 1005); return 0;
+                case VK_DOWN: event_push_key(window_id, 1006); return 0;
+                case VK_PRIOR: event_push_key(window_id, 1008); return 0;
+                case VK_NEXT: event_push_key(window_id, 1009); return 0;
+                case VK_DELETE: event_push_key(window_id, 1007); return 0;
                 default: return 0;
             }
         }
@@ -5290,14 +5403,14 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
             imm_load();
             preedit_clear();
             g_preedit_active = 1;
-            event_push_preedit();
+            event_push_preedit(window_id);
             return 0;
         case WM_IME_COMPOSITION:
             ime_handle_composition(hwnd, lparam);
             return 0;
         case WM_IME_ENDCOMPOSITION:
             preedit_clear();
-            event_push_preedit();
+            event_push_preedit(window_id);
             return 0;
         case WM_IME_CHAR:
             return 0;
@@ -5337,7 +5450,7 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
                 pair[1] = ch;
                 pair[2] = 0;
                 g_has_pending_high_surrogate = 0;
-                event_push_text_w(pair);
+                event_push_text_w(window_id, pair);
                 return 0;
             }
             g_has_pending_high_surrogate = 0;
@@ -5345,47 +5458,27 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
                 wchar_t single[2];
                 single[0] = ch;
                 single[1] = 0;
-                event_push_text_w(single);
+                event_push_text_w(window_id, single);
             }
             return 0;
         }
         case WM_CLOSE:
-            event_push_close();
+            event_push_close(window_id);
             return 0;
         case WM_DESTROY:
-            g_hwnd = NULL;
-            PostQuitMessage(0);
+            if (!window->destroying) event_push_close(window_id);
+            window->hwnd = NULL;
+            if (g_focus_window == window_id) g_focus_window = -1;
             return 0;
         default:
             return DefWindowProcW(hwnd, message, wparam, lparam);
     }
 }
 
-int nu_open(int width, int height, const char *title) {
+static int nui_register_window_class(void) {
     WNDCLASSEXW window_class;
-    RECT window_rect;
-    wchar_t wide_title[512];
     HINSTANCE instance;
-    int title_length;
-    const char *backend_env;
-    const char *hook_env;
-
-    if (g_hwnd) nu_close();
-    if (width < 1) width = 480;
-    if (height < 1) height = 620;
-    g_force_backend = 0;
-    backend_env = getenv("NAXUI_WINDOWS_BACKEND");
-    if (backend_env && strcmp(backend_env, "gdi") == 0) g_force_backend = 2;
-    if (backend_env && strcmp(backend_env, "d3d11") == 0) g_force_backend = 1;
-    hook_env = getenv("NAXUI_TEST_HOOKS");
-    g_test_hooks = hook_env && strcmp(hook_env, "1") == 0;
-
-    SetProcessDPIAware();
-    imm_load();
-    acc_load_modules();
-    a11y_ensure_root();
     instance = GetModuleHandleW(NULL);
-
     memset(&window_class, 0, sizeof(window_class));
     window_class.cbSize = sizeof(window_class);
     window_class.style = CS_HREDRAW | CS_VREDRAW;
@@ -5400,7 +5493,49 @@ int nu_open(int width, int height, const char *title) {
                 (unsigned long) GetLastError());
         return 0;
     }
+    return 1;
+}
 
+int nu_window_open(int id, int width, int height, const char *title) {
+    RECT window_rect;
+    wchar_t wide_title[512];
+    HINSTANCE instance;
+    int title_length;
+    const char *backend_env;
+    const char *hook_env;
+    nu_win32_window_t *window;
+    HWND hwnd;
+
+    if (id < 0 || id >= NU_MAX_WINDOWS) {
+        fprintf(stderr,
+                "native: Windows window id %d is outside the supported [0,%d] range\n",
+                id, NU_MAX_WINDOWS - 1);
+        return 0;
+    }
+    if (g_windows[id].used) nu_window_close(id);
+    if (width < 1) width = 480;
+    if (height < 1) height = 620;
+
+    hook_env = getenv("NAXUI_TEST_HOOKS");
+    g_test_hooks = hook_env && strcmp(hook_env, "1") == 0;
+    SetProcessDPIAware();
+    imm_load();
+    acc_load_modules();
+    a11y_ensure_root();
+    if (!nui_register_window_class()) return 0;
+
+    window = &g_windows[id];
+    memset(window, 0, sizeof(*window));
+    window->id = id;
+    window->width = width;
+    window->height = height;
+    snprintf(window->title, sizeof(window->title), "%s",
+             title ? title : "NaxUI");
+    backend_env = getenv("NAXUI_WINDOWS_BACKEND");
+    if (backend_env && strcmp(backend_env, "gdi") == 0)
+        window->force_backend = 2;
+    if (backend_env && strcmp(backend_env, "d3d11") == 0)
+        window->force_backend = 1;
     title_length = utf8_to_utf16(title ? title : "NaxUI", wide_title, 512);
     (void) title_length;
 
@@ -5410,37 +5545,38 @@ int nu_open(int width, int height, const char *title) {
     window_rect.bottom = height;
     AdjustWindowRectEx(&window_rect, WS_OVERLAPPEDWINDOW, FALSE, 0);
 
-    g_hwnd = CreateWindowExW(
+    instance = GetModuleHandleW(NULL);
+    g_active_window = id;
+    hwnd = CreateWindowExW(
             0, L"NaxUIWin32", wide_title,
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_VISIBLE,
             CW_USEDEFAULT, CW_USEDEFAULT,
             window_rect.right - window_rect.left,
             window_rect.bottom - window_rect.top,
-            NULL, NULL, instance, NULL);
-    if (!g_hwnd) {
+            NULL, NULL, instance, (LPVOID) (intptr_t) id);
+    if (!hwnd) {
         fprintf(stderr, "native: CreateWindowExW failed (%lu)\n",
                 (unsigned long) GetLastError());
+        window->hwnd = NULL;
+        window->used = 0;
         return 0;
     }
 
-    g_win_w = width;
-    g_win_h = height;
     g_snapshot = 0;
-    g_backend_d3d = 0;
-    g_backend_fail_closed = 0;
+    window->hwnd = hwnd;
+    window->used = 1;
     clip_reset();
-    dib_resize(&g_back, width, height);
+    dib_resize(&window->back, width, height);
 
-    if (g_force_backend != 2) {
-        if (d3d_init(g_hwnd, width, height)) {
-            g_backend_d3d = 1;
+    if (window->force_backend != 2) {
+        if (d3d_init(hwnd, width, height)) {
+            window->backend_d3d = 1;
         } else {
-            if (g_force_backend == 1) {
+            if (window->force_backend == 1) {
                 fprintf(stderr,
                         "native: NAXUI_WINDOWS_BACKEND=d3d11 requested but D3D11 initialization failed; no GDI fallback\n");
-                g_backend_fail_closed = 1;
-                DestroyWindow(g_hwnd);
-                g_hwnd = NULL;
+                window->backend_fail_closed = 1;
+                nu_window_close(id);
                 return 0;
             }
             fprintf(stderr,
@@ -5452,11 +5588,17 @@ int nu_open(int width, int height, const char *title) {
     wcscpy(g_base_title, wide_title);
     update_backend_marker();
 
-    ShowWindow(g_hwnd, SW_SHOW);
-    UpdateWindow(g_hwnd);
-    SetForegroundWindow(g_hwnd);
-    SetFocus(g_hwnd);
+    ShowWindow(hwnd, SW_SHOW);
+    UpdateWindow(hwnd);
+    SetForegroundWindow(hwnd);
+    SetFocus(hwnd);
+    g_focus_window = id;
+    g_active_window = id;
     return 1;
+}
+
+int nu_open(int width, int height, const char *title) {
+    return nu_window_open(0, width, height, title);
 }
 
 int nu_snapshot_begin(int width, int height) {
@@ -5925,8 +6067,7 @@ void nu_present(void) {
             fprintf(stderr,
                     "native: NAXUI_WINDOWS_BACKEND=d3d11 requested; refusing the GDI fallback after presentation failure\n");
             g_backend_fail_closed = 1;
-            event_push_close();
-            PostQuitMessage(0);
+            event_push_close(g_active_window);
             return;
         }
         fprintf(stderr,
@@ -5944,11 +6085,16 @@ int nu_poll(void) {
         while (g_queue_count == 0 &&
                PeekMessageW(&message, NULL, 0, 0, PM_REMOVE)) {
             if (message.message == WM_QUIT) {
-                event_push_close();
+                for (int i = 0; i < NU_MAX_WINDOWS; i++) {
+                    if (!g_windows[i].used || !g_windows[i].hwnd) continue;
+                    g_active_window = i;
+                    event_push_close(i);
+                }
                 break;
             }
             if (g_desktop_accel &&
-                TranslateAcceleratorW(g_hwnd, g_desktop_accel, &message)) {
+                TranslateAcceleratorW(nui_focus_hwnd(), g_desktop_accel,
+                                      &message)) {
                 continue;
             }
             TranslateMessage(&message);
@@ -5960,6 +6106,52 @@ int nu_poll(void) {
     g_queue_head = (g_queue_head + 1) % NU_EVENT_QUEUE;
     g_queue_count--;
     return g_current.code;
+}
+
+int nu_event_window(void) { return g_current.window_id; }
+
+int nu_window_count(void) {
+    int count = 0;
+    for (int i = 0; i < NU_MAX_WINDOWS; i++) {
+        if (g_windows[i].used && g_windows[i].hwnd) count++;
+    }
+    return count;
+}
+
+int nu_window_exists(int id) {
+    if (id < 0 || id >= NU_MAX_WINDOWS) return 0;
+    return g_windows[id].used && g_windows[id].hwnd ? 1 : 0;
+}
+
+int nu_select_window(int id) {
+    if (id < 0 || id >= NU_MAX_WINDOWS) return 0;
+    if (!g_windows[id].used || !g_windows[id].hwnd) return 0;
+    g_active_window = id;
+    return 1;
+}
+
+int nu_window_focus(int id) {
+    if (!nu_window_exists(id)) return 0;
+    g_active_window = id;
+    g_focus_window = id;
+    SetForegroundWindow(g_windows[id].hwnd);
+    SetFocus(g_windows[id].hwnd);
+    return 1;
+}
+
+const char *nu_window_title(int id) {
+    if (id < 0 || id >= NU_MAX_WINDOWS || !g_windows[id].used) return "";
+    return g_windows[id].title;
+}
+
+int nu_window_width(int id) {
+    if (id < 0 || id >= NU_MAX_WINDOWS || !g_windows[id].used) return 0;
+    return g_windows[id].width;
+}
+
+int nu_window_height(int id) {
+    if (id < 0 || id >= NU_MAX_WINDOWS || !g_windows[id].used) return 0;
+    return g_windows[id].height;
 }
 
 int nu_event_x(void) { return g_current.x; }
@@ -6085,7 +6277,7 @@ void nu_request_paste(void) {
             bytes = WideCharToMultiByte(CP_UTF8, 0, wide, -1, utf8,
                                         sizeof(utf8), NULL, NULL);
             GlobalUnlock(handle);
-            if (bytes > 1) event_push_paste(utf8);
+            if (bytes > 1) event_push_paste(nui_focus_window_id(), utf8);
         }
     }
     CloseClipboard();
@@ -6118,11 +6310,50 @@ void nu_preedit_draw(int x, int y, int size, int caret_x, int text_w) {
                               y + size + 2, ink, 255, 2);
 }
 
+int nu_window_close(int id) {
+    HWND hwnd;
+    nu_win32_window_t *window;
+    if (id < 0 || id >= NU_MAX_WINDOWS) return 0;
+    window = &g_windows[id];
+    if (!window->used) return 0;
+    g_active_window = id;
+    hwnd = window->hwnd;
+    window->destroying = 1;
+    d3d_release();
+    window->backend_d3d = 0;
+    dib_free(&window->back);
+    if (hwnd) DestroyWindow(hwnd);
+    window->hwnd = NULL;
+    window->used = 0;
+    window->title[0] = 0;
+    window->base_title[0] = 0;
+    window->destroying = 0;
+    if (g_focus_window == id) g_focus_window = -1;
+    if (g_active_window == id) {
+        g_active_window = -1;
+        for (int i = 0; i < NU_MAX_WINDOWS; i++) {
+            if (g_windows[i].used && g_windows[i].hwnd) {
+                g_active_window = i;
+                break;
+            }
+        }
+    }
+    return 1;
+}
+
+void nu_quit(void) {
+    for (int i = 0; i < NU_MAX_WINDOWS; i++) {
+        if (g_windows[i].used) nu_window_close(i);
+    }
+    g_queue_head = 0;
+    g_queue_tail = 0;
+    g_queue_count = 0;
+    event_clear(&g_current);
+}
+
 void nu_close(void) {
-    if (g_hwnd) {
-        HWND closing = g_hwnd;
-        g_hwnd = NULL;
-        DestroyWindow(closing);
+    for (int i = 0; i < NU_MAX_WINDOWS; i++) {
+        if (g_windows[i].used) nu_window_close(i);
     }
     d3d_release();
     g_backend_d3d = 0;

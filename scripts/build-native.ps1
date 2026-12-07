@@ -141,3 +141,11 @@ Write-Host "== link desktop services example =="
 if ($LASTEXITCODE -ne 0) { throw 'nax build failed for examples/desktop/desktop.n' }
 Copy-Item -LiteralPath $desktopExe -Destination (Join-Path $runDir 'desktop.exe') -Force
 Write-Host "built $desktopExe ($(Get-Item $desktopExe).Length bytes)"
+
+$multiwindowExe = Join-Path (Join-Path $Root $OutDir) 'multiwindow.exe'
+Write-Host "== link multiwindow example =="
+& $nax build --target windows_amd64 -o $multiwindowExe --verbose --ldflags $ldflags `
+    examples/multiwindow/multiwindow.n
+if ($LASTEXITCODE -ne 0) { throw 'nax build failed for examples/multiwindow/multiwindow.n' }
+Copy-Item -LiteralPath $multiwindowExe -Destination (Join-Path $runDir 'multiwindow.exe') -Force
+Write-Host "built $multiwindowExe ($(Get-Item $multiwindowExe).Length bytes)"

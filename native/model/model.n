@@ -1,0 +1,154 @@
+mod model
+
+// Pure multi-window routing and lifecycle helpers.  The native run loop owns
+// rendering and UI trees; this module owns the part that can be tested without
+// Cocoa, Win32, GTK, or a linked native backend.
+
+pub type route_t = enum {
+    KEY,
+    POINTER,
+    WINDOW,
+    NONE,
+}
+
+pub type close_result_t = enum {
+    NOT_FOUND,
+    CLOSED,
+    LAST_CLOSED,
+}
+
+pub type window_state_t = struct {
+    int id
+    string title
+    int width
+    int height
+    bool open
+    string focus
+    bool focus_editable
+    int anchor
+    int caret
+    int scroll_y
+    string open_select
+    int select_cursor
+    string drag_slider
+    string active_modal
+    string modal_return_focus
+    bool dirty
+    bool was_animating
+}
+
+pub fn new_window_state(int id, string title, int width, int height):window_state_t {
+    return window_state_t{
+        id: id,
+        title: title,
+        width: width,
+        height: height,
+        open: true,
+        focus: '',
+        focus_editable: false,
+        anchor: 0,
+        caret: -1,
+        scroll_y: 0,
+        open_select: '',
+        select_cursor: 0,
+        drag_slider: '',
+        active_modal: '',
+        modal_return_focus: '',
+        dirty: true,
+        was_animating: false,
+    }
+}
+
+// Event codes are the stable native ABI shared by all backends.
+// 1 mouse click, 2 close, 3 key, 4 text, 5 scroll, 6 paste, 7 resize,
+// 8 redraw, 9 range, 10 select, 11 desktop, 12 drag-end, 13 drag.
+pub fn route_kind(int code):route_t {
+    if code == 3 || code == 4 || code == 6 {
+        return route_t.KEY
+    }
+    if code == 1 || code == 5 {
+        return route_t.POINTER
+    }
+    if code == 2 || code == 7 || code == 8 || code == 9 || code == 10 ||
+       code == 11 || code == 12 || code == 13 {
+        return route_t.WINDOW
+    }
+    return route_t.NONE
+}
+
+pub fn route_target(int key_id, int event_id, int code):int {
+    match route_kind(code) {
+        route_t.KEY -> {
+            return key_id
+        }
+        route_t.POINTER -> {
+            return event_id
+        }
+        route_t.WINDOW -> {
+            return event_id
+        }
+        route_t.NONE -> {
+            return -1
+        }
+    }
+}
+
+pub fn close_window([ref<window_state_t>] windows, int id):close_result_t {
+    var found = false
+    var remaining = 0
+    for window in windows {
+        if window.id == id {
+            window.open = false
+            found = true
+        } else if window.open {
+            remaining += 1
+        }
+    }
+    if !found {
+        return close_result_t.NOT_FOUND
+    }
+    if remaining == 0 {
+        return close_result_t.LAST_CLOSED
+    }
+    return close_result_t.CLOSED
+}
+
+pub fn open_count([ref<window_state_t>] windows):int {
+    var count = 0
+    for window in windows {
+        if window.open { count += 1 }
+    }
+    return count
+}
+
+pub fn find([ref<window_state_t>] windows, int id):ref<window_state_t>? {
+    for window in windows {
+        if window.id == id {
+            return window
+        }
+    }
+    return null
+}
+
+pub fn next_key_id([ref<window_state_t>] windows, int current):int {
+    var saw_current = false
+    for window in windows {
+        if !window.open { continue }
+        if saw_current { return window.id }
+        if window.id == current { saw_current = true }
+    }
+    for window in windows {
+        if window.open { return window.id }
+    }
+    return -1
+}
+
+pub fn key_after_close([ref<window_state_t>] windows, int closed_id,
+                       int key_id):int {
+    for window in windows {
+        if window.open && window.id == key_id && window.id != closed_id {
+            return key_id
+        }
+    }
+    return next_key_id(windows, closed_id)
+}
