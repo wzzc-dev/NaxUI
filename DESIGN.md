@@ -342,8 +342,9 @@ MyGo 的 layer/modal/popover/toast 能力被收敛成同一棵 `node_t` 值树�
 - **事件模型**：`pointer_ev_t { path, x, y }` 是值语义结构；union 增加
   `pointer_move` / `hover_enter` / `hover_leave`，并保留 click 为独立语义。
   `pointer_move(path,x,y)`、`hover_enter(path,x,y)`、`hover_leave(path,x,y)` 是公开
-  构造器。事件编码 12/13 继续是 drag-end/drag，新增 14/15/16 分别表示
-  pointer-move/leave/blur，避免与既有 multi-window ABI 冲突。
+  构造器。事件编码 12/13 继续是 drag-end/drag，14/15 保留给 desktop
+  deep-link/quit，新增 16/17/18 分别表示 pointer-move/leave/blur，避免与既有
+  multi-window ABI 冲突。
 - **节点 API**：`.on_hover(fn() ...)`、`.on_leave(fn() ...)`、
   `.on_pointer_move(fn(int,int) ...)`、`.tooltip(string)`、`.tooltip_delay(ms)`。
   回调仍走 `ui.dispatch`/`node_t.fire`；disabled 节点不触发 hover/leave/move
