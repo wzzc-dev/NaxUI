@@ -4184,6 +4184,24 @@ int nu_measure_text(const char *text, int size, int bold) {
     return (int) ceil(width);
 }
 
+int nu_measure_text_metric(const char *text, int size, int bold, int selector) {
+    CTLineRef line;
+    CGFloat ascent;
+    CGFloat descent;
+    CGFloat leading;
+    double width;
+    if (selector == 0) return nu_measure_text(text, size, bold);
+    if (selector != 1 && selector != 2) return -1;
+    if (!text || !text[0] || size <= 0) return -1;
+    line = nui_make_line(text, size, bold, &ascent);
+    if (!line) return -1;
+    width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+    CFRelease(line);
+    if (width < 0) return -1;
+    if (selector == 1) return (int) ceil(ascent);
+    return (int) ceil(descent);
+}
+
 void nu_push_clip(int x, int y, int width, int height) {
     CGRect next;
     CGRect add;

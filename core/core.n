@@ -271,6 +271,7 @@ pub type align_t = enum {
     START,
     CENTER,
     END,
+    BASELINE,
 }
 
 pub type toast_level_t = enum {
@@ -464,6 +465,8 @@ pub type style_t = struct {
     int gap
     int width
     int height
+    int aspect_w
+    int aspect_h
     int basis
     int grow
     int shrink
@@ -483,6 +486,16 @@ pub type style_t = struct {
     bool wrap
     bool scroll
     bool floating
+    bool absolute
+    int abs_x
+    int abs_y
+    int abs_top
+    int abs_right
+    int abs_bottom
+    int abs_left
+    bool abs_inset
+    bool sticky
+    int sticky_offset
     bool align_set
     align_t align
     color_t bg
@@ -509,6 +522,8 @@ fn base_style():style_t {
         gap: 0,
         width: -1,
         height: -1,
+        aspect_w: 0,
+        aspect_h: 0,
         basis: -1,
         grow: 0,
         shrink: 0,
@@ -528,6 +543,16 @@ fn base_style():style_t {
         wrap: false,
         scroll: false,
         floating: false,
+        absolute: false,
+        abs_x: 0,
+        abs_y: 0,
+        abs_top: -1,
+        abs_right: -1,
+        abs_bottom: -1,
+        abs_left: -1,
+        abs_inset: false,
+        sticky: false,
+        sticky_offset: 0,
         align_set: false,
         align: align_t.START,
         bg: rgba(0, 0, 0, 0),
@@ -1367,6 +1392,48 @@ pub fn node_t.h(self, int v):node_t {
 pub fn node_t.size(self, int w, int h):node_t {
     self.style.width = w
     self.style.height = h
+    return self
+}
+
+// Aspect ratio is value-semantic and uses positive integer ratios. Explicit
+// width/height always win; when only one is set the other is derived. If both
+// are set, aspect(...) has no effect rather than overriding either dimension.
+pub fn node_t.aspect(self, int width_ratio, int height_ratio):node_t {
+    if width_ratio > 0 && height_ratio > 0 {
+        self.style.aspect_w = width_ratio
+        self.style.aspect_h = height_ratio
+    }
+    return self
+}
+
+// Absolute positioning removes this node from the parent's normal flow. The
+// containing block is the nearest parent's padding box (its border-box origin
+// in NaxUI's borderless geometry model), and x/y are offsets from that origin.
+pub fn node_t.absolute(self, int x, int y):node_t {
+    self.style.absolute = true
+    self.style.abs_inset = false
+    self.style.abs_x = x
+    self.style.abs_y = y
+    return self
+}
+
+// Insets use -1 for "auto". left/right (or top/bottom) together determine the
+// corresponding size when no explicit width/height is set. Offsets are from
+// the parent's padding box, matching CSS absolute containing-block behavior.
+pub fn node_t.absolute_inset(self, int top, int right, int bottom, int left):node_t {
+    self.style.absolute = true
+    self.style.abs_inset = true
+    self.style.abs_top = top
+    self.style.abs_right = right
+    self.style.abs_bottom = bottom
+    self.style.abs_left = left
+    return self
+}
+
+// v1 supports top-sticky direct children of a .scroll() container.
+pub fn node_t.sticky(self, int offset):node_t {
+    self.style.sticky = true
+    self.style.sticky_offset = offset
     return self
 }
 
@@ -2984,12 +3051,43 @@ pub fn a11y_json_with_bounds(node_t root, box_t box):string {
 pub type text_measure_fn_t = fn(string, int, bool):int
 text_measure_fn_t? g_text_measure = null
 
+// Metric selector: 0 = width, 1 = ascent, 2 = descent. Scalar returns keep
+// the current Nax optimizer reliable across backend boundaries.
+pub type text_metrics_fn_t = fn(string, int, bool, int):int
+text_metrics_fn_t? g_text_metrics = null
+
 pub fn set_text_measure(fn(string, int, bool):int measure) {
     g_text_measure = measure as text_measure_fn_t
 }
 
 pub fn clear_text_measure() {
     g_text_measure = null
+}
+
+pub fn set_text_metrics(fn(string, int, bool, int):int metrics) {
+    g_text_metrics = metrics as text_metrics_fn_t
+}
+
+pub fn clear_text_metrics() {
+    g_text_metrics = null
+}
+
+pub fn text_metrics_available():bool {
+    return g_text_metrics is text_metrics_fn_t
+}
+
+pub fn text_ascent(string s, int font_size, bool bold):int {
+    if g_text_metrics is null {
+        return -1
+    }
+    return (g_text_metrics as text_metrics_fn_t)(s, font_size, bold, 1)
+}
+
+pub fn text_descent(string s, int font_size, bool bold):int {
+    if g_text_metrics is null {
+        return -1
+    }
+    return (g_text_metrics as text_metrics_fn_t)(s, font_size, bold, 2)
 }
 
 pub fn text_width(string s, int font_size):int {

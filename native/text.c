@@ -152,6 +152,19 @@ static void layout_extents(PangoLayout *layout, int *width, int *height) {
     if (*height < 1) *height = 1;
 }
 
+static int layout_metrics(PangoLayout *layout, int *ascent, int *descent) {
+    PangoRectangle ink;
+    PangoRectangle logical;
+    int scale = (int) PANGO_SCALE;
+    pango_layout_get_extents(layout, &ink, &logical);
+    *ascent = (-logical.y + scale - 1) / scale;
+    *descent = (logical.height + logical.y + scale - 1) / scale;
+    if (*ascent < 0) *ascent = 0;
+    if (*descent < 0) *descent = 0;
+    if (*ascent == 0 && *descent == 0) return 0;
+    return 1;
+}
+
 int ntx_measure_text(const char *text, int size, int bold) {
     if (!text || size <= 0) return 0;
     if (load_pango() && ensure_measure_context()) {
@@ -176,6 +189,26 @@ int ntx_measure_text(const char *text, int size, int bold) {
 
 int nu_measure_text(const char *text, int size, int bold) {
     return ntx_measure_text(text, size, bold);
+}
+
+int nu_measure_text_metric(const char *text, int size, int bold, int selector) {
+    if (selector == 0) return ntx_measure_text(text, size, bold);
+    if (selector != 1 && selector != 2) return -1;
+    if (!text || !text[0] || size <= 0) return -1;
+    if (load_pango() && ensure_measure_context()) {
+        PangoLayout *layout = make_layout(g_measure_cr, text, size, bold);
+        if (layout) {
+            int ascent = 0;
+            int descent = 0;
+            int ok = layout_metrics(layout, &ascent, &descent);
+            g_object_unref(layout);
+            if (!ok) return -1;
+            return selector == 1 ? ascent : descent;
+        }
+    }
+    // Real font metrics are required for BASELINE. Do not invent a ratio when
+    // Pango is unavailable; core falls back to START for this row.
+    return -1;
 }
 
 void ntx_draw_text(cairo_t *cr, const char *text, int x, int y, int size, int bold,

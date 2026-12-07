@@ -1,0 +1,19 @@
+[NaxUI] render candidate=metal device=Apple M4
+[NaxUI] macOS Cocoa present-candidates=metal,coregraphics candidate=metal reason=-
+[NaxUI] macOS window id=18929 content=920x820 scale=2
+[NaxUI geometry] aspect.row path=0.2.0.2.0 x=68 y=240 w=92 h=52
+[NaxUI geometry] aspect.column path=0.2.0.2.1.0 x=172 y=240 w=180 h=101
+[NaxUI geometry] absolute.stage path=0.2.1.2 x=504 y=240 w=380 h=130
+[NaxUI geometry] absolute.normal path=0.2.1.2.0 x=504 y=240 w=378 h=42
+[NaxUI geometry] absolute.first path=0.2.1.2.1 x=754 y=258 w=112 h=48
+[NaxUI geometry] absolute.second path=0.2.1.2.2 x=528 y=316 w=150 h=40
+[NaxUI geometry] sticky.scroll path=0.3.0.2 x=68 y=507 w=380 h=150
+[NaxUI geometry] sticky.bar path=0.3.0.2.1 x=69 y=515 w=378 h=28
+[NaxUI geometry] nested.outer path=0.3.1.2 x=504 y=507 w=380 h=150
+[NaxUI geometry] nested.inner path=0.3.1.2.0 x=504 y=507 w=340 h=96
+[NaxUI geometry] baseline.row path=0.4.2 x=68 y=775 w=386 h=76
+[NaxUI geometry] baseline.small path=0.4.2.0 x=68 y=791 w=26 h=14
+[NaxUI geometry] baseline.big path=0.4.2.1 x=112 y=775 w=41 h=36
+[NaxUI geometry] baseline.button path=0.4.2.2 x=171 y=776 w=139 h=40
+[NaxUI metrics] available=yes ascent10=10 ascent26=26
+RENDER backend=metal first-frame=1 frames=1 drawable=1840x1640 device=Apple M4 text=glyph-atlas glyphs=27 quads=697 atlas=1024x1024 atlas-glyphs=133

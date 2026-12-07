@@ -97,7 +97,29 @@ Native 的 select 弹层需要在同一帧内遮住之前的文本。macOS Metal
 
 Web 端把同一组约束翻译成内联 `flex-grow`/`flex-shrink`/`flex-basis`/`min-*`/`max-*`/`align-self`/`flex-wrap`/`grid-template-columns`，让两个后端的意图保持一致。文本换行按 UTF-8 字符做贪心切分，CJK 不会因为按字节切而出现乱码。
 
-虚拟列表沿用同一个即时模式：调用方传入当前 `scroll_y`，`ui.virtual_list` 在每次视图重建时只物化可见窗口加少量 overscan，行位置按全局 index 与 item height 计算，Native 和 Web 都复用已有滚动裁剪。仍未实现嵌套滚动和完整 CSS flex/grid 语义；这些需要更完整的约束传播和滚动状态，但不要求推翻节点 API。
+虚拟列表沿用同一个即时模式：调用方传入当前 `scroll_y`，`ui.virtual_list` 在每次视图重建时只物化可见窗口加少量 overscan，行位置按全局 index 与 item height 计算，Native 和 Web 都复用已有滚动裁剪。新增的 aspect/absolute/sticky/嵌套滚动/baseline 也沿用同一棵值树和两阶段布局，不引入 retained layout 对象。
+
+### 5.1 布局原语与 MyGo 能力对照
+
+`aspect`、absolute、sticky、嵌套滚动和 baseline 的精确规则如下：
+
+- `node_t.aspect(width_ratio, height_ratio)` 使用正整数比例。显式 `.w()`/`.h()` 优先于比例；只设置一轴时推导另一轴；两轴都显式时 aspect 是 no-op。两轴都未设置时，column/card 的已知内容宽度、row 的已知内容高度、`fill`/`stretch` 的父内容尺寸、grid 的最终单元宽度或 absolute inset 可提供已知轴。推导后再应用 min/max；夹紧可能使实际比例偏离输入比例。支持 column/card、row、row wrap、grid、overlay 非 floating 流和 absolute 子节点；Native 与 Web 的 column/row/grid 测试使用相同数值断言。
+- `.absolute(x, y)` 和 `.absolute_inset(top, right, bottom, left)`（`-1` 为 auto）从最近祖先的 padding box 定位。NaxUI 盒模型没有 CSS border 宽度，所以当前 padding box 原点与父盒原点一致、尺寸与父盒一致；滚动容器中的 absolute 子节点会随 `scroll_y` 平移。absolute 节点退出正常主轴流，后续兄弟不预留尺寸；绘制和命中仍按子节点顺序，不使用 overlay `floating` 的顶层语义。Web 在最近祖先输出 `position:relative`，避免 absolute 子节点错误相对更外层祖先定位。
+- `.sticky(offset)` v1 只支持 top-sticky，并且只作用于 `.scroll()` column-like 容器的直接子节点。自然位置在 sticky 线下方时保持自然位置；越过 `viewport_top + offset` 后固定，接近内容末端时夹紧到 `content_bottom - child_height`。paint、hit 和 box geometry 使用同一个调整后的位置。嵌套 sticky、bottom/left/right sticky 未实现。
+- 嵌套滚动的共享语义是“指针下最深的可滚动节点优先”。Native `scroll_chain_at` 返回 inner→outer 链，`scroll_limit_at` 计算每个容器的边界；每个容器只消费当前 delta 中能实际改变 `scroll_y` 的部分，剩余 delta 再传给父容器，最后进入根滚动，因此不会重复应用同一 delta。Web wheel handler 从 `closest("[data-scroll]")` 开始向祖先构造同序链，再对根 `scrollingElement` 使用剩余 delta。`on_scroll` 接收实际应用量；`scroll_to`、滚动恢复、根滚动和虚拟列表路径不变。当前只覆盖 wheel 指针路由，键盘仍滚根窗口。
+- baseline 通过 `set_text_metrics` 注入 selector `0=width`、`1=ascent`、`2=descent`。`align_t.BASELINE` 只用于 row/row wrap；Web 输出 `align-items:baseline`。macOS 使用 CoreText `CTLineGetTypographicBounds`，Linux 使用 Pango logical extents，Windows 使用 GDI `TEXTMETRICW`；portable shim 返回 `-1`。没有 metrics 的行回退到 START，绝不用常量比例或猜测的 line-height 冒充真实 baseline。当前 Aqua 证据只证明 macOS CoreText；Linux/Windows 是真实 backend 代码路径和 CI 编译覆盖，不声称本轮做过交互式 baseline 验证。
+- `scrollbar_thumb_h`/`scrollbar_thumb_y` 只提供确定性 thumb geometry 和单元测试。Native 尚未绘制自定义 scrollbar，也没有 thumb/track hit target；Web 使用浏览器原生 overflow scrollbar。这是明确的 capability gap，不把 geometry helper 说成完整 scrollbar。
+
+下表只按 MyGo 的布局能力名对照，不声称 API 兼容：
+
+| 能力 | NaxUI 当前实现 | 证据与剩余 gap |
+| --- | --- | --- |
+| aspect | `.aspect(w, h)`，两轴显式优先，推导后夹紧 | core/Web 数值测试；夹紧会破坏严格比例，未支持任意浮点比例 |
+| absolute/attach | `.absolute(x, y)`、`.absolute_inset(...)`，最近祖先 padding box | out-of-flow、命中、裁剪、Web relative parent 测试；无 z-index/stacking context |
+| baseline | row/row wrap 的真实 ascent/descent baseline | macOS CoreText 运行时证据；Linux/Windows backend 代码和 CI 编译，portable fail closed |
+| sticky | `.sticky(offset)`，top-only 直接滚动子节点 | Native/Web 顶部和末端夹紧测试；无左右/底部或嵌套 sticky |
+| nested scroll | inner→outer→root 的 wheel delta chaining | Native/Web 最深层路由和边界残余测试；键盘仍走根滚动 |
+| scrollbar | 仅 thumb geometry helper | Native 未绘制/命中；Web 依赖原生 overflow scrollbar |
 
 ## 6. Native 为什么从 X11 + Cairo 走到 GTK3 + GtkGLArea
 
@@ -156,7 +178,7 @@ release workflow 仍然由 `workflow_dispatch` 或 `v*` tag 手动/标签触发�
 
 MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango，能力完整但也把窗口、GPU、字体和输入法的平台细节带进框架。NaxUI 先用 X11 + EGL/GLES2 验证 GPU 加速，0.2.4 再把默认窗口后端切到 GTK3 + `GtkGLArea` + `GtkIMContext`，同时覆盖 X11 和 Wayland，并保留旧路径作为回退。无头 CI 继续用 Cairo image surface 输出 PNG，并参照 MyGo 把 WebKitGTK WebView 留在仓库内。
 
-从 MyGo 借来的方向是“视图是状态的函数”、flex/grid 布局、受控输入、select/radio/switch/slider/tree、WebView 和可访问性语义；0.2.5/0.2.6 先实现其中能在 Nax 值语义和多种后端上保持一致的部分。macOS Metal 已实现 glyph atlas，Linux/Windows 原生窗口仍是软件文字路径；Native 的表单控件是自己绘制而不是平台原生控件，Linux 仍缺 slider 连续拖动事件；Web 已覆盖这些控件的语义 HTML 和核心键盘路径，但仍缺完整桌面读屏器审计。
+从 MyGo 借来的方向是“视图是状态的函数”、flex/grid 布局、受控输入、select/radio/switch/slider/tree、WebView 和可访问性语义；0.2.5/0.2.6 先实现其中能在 Nax 值语义和多种后端上保持一致的部分。布局侧的 aspect/absolute/sticky/嵌套滚动/baseline 完成度与剩余 gap 见 §5.1；这些名称只用于能力对照，不代表与 MyGo API 或完整 CSS 语义兼容。macOS Metal 已实现 glyph atlas，Linux/Windows 原生窗口仍是软件文字路径；Native 的表单控件是自己绘制而不是平台原生控件，Linux 仍缺 slider 连续拖动事件；Web 已覆盖这些控件的语义 HTML 和核心键盘路径，但仍缺完整桌面读屏器审计。
 
 ### 8.1 单窗口桌面服务
 
@@ -233,9 +255,9 @@ core 测试和构建。
 
 ## 9. 已知取舍
 
-- Native/GPU 文本宽度来自 Pango advance，Web/headless 仍是估算值；跨后端比较布局时要预期几像素差异；
+- Native 文本宽度和 baseline ascent/descent 来自 CoreText/Pango/GDI 真实后端 API，Web/headless 的文本宽度仍是估算值；Web baseline 由浏览器字体度量决定。跨后端比较文本布局时要预期几像素差异；portable 没有真实 metrics，baseline 回退 START；
 - Native 已支持 IME 提交/preedit、剪贴板、多行输入、选区、Home/End/Delete、鼠标定位和滚轮；Web 输入逐键提交并在重渲染后恢复焦点、光标和选区；
-- 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表、滚动容器和 radio/switch/slider/select/tree，但没有嵌套滚动和完整 CSS 语义；
+- 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表、滚动容器、aspect、absolute、top-sticky、嵌套 wheel 滚动链和 row baseline；剩余 gap 是 top-only/direct-child sticky、无 z-index stacking context、column/grid 无 baseline、Native 无自定义 scrollbar、嵌套滚动不含键盘，以及仍非完整 CSS flex/grid 语义；
 - Native 已生成 role/label/hint/checked/expanded/selected/range 语义树并发布 `_NAXUI_A11Y`，AT-SPI 已解析表单状态但未做 Orca 读屏器端到端；Web 有对应 `aria-*` 和真实表单元素，但没有 NVDA/VoiceOver Web 实机审计；
 - Linux 窗口 GPU 路径仍是 Pango + 每字符串纹理缓存，Windows 仍是 GDI 整帧栅格，离屏 GPU 后端仍是矩形/线段批处理 + Pango/Cairo 文字合成；macOS Metal 窗口文本已改为 CoreText 逐字形 R8 glyph atlas + textured quads，但圆角、描边等非文字图元仍由 CoreGraphics 软件帧缓冲生成；动画 v1 由 `node_t` 补间参数和时钟驱动 native redraw / Web CSS keyframes，图片由 ImageIO 或 vendored `stb_image` 解码并缓存，颜色 emoji 不走 alpha-only atlas；
 - WebView 覆盖 Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2 和 macOS arm64 Cocoa/WKWebView，三者共享 `window.naxui.post`/`receive` 双向桥接；macOS WKWebView 已在 matching-host Aqua 会话验证，CI 只做构建/静态检查；

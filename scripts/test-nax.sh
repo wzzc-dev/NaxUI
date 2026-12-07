@@ -10,6 +10,8 @@ echo "== tests/tests.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/tests.n
 echo "== tests/alignment/alignment.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/alignment/alignment.n
+echo "== tests/layout_primitives/layout_primitives.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/layout_primitives/layout_primitives.n
 echo "== tests/widgets/widgets.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/widgets/widgets.n
 echo "== tests/overlays/overlays.n =="

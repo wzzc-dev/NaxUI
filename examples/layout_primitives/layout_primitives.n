@@ -1,0 +1,163 @@
+mod layout_primitives
+
+import fmt
+import naxui.core as ui
+import naxui.native as native
+
+fn solid(int w, int h):ui.node_t {
+    return ui.column().w(w).h(h).bg(ui.track_color())
+}
+
+fn aspect_card():ui.node_t {
+    return ui.card().w(420).gap(10).with_children([
+        ui.text('Aspect ratio').bold().font(18),
+        ui.muted_text('Known row height and known column width derive the other axis; min/max clamps apply after derivation.'),
+        ui.row().h(52).gap(12).with_children([
+            ui.column().h(52).aspect(16, 9).bg(ui.accent_soft()).center().with_children([
+                ui.text('row 16:9').font(12).fg(ui.primary_color()),
+            ]),
+            ui.column().w(180).with_children([
+                ui.column().aspect(16, 9).fill().bg(ui.accent_soft()).center().with_children([
+                    ui.text('column 16:9').font(12).fg(ui.primary_color()),
+                ]),
+            ]),
+        ]),
+    ])
+}
+
+fn absolute_card():ui.node_t {
+    return ui.card().w(420).gap(10).with_children([
+        ui.text('Absolute positioning').bold().font(18),
+        ui.muted_text('Absolute children leave the normal flow but retain child-order hit testing.'),
+        ui.column().w(380).h(130).bg(ui.white()).radius(10).border(ui.line_color(), 1).with_children([
+            solid(378, 42),
+            ui.column().absolute(250, 18).w(112).h(48).bg(ui.primary_color()).center().with_children([
+                ui.text('absolute 1').font(12).fg(ui.white()),
+            ]),
+            ui.column().absolute(24, 76).w(150).h(40).bg(ui.accent_soft()).center().with_children([
+                ui.text('absolute 2').font(12).fg(ui.primary_color()),
+            ]),
+        ]),
+    ])
+}
+
+fn sticky_card():ui.node_t {
+    return ui.card().w(420).gap(10).with_children([
+        ui.text('Sticky in scroll').bold().font(18),
+        ui.muted_text('The bar is already stuck at viewport_top + 8 while its natural position is above the fold.'),
+        ui.column().w(380).h(150).scroll().scroll_to(112).bg(ui.white()).radius(10).border(ui.line_color(), 1).with_children([
+            ui.column().w(378).h(112).bg(ui.track_color()).center().with_children([
+                ui.text('content above').font(12).fg(ui.muted()),
+            ]),
+            ui.column().w(378).h(28).sticky(8).bg(ui.primary_color()).center().with_children([
+                ui.text('sticky 8px').font(12).fg(ui.white()),
+            ]),
+            ui.column().w(378).h(210).bg(ui.accent_soft()).center().with_children([
+                ui.text('content below').font(12).fg(ui.primary_color()),
+            ]),
+        ]),
+    ])
+}
+
+fn nested_card():ui.node_t {
+    return ui.card().w(420).gap(10).with_children([
+        ui.text('Nested scroll routing').bold().font(18),
+        ui.muted_text('Wheel input targets the deepest scroll container, then chains any residual delta.'),
+        ui.column().w(380).h(150).scroll().bg(ui.white()).radius(10).border(ui.line_color(), 1).with_children([
+            ui.column().w(340).h(96).scroll().scroll_to(42).bg(ui.card_color()).radius(8).with_children([
+                solid(338, 48),
+                solid(338, 48),
+                solid(338, 48),
+                solid(338, 48),
+            ]),
+            solid(378, 190),
+        ]),
+    ])
+}
+
+fn baseline_card():ui.node_t {
+    return ui.card().w(860).gap(10).with_children([
+        ui.text('Metrics-gated baseline').bold().font(18),
+        ui.muted_text('Native macOS CoreText ascent positions different font sizes on one real baseline; missing metrics fall back to START.'),
+        ui.row().h(76).gap(18).align(ui.align_t.BASELINE).with_children([
+            ui.text('small').font(10),
+            ui.text('BIG').font(26),
+            ui.button('Baseline button').font(16).pad_xy(12, 8),
+            ui.text('descender gjpq').font(18),
+        ]),
+    ])
+}
+
+fn demo():ui.node_t {
+    return ui.column().pad(24).gap(14).fill().with_children([
+        ui.heading('NaxUI Layout Primitives'),
+        ui.muted_text('Aspect ratio, absolute placement, sticky scroll, nested wheel routing, and real-metric baseline alignment.'),
+        ui.row().gap(16).with_children([
+            aspect_card(),
+            absolute_card(),
+        ]),
+        ui.row().gap(16).with_children([
+            sticky_card(),
+            nested_card(),
+        ]),
+        baseline_card(),
+    ])
+}
+
+fn log_box(string label, ui.box_t root, string path) {
+    match ui.box_at_path(root, path) {
+        is ui.box_t b -> {
+            println(fmt.sprintf('[NaxUI geometry] %s path=%s x=%d y=%d w=%d h=%d', label, path, b.x, b.y, b.w, b.h))
+        }
+        is null -> {
+            println(fmt.sprintf('[NaxUI geometry] %s path=%s missing', label, path))
+        }
+    }
+}
+
+fn log_geometry(ui.node_t root, int window_w) {
+    var avail = window_w - 48
+    var box = ui.layout(root, 24, 24, avail)
+    log_box('aspect.row', box, '0.2.0.2.0')
+    log_box('aspect.column', box, '0.2.0.2.1.0')
+    log_box('absolute.stage', box, '0.2.1.2')
+    log_box('absolute.normal', box, '0.2.1.2.0')
+    log_box('absolute.first', box, '0.2.1.2.1')
+    log_box('absolute.second', box, '0.2.1.2.2')
+    log_box('sticky.scroll', box, '0.3.0.2')
+    log_box('sticky.bar', box, '0.3.0.2.1')
+    log_box('nested.outer', box, '0.3.1.2')
+    log_box('nested.inner', box, '0.3.1.2.0')
+    log_box('baseline.row', box, '0.4.2')
+    log_box('baseline.small', box, '0.4.2.0')
+    log_box('baseline.big', box, '0.4.2.1')
+    log_box('baseline.button', box, '0.4.2.2')
+    var metric_state = 'no'
+    if ui.text_metrics_available() {
+        metric_state = 'yes'
+    }
+    println(fmt.sprintf(
+        '[NaxUI metrics] available=%s ascent10=%d ascent26=%d',
+        metric_state,
+        ui.text_ascent('small', 10, false),
+        ui.text_ascent('BIG', 26, false),
+    ))
+}
+
+fn make_view(ref<ui.signal_t<bool>> logged):fn():ui.node_t {
+    return fn():ui.node_t {
+        var root = demo()
+        if !logged.get() {
+            logged.set(true)
+            log_geometry(root, 920)
+        }
+        return root
+    }
+}
+
+fn main() {
+    var width = 920
+    var height = 820
+    var logged = ui.signal<bool>(false)
+    native.run('NaxUI Layout Primitives', width, height, make_view(logged))
+}

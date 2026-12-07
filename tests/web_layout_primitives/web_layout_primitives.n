@@ -1,0 +1,60 @@
+mod web_layout_primitives
+
+import naxui.core as ui
+import naxui.web
+import os
+
+fn solid(int w, int h, ui.color_t c):ui.node_t {
+    return ui.column().w(w).h(h).bg(c)
+}
+
+fn make_session():fn():ui.node_t {
+    return fn():ui.node_t {
+        return ui.column().pad(24).gap(20).fill().with_children([
+            ui.heading('NaxUI Layout Primitives'),
+            ui.column().w(300).with_children([
+                ui.column().aspect(16, 9).fill().bg(ui.accent_soft()),
+            ]),
+            ui.row().h(90).with_children([
+                ui.column().aspect(16, 9).bg(ui.accent_soft()),
+            ]),
+            ui.grid(2).w(300).gap(10).with_children([
+                ui.column().aspect(16, 9).fill().bg(ui.accent_soft()),
+                solid(80, 30, ui.track_color()),
+            ]),
+            ui.column().w(300).h(140).bg(ui.white()).radius(12).border(ui.line_color(), 1).with_children([
+                solid(298, 40, ui.track_color()),
+                ui.column().absolute(190, 20).w(80).h(40).bg(ui.primary_color()).on_click(fn() {}),
+                ui.column().absolute(20, 80).w(120).h(40).bg(ui.primary_color()).on_click(fn() {}),
+            ]),
+            ui.column().w(300).h(140).bg(ui.white()).radius(12).border(ui.line_color(), 1).scroll().with_children([
+                solid(298, 130, ui.track_color()),
+                ui.column().w(298).h(20).sticky(8).bg(ui.primary_color()).on_click(fn() {}),
+                solid(298, 200, ui.accent_soft()),
+            ]),
+            ui.column().w(320).h(180).bg(ui.white()).radius(12).border(ui.line_color(), 1).scroll().with_children([
+                ui.column().w(280).h(100).scroll().with_children([
+                    solid(278, 40, ui.track_color()),
+                    solid(278, 40, ui.accent_soft()),
+                    solid(278, 40, ui.track_color()),
+                    solid(278, 40, ui.accent_soft()),
+                ]),
+                solid(318, 200, ui.accent_soft()),
+            ]),
+            ui.row().h(80).align(ui.align_t.BASELINE).gap(8).with_children([
+                ui.text('small').font(10),
+                ui.text('BIG').font(20),
+                ui.button('OK').font(16).pad_xy(10, 6),
+            ]),
+        ])
+    }
+}
+
+fn main() {
+    var port = 8097
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    web.serve_sessions(make_session, port, 'NaxUI Layout Primitives E2E')
+}

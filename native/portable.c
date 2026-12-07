@@ -84,6 +84,13 @@ int nu_measure_text(const char *text, int size, int bold) {
     return units * size / 100;
 }
 
+int nu_measure_text_metric(const char *text, int size, int bold, int selector) {
+    if (selector == 0) return nu_measure_text(text, size, bold);
+    // The portable shim has no font engine, so there are no real ascent or
+    // descent values. Baseline alignment must fail closed here.
+    return -1;
+}
+
 void nu_push_clip(int x, int y, int w, int h) {
     (void) x; (void) y; (void) w; (void) h;
 }

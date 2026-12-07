@@ -43,6 +43,18 @@ fn align_css(ui.align_t a):string {
         ui.align_t.START -> 'flex-start'
         ui.align_t.CENTER -> 'center'
         ui.align_t.END -> 'flex-end'
+        ui.align_t.BASELINE -> 'baseline'
+    }
+}
+
+// `baseline` is valid for align-items/align-self but not for the main-axis
+// justify-* properties. Grid/flex justify keeps the historical START mapping.
+fn justify_css(ui.align_t a):string {
+    return match a {
+        ui.align_t.CENTER -> 'center'
+        ui.align_t.END -> 'flex-end'
+        ui.align_t.START -> 'flex-start'
+        ui.align_t.BASELINE -> 'flex-start'
     }
 }
 
@@ -293,9 +305,85 @@ fn box_css(ui.node_t n):string {
     return out
 }
 
+fn has_absolute_child(ui.node_t n):bool {
+    for c in n.children {
+        if c.style.absolute {
+            return true
+        }
+    }
+    return false
+}
+
+// Native layout resolves an aspect-only child against a known parent
+// cross-axis size. Emit the equivalent definite percentage so browser flex
+// geometry matches instead of collapsing to intrinsic width/height.
+fn aspect_context_css(ui.node_t parent, ui.node_t child, string child_path):string {
+    if child.style.aspect_w <= 0 || child.style.aspect_h <= 0 {
+        return ''
+    }
+    if child.style.width >= 0 || child.style.height >= 0 {
+        return ''
+    }
+    if parent.kind == ui.kind_t.ROW && parent.style.height >= 0 {
+        return '[data-path="' + child_path + '"]{height:100%;}'
+    }
+    if (parent.kind == ui.kind_t.COLUMN || parent.kind == ui.kind_t.CARD) && parent.style.width >= 0 {
+        return '[data-path="' + child_path + '"]{width:100%;}'
+    }
+    return ''
+}
+
+fn aspect_css(ui.style_t s):string {
+    if s.aspect_w > 0 && s.aspect_h > 0 {
+        return 'aspect-ratio:' + fmt.sprintf('%d', s.aspect_w) + '/' + fmt.sprintf('%d', s.aspect_h) + ';'
+    }
+    return ''
+}
+
+fn position_css(ui.node_t n):string {
+    var s = n.style
+    if s.absolute {
+        var out = 'position:absolute;'
+        if s.abs_inset {
+            if s.abs_top >= 0 {
+                out += 'top:' + px(s.abs_top) + ';'
+            } else {
+                out += 'top:auto;'
+            }
+            if s.abs_right >= 0 {
+                out += 'right:' + px(s.abs_right) + ';'
+            } else {
+                out += 'right:auto;'
+            }
+            if s.abs_bottom >= 0 {
+                out += 'bottom:' + px(s.abs_bottom) + ';'
+            } else {
+                out += 'bottom:auto;'
+            }
+            if s.abs_left >= 0 {
+                out += 'left:' + px(s.abs_left) + ';'
+            } else {
+                out += 'left:auto;'
+            }
+        } else {
+            out += 'left:' + px(s.abs_x) + ';top:' + px(s.abs_y) + ';right:auto;bottom:auto;'
+        }
+        return out
+    }
+    if s.sticky {
+        return 'position:sticky;top:' + px(s.sticky_offset) + ';'
+    }
+    if has_absolute_child(n) {
+        return 'position:relative;'
+    }
+    return ''
+}
+
 fn flex_css(ui.node_t n):string {
     var s = n.style
     var out = ''
+    out += aspect_css(s)
+    out += position_css(n)
     if s.grow > 0 {
         out += fmt.sprintf('flex-grow:%d;', s.grow)
     }
@@ -325,7 +413,7 @@ fn flex_css(ui.node_t n):string {
         out += 'align-self:' + align_css(s.align) + ';'
     }
     if s.align_set {
-        out += 'justify-self:' + align_css(s.align) + ';'
+        out += 'justify-self:' + justify_css(s.align) + ';'
     }
     return out
 }
@@ -334,7 +422,7 @@ fn grid_css(ui.node_t n):string {
     var cols = n.style.grid_columns
     if cols < 1 { cols = 1 }
     var out = 'display:grid;grid-template-columns:repeat(' + fmt.sprintf('%d', cols) + ',minmax(0,1fr));box-sizing:border-box;'
-    out += 'justify-items:' + align_css(n.style.align) + ';align-items:start;'
+    out += 'justify-items:' + justify_css(n.style.align) + ';align-items:start;'
     out += box_css(n)
     return out
 }
@@ -381,6 +469,9 @@ fn data_attrs(ui.node_t n, string path):string {
         out += ' data-scroll="1"'
         if n.style.scroll_y > 0 {
             out += ' data-scroll-y="' + fmt.sprintf('%d', n.style.scroll_y) + '"'
+        }
+        if n.scrolls.len() > 0 {
+            out += ' data-scroll-handler="1"'
         }
     }
     return out
@@ -623,6 +714,7 @@ fn text_align_css(ui.align_t align):string {
         ui.align_t.CENTER -> 'center'
         ui.align_t.END -> 'right'
         ui.align_t.START -> 'left'
+        ui.align_t.BASELINE -> 'left'
     }
 }
 
@@ -1415,6 +1507,7 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     }
     var idx = 0
     for child in n.children {
+        styles.css += aspect_context_css(n, child, path + '.' + fmt.sprintf('%d', idx))
         out += render(child, path + '.' + fmt.sprintf('%d', idx), styles)
         idx += 1
     }
@@ -1788,8 +1881,46 @@ const prev=parseInt(el.getAttribute("data-scroll-top")||"0",10)||0;
 const current=Math.round(el.scrollTop);
 el.setAttribute("data-scroll-top",String(current));
 const delta=current-prev;
-if(delta!==0){send(el.getAttribute("data-path"),"scroll",String(delta));}
+if(delta!==0&&el.getAttribute("data-scroll-handler")==="1"){send(el.getAttribute("data-path"),"scroll",String(delta));}
 },true);
+document.addEventListener("wheel",function(e){
+let dy=Number(e.deltaY)||0;
+if(dy===0){return;}
+if(Number(e.deltaMode)===1){dy*=16;}
+else if(Number(e.deltaMode)===2){dy*=(e.target&&e.target.clientHeight)||window.innerHeight||1;}
+let start=e.target&&e.target.closest?e.target.closest("[data-scroll]"):null;
+if(!start){return;}
+let chain=[];
+for(let el=start;el;el=el.parentElement){
+if(el.matches&&el.matches("[data-scroll]")){chain.push(el);}
+}
+if(chain.length===0){return;}
+let remaining=dy;
+let applied=false;
+for(let i=0;i<chain.length&&remaining!==0;i++){
+let el=chain[i];
+let max=Math.max(0,el.scrollHeight-el.clientHeight);
+let current=el.scrollTop;
+let next=Math.max(0,Math.min(max,current+remaining));
+let delta=next-current;
+if(delta!==0){
+el.scrollTop=next;
+remaining-=delta;
+applied=true;
+}
+}
+if(remaining!==0){
+let root=document.scrollingElement||document.documentElement;
+let max=Math.max(0,root.scrollHeight-root.clientHeight);
+let current=root.scrollTop;
+let next=Math.max(0,Math.min(max,current+remaining));
+if(next!==current){
+root.scrollTop=next;
+applied=true;
+}
+}
+if(applied){e.preventDefault();}
+},{passive:false});
 restoreScrolling({});
 const initialModal=topModal();
 if(initialModal){

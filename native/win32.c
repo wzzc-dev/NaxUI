@@ -5864,6 +5864,33 @@ int nu_measure_text(const char *text, int size, int bold) {
     return extent.cx;
 }
 
+int nu_measure_text_metric(const char *text, int size, int bold, int selector) {
+    wchar_t wide[8192];
+    int length;
+    HDC dc;
+    HFONT font;
+    TEXTMETRICW metrics;
+    int saved;
+    if (selector == 0) return nu_measure_text(text, size, bold);
+    if (selector != 1 && selector != 2) return -1;
+    if (!text || !*text || size <= 0) return -1;
+    length = utf8_to_utf16(text, wide, 8192);
+    if (length <= 0) return -1;
+    dc = metrics_dc();
+    if (!dc) return -1;
+    font = font_for(size, bold, utf8_has_wide(text));
+    if (!font) return -1;
+    saved = SaveDC(dc);
+    SelectObject(dc, font);
+    if (!GetTextMetricsW(dc, &metrics)) {
+        RestoreDC(dc, saved);
+        return -1;
+    }
+    RestoreDC(dc, saved);
+    if (selector == 1) return (int) metrics.tmAscent;
+    return (int) metrics.tmDescent;
+}
+
 void nu_push_clip(int x, int y, int width, int height) {
     RECT next;
     if (g_clip_depth >= NU_CLIP_MAX) return;

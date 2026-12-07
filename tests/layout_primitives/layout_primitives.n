@@ -1,0 +1,253 @@
+mod layout_primitives
+
+import naxui.core as ui
+import naxui.web.html
+import testing
+
+fn solid(int w, int h):ui.node_t {
+    return ui.column().w(w).h(h)
+}
+
+fn tracked(string name):ui.node_t {
+    return ui.column().w(10).h(10).on_click(fn() {
+        // Keep hit targets clickable; the test only inspects geometry.
+        var unused = name
+    })
+}
+
+fn fake_metrics(string s, int size, bool bold, int which):int {
+    if which == 1 {
+        return size * 4 / 5
+    }
+    if which == 2 {
+        return size / 5
+    }
+    return ui.text_width_weighted(s, size, bold)
+}
+
+test 'aspect derives from a known column width and clamps min/max' {
+    var root = ui.column().w(300).with_children([
+        ui.column().aspect(16, 9).fill(),
+    ])
+    var b = ui.layout(root, 0, 0, 300)
+    testing.assert(b.children[0].w == 300)
+    testing.assert(b.children[0].h == 168)
+
+    var clamped = ui.column().w(300).with_children([
+        ui.column().aspect(16, 9).fill().min_h(200).max_h(260),
+    ])
+    var cb = ui.layout(clamped, 0, 0, 300)
+    testing.assert(cb.children[0].h == 200)
+
+    var capped = ui.column().w(300).with_children([
+        ui.column().aspect(4, 3).fill().max_h(100),
+    ])
+    var eb = ui.layout(capped, 0, 0, 300)
+    testing.assert(eb.children[0].w == 300)
+    testing.assert(eb.children[0].h == 100)
+}
+
+test 'aspect derives from a known row height and wins on one axis only' {
+    var row = ui.row().h(90).with_children([
+        ui.column().aspect(16, 9),
+    ])
+    var b = ui.layout(row, 0, 0, 300)
+    testing.assert(b.children[0].h == 90)
+    testing.assert(b.children[0].w == 160)
+
+    var width_known = ui.column().with_children([
+        ui.column().w(200).aspect(4, 3),
+    ])
+    var wb = ui.layout(width_known, 0, 0, 300)
+    testing.assert(wb.children[0].w == 200)
+    testing.assert(wb.children[0].h == 150)
+
+    var both = ui.column().w(200).h(80).aspect(16, 9)
+    var bb = ui.layout(both, 0, 0, 300)
+    testing.assert(bb.w == 200)
+    testing.assert(bb.h == 80)
+}
+
+test 'aspect works in grid and keeps absolute children out of cells' {
+    var root = ui.grid(2).w(300).gap(10).with_children([
+        ui.column().absolute(200, 10).w(30).h(20),
+        ui.column().w(150).max_w(150).aspect(16, 9).fill(),
+        ui.column().h(30).w(100),
+        ui.column().h(20).w(50),
+    ])
+    var b = ui.layout(root, 0, 0, 300)
+    testing.assert(b.children.len() == 4)
+    testing.assert(b.children[0].x == 200)
+    testing.assert(b.children[0].y == 10)
+    testing.assert(b.children[1].w == 150)
+    testing.assert(b.children[1].h == 84)
+    testing.assert(b.children[2].x == 160)
+    testing.assert(b.children[2].y == 0)
+    testing.assert(b.children[3].x == 0)
+    testing.assert(b.children[3].y == 84 + 10)
+}
+
+test 'absolute removes a child from flow and uses the padding-box origin' {
+    var root = ui.column().pad(10).w(200).h(200).with_children([
+        tracked('normal').h(40),
+        ui.column().absolute(50, 60).w(30).h(20).on_click(fn() {}),
+        tracked('after').h(10),
+    ])
+    var b = ui.layout(root, 0, 0, 200)
+    testing.assert(b.children[0].x == 10)
+    testing.assert(b.children[0].y == 10)
+    testing.assert(b.children[1].x == 50)
+    testing.assert(b.children[1].y == 60)
+    testing.assert(b.children[2].y == 10 + 40 + 0)
+
+    var origin = ui.column().pad(12).w(100).h(100).with_children([
+        ui.column().absolute(0, 0).w(10).h(10),
+    ])
+    var ob = ui.layout(origin, 0, 0, 100)
+    testing.assert(ob.children[0].x == 0)
+    testing.assert(ob.children[0].y == 0)
+}
+
+test 'absolute insets resolve offsets and auto sizes' {
+    var root = ui.column().w(200).h(120).with_children([
+        ui.column().absolute_inset(-1, 10, 20, -1).w(30).h(40),
+        ui.column().absolute_inset(5, 5, 5, 5),
+    ])
+    var b = ui.layout(root, 0, 0, 200)
+    testing.assert(b.children[0].x == 160)
+    testing.assert(b.children[0].y == 60)
+    testing.assert(b.children[1].w == 190)
+    testing.assert(b.children[1].h == 110)
+}
+
+test 'absolute hit testing respects clipping and child order' {
+    var clipped = ui.column().w(200).h(80).scroll().with_children([
+        tracked('visible').h(40),
+        ui.column().absolute(0, 100).w(20).h(20).on_click(fn() {}),
+    ])
+    var cb = ui.layout(clipped, 0, 0, 200)
+    var chits = ui.hit_test(clipped, cb)
+    testing.assert(ui.hit_at(chits, 5, 5) == '0.0')
+    testing.assert(ui.hit_at(chits, 5, 105) == '')
+    testing.assert(chits.len() == 2)
+
+    var first_abs = ui.column().w(100).h(100).with_children([
+        ui.column().absolute(10, 10).w(50).h(50).on_click(fn() {}),
+        ui.column().w(50).h(50).on_click(fn() {}),
+    ])
+    var fb = ui.layout(first_abs, 0, 0, 100)
+    var fhits = ui.hit_test(first_abs, fb)
+    testing.assert(ui.hit_at(fhits, 20, 20) == '0.1')
+
+    var last_abs = ui.column().w(100).h(100).with_children([
+        ui.column().w(50).h(50).on_click(fn() {}),
+        ui.column().absolute(10, 10).w(50).h(50).on_click(fn() {}),
+    ])
+    var lb = ui.layout(last_abs, 0, 0, 100)
+    var lhits = ui.hit_test(last_abs, lb)
+    testing.assert(ui.hit_at(lhits, 20, 20) == '0.1')
+}
+
+test 'sticky sticks to the top and clamps at the container end' {
+    var root = ui.column().w(200).h(100).scroll().with_children([
+        solid(200, 90),
+        ui.column().w(100).h(20).sticky(10).on_click(fn() {}),
+        solid(200, 100),
+    ])
+    var rest = ui.layout(root, 0, 0, 200)
+    testing.assert(rest.children[1].y == 90)
+
+    var scrolled = ui.column().w(200).h(100).scroll().scroll_to(100).with_children([
+        solid(200, 90),
+        ui.column().w(100).h(20).sticky(10).on_click(fn() {}),
+        solid(200, 100),
+    ])
+    var sb = ui.layout(scrolled, 0, 0, 200)
+    testing.assert(sb.children[1].y == 10)
+    var hits = ui.hit_test(scrolled, sb)
+    testing.assert(ui.hit_at(hits, 5, 15) == '0.1')
+
+    var tall = ui.column().w(200).h(100).scroll().scroll_to(60).with_children([
+        solid(200, 50),
+        ui.column().w(100).h(95).sticky(10),
+    ])
+    var tb = ui.layout(tall, 0, 0, 200)
+    testing.assert(tb.children[1].y == 5)
+}
+
+test 'nested scroll exposes deepest-first routing and extents' {
+    var inner = ui.column().w(180).h(100).scroll().with_children([
+        solid(180, 40),
+        solid(180, 40),
+        solid(180, 40),
+        solid(180, 40),
+    ])
+    var outer = ui.column().w(200).h(150).scroll().with_children([
+        inner,
+        solid(200, 200),
+    ])
+    var b = ui.layout(outer, 0, 0, 200)
+    var hits = ui.hit_test(outer, b)
+    var chain = ui.scroll_chain_at(hits, 10, 10)
+    testing.assert(chain.len() == 2)
+    testing.assert(chain[0] == '0.0')
+    testing.assert(chain[1] == '0')
+    testing.assert(ui.scroll_at(hits, 10, 10) == '0.0')
+    testing.assert(ui.scroll_content_extent(outer, b, '0.0') == 160)
+    testing.assert(ui.scroll_limit_at(outer, b, '0.0') == 60)
+    testing.assert(ui.scroll_content_extent(outer, b, '0') == 300)
+    testing.assert(ui.scroll_limit_at(outer, b, '0') == 150)
+}
+
+test 'scrollbar thumb geometry is deterministic' {
+    testing.assert(ui.scrollbar_thumb_h(100, 300, 100) == 33)
+    testing.assert(ui.scrollbar_thumb_y(100, 300, 100, 0) == 0)
+    testing.assert(ui.scrollbar_thumb_y(100, 300, 100, 100) == 33)
+    testing.assert(ui.scrollbar_thumb_y(100, 300, 100, 200) == 67)
+    testing.assert(ui.scrollbar_thumb_h(100, 50, 100) == 100)
+}
+
+test 'baseline alignment uses injected ascent metrics' {
+    ui.set_text_metrics(fake_metrics)
+    testing.assert(ui.text_metrics_available())
+    testing.assert(ui.text_ascent('Ag', 20, false) == 16)
+    testing.assert(ui.text_descent('Ag', 20, false) == 4)
+    var row = ui.row().h(120).align(ui.align_t.BASELINE).with_children([
+        ui.text('small').font(10),
+        ui.text('BIG').font(20),
+        ui.button('OK').font(16).pad_xy(10, 6),
+    ])
+    var b = ui.layout(row, 0, 0, 300)
+    testing.assert(b.children[0].y == 11)
+    testing.assert(b.children[1].y == 3)
+    testing.assert(b.children[2].y == 0)
+    testing.assert(b.children[0].y + 8 == b.children[1].y + 16)
+    testing.assert(b.children[1].y + 16 == b.children[2].y + 19)
+    var out = html.render_root(row)
+    testing.assert(out.contains('align-items:baseline;'))
+    ui.clear_text_metrics()
+    var fallback = ui.layout(row, 0, 0, 300)
+    testing.assert(fallback.children[0].y == 0)
+    testing.assert(fallback.children[1].y == 0)
+    testing.assert(fallback.children[2].y == 0)
+}
+
+test 'web css emits aspect, absolute, sticky, and relative parents' {
+    var root = ui.column().w(320).with_children([
+        ui.column().aspect(16, 9).fill(),
+        ui.column().absolute(30, 40).w(20).h(20),
+        ui.column().absolute_inset(-1, 10, 20, -1).w(30).h(40),
+        ui.column().h(100).scroll().with_children([
+            ui.column().h(20).sticky(8),
+        ]),
+    ])
+    var out = html.render_root(root)
+    testing.assert(out.contains('aspect-ratio:16/9;'))
+    testing.assert(out.contains('position:absolute;left:30px;top:40px;right:auto;bottom:auto;'))
+    testing.assert(out.contains('position:absolute;top:auto;right:10px;bottom:20px;left:auto;'))
+    testing.assert(out.contains('position:sticky;top:8px;'))
+    testing.assert(out.contains('position:relative;'))
+    var grid = ui.grid(2).align(ui.align_t.BASELINE).with_children([])
+    var gout = html.render_root(grid)
+    testing.assert(gout.contains('justify-items:flex-start;'))
+}
