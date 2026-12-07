@@ -759,6 +759,18 @@ int nu_gpu_image(int x, int y, int w, int h, const char *path, int opacity) {
     return img->path ? 1 : 0;
 }
 
+int nu_gpu_svg(int x, int y, int w, int h, const char *commands, int opacity) {
+    (void) x;
+    (void) y;
+    (void) w;
+    (void) h;
+    (void) commands;
+    (void) opacity;
+    // The offscreen GPU/Cairo fallback does not implement the SVG command
+    // stream; core paints the documented unsupported placeholder.
+    return 0;
+}
+
 void nu_gpu_push_clip(int x, int y, int w, int h) {
     if (g_fallback) {
         if (g_cr) {

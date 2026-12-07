@@ -28,6 +28,8 @@ echo "== tests/multiwindow/multiwindow.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/multiwindow/multiwindow.n
 echo "== tests/desktop_shell/desktop_shell.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/desktop_shell/desktop_shell.n
+echo "== tests/svg/svg.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/svg/svg.n
 
 if [[ "${NAXUI_MACOS_AQUA_SMOKE:-0}" == "1" ]]; then
     smoke_bin="${NAXUI_SMOKE_BIN:-$ROOT/build-macos/form_widgets_smoke}"
@@ -42,4 +44,17 @@ if [[ "${NAXUI_MACOS_AQUA_SMOKE:-0}" == "1" ]]; then
     echo "== real Aqua form widgets smoke =="
     NAX_ROOT="$NAX_ROOT" NAXUI_SMOKE_BIN="$smoke_bin" \
         "$ROOT/tests/smoke/form_widgets_macos_smoke.sh"
+
+    svg_smoke_bin="${NAXUI_SVG_SMOKE_BIN:-$ROOT/build-macos/svg_smoke}"
+    if [[ -z "${NAXUI_SVG_SMOKE_BIN:-}" ]]; then
+        echo "== build examples/svg/svg.n for Aqua smoke =="
+        NAX_ROOT="$NAX_ROOT" \
+            NAXUI_MACOS_SMOKE_OUTPUT="$svg_smoke_bin" \
+            "$ROOT/scripts/build-native-macos.sh" \
+            "$ROOT/examples/svg/svg.n" \
+            "$ROOT/build-macos/svg"
+    fi
+    echo "== real Aqua SVG smoke =="
+    NAX_ROOT="$NAX_ROOT" NAXUI_SMOKE_BIN="$svg_smoke_bin" \
+        "$ROOT/tests/smoke/svg_macos_smoke.sh"
 fi

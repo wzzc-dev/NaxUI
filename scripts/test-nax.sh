@@ -28,3 +28,5 @@ echo "== tests/multiwindow/multiwindow.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/multiwindow/multiwindow.n
 echo "== tests/desktop_shell/desktop_shell.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/desktop_shell/desktop_shell.n
+echo "== tests/svg/svg.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/svg/svg.n

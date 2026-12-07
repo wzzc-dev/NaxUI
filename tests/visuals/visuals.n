@@ -45,6 +45,10 @@ fn fake_canvas_t.image(&self, int x, int y, int w, int h, string path, int opaci
     return self.image_ok
 }
 
+fn fake_canvas_t.svg(&self, int x, int y, int w, int h, string commands, int opacity):bool {
+    return false
+}
+
 fn fake_canvas_t.push_clip(&self, int x, int y, int w, int h) {
 }
 

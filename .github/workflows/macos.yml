@@ -47,10 +47,14 @@ jobs:
           bash -n tests/smoke/macos_desktop_smoke.sh
           bash -n tests/smoke/multiwindow_macos_smoke.sh
           bash -n tests/smoke/desktop_shell_macos_smoke.sh
+          bash -n tests/smoke/svg_macos_smoke.sh
 
       - name: Build macOS targets
         run: |
           ./scripts/build-native-macos.sh
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/svg_smoke \
+            ./scripts/build-native-macos.sh examples/svg/svg.n \
+              build-macos/svg
           NAXUI_MACOS_SMOKE_OUTPUT=build-macos/desktop_smoke \
             ./scripts/build-native-macos.sh examples/desktop/desktop.n \
               build-macos/desktop
@@ -66,6 +70,23 @@ jobs:
           ./scripts/build-webview.sh \
             tests/webview_runtime/webview_runtime.n \
             build-macos/webview_runtime_smoke
+
+      - name: Verify SVG Mach-O identity and CoreGraphics raster path
+        run: |
+          for binary in build-macos/svg build-macos/svg_smoke; do
+            test -x "$binary"
+            file "$binary"
+            file "$binary" | grep -F "Mach-O 64-bit executable arm64"
+            strings "$binary" | grep -F "macos-cocoa-metal-coregraphics" >/dev/null
+            strings "$binary" | grep -F "NAXSVG 1" >/dev/null
+          done
+          for symbol in CGPathAddCurveToPoint CGPathAddQuadCurveToPoint \
+                        CGContextClipToRect CGContextFillPath CGContextStrokePath; do
+            nm -u build-macos/svg | grep -F "$symbol" >/dev/null
+          done
+          strings build-macos/svg_smoke | grep -F "SMOKE control=%s" >/dev/null
+          echo "CI covers the arm64 Mach-O SVG example, canonical NAXSVG stream, and CoreGraphics path/clip/fill/stroke symbols."
+          echo "The Aqua raster screenshot and accessibility geometry evidence are local-only."
 
       - name: Verify desktop services Mach-O identity and native API markers
         run: |

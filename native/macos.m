@@ -5449,6 +5449,172 @@ int nu_image(int x, int y, int width, int height, const char *path,
     return 1;
 }
 
+static char *nui_svg_skip_space(char *p) {
+    while (*p == ' ' || *p == '\t' || *p == '\r') p++;
+    return p;
+}
+
+static int nui_svg_read_number(char **cursor, CGFloat *value) {
+    char *end = NULL;
+    double parsed;
+    if (!cursor || !*cursor || !value) return 0;
+    *cursor = nui_svg_skip_space(*cursor);
+    parsed = strtod(*cursor, &end);
+    if (end == *cursor || !isfinite(parsed)) return 0;
+    *value = (CGFloat) parsed;
+    *cursor = end;
+    return 1;
+}
+
+static CGMutablePathRef nui_svg_parse_path(char *line) {
+    CGMutablePathRef path = CGPathCreateMutable();
+    char *p = line;
+    if (!path) return NULL;
+    p = nui_svg_skip_space(p);
+    if (*p == 'D') p++;
+    p = nui_svg_skip_space(p);
+    while (*p) {
+        char command = *p++;
+        CGFloat values[6];
+        int needed = 0;
+        if (command == 'Z' || command == 'z') {
+            CGPathCloseSubpath(path);
+            p = nui_svg_skip_space(p);
+            continue;
+        }
+        if (command == 'M' || command == 'L') {
+            needed = 2;
+        } else if (command == 'C') {
+            needed = 6;
+        } else if (command == 'Q') {
+            needed = 4;
+        } else {
+            CGPathRelease(path);
+            return NULL;
+        }
+        for (int i = 0; i < needed; i++) {
+            if (!nui_svg_read_number(&p, &values[i])) {
+                CGPathRelease(path);
+                return NULL;
+            }
+        }
+        if (command == 'M') {
+            CGPathMoveToPoint(path, NULL, values[0], values[1]);
+        } else if (command == 'L') {
+            CGPathAddLineToPoint(path, NULL, values[0], values[1]);
+        } else if (command == 'C') {
+            CGPathAddCurveToPoint(path, NULL, values[0], values[1],
+                                  values[2], values[3], values[4], values[5]);
+        } else if (command == 'Q') {
+            CGPathAddQuadCurveToPoint(path, NULL, values[0], values[1],
+                                      values[2], values[3]);
+        }
+        p = nui_svg_skip_space(p);
+    }
+    return path;
+}
+
+int nu_svg(int x, int y, int width, int height, const char *commands,
+           int opacity) {
+    nu_surface_t *surface = nui_active_surface();
+    char *copy = NULL;
+    char *save = NULL;
+    char *line;
+    float view_x = 0.0f;
+    float view_y = 0.0f;
+    float view_w = 0.0f;
+    float view_h = 0.0f;
+    int header_ok = 0;
+    int fill_on = 0;
+    int stroke_on = 0;
+    int fill_r = 0;
+    int fill_g = 0;
+    int fill_b = 0;
+    int fill_a = 0;
+    int stroke_r = 0;
+    int stroke_g = 0;
+    int stroke_b = 0;
+    int stroke_a = 0;
+    float stroke_width = 1.0f;
+    CGFloat scale;
+    CGFloat fit_x;
+    CGFloat fit_y;
+    if (!surface || !surface->ctx || !commands || width <= 0 || height <= 0 ||
+        opacity <= 0) {
+        return 0;
+    }
+    copy = strdup(commands);
+    if (!copy) return 0;
+    line = strtok_r(copy, "\n", &save);
+    if (!line || sscanf(line, "NAXSVG 1 %f %f %f %f", &view_x, &view_y,
+                        &view_w, &view_h) != 4 || !isfinite(view_w) ||
+        !isfinite(view_h) || view_w <= 0.0f || view_h <= 0.0f) {
+        free(copy);
+        return 0;
+    }
+    header_ok = 1;
+    scale = fmin((CGFloat) width / (CGFloat) view_w,
+                 (CGFloat) height / (CGFloat) view_h);
+    if (!isfinite(scale) || scale <= 0.0) {
+        free(copy);
+        return 0;
+    }
+    fit_x = ((CGFloat) width - (CGFloat) view_w * scale) * 0.5;
+    fit_y = ((CGFloat) height - (CGFloat) view_h * scale) * 0.5;
+
+    CGContextSaveGState(surface->ctx);
+    CGContextClipToRect(surface->ctx, CGRectMake(x, y, width, height));
+    CGContextSetAlpha(surface->ctx, (CGFloat) opacity / 255.0);
+    CGContextSetLineCap(surface->ctx, kCGLineCapButt);
+    CGContextSetLineJoin(surface->ctx, kCGLineJoinMiter);
+    CGContextTranslateCTM(surface->ctx, (CGFloat) x + fit_x,
+                          (CGFloat) y + fit_y);
+    CGContextScaleCTM(surface->ctx, scale, scale);
+    CGContextTranslateCTM(surface->ctx, -(CGFloat) view_x,
+                          -(CGFloat) view_y);
+
+    line = strtok_r(NULL, "\n", &save);
+    while (line) {
+        if (strncmp(line, "FILL ", 5) == 0) {
+            sscanf(line, "FILL %d %d %d %d %d", &fill_on, &fill_r, &fill_g,
+                   &fill_b, &fill_a);
+        } else if (strncmp(line, "STROKE ", 7) == 0) {
+            sscanf(line, "STROKE %d %d %d %d %d", &stroke_on, &stroke_r,
+                   &stroke_g, &stroke_b, &stroke_a);
+        } else if (strncmp(line, "WIDTH ", 6) == 0) {
+            sscanf(line, "WIDTH %f", &stroke_width);
+        } else if (strncmp(line, "D ", 2) == 0) {
+            CGMutablePathRef path = nui_svg_parse_path(line);
+            if (!path) {
+                CGContextRestoreGState(surface->ctx);
+                free(copy);
+                return 0;
+            }
+            if (fill_on) {
+                CGContextSetRGBFillColor(surface->ctx,
+                    (CGFloat) fill_r / 255.0, (CGFloat) fill_g / 255.0,
+                    (CGFloat) fill_b / 255.0, (CGFloat) fill_a / 255.0);
+                CGContextAddPath(surface->ctx, path);
+                CGContextFillPath(surface->ctx);
+            }
+            if (stroke_on && stroke_width > 0.0f) {
+                CGContextSetRGBStrokeColor(surface->ctx,
+                    (CGFloat) stroke_r / 255.0, (CGFloat) stroke_g / 255.0,
+                    (CGFloat) stroke_b / 255.0,
+                    (CGFloat) stroke_a / 255.0);
+                CGContextSetLineWidth(surface->ctx, stroke_width);
+                CGContextAddPath(surface->ctx, path);
+                CGContextStrokePath(surface->ctx);
+            }
+            CGPathRelease(path);
+        }
+        line = strtok_r(NULL, "\n", &save);
+    }
+    CGContextRestoreGState(surface->ctx);
+    free(copy);
+    return header_ok;
+}
+
 int nu_measure_text(const char *text, int size, int bold) {
     CTLineRef line;
     CGFloat ascent;

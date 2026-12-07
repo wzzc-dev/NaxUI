@@ -11,6 +11,7 @@ pub type canvas_t = interface {
     fn line(int x1, int y1, int x2, int y2, int width, color_t c)
     fn text(int x, int y, string s, int size, bool bold, color_t c)
     fn image(int x, int y, int w, int h, string path, int opacity):bool
+    fn svg(int x, int y, int w, int h, string commands, int opacity):bool
     fn push_clip(int x, int y, int w, int h)
     fn pop_clip()
 }
@@ -210,6 +211,20 @@ fn paint_missing_image(node_t n, int x, int y, int w, int h, canvas_t c, int at_
     c.text(tx, ty, label, 13, false, scaled(muted(), alpha))
 }
 
+fn paint_missing_svg(node_t n, int x, int y, int w, int h, canvas_t c, int alpha) {
+    c.rect(x, y, w, h, n.style.radius, scaled(track_color(), alpha))
+    c.stroke(x, y, w, h, n.style.radius, 1, scaled(line_color(), alpha))
+    var label = 'invalid SVG'
+    if n.svg_doc.ok {
+        label = 'SVG unsupported by backend'
+    } else if n.svg_doc.error.len() > 0 && n.svg_doc.error.len() < 48 {
+        label = n.svg_doc.error
+    }
+    var tx = x + (w - text_width(label, 13)) / 2
+    var ty = y + (h - line_height(13)) / 2
+    c.text(tx, ty, label, 13, false, scaled(muted(), alpha))
+}
+
 fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int offset_x, int offset_y) {
     var opacity = style_opacity_at(n.style, at_ms)
     var alpha = parent_alpha * opacity / 255
@@ -313,6 +328,17 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
             }
             if !ok {
                 paint_missing_image(n, x, y, b.w, b.h, c, at_ms, alpha)
+            }
+        }
+        kind_t.SVG -> {
+            var ok = false
+            if n.svg_doc.ok && b.w > 0 && b.h > 0 && alpha > 0 {
+                c.push_clip(x, y, b.w, b.h)
+                ok = c.svg(x, y, b.w, b.h, n.svg_doc.commands, alpha)
+                c.pop_clip()
+            }
+            if !ok {
+                paint_missing_svg(n, x, y, b.w, b.h, c, alpha)
             }
         }
         kind_t.TABS -> {

@@ -69,8 +69,10 @@ jobs:
           file build-linux/multiwindow
           file build-linux/multiwindow | grep -F "ELF 64-bit" >/dev/null
           strings build-linux/multiwindow | grep -F "Linux GTK multi-window is fail-closed" >/dev/null
+          strings build-linux/multiwindow | grep -F "SVG unsupported by backend" >/dev/null
           echo "CI covers the Linux multiwindow example build and explicit id>0 GTK/GL fail-closed diagnostic."
           echo "Only window id 0 has a real GTK path; this step makes no multi-window runtime claim."
+          echo "The Linux native SVG path is an explicit fail-closed backend placeholder, not a fake raster."
 
       - name: Build desktop services example
         run: |

@@ -2060,6 +2060,18 @@ int nu_image(int x, int y, int w, int h, const char *path, int opacity) {
     return 1;
 }
 
+int nu_svg(int x, int y, int w, int h, const char *commands, int opacity) {
+    (void) x;
+    (void) y;
+    (void) w;
+    (void) h;
+    (void) commands;
+    (void) opacity;
+    // The Linux GTK backend has no native SVG rasterizer in this release; the
+    // core paints an explicit unsupported-SVG placeholder instead.
+    return 0;
+}
+
 void nu_present(void) {
     if (g_use_gtk && !g_is_snapshot) {
         if (g_gtk_area && gtk_widget_queue_draw) gtk_widget_queue_draw(g_gtk_area);

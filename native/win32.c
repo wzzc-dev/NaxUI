@@ -6358,6 +6358,19 @@ int nu_image(int x, int y, int width, int height, const char *path,
     return 1;
 }
 
+int nu_svg(int x, int y, int width, int height, const char *commands,
+           int opacity) {
+    (void) x;
+    (void) y;
+    (void) width;
+    (void) height;
+    (void) commands;
+    (void) opacity;
+    // The Windows GDI backend intentionally fails closed for SVG in this
+    // release. Core renders an explicit placeholder rather than a fake box.
+    return 0;
+}
+
 int nu_measure_text(const char *text, int size, int bold) {
     wchar_t wide[8192];
     int length;

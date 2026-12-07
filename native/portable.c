@@ -86,6 +86,11 @@ int nu_image(int x, int y, int w, int h, const char *path, int opacity) {
     return 0;
 }
 
+int nu_svg(int x, int y, int w, int h, const char *commands, int opacity) {
+    (void) x; (void) y; (void) w; (void) h; (void) commands; (void) opacity;
+    return 0;
+}
+
 int nu_measure_text(const char *text, int size, int bold) {
     (void) bold;
     if (!text || size <= 0) return 0;

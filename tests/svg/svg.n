@@ -1,0 +1,341 @@
+mod svg
+
+import fmt
+import testing
+import naxui.core as ui
+import naxui.web.html
+
+type svg_canvas_t:ui.canvas_t = struct {
+    int svgs
+    int clips
+    int pops
+    int rects
+    int texts
+    int opacity
+    string commands
+    string text
+    int clip_x
+    int clip_y
+    int clip_w
+    int clip_h
+    bool available
+}
+
+fn svg_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
+}
+
+fn svg_canvas_t.rect(&self, int x, int y, int w, int h, int radius, ui.color_t c) {
+    self.rects += 1
+}
+
+fn svg_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int width, ui.color_t c) {
+}
+
+fn svg_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c) {
+}
+
+fn svg_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+    self.texts += 1
+    self.text = s
+}
+
+fn svg_canvas_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
+    return false
+}
+
+fn svg_canvas_t.svg(&self, int x, int y, int w, int h, string commands, int opacity):bool {
+    self.svgs += 1
+    self.commands = commands
+    self.opacity = opacity
+    return self.available
+}
+
+fn svg_canvas_t.push_clip(&self, int x, int y, int w, int h) {
+    self.clips += 1
+    self.clip_x = x
+    self.clip_y = y
+    self.clip_w = w
+    self.clip_h = h
+}
+
+fn svg_canvas_t.pop_clip(&self) {
+    self.pops += 1
+}
+
+test 'shape subset and canonical paths' {
+    var doc = ui.parse_svg('<svg viewBox="0 0 100 50"><rect x="1" y="2" width="10" height="20" fill="#ff0000"/><circle cx="30" cy="20" r="5"/><line x1="0" y1="0" x2="10" y2="10" stroke="blue"/><polyline points="1,2 3,4 5,6" stroke="green"/><polygon points="1,1 4,1 4,4" fill="#fff"/><path d="M 5 5 L 10 5 C 12 6 13 7 14 8 Q 15 9 16 10 Z"/></svg>')
+    testing.assert(doc.ok)
+    testing.assert(doc.shape_count == 6)
+    testing.assert(doc.body.contains('<path d="M 1 2'))
+    testing.assert(doc.body.contains('C '))
+    testing.assert(doc.body.contains('Q '))
+    testing.assert(doc.body.contains('Z '))
+    testing.assert(doc.body.contains('M 1 2 L 11 2'))
+    testing.assert(doc.commands.starts_with('NAXSVG 1 0 0 100 50'))
+}
+
+test 'group style inheritance and uniform transforms' {
+    var doc = ui.parse_svg('<svg viewBox="0 0 100 100"><g fill="#00ff00" stroke="#0000ff" stroke-width="2" transform="translate(10 4) scale(2)"><rect x="1" y="2" width="5" height="6"/></g></svg>')
+    testing.assert(doc.ok)
+    testing.assert(doc.shape_count == 1)
+    var shape = doc.shapes[0]
+    testing.assert(shape.fill.r == 0)
+    testing.assert(shape.fill.g == 255)
+    testing.assert(shape.fill.b == 0)
+    testing.assert(shape.stroke.b == 255)
+    testing.assert(shape.stroke.width == 4.0)
+    testing.assert(shape.segs[0].a == 12.0)
+    testing.assert(shape.segs[0].b == 8.0)
+    testing.assert(shape.segs[1].a == 22.0)
+    testing.assert(shape.segs[1].b == 8.0)
+}
+
+test 'paint and opacity reach the shape record' {
+    var doc = ui.parse_svg('<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="#ff0000" fill-opacity="0.5" stroke="blue" stroke-width="4" stroke-opacity="0.5" opacity="0.5"/></svg>')
+    testing.assert(doc.ok)
+    testing.assert(doc.shapes[0].fill.a == 63)
+    testing.assert(doc.shapes[0].stroke.a == 63)
+    testing.assert(doc.shapes[0].stroke.width == 4.0)
+    testing.assert(doc.body.contains('fill-opacity='))
+    testing.assert(doc.body.contains('stroke-width="4"'))
+}
+
+test 'viewBox and aspect fit use uniform meet centering' {
+    var n = ui.svg('<svg viewBox="10 20 100 50"><rect x="10" y="20" width="100" height="50"/></svg>')
+    testing.assert(n.style.width == -1)
+    testing.assert(n.style.height == -1)
+    var intrinsic_box = ui.layout(n, 0, 0, 400)
+    testing.assert(intrinsic_box.w == 100)
+    testing.assert(intrinsic_box.h == 50)
+    var wide = n.w(200)
+    var wide_box = ui.layout(wide, 0, 0, 400)
+    testing.assert(wide_box.w == 200)
+    testing.assert(wide_box.h == 100)
+    var fit = n.svg_doc.fit(300, 200)
+    testing.assert(fit.scale == 3.0)
+    testing.assert(fit.x == -30.0)
+    testing.assert(fit.y == -35.0)
+    var odd = n.size(300, 200)
+    var odd_box = ui.layout(odd, 0, 0, 400)
+    testing.assert(odd_box.w == 300)
+    testing.assert(odd_box.h == 200)
+}
+
+test 'html emits real inline svg with equivalent clipping' {
+    var out = html.render_root(ui.svg('<svg viewBox="0 0 100 50"><rect width="100" height="50" fill="red"/></svg>'))
+    testing.assert(out.contains('<div class="nax-svg"'))
+    testing.assert(out.contains('overflow:hidden'))
+    testing.assert(out.contains('<svg xmlns="http://www.w3.org/2000/svg"'))
+    testing.assert(out.contains('viewBox="0 0 100 50"'))
+    testing.assert(out.contains('preserveAspectRatio="xMidYMid meet"'))
+    testing.assert(out.contains('<path d="M 0 0 L 100 0 L 100 50 L 0 50 Z "'))
+    testing.assert(out.contains('role="img"'))
+    testing.assert(out.contains('width:100px;'))
+    testing.assert(out.contains('aspect-ratio:2/1;'))
+}
+
+test 'paint sends one clipped canonical stream' {
+    var root = ui.svg('<svg viewBox="0 0 80 40"><circle cx="40" cy="20" r="18" fill="#3563e9"/></svg>')
+    var b = ui.layout(root, 0, 0, 240)
+    var fake = new svg_canvas_t()
+    fake.available = true
+    fake.commands = ''
+    ui.canvas_t canvas = fake
+    ui.paint_root(root, b, canvas, 240, 160)
+    testing.assert(fake.svgs == 1)
+    testing.assert(fake.clips == 1)
+    testing.assert(fake.pops == 1)
+    testing.assert(fake.commands.starts_with('NAXSVG 1'))
+    testing.assert(fake.commands.contains('C '))
+    testing.assert(fake.opacity == 255)
+    testing.assert(fake.clip_x == 0)
+    testing.assert(fake.clip_y == 0)
+    testing.assert(fake.clip_w == b.w)
+    testing.assert(fake.clip_h == b.h)
+}
+
+test 'unavailable backends fail closed with an explicit placeholder' {
+    var root = ui.svg('<svg viewBox="0 0 80 40"><circle cx="40" cy="20" r="18" fill="#3563e9"/></svg>')
+    var b = ui.layout(root, 0, 0, 240)
+    var fake = new svg_canvas_t()
+    fake.available = false
+    fake.commands = ''
+    ui.canvas_t canvas = fake
+    ui.paint_root(root, b, canvas, 240, 160)
+    testing.assert(fake.svgs == 1)
+    testing.assert(fake.rects == 1)
+    testing.assert(fake.texts == 1)
+    testing.assert(fake.text.contains('unsupported by backend'))
+}
+
+test 'invalid documents render an explicit placeholder' {
+    var root = ui.svg('<svg viewBox="0 0 10 10"><script>alert(1)</script></svg>')
+    testing.assert(!root.svg_doc.ok)
+    testing.assert(root.svg_error().len() > 0)
+    var b = ui.layout(root, 0, 0, 240)
+    var fake = new svg_canvas_t()
+    fake.available = true
+    fake.commands = ''
+    ui.canvas_t canvas = fake
+    ui.paint_root(root, b, canvas, 240, 160)
+    testing.assert(fake.svgs == 0)
+    testing.assert(fake.rects == 1)
+    testing.assert(fake.texts == 1)
+    var out = html.render_root(root)
+    testing.assert(out.contains('nax-svg-missing'))
+    testing.assert(out.contains('unsupported active element'))
+}
+
+test 'active and external content is rejected' {
+    var script = ui.parse_svg('<svg viewBox="0 0 1 1"><script>alert(1)</script></svg>')
+    testing.assert(!script.ok)
+    testing.assert(script.error.contains('active element'))
+    var style = ui.parse_svg('<svg viewBox="0 0 1 1"><style>*{fill:red}</style></svg>')
+    testing.assert(!style.ok)
+    var href = ui.parse_svg('<svg viewBox="0 0 1 1"><path d="M 0 0" href="https://example.com/x.svg"/></svg>')
+    testing.assert(!href.ok)
+    testing.assert(href.error.contains('active attribute'))
+    var handler = ui.parse_svg('<svg viewBox="0 0 1 1"><rect width="1" height="1" onload="alert(1)"/></svg>')
+    testing.assert(!handler.ok)
+    testing.assert(handler.error.contains('active attribute'))
+    var inline_style = ui.parse_svg('<svg viewBox="0 0 1 1"><rect width="1" height="1" style="fill:red"/></svg>')
+    testing.assert(!inline_style.ok)
+    var entity = ui.parse_svg('<svg viewBox="0 0 1 1"><rect width="1" height="1" fill="&amp;"/></svg>')
+    testing.assert(!entity.ok)
+    testing.assert(entity.error.contains('entities'))
+    var doctype = ui.parse_svg('<!DOCTYPE svg><svg viewBox="0 0 1 1"></svg>')
+    testing.assert(!doctype.ok)
+    var nested = ui.parse_svg('<svg viewBox="0 0 1 1"><svg viewBox="0 0 1 1"/></svg>')
+    testing.assert(!nested.ok)
+    var external = ui.parse_svg('<svg viewBox="0 0 1 1"><image width="1" height="1" href="https://example.com/a.png"/></svg>')
+    testing.assert(!external.ok)
+}
+
+test 'unsupported geometry and attributes are explicit ignored warnings' {
+    var doc = ui.parse_svg('<svg viewBox="0 0 20 20" preserveAspectRatio="none"><ellipse cx="10" cy="10" rx="5" ry="4"/><rect width="10" height="10" rx="2" cx="4" class="logo" filter="url(#f)" data-extra="x"/><rect width="5" height="5"/></svg>')
+    testing.assert(doc.ok)
+    testing.assert(doc.shape_count == 2)
+    testing.assert(doc.ignored >= 8)
+    testing.assert(doc.warnings.contains('attribute preserveAspectRatio'))
+    testing.assert(doc.warnings.contains('element <ellipse> ignored'))
+    testing.assert(doc.warnings.contains('attribute rx'))
+    testing.assert(doc.warnings.contains('attribute cx'))
+    testing.assert(doc.warnings.contains('attribute class'))
+    testing.assert(doc.warnings.contains('attribute filter'))
+    testing.assert(doc.warnings.contains('attribute data-extra'))
+}
+
+test 'transform subset rejects rotate and nonuniform scale' {
+    var rotate = ui.parse_svg('<svg viewBox="0 0 1 1"><g transform="rotate(10)"><rect width="1" height="1"/></g></svg>')
+    testing.assert(!rotate.ok)
+    testing.assert(rotate.error.contains('unsupported transform'))
+    var skew = ui.parse_svg('<svg viewBox="0 0 1 1"><rect width="1" height="1" transform="scale(2 3)"/></svg>')
+    testing.assert(!skew.ok)
+    testing.assert(skew.error.contains('uniform scale'))
+    var huge = ui.parse_svg('<svg viewBox="0 0 1 1"><g transform="translate(1000000) translate(1000000)"><rect width="1" height="1"/></g></svg>')
+    testing.assert(!huge.ok)
+    testing.assert(huge.error.contains('translation is too large'))
+}
+
+test 'path subset is absolute M L C Q Z only' {
+    var relative = ui.parse_svg('<svg viewBox="0 0 10 10"><path d="m 0 0 l 2 2"/></svg>')
+    testing.assert(!relative.ok)
+    testing.assert(relative.error.contains('relative path'))
+    var arc = ui.parse_svg('<svg viewBox="0 0 10 10"><path d="M 0 0 A 2 2 0 0 0 4 4"/></svg>')
+    testing.assert(!arc.ok)
+    testing.assert(arc.error.contains('unsupported path command'))
+    var no_move = ui.parse_svg('<svg viewBox="0 0 10 10"><path d="L 1 1"/></svg>')
+    testing.assert(!no_move.ok)
+    testing.assert(no_move.error.contains('must start with M'))
+    var exponent = ui.parse_svg('<svg viewBox="0 0 40 10"><path d="M 1e1 0 L 2.5E+1 4"/></svg>')
+    testing.assert(!exponent.ok)
+}
+
+test 'malformed input fails closed' {
+    var empty = ui.parse_svg('')
+    testing.assert(!empty.ok)
+    testing.assert(empty.error.contains('empty'))
+    var unclosed = ui.parse_svg('<svg viewBox="0 0 10 10"><rect width="1" height="1"/>')
+    testing.assert(!unclosed.ok)
+    testing.assert(unclosed.error.contains('unclosed'))
+    var bad_view = ui.parse_svg('<svg viewBox="0 0 -1 10"/>')
+    testing.assert(!bad_view.ok)
+    var bad_color = ui.parse_svg('<svg viewBox="0 0 10 10"><rect width="1" height="1" fill="not-a-color"/></svg>')
+    testing.assert(!bad_color.ok)
+    testing.assert(bad_color.error.contains('unsupported color'))
+    var bad_hex = ui.parse_svg('<svg viewBox="0 0 10 10"><rect width="1" height="1" fill="#fz0000"/></svg>')
+    testing.assert(!bad_hex.ok)
+    testing.assert(bad_hex.error.contains('invalid color'))
+    var malformed_attr = ui.parse_svg('<svg viewBox="0 0 10 10"><rect width=10 height="10"/></svg>')
+    testing.assert(!malformed_attr.ok)
+    testing.assert(malformed_attr.error.contains('must be quoted'))
+    var negative_stroke = ui.parse_svg('<svg viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" stroke="red" stroke-width="-1"/></svg>')
+    testing.assert(!negative_stroke.ok)
+    testing.assert(negative_stroke.error.contains('stroke-width must not be negative'))
+    var nested_shape = ui.parse_svg('<svg viewBox="0 0 10 10"><rect width="10" height="10"><circle cx="5" cy="5" r="2"/></rect></svg>')
+    testing.assert(!nested_shape.ok)
+    testing.assert(nested_shape.error.contains('cannot appear inside'))
+}
+
+test 'path and polygon command bounds are enforced' {
+    var path_d = 'M 0 0 '
+    for int i = 0; i < 2050; i += 1 {
+        path_d += 'L 1 1 '
+    }
+    var too_many = ui.parse_svg('<svg viewBox="0 0 10 10"><path d="' + path_d + '"/></svg>')
+    testing.assert(!too_many.ok)
+    testing.assert(too_many.error.contains('too many commands'))
+    var points = ''
+    for int i = 0; i < 257; i += 1 {
+        points += '1,1 '
+    }
+    var too_many_points = ui.parse_svg('<svg viewBox="0 0 10 10"><polygon points="' + points + '"/></svg>')
+    testing.assert(!too_many_points.ok)
+    testing.assert(too_many_points.error.contains('too many polygon points'))
+}
+
+test 'nesting and attribute bounds are enforced' {
+    var deep = '<svg viewBox="0 0 10 10">'
+    for int i = 0; i < 17; i += 1 {
+        deep += '<g>'
+    }
+    deep += '<rect width="1" height="1"/>'
+    for int i = 0; i < 17; i += 1 {
+        deep += '</g>'
+    }
+    deep += '</svg>'
+    var too_deep = ui.parse_svg(deep)
+    testing.assert(!too_deep.ok)
+    testing.assert(too_deep.error.contains('nesting'))
+    var attrs = '<svg viewBox="0 0 10 10"><rect width="1" height="1"'
+    for int i = 0; i < 31; i += 1 {
+        attrs += ' data-' + fmt.sprintf('%d', i) + '="1"'
+    }
+    attrs += '/></svg>'
+    var too_many_attrs = ui.parse_svg(attrs)
+    testing.assert(!too_many_attrs.ok)
+    testing.assert(too_many_attrs.error.contains('too many attributes'))
+}
+
+test 'source size bound is enforced before parsing' {
+    var chunk = ''
+    for int i = 0; i < 4096; i += 1 {
+        chunk += 'x'
+    }
+    var huge = '<svg viewBox="0 0 10 10">'
+    for int i = 0; i < 65; i += 1 {
+        huge += chunk
+    }
+    var too_large = ui.parse_svg(huge)
+    testing.assert(!too_large.ok)
+    testing.assert(too_large.error.contains('size limit'))
+}
+
+test 'embedded file loader uses the same bounded path' {
+    var doc = ui.parse_svg_file('tests/svg/sample.svg')
+    testing.assert(doc.ok)
+    testing.assert(doc.shape_count == 2)
+    var missing = ui.svg_file('tests/svg/does-not-exist.svg')
+    testing.assert(!missing.svg_doc.ok)
+    testing.assert(missing.svg_error().contains('opened'))
+}

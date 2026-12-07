@@ -616,6 +616,7 @@ pub type kind_t = enum {
     TABLE_CELL,
     VIRTUAL_LIST,
     IMAGE,
+    SVG,
     RADIO,
     RADIO_GROUP,
     SWITCH,
@@ -638,6 +639,7 @@ pub type node_t = struct {
     string placeholder
     string image_path
     string image_alt
+    svg_doc_t svg_doc
     string key
     string a11y_role
     string a11y_label
@@ -691,6 +693,7 @@ fn new_node(kind_t kind):node_t {
         placeholder: '',
         image_path: '',
         image_alt: '',
+        svg_doc: empty_svg_doc(),
         key: '',
         a11y_role: '',
         a11y_label: '',
@@ -1213,6 +1216,66 @@ pub fn image(string path):node_t {
     n.style.width = 240
     n.style.height = 160
     return n
+}
+
+fn svg_intrinsic_width(svg_doc_t doc):int {
+    if !doc.ok || doc.view_w <= 0.0 {
+        return 240
+    }
+    var width = doc.view_w as int
+    if width < 1 {
+        width = 1
+    }
+    if width > 240 {
+        width = 240
+    }
+    return width
+}
+
+fn svg_intrinsic_height(svg_doc_t doc, int width):int {
+    if !doc.ok || doc.view_w <= 0.0 || doc.view_h <= 0.0 {
+        return 160
+    }
+    var height = (width as float * doc.view_h / doc.view_w) as int
+    if height < 1 {
+        height = 1
+    }
+    if height > 240 {
+        height = 240
+    }
+    return height
+}
+
+pub fn svg(string markup):node_t {
+    var n = new_node(kind_t.SVG)
+    n.svg_doc = parse_svg(markup)
+    if n.svg_doc.ratio_w > 0 && n.svg_doc.ratio_h > 0 {
+        n.style.aspect_w = n.svg_doc.ratio_w
+        n.style.aspect_h = n.svg_doc.ratio_h
+    }
+    return n
+}
+
+pub fn svg_file(string path):node_t {
+    var n = new_node(kind_t.SVG)
+    n.svg_doc = parse_svg_file(path)
+    if n.svg_doc.ratio_w > 0 && n.svg_doc.ratio_h > 0 {
+        n.style.aspect_w = n.svg_doc.ratio_w
+        n.style.aspect_h = n.svg_doc.ratio_h
+    }
+    return n
+}
+
+pub fn node_t.svg_error(self):string {
+    return self.svg_doc.error
+}
+
+pub fn node_t.svg_warnings(self):string {
+    return self.svg_doc.warnings
+}
+
+pub fn node_t.svg_ignored_count(self):int {
+    return self.svg_doc.ignored
 }
 
 pub fn table_column(string title):table_column_t {
@@ -3083,6 +3146,7 @@ fn kind_role(kind_t kind):string {
         kind_t.TABLE_CELL -> 'cell'
         kind_t.VIRTUAL_LIST -> 'list'
         kind_t.IMAGE -> 'img'
+        kind_t.SVG -> 'img'
         kind_t.RADIO -> 'radio'
         kind_t.RADIO_GROUP -> 'radiogroup'
         kind_t.SWITCH -> 'switch'
@@ -3141,6 +3205,9 @@ pub fn default_label(node_t n):string {
     }
     if n.image_path.len() > 0 {
         return n.image_path
+    }
+    if n.kind == kind_t.SVG {
+        return 'SVG image'
     }
     if n.key.len() > 0 {
         return n.key
@@ -3730,6 +3797,7 @@ fn kind_name(kind_t k):string {
         kind_t.TABLE_CELL -> 'table-cell'
         kind_t.VIRTUAL_LIST -> 'virtual-list'
         kind_t.IMAGE -> 'image'
+        kind_t.SVG -> 'svg'
         kind_t.RADIO -> 'radio'
         kind_t.RADIO_GROUP -> 'radio-group'
         kind_t.SWITCH -> 'switch'

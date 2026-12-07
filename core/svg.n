@@ -1,0 +1,1647 @@
+mod core
+
+import fmt
+import fs
+import syscall
+
+// Bounded, non-executable SVG subset.
+//
+// This parser deliberately accepts only a small allowlist of elements,
+// attributes, path commands, transforms, and colors. It never expands XML
+// entities, fetches external resources, follows href/src links, or executes
+// script. Unknown geometry is ignored with a recorded warning; active content
+// rejects the whole document.
+
+const SVG_MAX_SOURCE = 262144
+const SVG_MAX_DEPTH = 16
+const SVG_MAX_SHAPES = 256
+const SVG_MAX_SEGS = 8192
+const SVG_MAX_PATH_SEGS = 2048
+const SVG_MAX_ATTRS = 32
+const SVG_MAX_POINTS = 256
+const SVG_MAX_NUMBER = 1000000.0
+const SVG_DEFAULT_WIDTH = 240.0
+const SVG_DEFAULT_HEIGHT = 160.0
+
+pub type svg_op_t = enum {
+    MOVE,
+    LINE,
+    CUBIC,
+    QUAD,
+    CLOSE,
+}
+
+pub type svg_seg_t = struct {
+    svg_op_t op
+    float a
+    float b
+    float c
+    float d
+    float e
+    float f
+}
+
+pub type svg_paint_t = struct {
+    bool enabled
+    u8 r
+    u8 g
+    u8 b
+    u8 a
+    float width
+}
+
+pub type svg_shape_t = struct {
+    [svg_seg_t] segs
+    svg_paint_t fill
+    svg_paint_t stroke
+    string d
+}
+
+pub type svg_doc_t = struct {
+    bool ok
+    string error
+    string warnings
+    float view_x
+    float view_y
+    float view_w
+    float view_h
+    int ratio_w
+    int ratio_h
+    int shape_count
+    int ignored
+    [svg_shape_t] shapes
+    string body
+    string commands
+}
+
+pub type svg_fit_t = struct {
+    float scale
+    float x
+    float y
+}
+
+type svg_transform_t = struct {
+    float tx
+    float ty
+    float scale
+}
+
+type svg_style_t = struct {
+    svg_transform_t transform
+    bool fill_on
+    u8 fill_r
+    u8 fill_g
+    u8 fill_b
+    float fill_opacity
+    bool stroke_on
+    u8 stroke_r
+    u8 stroke_g
+    u8 stroke_b
+    float stroke_opacity
+    float stroke_width
+    float opacity
+}
+
+type svg_attrs_t = struct {
+    [string] names
+    [string] values
+}
+
+type svg_state_t = struct {
+    string source
+    int pos
+    bool ok
+    string error
+    string warnings
+    int ignored
+    int shape_count
+    int seg_count
+    bool root_seen
+    bool root_closed
+    float view_x
+    float view_y
+    float view_w
+    float view_h
+    [string] tags
+    [svg_style_t] styles
+    [svg_shape_t] shapes
+}
+
+type svg_number_t = struct {
+    bool ok
+    int pos
+    float value
+}
+
+type svg_group_t = struct {
+    bool ok
+    int pos
+    [float] values
+}
+
+type svg_color_parse_t = struct {
+    bool ok
+    bool on
+    u8 r
+    u8 g
+    u8 b
+}
+
+fn svg_is_space(u8 c):bool {
+    return c == 32 || c == 9 || c == 10 || c == 13
+}
+
+fn svg_is_sep(u8 c):bool {
+    return svg_is_space(c) || c == 44
+}
+
+fn svg_is_digit(u8 c):bool {
+    return c >= 48 && c <= 57
+}
+
+fn svg_is_letter(u8 c):bool {
+    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+fn svg_is_name_char(u8 c):bool {
+    return svg_is_letter(c) || svg_is_digit(c) || c == 45 || c == 95 || c == 46 || c == 58
+}
+
+fn svg_is_num_start(u8 c):bool {
+    return svg_is_digit(c) || c == 43 || c == 45 || c == 46
+}
+
+fn svg_trim(string s):string {
+    return s.trim([' ', '\t', '\n', '\r'])
+}
+
+fn svg_fail(ref<svg_state_t> st, string message) {
+    if st.ok {
+        st.ok = false
+        st.error = message
+    }
+}
+
+fn svg_warn(ref<svg_state_t> st, string message) {
+    if st.warnings.len() < 9000 {
+        st.warnings += message + '; '
+    }
+}
+
+fn svg_skip_sep(string s, int start):int {
+    var i = start
+    for i < s.len() && svg_is_sep(s[i]) {
+        i += 1
+    }
+    return i
+}
+
+fn svg_hex_value(u8 c):int {
+    if c >= 48 && c <= 57 {
+        return (c as int) - 48
+    }
+    if c >= 97 && c <= 102 {
+        return (c as int) - 97 + 10
+    }
+    if c >= 65 && c <= 70 {
+        return (c as int) - 65 + 10
+    }
+    return -1
+}
+
+fn svg_hex_pair(u8 hi, u8 lo):int {
+    var high = svg_hex_value(hi)
+    var low = svg_hex_value(lo)
+    if high < 0 || low < 0 {
+        return -1
+    }
+    return high * 16 + low
+}
+
+fn svg_abs(float v):float {
+    if v < 0.0 {
+        return -v
+    }
+    return v
+}
+
+fn svg_abs_int(int v):int {
+    if v < 0 {
+        return -v
+    }
+    return v
+}
+
+fn svg_gcd(int a, int b):int {
+    var x = svg_abs_int(a)
+    var y = svg_abs_int(b)
+    for y != 0 {
+        var next = x % y
+        x = y
+        y = next
+    }
+    if x < 1 {
+        return 1
+    }
+    return x
+}
+
+fn svg_min(float a, float b):float {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn svg_clamp01(float v):float {
+    if v < 0.0 {
+        return 0.0
+    }
+    if v > 1.0 {
+        return 1.0
+    }
+    return v
+}
+
+fn svg_alpha(float opacity, float paint_opacity):u8 {
+    var v = (opacity * paint_opacity * 255.0) as int
+    if v < 0 {
+        v = 0
+    }
+    if v > 255 {
+        v = 255
+    }
+    return v as u8
+}
+
+fn svg_hex_byte(u8 v):string {
+    var chars = '0123456789abcdef'
+    var hi = chars.slice((v as int) / 16, (v as int) / 16 + 1)
+    var lo = chars.slice((v as int) % 16, (v as int) % 16 + 1)
+    return hi + lo
+}
+
+fn svg_color_hex(u8 r, u8 g, u8 b):string {
+    return '#' + svg_hex_byte(r) + svg_hex_byte(g) + svg_hex_byte(b)
+}
+
+pub fn svg_float_text(float value):string {
+    if value == 0.0 {
+        return '0'
+    }
+    return fmt.sprintf('%.3f', value)
+}
+
+fn svg_alpha_text(u8 alpha):string {
+    return svg_float_text((alpha as float) / 255.0)
+}
+
+fn svg_read_number(string s, int start):svg_number_t {
+    var i = svg_skip_sep(s, start)
+    var begin = i
+    if i < s.len() && (s[i] == 43 || s[i] == 45) {
+        i += 1
+    }
+    var before = 0
+    for i < s.len() && svg_is_digit(s[i]) {
+        i += 1
+        before += 1
+    }
+    var after = 0
+    if i < s.len() && s[i] == 46 {
+        i += 1
+        for i < s.len() && svg_is_digit(s[i]) {
+            i += 1
+            after += 1
+        }
+    }
+    if before == 0 && after == 0 {
+        return svg_number_t{ok: false, pos: start, value: 0.0}
+    }
+    if i < s.len() && (s[i] == 101 || s[i] == 69) {
+        var exp_at = i
+        i += 1
+        if i < s.len() && (s[i] == 43 || s[i] == 45) {
+            i += 1
+        }
+        var exp_digits = 0
+        for i < s.len() && svg_is_digit(s[i]) {
+            i += 1
+            exp_digits += 1
+        }
+        if exp_digits == 0 {
+            i = exp_at
+        }
+    }
+    var text = s.slice(begin, i)
+    var value = text.to_float() catch e {
+        return svg_number_t{ok: false, pos: start, value: 0.0}
+    }
+    if value == 0.0 {
+        return svg_number_t{ok: true, pos: i, value: 0.0}
+    }
+    if svg_abs(value) > SVG_MAX_NUMBER {
+        return svg_number_t{ok: false, pos: start, value: 0.0}
+    }
+    return svg_number_t{ok: true, pos: i, value: value}
+}
+
+fn svg_read_number_exact(ref<svg_state_t> st, string text):float {
+    var parsed = svg_read_number(text, 0)
+    if !parsed.ok {
+        svg_fail(st, 'invalid number: ' + text)
+        return 0.0
+    }
+    var end = svg_skip_sep(text, parsed.pos)
+    if end != text.len() {
+        svg_fail(st, 'invalid trailing number data: ' + text)
+        return 0.0
+    }
+    return parsed.value
+}
+
+fn svg_read_group(string s, int start, int count):svg_group_t {
+    var values = vec<float>.cap_of(count)
+    var pos = start
+    var i = 0
+    for i < count {
+        var parsed = svg_read_number(s, pos)
+        if !parsed.ok {
+            return svg_group_t{ok: false, pos: pos, values: values}
+        }
+        values.push(parsed.value)
+        pos = parsed.pos
+        i += 1
+    }
+    return svg_group_t{ok: true, pos: pos, values: values}
+}
+
+fn svg_find_tag_end(string s, int start):int {
+    var i = start
+    var quote = 0
+    for i < s.len() {
+        var c = s[i] as int
+        if quote != 0 {
+            if c == quote {
+                quote = 0
+            }
+        } else if c == 34 || c == 39 {
+            quote = c
+        } else if c == 62 {
+            return i
+        }
+        i += 1
+    }
+    return -1
+}
+
+fn svg_read_tag_name(string text):string {
+    var i = 0
+    for i < text.len() && svg_is_name_char(text[i]) {
+        i += 1
+    }
+    return text.slice(0, i)
+}
+
+fn svg_attr_name_unsafe(string name):bool {
+    var low = name.to_lower()
+    if low == 'href' || low == 'xlink:href' || low == 'src' {
+        return true
+    }
+    if low.starts_with('on') && low.len() > 2 {
+        return true
+    }
+    if low == 'style' {
+        return true
+    }
+    return false
+}
+
+fn svg_parse_attrs(ref<svg_state_t> st, string text):svg_attrs_t {
+    var attrs = svg_attrs_t{names: [], values: []}
+    var pos = 0
+    for st.ok && pos < text.len() {
+        pos = svg_skip_sep(text, pos)
+        if pos >= text.len() {
+            break
+        }
+        var name_start = pos
+        for pos < text.len() && !svg_is_space(text[pos]) && text[pos] != 61 {
+            if !svg_is_name_char(text[pos]) {
+                svg_fail(st, 'invalid attribute name')
+                return attrs
+            }
+            pos += 1
+        }
+        if pos == name_start {
+            svg_fail(st, 'missing attribute name')
+            return attrs
+        }
+        var name = text.slice(name_start, pos)
+        pos = svg_skip_sep(text, pos)
+        if pos >= text.len() || text[pos] != 61 {
+            svg_fail(st, 'attribute ' + name + ' is missing =')
+            return attrs
+        }
+        pos += 1
+        pos = svg_skip_sep(text, pos)
+        if pos >= text.len() {
+            svg_fail(st, 'attribute ' + name + ' has no value')
+            return attrs
+        }
+        var quote = text[pos]
+        if quote != 34 && quote != 39 {
+            svg_fail(st, 'attribute ' + name + ' must be quoted')
+            return attrs
+        }
+        pos += 1
+        var value_start = pos
+        for pos < text.len() && text[pos] != quote {
+            if text[pos] == 60 {
+                svg_fail(st, 'attribute ' + name + ' contains <')
+                return attrs
+            }
+            if text[pos] == 38 {
+                svg_fail(st, 'XML entities are not supported')
+                return attrs
+            }
+            pos += 1
+        }
+        if pos >= text.len() {
+            svg_fail(st, 'unterminated attribute value for ' + name)
+            return attrs
+        }
+        var value = text.slice(value_start, pos)
+        pos += 1
+        if attrs.names.len() >= SVG_MAX_ATTRS {
+            svg_fail(st, 'too many attributes')
+            return attrs
+        }
+        if svg_attr_name_unsafe(name) {
+            svg_fail(st, 'unsupported active attribute: ' + name)
+            return attrs
+        }
+        attrs.names.push(name)
+        attrs.values.push(value)
+    }
+    return attrs
+}
+
+fn svg_attr_index(svg_attrs_t attrs, string name):int {
+    var found = -1
+    var i = 0
+    for i < attrs.names.len() {
+        if attrs.names[i] == name {
+            found = i
+        }
+        i += 1
+    }
+    return found
+}
+
+fn svg_attr_string(svg_attrs_t attrs, string name):string {
+    var idx = svg_attr_index(attrs, name)
+    if idx < 0 {
+        return ''
+    }
+    return attrs.values[idx]
+}
+
+fn svg_attr_paint(string name):bool {
+    return name == 'fill' || name == 'stroke' || name == 'stroke-width' ||
+        name == 'opacity' || name == 'fill-opacity' || name == 'stroke-opacity'
+}
+
+fn svg_attr_known(string tag, string name):bool {
+    var paint = svg_attr_paint(name)
+    if tag == 'svg' {
+        return paint || name == 'viewBox' || name == 'width' ||
+            name == 'height' || name == 'transform'
+    }
+    if tag == 'g' {
+        return paint || name == 'transform'
+    }
+    if paint || name == 'transform' {
+        return true
+    }
+    if tag == 'rect' {
+        return name == 'x' || name == 'y' || name == 'width' || name == 'height'
+    }
+    if tag == 'circle' {
+        return name == 'cx' || name == 'cy' || name == 'r'
+    }
+    if tag == 'line' {
+        return name == 'x1' || name == 'y1' || name == 'x2' || name == 'y2'
+    }
+    if tag == 'polyline' || tag == 'polygon' {
+        return name == 'points'
+    }
+    if tag == 'path' {
+        return name == 'd'
+    }
+    return false
+}
+
+fn svg_warn_unknown_attrs(ref<svg_state_t> st, svg_attrs_t attrs, string tag) {
+    for name in attrs.names {
+        if !svg_attr_known(tag, name) {
+            st.ignored += 1
+            svg_warn(st, 'attribute ' + name + ' on <' + tag + '> ignored')
+        }
+    }
+}
+
+fn svg_parse_color(ref<svg_state_t> st, string text):svg_color_parse_t {
+    var out = svg_color_parse_t{ok: false, on: false, r: 0, g: 0, b: 0}
+    var low = text.to_lower()
+    if low == 'none' || low == 'transparent' {
+        out.ok = true
+        out.on = false
+        return out
+    }
+    if low == 'black' {
+        out.ok = true
+        out.on = true
+        return out
+    }
+    if low == 'white' {
+        out.ok = true
+        out.on = true
+        out.r = 255
+        out.g = 255
+        out.b = 255
+        return out
+    }
+    if low == 'red' {
+        out.ok = true
+        out.on = true
+        out.r = 255
+        return out
+    }
+    if low == 'green' {
+        out.ok = true
+        out.on = true
+        out.g = 128
+        return out
+    }
+    if low == 'blue' {
+        out.ok = true
+        out.on = true
+        out.b = 255
+        return out
+    }
+    if low == 'gray' || low == 'grey' {
+        out.ok = true
+        out.on = true
+        out.r = 128
+        out.g = 128
+        out.b = 128
+        return out
+    }
+    if low.len() == 4 && low[0] == 35 {
+        var rv = svg_hex_value(low[1])
+        var gv = svg_hex_value(low[2])
+        var bv = svg_hex_value(low[3])
+        if rv < 0 || gv < 0 || bv < 0 {
+            svg_fail(st, 'invalid color: ' + text)
+            return out
+        }
+        out.ok = true
+        out.on = true
+        out.r = (rv * 17) as u8
+        out.g = (gv * 17) as u8
+        out.b = (bv * 17) as u8
+        return out
+    }
+    if low.len() == 7 && low[0] == 35 {
+        var rv = svg_hex_pair(low[1], low[2])
+        var gv = svg_hex_pair(low[3], low[4])
+        var bv = svg_hex_pair(low[5], low[6])
+        if rv < 0 || gv < 0 || bv < 0 {
+            svg_fail(st, 'invalid color: ' + text)
+            return out
+        }
+        out.ok = true
+        out.on = true
+        out.r = rv as u8
+        out.g = gv as u8
+        out.b = bv as u8
+        return out
+    }
+    svg_fail(st, 'unsupported color: ' + text)
+    return out
+}
+
+fn svg_default_style():svg_style_t {
+    return svg_style_t{
+        transform: svg_transform_t{tx: 0.0, ty: 0.0, scale: 1.0},
+        fill_on: true,
+        fill_r: 0,
+        fill_g: 0,
+        fill_b: 0,
+        fill_opacity: 1.0,
+        stroke_on: false,
+        stroke_r: 0,
+        stroke_g: 0,
+        stroke_b: 0,
+        stroke_opacity: 1.0,
+        stroke_width: 1.0,
+        opacity: 1.0,
+    }
+}
+
+fn svg_current_style(ref<svg_state_t> st):svg_style_t {
+    if st.styles.len() == 0 {
+        return svg_default_style()
+    }
+    return st.styles[st.styles.len() - 1]
+}
+
+fn svg_push_style(ref<svg_state_t> st, string tag, svg_style_t style) {
+    if st.tags.len() >= SVG_MAX_DEPTH {
+        svg_fail(st, 'SVG nesting exceeds the supported depth')
+        return
+    }
+    st.tags.push(tag)
+    st.styles.push(style)
+}
+
+fn svg_apply_style(ref<svg_state_t> st, svg_attrs_t attrs, svg_style_t style):svg_style_t {
+    var out = style
+    var idx = svg_attr_index(attrs, 'fill')
+    if idx >= 0 {
+        var color = svg_parse_color(st, attrs.values[idx])
+        if !color.ok {
+            return out
+        }
+        out.fill_on = color.on
+        out.fill_r = color.r
+        out.fill_g = color.g
+        out.fill_b = color.b
+    }
+    idx = svg_attr_index(attrs, 'stroke')
+    if idx >= 0 {
+        var color = svg_parse_color(st, attrs.values[idx])
+        if !color.ok {
+            return out
+        }
+        out.stroke_on = color.on
+        out.stroke_r = color.r
+        out.stroke_g = color.g
+        out.stroke_b = color.b
+    }
+    idx = svg_attr_index(attrs, 'stroke-width')
+    if idx >= 0 {
+        var w = svg_read_number_exact(st, attrs.values[idx])
+        if st.ok {
+            if w < 0.0 {
+                svg_fail(st, 'stroke-width must not be negative')
+            } else if w == 0.0 {
+                out.stroke_on = false
+            } else {
+                out.stroke_width = w
+            }
+        }
+    }
+    idx = svg_attr_index(attrs, 'opacity')
+    if idx >= 0 {
+        var op = svg_read_number_exact(st, attrs.values[idx])
+        if st.ok {
+            out.opacity = out.opacity * svg_clamp01(op)
+        }
+    }
+    idx = svg_attr_index(attrs, 'fill-opacity')
+    if idx >= 0 {
+        var op = svg_read_number_exact(st, attrs.values[idx])
+        if st.ok {
+            out.fill_opacity = svg_clamp01(op)
+        }
+    }
+    idx = svg_attr_index(attrs, 'stroke-opacity')
+    if idx >= 0 {
+        var op = svg_read_number_exact(st, attrs.values[idx])
+        if st.ok {
+            out.stroke_opacity = svg_clamp01(op)
+        }
+    }
+    return out
+}
+
+fn svg_apply_transform(ref<svg_state_t> st, string text, svg_transform_t base):svg_transform_t {
+    var out = base
+    var pos = 0
+    for st.ok {
+        pos = svg_skip_sep(text, pos)
+        if pos >= text.len() {
+            break
+        }
+        var name_start = pos
+        for pos < text.len() && svg_is_letter(text[pos]) {
+            pos += 1
+        }
+        if pos == name_start {
+            svg_fail(st, 'invalid transform')
+            return out
+        }
+        var name = text.slice(name_start, pos).to_lower()
+        pos = svg_skip_sep(text, pos)
+        if pos >= text.len() || text[pos] != 40 {
+            svg_fail(st, 'transform ' + name + ' is missing (')
+            return out
+        }
+        pos += 1
+        var args = vec<float>.cap_of(2)
+        pos = svg_skip_sep(text, pos)
+        for pos < text.len() && text[pos] != 41 {
+            var parsed = svg_read_number(text, pos)
+            if !parsed.ok {
+                svg_fail(st, 'invalid transform argument')
+                return out
+            }
+            args.push(parsed.value)
+            pos = svg_skip_sep(text, parsed.pos)
+        }
+        if pos >= text.len() || text[pos] != 41 {
+            svg_fail(st, 'unterminated transform')
+            return out
+        }
+        pos += 1
+        if name == 'translate' {
+            if args.len() != 1 && args.len() != 2 {
+                svg_fail(st, 'translate expects one or two numbers')
+                return out
+            }
+            var x = args[0]
+            var y = 0.0
+            if args.len() == 2 {
+                y = args[1]
+            }
+            var tx = out.tx + out.scale * x
+            var ty = out.ty + out.scale * y
+            if svg_abs(tx) > SVG_MAX_NUMBER || svg_abs(ty) > SVG_MAX_NUMBER {
+                svg_fail(st, 'transformed translation is too large')
+                return out
+            }
+            out.tx = tx
+            out.ty = ty
+        } else if name == 'scale' {
+            if args.len() != 1 && args.len() != 2 {
+                svg_fail(st, 'scale expects one or two numbers')
+                return out
+            }
+            var sx = args[0]
+            var sy = sx
+            if args.len() == 2 {
+                sy = args[1]
+            }
+            if sx <= 0.0 || sy <= 0.0 || sx != sy {
+                svg_fail(st, 'only positive uniform scale transforms are supported')
+                return out
+            }
+            out.scale *= sx
+            if out.scale > 1000.0 {
+                svg_fail(st, 'uniform transform scale is too large')
+                return out
+            }
+        } else {
+            svg_fail(st, 'unsupported transform: ' + name)
+            return out
+        }
+    }
+    return out
+}
+
+fn svg_apply_transform_attr(ref<svg_state_t> st, svg_attrs_t attrs, svg_style_t style):svg_style_t {
+    var out = style
+    var idx = svg_attr_index(attrs, 'transform')
+    if idx >= 0 {
+        out.transform = svg_apply_transform(st, attrs.values[idx], out.transform)
+    }
+    return out
+}
+
+fn svg_bake_x(svg_transform_t t, float x):float {
+    return t.tx + t.scale * x
+}
+
+fn svg_bake_y(svg_transform_t t, float y):float {
+    return t.ty + t.scale * y
+}
+
+fn svg_seg_point(svg_op_t op, float a, float b):svg_seg_t {
+    return svg_seg_t{op: op, a: a, b: b, c: 0.0, d: 0.0, e: 0.0, f: 0.0}
+}
+
+fn svg_seg_close():svg_seg_t {
+    return svg_seg_t{op: svg_op_t.CLOSE, a: 0.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0}
+}
+
+fn svg_rect_segs(svg_transform_t t, float x, float y, float w, float h):[svg_seg_t] {
+    var segs = vec<svg_seg_t>.cap_of(5)
+    segs.push(svg_seg_point(svg_op_t.MOVE, svg_bake_x(t, x), svg_bake_y(t, y)))
+    segs.push(svg_seg_point(svg_op_t.LINE, svg_bake_x(t, x + w), svg_bake_y(t, y)))
+    segs.push(svg_seg_point(svg_op_t.LINE, svg_bake_x(t, x + w), svg_bake_y(t, y + h)))
+    segs.push(svg_seg_point(svg_op_t.LINE, svg_bake_x(t, x), svg_bake_y(t, y + h)))
+    segs.push(svg_seg_close())
+    return segs
+}
+
+fn svg_circle_segs(svg_transform_t t, float cx, float cy, float r):[svg_seg_t] {
+    var k = 0.5522847498
+    var segs = vec<svg_seg_t>.cap_of(6)
+    segs.push(svg_seg_point(svg_op_t.MOVE, svg_bake_x(t, cx + r), svg_bake_y(t, cy)))
+    segs.push(svg_seg_t{
+        op: svg_op_t.CUBIC,
+        a: svg_bake_x(t, cx + r), b: svg_bake_y(t, cy + k * r),
+        c: svg_bake_x(t, cx + k * r), d: svg_bake_y(t, cy + r),
+        e: svg_bake_x(t, cx), f: svg_bake_y(t, cy + r),
+    })
+    segs.push(svg_seg_t{
+        op: svg_op_t.CUBIC,
+        a: svg_bake_x(t, cx - k * r), b: svg_bake_y(t, cy + r),
+        c: svg_bake_x(t, cx - r), d: svg_bake_y(t, cy + k * r),
+        e: svg_bake_x(t, cx - r), f: svg_bake_y(t, cy),
+    })
+    segs.push(svg_seg_t{
+        op: svg_op_t.CUBIC,
+        a: svg_bake_x(t, cx - r), b: svg_bake_y(t, cy - k * r),
+        c: svg_bake_x(t, cx - k * r), d: svg_bake_y(t, cy - r),
+        e: svg_bake_x(t, cx), f: svg_bake_y(t, cy - r),
+    })
+    segs.push(svg_seg_t{
+        op: svg_op_t.CUBIC,
+        a: svg_bake_x(t, cx + k * r), b: svg_bake_y(t, cy - r),
+        c: svg_bake_x(t, cx + r), d: svg_bake_y(t, cy - k * r),
+        e: svg_bake_x(t, cx + r), f: svg_bake_y(t, cy),
+    })
+    segs.push(svg_seg_close())
+    return segs
+}
+
+fn svg_line_segs(svg_transform_t t, float x1, float y1, float x2, float y2):[svg_seg_t] {
+    var segs = vec<svg_seg_t>.cap_of(2)
+    segs.push(svg_seg_point(svg_op_t.MOVE, svg_bake_x(t, x1), svg_bake_y(t, y1)))
+    segs.push(svg_seg_point(svg_op_t.LINE, svg_bake_x(t, x2), svg_bake_y(t, y2)))
+    return segs
+}
+
+fn svg_points_segs(ref<svg_state_t> st, string points, bool close_shape, svg_transform_t t):[svg_seg_t] {
+    var segs = vec<svg_seg_t>.cap_of(4)
+    var pos = 0
+    var count = 0
+    for st.ok {
+        pos = svg_skip_sep(points, pos)
+        if pos >= points.len() {
+            break
+        }
+        var parsed = svg_read_number(points, pos)
+        if !parsed.ok {
+            svg_fail(st, 'invalid points data')
+            return segs
+        }
+        var x = parsed.value
+        pos = parsed.pos
+        var parsed_y = svg_read_number(points, pos)
+        if !parsed_y.ok {
+            svg_fail(st, 'points data needs x/y pairs')
+            return segs
+        }
+        var y = parsed_y.value
+        pos = parsed_y.pos
+        if count == 0 {
+            segs.push(svg_seg_point(svg_op_t.MOVE, svg_bake_x(t, x), svg_bake_y(t, y)))
+        } else {
+            segs.push(svg_seg_point(svg_op_t.LINE, svg_bake_x(t, x), svg_bake_y(t, y)))
+        }
+        count += 1
+        if count > SVG_MAX_POINTS {
+            svg_fail(st, 'too many polygon points')
+            return segs
+        }
+    }
+    if count < 2 {
+        svg_fail(st, 'polyline/polygon needs at least two points')
+        return segs
+    }
+    if close_shape {
+        segs.push(svg_seg_close())
+    }
+    return segs
+}
+
+fn svg_parse_path(ref<svg_state_t> st, string d, svg_transform_t t):[svg_seg_t] {
+    var segs = vec<svg_seg_t>.cap_of(8)
+    var pos = 0
+    var started = false
+    for st.ok {
+        pos = svg_skip_sep(d, pos)
+        if pos >= d.len() {
+            break
+        }
+        var c = d[pos] as int
+        if c >= 97 && c <= 122 {
+            svg_fail(st, 'relative path commands are not supported')
+            return segs
+        }
+        if c != 77 && c != 76 && c != 67 && c != 81 && c != 90 {
+            svg_fail(st, 'unsupported path command ' + d.slice(pos, pos + 1))
+            return segs
+        }
+        pos += 1
+        if c == 90 {
+            if !started {
+                svg_fail(st, 'path must start with M')
+                return segs
+            }
+            segs.push(svg_seg_close())
+            continue
+        }
+        var groups = 0
+        for st.ok {
+            var next = svg_skip_sep(d, pos)
+            if next >= d.len() || !svg_is_num_start(d[next]) {
+                break
+            }
+            if c == 77 {
+                var g = svg_read_group(d, next, 2)
+                if !g.ok {
+                    svg_fail(st, 'M needs two numbers')
+                    return segs
+                }
+                var op = svg_op_t.LINE
+                if groups == 0 {
+                    op = svg_op_t.MOVE
+                    started = true
+                }
+                segs.push(svg_seg_point(op, svg_bake_x(t, g.values[0]), svg_bake_y(t, g.values[1])))
+                pos = g.pos
+            } else if c == 76 {
+                var g = svg_read_group(d, next, 2)
+                if !g.ok {
+                    svg_fail(st, 'L needs two numbers')
+                    return segs
+                }
+                segs.push(svg_seg_point(svg_op_t.LINE, svg_bake_x(t, g.values[0]), svg_bake_y(t, g.values[1])))
+                pos = g.pos
+            } else if c == 67 {
+                var g = svg_read_group(d, next, 6)
+                if !g.ok {
+                    svg_fail(st, 'C needs six numbers')
+                    return segs
+                }
+                segs.push(svg_seg_t{
+                    op: svg_op_t.CUBIC,
+                    a: svg_bake_x(t, g.values[0]), b: svg_bake_y(t, g.values[1]),
+                    c: svg_bake_x(t, g.values[2]), d: svg_bake_y(t, g.values[3]),
+                    e: svg_bake_x(t, g.values[4]), f: svg_bake_y(t, g.values[5]),
+                })
+                pos = g.pos
+            } else if c == 81 {
+                var g = svg_read_group(d, next, 4)
+                if !g.ok {
+                    svg_fail(st, 'Q needs four numbers')
+                    return segs
+                }
+                segs.push(svg_seg_t{
+                    op: svg_op_t.QUAD,
+                    a: svg_bake_x(t, g.values[0]), b: svg_bake_y(t, g.values[1]),
+                    c: svg_bake_x(t, g.values[2]), d: svg_bake_y(t, g.values[3]),
+                    e: 0.0, f: 0.0,
+                })
+                pos = g.pos
+            }
+            groups += 1
+            if segs.len() > SVG_MAX_PATH_SEGS {
+                svg_fail(st, 'path has too many commands')
+                return segs
+            }
+        }
+        if groups == 0 {
+            svg_fail(st, 'path command has no coordinates')
+            return segs
+        }
+    }
+    if st.ok && !started {
+        svg_fail(st, 'path must start with M')
+    }
+    return segs
+}
+
+fn svg_segments_d([svg_seg_t] segs):string {
+    var out = ''
+    for seg in segs {
+        match seg.op {
+            svg_op_t.MOVE -> {
+                out += 'M ' + svg_float_text(seg.a) + ' ' + svg_float_text(seg.b) + ' '
+            }
+            svg_op_t.LINE -> {
+                out += 'L ' + svg_float_text(seg.a) + ' ' + svg_float_text(seg.b) + ' '
+            }
+            svg_op_t.CUBIC -> {
+                out += 'C ' + svg_float_text(seg.a) + ' ' + svg_float_text(seg.b) + ' ' +
+                    svg_float_text(seg.c) + ' ' + svg_float_text(seg.d) + ' ' +
+                    svg_float_text(seg.e) + ' ' + svg_float_text(seg.f) + ' '
+            }
+            svg_op_t.QUAD -> {
+                out += 'Q ' + svg_float_text(seg.a) + ' ' + svg_float_text(seg.b) + ' ' +
+                    svg_float_text(seg.c) + ' ' + svg_float_text(seg.d) + ' '
+            }
+            svg_op_t.CLOSE -> {
+                out += 'Z '
+            }
+        }
+    }
+    return out
+}
+
+fn svg_add_shape(ref<svg_state_t> st, svg_style_t style, [svg_seg_t] segs, bool no_fill) {
+    if !st.ok {
+        return
+    }
+    if st.shape_count >= SVG_MAX_SHAPES {
+        svg_fail(st, 'too many SVG shapes')
+        return
+    }
+    if st.seg_count + segs.len() > SVG_MAX_SEGS {
+        svg_fail(st, 'SVG has too many path commands')
+        return
+    }
+    var fill = svg_paint_t{
+        enabled: style.fill_on && !no_fill,
+        r: style.fill_r, g: style.fill_g, b: style.fill_b,
+        a: svg_alpha(style.opacity, style.fill_opacity),
+        width: 0.0,
+    }
+    var stroke_width = style.stroke_width * style.transform.scale
+    var stroke = svg_paint_t{
+        enabled: style.stroke_on && stroke_width > 0.0,
+        r: style.stroke_r, g: style.stroke_g, b: style.stroke_b,
+        a: svg_alpha(style.opacity, style.stroke_opacity),
+        width: stroke_width,
+    }
+    st.shapes.push(svg_shape_t{
+        segs: segs,
+        fill: fill,
+        stroke: stroke,
+        d: svg_segments_d(segs),
+    })
+    st.shape_count += 1
+    st.seg_count += segs.len()
+}
+
+fn svg_shape_body(svg_shape_t shape):string {
+    var out = '<path d="' + shape.d + '"'
+    if shape.fill.enabled {
+        out += ' fill="' + svg_color_hex(shape.fill.r, shape.fill.g, shape.fill.b) + '"'
+        if shape.fill.a < 255 {
+            out += ' fill-opacity="' + svg_alpha_text(shape.fill.a) + '"'
+        }
+    } else {
+        out += ' fill="none"'
+    }
+    if shape.stroke.enabled {
+        out += ' stroke="' + svg_color_hex(shape.stroke.r, shape.stroke.g, shape.stroke.b) + '"'
+        out += fmt.sprintf(' stroke-width="%.3f"', shape.stroke.width)
+        if shape.stroke.a < 255 {
+            out += ' stroke-opacity="' + svg_alpha_text(shape.stroke.a) + '"'
+        }
+    }
+    return out + '/>'
+}
+
+fn svg_build_body([svg_shape_t] shapes):string {
+    var out = ''
+    for shape in shapes {
+        out += svg_shape_body(shape)
+    }
+    return out
+}
+
+fn svg_flag(bool value):int {
+    if value {
+        return 1
+    }
+    return 0
+}
+
+fn svg_build_commands(float vx, float vy, float vw, float vh, [svg_shape_t] shapes):string {
+    var out = 'NAXSVG 1 ' + svg_float_text(vx) + ' ' + svg_float_text(vy) + ' ' +
+        svg_float_text(vw) + ' ' + svg_float_text(vh) + '\n'
+    for shape in shapes {
+        out += 'SHP\n'
+        out += fmt.sprintf('FILL %d %d %d %d %d\n',
+            svg_flag(shape.fill.enabled), shape.fill.r as int, shape.fill.g as int,
+            shape.fill.b as int, shape.fill.a as int)
+        out += fmt.sprintf('STROKE %d %d %d %d %d\n',
+            svg_flag(shape.stroke.enabled), shape.stroke.r as int, shape.stroke.g as int,
+            shape.stroke.b as int, shape.stroke.a as int)
+        out += fmt.sprintf('WIDTH %.3f\n', shape.stroke.width)
+        out += 'D ' + shape.d + '\nEND\n'
+    }
+    return out + 'DONE\n'
+}
+
+fn svg_parse_view_box(ref<svg_state_t> st, string text):bool {
+    var pos = 0
+    var values = vec<float>.cap_of(4)
+    var i = 0
+    for st.ok && i < 4 {
+        var parsed = svg_read_number(text, pos)
+        if !parsed.ok {
+            svg_fail(st, 'viewBox needs four numbers')
+            return false
+        }
+        values.push(parsed.value)
+        pos = parsed.pos
+        i += 1
+    }
+    var end = svg_skip_sep(text, pos)
+    if st.ok && end != text.len() {
+        svg_fail(st, 'invalid viewBox')
+        return false
+    }
+    if values.len() != 4 || values[2] <= 0.0 || values[3] <= 0.0 {
+        svg_fail(st, 'viewBox width/height must be positive')
+        return false
+    }
+    st.view_x = values[0]
+    st.view_y = values[1]
+    st.view_w = values[2]
+    st.view_h = values[3]
+    return true
+}
+
+fn svg_canonical_tag(string name):string {
+    return name.to_lower()
+}
+
+fn svg_tag_active(string name):bool {
+    var low = name.to_lower()
+    return low == 'script' || low == 'style' || low == 'foreignobject' ||
+           low == 'iframe' || low == 'image' || low == 'use'
+}
+
+fn svg_tag_shape(string name):bool {
+    return name == 'rect' || name == 'circle' || name == 'line' ||
+        name == 'polyline' || name == 'polygon' || name == 'path'
+}
+
+fn svg_tag_ignored(string name):bool {
+    var low = name.to_lower()
+    return low == 'text' || low == 'tspan' || low == 'textpath' ||
+           low == 'ellipse' || low == 'defs' || low == 'lineargradient' ||
+           low == 'radialgradient' || low == 'gradient' || low == 'clippath' ||
+           low == 'mask' || low == 'filter' || low == 'pattern' ||
+           low == 'animate' || low == 'animatetransform' || low == 'animatemotion' ||
+           low == 'marker' || low == 'symbol' || low == 'title' ||
+           low == 'desc' || low == 'metadata' || low == 'a' || low == 'switch'
+}
+
+fn svg_skip_element(ref<svg_state_t> st, string name):bool {
+    var depth = 1
+    var opened = name.to_lower()
+    for st.ok && depth > 0 {
+        var next = st.source.find_after('<', st.pos)
+        if next < 0 {
+            svg_fail(st, 'unterminated <' + name + '> subtree')
+            return false
+        }
+        st.pos = next
+        if st.pos + 3 < st.source.len() && st.source.slice(st.pos, st.pos + 4) == '<!--' {
+            var comment_end = st.source.find_after('-->', st.pos + 4)
+            if comment_end < 0 {
+                svg_fail(st, 'unterminated XML comment')
+                return false
+            }
+            st.pos = comment_end + 3
+            continue
+        }
+        if st.pos + 1 < st.source.len() && st.source[st.pos + 1] == 33 {
+            svg_fail(st, 'DOCTYPE/entity declarations are not supported')
+            return false
+        }
+        var end = svg_find_tag_end(st.source, st.pos + 1)
+        if end < 0 {
+            svg_fail(st, 'unterminated tag inside <' + name + '>')
+            return false
+        }
+        var inner = svg_trim(st.source.slice(st.pos + 1, end))
+        var closing = false
+        if inner.starts_with('/') {
+            closing = true
+            inner = svg_trim(inner.slice(1, inner.len()))
+        }
+        var self_closing = false
+        if inner.ends_with('/') {
+            self_closing = true
+            inner = svg_trim(inner.slice(0, inner.len() - 1))
+        }
+        var tag = svg_canonical_tag(svg_read_tag_name(inner))
+        st.pos = end + 1
+        if svg_tag_active(tag) {
+            svg_fail(st, 'unsupported active element: ' + tag)
+            return false
+        }
+        if closing {
+            depth -= 1
+            if depth == 0 && tag != opened {
+                svg_fail(st, 'mismatched closing tag for <' + name + '>')
+                return false
+            }
+        } else if !self_closing {
+            depth += 1
+        }
+    }
+    return st.ok
+}
+
+fn svg_read_geometry(ref<svg_state_t> st, svg_attrs_t attrs, string name, float fallback):float {
+    var idx = svg_attr_index(attrs, name)
+    if idx < 0 {
+        return fallback
+    }
+    return svg_read_number_exact(st, attrs.values[idx])
+}
+
+fn svg_handle_shape(ref<svg_state_t> st, string tag, svg_attrs_t attrs, svg_style_t style, bool self_closing) {
+    var baked = svg_apply_transform_attr(st, attrs, style)
+    if !st.ok {
+        return
+    }
+    if tag == 'rect' {
+        var x = svg_read_geometry(st, attrs, 'x', 0.0)
+        var y = svg_read_geometry(st, attrs, 'y', 0.0)
+        var w = svg_read_geometry(st, attrs, 'width', 0.0)
+        var h = svg_read_geometry(st, attrs, 'height', 0.0)
+        if st.ok && (w <= 0.0 || h <= 0.0) {
+            svg_fail(st, 'rect width/height must be positive')
+        }
+        if st.ok {
+            svg_add_shape(st, baked, svg_rect_segs(baked.transform, x, y, w, h), false)
+        }
+    } else if tag == 'circle' {
+        var cx = svg_read_geometry(st, attrs, 'cx', 0.0)
+        var cy = svg_read_geometry(st, attrs, 'cy', 0.0)
+        var r = svg_read_geometry(st, attrs, 'r', 0.0)
+        if st.ok && r <= 0.0 {
+            svg_fail(st, 'circle r must be positive')
+        }
+        if st.ok {
+            svg_add_shape(st, baked, svg_circle_segs(baked.transform, cx, cy, r), false)
+        }
+    } else if tag == 'line' {
+        var x1 = svg_read_geometry(st, attrs, 'x1', 0.0)
+        var y1 = svg_read_geometry(st, attrs, 'y1', 0.0)
+        var x2 = svg_read_geometry(st, attrs, 'x2', 0.0)
+        var y2 = svg_read_geometry(st, attrs, 'y2', 0.0)
+        if st.ok {
+            svg_add_shape(st, baked, svg_line_segs(baked.transform, x1, y1, x2, y2), true)
+        }
+    } else if tag == 'polyline' || tag == 'polygon' {
+        var idx = svg_attr_index(attrs, 'points')
+        if idx < 0 {
+            svg_fail(st, tag + ' needs points')
+        } else if st.ok {
+            svg_add_shape(st, baked,
+                svg_points_segs(st, attrs.values[idx], tag == 'polygon', baked.transform), false)
+        }
+    } else if tag == 'path' {
+        var idx = svg_attr_index(attrs, 'd')
+        if idx < 0 {
+            svg_fail(st, 'path needs d')
+        } else if st.ok {
+            svg_add_shape(st, baked, svg_parse_path(st, attrs.values[idx], baked.transform), false)
+        }
+    }
+    if st.ok && !self_closing {
+        svg_push_style(st, tag, style)
+    }
+}
+
+fn svg_parse_root_open(ref<svg_state_t> st, string name, svg_attrs_t attrs, bool self_closing) {
+    if name != 'svg' {
+        svg_fail(st, 'root element must be <svg>')
+        return
+    }
+    st.root_seen = true
+    var style = svg_default_style()
+    style = svg_apply_style(st, attrs, style)
+    style = svg_apply_transform_attr(st, attrs, style)
+    if !st.ok {
+        return
+    }
+    var vb = svg_attr_index(attrs, 'viewBox')
+    if vb >= 0 {
+        if !svg_parse_view_box(st, attrs.values[vb]) {
+            return
+        }
+    } else {
+        var width = SVG_DEFAULT_WIDTH
+        var height = SVG_DEFAULT_HEIGHT
+        var w_idx = svg_attr_index(attrs, 'width')
+        var h_idx = svg_attr_index(attrs, 'height')
+        if w_idx >= 0 {
+            width = svg_read_number_exact(st, attrs.values[w_idx])
+        }
+        if h_idx >= 0 {
+            height = svg_read_number_exact(st, attrs.values[h_idx])
+        }
+        if width <= 0.0 || height <= 0.0 {
+            svg_fail(st, 'SVG width/height must be positive')
+            return
+        }
+        st.view_x = 0.0
+        st.view_y = 0.0
+        st.view_w = width
+        st.view_h = height
+    }
+    svg_warn_unknown_attrs(st, attrs, name)
+    svg_push_style(st, 'svg', style)
+    if self_closing {
+        st.tags = st.tags.slice(0, st.tags.len() - 1)
+        st.styles = st.styles.slice(0, st.styles.len() - 1)
+        st.root_closed = true
+    }
+}
+
+fn svg_handle_open(ref<svg_state_t> st, string name, svg_attrs_t attrs, bool self_closing) {
+    var tag = svg_canonical_tag(name)
+    if !st.root_seen {
+        svg_parse_root_open(st, tag, attrs, self_closing)
+        return
+    }
+    if st.root_closed {
+        svg_fail(st, 'content after closing </svg>')
+        return
+    }
+    if tag == 'svg' {
+        svg_fail(st, 'nested <svg> is not supported')
+        return
+    }
+    if (tag == 'g' || svg_tag_shape(tag)) && st.tags.len() > 0 {
+        var parent = st.tags[st.tags.len() - 1]
+        if parent != 'svg' && parent != 'g' {
+            svg_fail(st, 'shape/group <' + tag + '> cannot appear inside <' + parent + '>')
+            return
+        }
+    }
+    svg_warn_unknown_attrs(st, attrs, tag)
+    if svg_tag_active(tag) {
+        svg_fail(st, 'unsupported active element: ' + tag)
+        return
+    }
+    if tag == 'g' {
+        var style = svg_current_style(st)
+        style = svg_apply_style(st, attrs, style)
+        style = svg_apply_transform_attr(st, attrs, style)
+        if self_closing {
+            return
+        }
+        if st.ok {
+            svg_push_style(st, 'g', style)
+        }
+        return
+    }
+    if svg_tag_shape(tag) {
+        var style = svg_current_style(st)
+        style = svg_apply_style(st, attrs, style)
+        if st.ok {
+            svg_handle_shape(st, tag, attrs, style, self_closing)
+        }
+        return
+    }
+    if svg_tag_ignored(tag) {
+        st.ignored += 1
+        svg_warn(st, 'element <' + tag + '> ignored')
+        if !self_closing {
+            svg_skip_element(st, tag)
+        }
+        return
+    }
+    st.ignored += 1
+    svg_warn(st, 'unknown element <' + tag + '> ignored')
+    if !self_closing {
+        svg_skip_element(st, tag)
+    }
+}
+
+fn svg_handle_close(ref<svg_state_t> st, string name) {
+    var tag = svg_canonical_tag(name)
+    if st.tags.len() == 0 {
+        svg_fail(st, 'unexpected closing tag </' + tag + '>')
+        return
+    }
+    if st.tags[st.tags.len() - 1] != tag {
+        svg_fail(st, 'mismatched closing tag </' + tag + '>')
+        return
+    }
+    st.tags = st.tags.slice(0, st.tags.len() - 1)
+    st.styles = st.styles.slice(0, st.styles.len() - 1)
+    if st.tags.len() == 0 {
+        st.root_closed = true
+    }
+}
+
+fn svg_parse_source(ref<svg_state_t> st) {
+    if st.source.len() > SVG_MAX_SOURCE {
+        svg_fail(st, 'SVG source exceeds the size limit')
+        return
+    }
+    if st.source.len() == 0 {
+        svg_fail(st, 'empty SVG source')
+        return
+    }
+    st.pos = 0
+    for st.ok {
+        if st.pos >= st.source.len() {
+            break
+        }
+        var next = st.source.find_after('<', st.pos)
+        if next < 0 {
+            var tail = svg_trim(st.source.slice(st.pos, st.source.len()))
+            if tail.len() > 0 {
+                svg_warn(st, 'text content ignored')
+            }
+            st.pos = st.source.len()
+            break
+        }
+        var text = svg_trim(st.source.slice(st.pos, next))
+        if text.len() > 0 {
+            svg_warn(st, 'text content ignored')
+        }
+        st.pos = next
+        if st.pos + 3 < st.source.len() && st.source.slice(st.pos, st.pos + 4) == '<!--' {
+            var comment_end = st.source.find_after('-->', st.pos + 4)
+            if comment_end < 0 {
+                svg_fail(st, 'unterminated XML comment')
+                return
+            }
+            st.pos = comment_end + 3
+            continue
+        }
+        if st.pos + 1 < st.source.len() && st.source[st.pos + 1] == 63 {
+            if st.pos != 0 {
+                svg_fail(st, 'XML processing instructions are not supported')
+                return
+            }
+            var pi_end = st.source.find_after('?>', st.pos + 2)
+            if pi_end < 0 {
+                svg_fail(st, 'unterminated XML declaration')
+                return
+            }
+            st.pos = pi_end + 2
+            continue
+        }
+        if st.pos + 1 < st.source.len() && st.source[st.pos + 1] == 33 {
+            svg_fail(st, 'DOCTYPE/entity declarations are not supported')
+            return
+        }
+        var end = svg_find_tag_end(st.source, st.pos + 1)
+        if end < 0 {
+            svg_fail(st, 'unterminated tag')
+            return
+        }
+        var inner = svg_trim(st.source.slice(st.pos + 1, end))
+        st.pos = end + 1
+        if inner.len() == 0 {
+            svg_fail(st, 'empty tag')
+            return
+        }
+        var closing = false
+        if inner.starts_with('/') {
+            closing = true
+            inner = svg_trim(inner.slice(1, inner.len()))
+        }
+        var self_closing = false
+        if inner.ends_with('/') {
+            self_closing = true
+            inner = svg_trim(inner.slice(0, inner.len() - 1))
+        }
+        var name = svg_read_tag_name(inner)
+        if name.len() == 0 {
+            svg_fail(st, 'missing tag name')
+            return
+        }
+        var attr_text = svg_trim(inner.slice(name.len(), inner.len()))
+        if closing {
+            if attr_text.len() > 0 {
+                svg_fail(st, 'closing tag </' + name + '> has attributes')
+                return
+            }
+            svg_handle_close(st, name)
+        } else {
+            var attrs = svg_parse_attrs(st, attr_text)
+            if st.ok {
+                svg_handle_open(st, name, attrs, self_closing)
+            }
+        }
+    }
+    if st.ok && !st.root_seen {
+        svg_fail(st, 'missing <svg> root')
+    }
+    if st.ok && !st.root_closed {
+        svg_fail(st, 'unclosed <svg> root')
+    }
+}
+
+pub fn empty_svg_doc():svg_doc_t {
+    return svg_doc_t{
+        ok: false,
+        error: '',
+        warnings: '',
+        view_x: 0.0,
+        view_y: 0.0,
+        view_w: SVG_DEFAULT_WIDTH,
+        view_h: SVG_DEFAULT_HEIGHT,
+        ratio_w: 3,
+        ratio_h: 2,
+        shape_count: 0,
+        ignored: 0,
+        shapes: [],
+        body: '',
+        commands: '',
+    }
+}
+
+pub fn parse_svg(string source):svg_doc_t {
+    var st = new svg_state_t()
+    st.source = source
+    st.pos = 0
+    st.ok = true
+    st.error = ''
+    st.warnings = ''
+    st.ignored = 0
+    st.shape_count = 0
+    st.seg_count = 0
+    st.root_seen = false
+    st.root_closed = false
+    st.view_x = 0.0
+    st.view_y = 0.0
+    st.view_w = SVG_DEFAULT_WIDTH
+    st.view_h = SVG_DEFAULT_HEIGHT
+    st.tags = []
+    st.styles = []
+    st.shapes = []
+    svg_parse_source(st)
+    var doc = empty_svg_doc()
+    doc.ok = st.ok
+    doc.error = st.error
+    doc.warnings = st.warnings
+    doc.ignored = st.ignored
+    doc.view_x = st.view_x
+    doc.view_y = st.view_y
+    doc.view_w = st.view_w
+    doc.view_h = st.view_h
+    doc.shapes = st.shapes
+    doc.shape_count = st.shape_count
+    if st.ok {
+        var scaled_w = (st.view_w * 1000.0) as int
+        var scaled_h = (st.view_h * 1000.0) as int
+        if scaled_w < 1 { scaled_w = 1 }
+        if scaled_h < 1 { scaled_h = 1 }
+        var divisor = svg_gcd(scaled_w, scaled_h)
+        doc.ratio_w = scaled_w / divisor
+        doc.ratio_h = scaled_h / divisor
+        if doc.ratio_w < 1 { doc.ratio_w = 1 }
+        if doc.ratio_h < 1 { doc.ratio_h = 1 }
+        doc.body = svg_build_body(doc.shapes)
+        doc.commands = svg_build_commands(st.view_x, st.view_y, st.view_w, st.view_h, doc.shapes)
+    }
+    return doc
+}
+
+pub fn parse_svg_file(string path):svg_doc_t {
+    var doc = empty_svg_doc()
+    doc.error = 'SVG file could not be opened'
+    var file = fs.open(path, syscall.O_RDONLY, 0) catch err {
+        return doc
+    }
+    var stat = file.stat() catch err {
+        file.close()
+        return doc
+    }
+    if stat.size > SVG_MAX_SOURCE as u64 {
+        file.close()
+        doc.error = 'SVG file exceeds the size limit'
+        return doc
+    }
+    var source = file.content() catch err {
+        file.close()
+        doc.error = 'SVG file could not be read'
+        return doc
+    }
+    file.close()
+    return parse_svg(source)
+}
+
+pub fn svg_doc_t.fit(self, int box_w, int box_h):svg_fit_t {
+    if !self.ok || box_w <= 0 || box_h <= 0 || self.view_w <= 0.0 || self.view_h <= 0.0 {
+        return svg_fit_t{scale: 0.0, x: 0.0, y: 0.0}
+    }
+    var sx = (box_w as float) / self.view_w
+    var sy = (box_h as float) / self.view_h
+    var scale = svg_min(sx, sy)
+    var x = ((box_w as float) - self.view_w * scale) / 2.0 - self.view_x * scale
+    var y = ((box_h as float) - self.view_h * scale) / 2.0 - self.view_y * scale
+    return svg_fit_t{scale: scale, x: x, y: y}
+}

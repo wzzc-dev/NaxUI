@@ -65,14 +65,101 @@ type canvas_t = interface {
     fn line(...)
     fn text(...)
     fn image(...)
+    fn svg(...)
     fn push_clip(...)
     fn pop_clip()
 }
 ```
 
-八个原语足够画出当前组件，`push_clip`/`pop_clip` 让滚动视口裁剪不泄漏到后端实现里。`native.surface_t`、`gpu.surface_t` 把它们转发给各自的 C shim，测试里的 `fake_canvas_t` 只计数。未来加 SVG/终端后端，不需要改 `core.paint`。文本批处理是后端内部细节：Native overlay 在绘制 select 弹层前调用 `nu_flush_text`，macOS 将已排队 glyph 落到软件帧缓冲，Linux GL 立即绘制当前 shape/image/text 批次，Cairo 和 Windows GDI 本身已顺序绘制；这不增加 `canvas_t` 公共原语。
+九个原语足够画出当前组件，`push_clip`/`pop_clip` 让滚动视口裁剪不泄漏到后端实现里。`native.surface_t`、`gpu.surface_t` 把它们转发给各自的 C shim，测试里的 `fake_canvas_t` 只计数。未来加终端后端，不需要改 `core.paint`。文本批处理是后端内部细节：Native overlay 在绘制 select 弹层前调用 `nu_flush_text`，macOS 将已排队 glyph 落到软件帧缓冲，Linux GL 立即绘制当前 shape/image/text 批次，Cairo 和 Windows GDI 本身已顺序绘制；这不增加 `canvas_t` 公共原语。
 
-### 4.1 表单控件的值语义
+### 4.1 SVG：受限图形子集，不是 XML/CSS 浏览器
+
+SVG 是布局树中的普通值节点，不是保留的对象，也不是第二个 DOM。`ui.svg(markup)` /
+`ui.svg_file(path)` 在构造 `node_t` 时把受限源解析成 `svg_doc_t`，节点同时保存
+viewBox、约分后的 intrinsic 比例、shape 记录、可诊断 warning 和供后端消费的
+canonical 命令流。尺寸仍走 `.w()` / `.h()` / `.size()` / `.fill()` 等既有修饰符；
+只设置一轴时按 viewBox 比例推导另一轴。`node_t.svg_error()`、
+`svg_warnings()`、`svg_ignored_count()` 暴露解析结果，不通过异常或平台对象泄漏状态。
+
+**精确语法子集**
+
+- 元素：`svg`、`g`、`rect`、`circle`、`line`、`polyline`、`polygon`、`path`。
+  `rect` 只有直角；`rx` / `ry` 不实现并记录 ignored warning。`g` 只继承并叠加
+  绘制属性和 uniform transform。其他几何、text、image、use、filter、mask、
+  gradient、pattern、marker、动画、nested `svg` 等均忽略并记录，或在 active
+  content 列表时拒绝整份文档。
+- path：只有绝对 `M`、`L`、`C`、`Q`、`Z`，允许同一命令后重复坐标组。相对命令、
+  `A/H/V/S/T` 等未列入命令、缺失起始 `M`、空 `d` 都 fail closed。
+- 数值：有限十进制数，支持可选符号和小数；分隔符为空白或逗号。不支持
+  `e/E` 指数记法、单位、百分比、`calc()` 或其他 CSS 值语法。
+- viewBox 与 transform：支持 `viewBox`；无 viewBox 时读取根 `width` / `height`，
+  缺失时回退 240×160。transform 只接受可组合的 `translate(x[, y])` 与正数
+  uniform `scale(s[, s])`；`rotate`、`skew`、非 uniform scale、非正 scale 和累计
+  超限的缩放/平移拒绝整份文档。
+- 绘制：`fill`、`stroke`、`stroke-width`、`fill-opacity`、`stroke-opacity`、
+  `opacity`。颜色只接受 `none`、`transparent`、`black`、`white`、`red`、
+  `green`、`blue`、`gray`/`grey`、`#RGB`、`#RRGGBB`。默认 fill 黑色、
+  stroke 无、stroke-width 1；负 stroke-width 是错误，0 关闭描边。
+- 属性白名单按元素检查。未使用但无害的 `xmlns`、`id`、`class`、aria/role、
+  `preserveAspectRatio` 等不会被悄悄当成已实现能力，而是计入 ignored warning。
+
+**canonical 命令流**
+
+解析器先按 transform 烘焙所有 shape 坐标，再把结果写成有界换行文本：
+
+```text
+NAXSVG 1 <view_x> <view_y> <view_w> <view_h>
+SHP
+FILL <enabled> <r> <g> <b> <a>
+STROKE <enabled> <r> <g> <b> <a>
+WIDTH <stroke_width>
+D M ... L ... C ... Q ... Z ...
+END
+...
+DONE
+```
+
+`D` 只含解析器生成的绝对 path 命令和有限数字，因此后端不需要再解释 XML、颜色名或
+transform，也不会得到用户原文。Web 不复用这个命令流做 JavaScript 绘制，而是从同一
+shape 记录重建 inline `<svg><path .../></svg>`；wrapper 固定布局盒并 `overflow:hidden`，
+inline SVG 使用 `viewBox` + `preserveAspectRatio="xMidYMid meet"`。所有文本、错误和
+属性都经过 HTML escape，不跟随 `href`/`src`，不发出网络请求。
+
+**后端矩阵**
+
+| 后端 | 行为 |
+| --- | --- |
+| macOS arm64 native | `nu_svg` 把 `D` 解析为 `CGPath`，保存 graphics state、裁剪到布局盒、按 `meet` 缩放居中，再执行真实 `CGContextFillPath` / `CGContextStrokePath` |
+| Web | 输出受限解析结果重写的真实 inline SVG；布局盒负责裁剪，`preserveAspectRatio` 负责等比例居中 |
+| Linux/Windows native、GPU/Cairo、portable | `nu_svg` / `nu_gpu_svg` 显式返回 0；core 绘制 `SVG unsupported by backend` placeholder，不伪造矩形或成功状态 |
+
+**安全与资源边界**
+
+- 不执行 script，不实现 CSS cascade / inline style，不跟随 href、xlink:href 或 src，
+  不读取外部 URL，不展开 XML entity，不解析 DOCTYPE。
+- source 上限 256 KiB；嵌套 16；shape 256；总 path 段 8192；单 path 2048 段；
+  polyline/polygon 256 点；单元素属性 32；单数值绝对值 1,000,000；warning 缓冲
+  9000 字符。文件 loader 在读取前和解析时都检查大小。
+- 未知元素、未知属性、nested active content、坏标签、坏数字、坏颜色、未闭合根、
+  shape 内再嵌 shape/group 和超限输入都不会进入绘制流。
+
+**语义边界与 provenance**
+
+group `opacity` 通过逐 shape 的 fill/stroke alpha 近似，不是隔离透明组的合成缓冲；
+重叠 fill/stroke 的视觉结果不保证与浏览器 group compositing 相同。实现没有 vendored
+SVG 引擎或 rasterizer：Nax 解析器、canonical 流和 macOS CoreGraphics 桥接都在本仓库，
+CoreGraphics/AppKit 使用系统框架。没有 text、rounded rect、CSS、gradients、filters、
+masks、clipPath、patterns、markers、images/use、animation、fonts、external assets、
+nested svg 或 `preserveAspectRatio` 变体，也没有与任意浏览器 SVG 的视觉等价声明。
+
+证据包括 `tests/svg/svg.n` 的 17 个 core/安全/边界用例、Playwright 三引擎
+`tests/web/e2e/svg.spec.js`（2 个用例 × 3 引擎），以及 `tests/smoke/svg_macos_smoke.sh`
+生成的真实 Aqua 窗口截图和 geometry/raster log。hosted CI 对 Linux/Windows native
+只验证显式 unsupported marker，对 macOS 验证 arm64 Mach-O、`NAXSVG` 和 CoreGraphics
+symbol；Aqua 截图仍是本机 macOS 证据。
+
+### 4.2 表单控件的值语义
 
 第二波控件沿用同一条规则：公共 API 只产生 `node_t` 值，控件状态字段是 `value`、`checked`、`expanded`、`tree_selected`、`min_value`/`max_value`/`step`，回调是节点上的 `changes`/`selects`/`ranges`/`toggles` 数组。没有 retained widget 对象，也没有隐藏 DOM 或原生控件 wrapper。
 
@@ -436,6 +523,7 @@ modal 是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog/`<dialog>.showModal
 - Native 文本宽度和 baseline ascent/descent 来自 CoreText/Pango/GDI 真实后端 API，Web/headless 的文本宽度仍是估算值；Web baseline 由浏览器字体度量决定。跨后端比较文本布局时要预期几像素差异；portable 没有真实 metrics，baseline 回退 START；
 - Native 已支持 IME 提交/preedit、剪贴板、多行输入、选区、Home/End/Delete、鼠标定位和滚轮；Web 输入逐键提交并在重渲染后恢复焦点、光标和选区；
 - 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表、滚动容器、aspect、absolute、top-sticky、嵌套 wheel 滚动链和 row baseline；剩余 gap 是 top-only/direct-child sticky、无 z-index stacking context、column/grid 无 baseline、Native 无自定义 scrollbar、嵌套滚动不含键盘，以及仍非完整 CSS flex/grid 语义；
+- SVG 只支持 `svg/g/rect/circle/line/polyline/polygon/path M/L/C/Q/Z`、viewBox、translate/positive-uniform-scale、fill/stroke/stroke-width 和 basic opacity；Web 输出真实 inline SVG，macOS arm64 用 CoreGraphics `CGPath` 真实光栅，Linux/Windows native、GPU/Cairo 和 portable 明确 fail-closed。没有 text、rounded rect、CSS、gradients/filters/masks/clipPath/patterns、images/use、animation、fonts、external fetch、nested svg 或 `preserveAspectRatio` 变体；group opacity 是逐 shape alpha 近似而不是隔离组合成，不能声称与浏览器 SVG 视觉等价。Aqua 运行证据只在 macOS，Web 由 Playwright 三引擎验证受限子集；
 - Native 已生成 role/label/hint/checked/expanded/selected/range 语义树并发布 `_NAXUI_A11Y`，AT-SPI 已解析表单状态但未做 Orca 读屏器端到端；Web 有对应 `aria-*` 和真实表单元素，但没有 NVDA/VoiceOver Web 实机审计；
 - Linux 窗口 GPU 路径仍是 Pango + 每字符串纹理缓存，Windows 仍是 GDI 整帧栅格，离屏 GPU 后端仍是矩形/线段批处理 + Pango/Cairo 文字合成；macOS Metal 窗口文本已改为 CoreText 逐字形 R8 glyph atlas + textured quads，但圆角、描边等非文字图元仍由 CoreGraphics 软件帧缓冲生成；动画 v1 由 `node_t` 补间参数和时钟驱动 native redraw / Web CSS keyframes，图片由 ImageIO 或 vendored `stb_image` 解码并缓存，颜色 emoji 不走 alpha-only atlas；
 - WebView 覆盖 Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2 和 macOS arm64 Cocoa/WKWebView，三者共享 `window.naxui.post`/`receive` 双向桥接；macOS WKWebView 已在 matching-host Aqua 会话验证，CI 只做构建/静态检查；

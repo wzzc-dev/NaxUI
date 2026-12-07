@@ -325,6 +325,21 @@ fn aspect_context_css(ui.node_t parent, ui.node_t child, string child_path):stri
     if child.style.width >= 0 || child.style.height >= 0 {
         return ''
     }
+    // SVG content uses preserveAspectRatio="meet", so a fixed parent can
+    // supply a definite box on both axes while the drawing keeps its ratio.
+    if child.kind == ui.kind_t.SVG {
+        if (parent.kind == ui.kind_t.COLUMN || parent.kind == ui.kind_t.CARD) &&
+           parent.style.width >= 0 {
+            var svg_column = '[data-path="' + child_path + '"]{width:100%!important;'
+            if parent.style.height >= 0 {
+                svg_column += 'height:100%!important;'
+            }
+            return svg_column + '}'
+        }
+        if parent.kind == ui.kind_t.ROW && parent.style.height >= 0 {
+            return '[data-path="' + child_path + '"]{height:100%!important;}'
+        }
+    }
     if parent.kind == ui.kind_t.ROW && parent.style.height >= 0 {
         return '[data-path="' + child_path + '"]{height:100%;}'
     }
@@ -544,6 +559,7 @@ fn a11y_role(ui.node_t n):string {
         ui.kind_t.CARD -> ''
         ui.kind_t.SPACER -> ''
         ui.kind_t.IMAGE -> 'img'
+        ui.kind_t.SVG -> 'img'
         ui.kind_t.RADIO -> 'radio'
         ui.kind_t.RADIO_GROUP -> 'radiogroup'
         ui.kind_t.SWITCH -> 'switch'
@@ -1325,6 +1341,66 @@ fn render_overlay(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     return out
 }
 
+fn render_svg(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var width = n.style.width
+    var height = n.style.height
+    var intrinsic_width = 240
+    var intrinsic_height = 160
+    if n.svg_doc.ok && n.svg_doc.view_w > 0.0 && n.svg_doc.view_h > 0.0 {
+        intrinsic_width = n.svg_doc.view_w as int
+        if intrinsic_width < 1 { intrinsic_width = 1 }
+        if intrinsic_width > 240 { intrinsic_width = 240 }
+        intrinsic_height = (intrinsic_width as float * n.svg_doc.view_h / n.svg_doc.view_w) as int
+        if intrinsic_height < 1 { intrinsic_height = 1 }
+        if intrinsic_height > 240 { intrinsic_height = 240 }
+    }
+    var label = n.a11y_label
+    if label.len() == 0 {
+        label = ui.default_label(n)
+    }
+    if label.len() == 0 { label = 'SVG image' }
+    var frame = 'position:relative;display:inline-block;overflow:hidden;box-sizing:border-box;'
+    if width >= 0 {
+        frame += 'width:' + px(width) + ';'
+    } else if n.style.fill_width {
+        frame += 'width:100%;'
+    } else if height >= 0 && n.style.aspect_w > 0 && n.style.aspect_h > 0 {
+        var derived_width = height * n.style.aspect_w / n.style.aspect_h
+        if derived_width < 1 { derived_width = 1 }
+        frame += 'width:' + px(derived_width) + ';'
+    } else if height < 0 {
+        frame += 'width:' + px(intrinsic_width) + ';'
+    }
+    if height >= 0 {
+        frame += 'height:' + px(height) + ';'
+    } else if !n.svg_doc.ok {
+        frame += 'height:160px;'
+    }
+    frame += box_css(n)
+    frame += motion_css(n, path, styles)
+    var attrs = data_attrs(n, path) + ' role="img" aria-label="' + escape(label) + '"'
+    if n.a11y_hint.len() > 0 {
+        attrs += ' aria-description="' + escape(n.a11y_hint) + '"'
+    }
+    if !n.svg_doc.ok {
+        var placeholder = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;'
+        placeholder += 'background:' + token_var(ui.color_token_t.TRACK) + ';color:' + token_var(ui.color_token_t.MUTED) + ';'
+        placeholder += 'font-size:13px;line-height:1.35;text-align:center;padding:8px;'
+        var reason = n.svg_doc.error
+        if reason.len() == 0 { reason = 'invalid SVG' }
+        return '<div class="nax-svg"' + attrs + ' style="' + frame + '"><span class="nax-svg-missing" style="' + placeholder + '">' + escape(reason) + '</span></div>'
+    }
+    var view = ui.svg_float_text(n.svg_doc.view_x) + ' ' +
+        ui.svg_float_text(n.svg_doc.view_y) + ' ' +
+        ui.svg_float_text(n.svg_doc.view_w) + ' ' +
+        ui.svg_float_text(n.svg_doc.view_h)
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + view + '"'
+    svg += ' preserveAspectRatio="xMidYMid meet" width="100%" height="100%" aria-hidden="true" focusable="false">'
+    svg += n.svg_doc.body
+    svg += '</svg>'
+    return '<div class="nax-svg"' + attrs + ' style="' + frame + '">' + svg + '</div>'
+}
+
 fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     note_tooltip(n, path, styles)
     if n.kind == ui.kind_t.OVERLAY {
@@ -1539,6 +1615,9 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         missing += 'font-size:13px;'
         return '<div class="nax-image"' + data_attrs(n, path) + ' role="img" aria-label="' + escape(alt) + '" style="' + frame + '"><img src="' + src + '" alt="' + escape(alt) + '" loading="lazy" draggable="false" style="' + img + '" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="nax-image-missing" hidden style="' + missing + '">missing image</span></div>'
     }
+    if n.kind == ui.kind_t.SVG {
+        return render_svg(n, path, styles)
+    }
 
     var direction = 'column'
     if n.kind == ui.kind_t.ROW {
@@ -1618,6 +1697,8 @@ body{min-height:100vh;min-height:100dvh;padding:32px;padding:max(32px,env(safe-a
 .nax-virtual-list{overscroll-behavior:contain;}
 .nax-virtual-row{min-width:0;}
 .nax-image-missing[hidden]{display:none!important;}
+.nax-svg{line-height:0;}
+.nax-svg svg{display:block;width:100%;height:100%;}
 .nax-tooltip{position:fixed;z-index:140;max-width:calc(100vw - 16px);padding:7px 10px;border-radius:6px;background:rgba(31,35,43,.96);color:#fff;font-size:13px;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none;box-shadow:0 6px 18px rgba(15,23,42,.24);}
 .nax-tooltip[hidden]{display:none!important;}
 .nax-overlay-root,.nax-layer{min-width:0;}

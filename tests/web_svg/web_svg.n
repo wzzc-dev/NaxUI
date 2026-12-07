@@ -1,0 +1,61 @@
+mod web_svg
+
+import fmt
+import os
+import naxui.core as ui
+import naxui.web
+
+fn aspect_svg():string {
+    return '<svg viewBox="0 0 100 50">' +
+        '<rect width="100" height="50" fill="#eff6ff"/>' +
+        '<circle cx="28" cy="25" r="16" fill="#3563e9" fill-opacity="0.9"/>' +
+        '<path d="M 48 38 L 62 14 L 76 38 Z" fill="#22c55e" stroke="#166534" stroke-width="2"/>' +
+        '<line x1="84" y1="12" x2="92" y2="38" stroke="#f97316" stroke-width="4"/>' +
+        '</svg>'
+}
+
+fn intrinsic_svg():string {
+    return '<svg viewBox="0 0 80 40">' +
+        '<rect width="80" height="40" fill="#fff7ed"/>' +
+        '<polyline points="8,20 22,10 36,30 50,10 64,30 74,20" fill="none" stroke="#ea580c" stroke-width="3"/>' +
+        '</svg>'
+}
+
+fn clipped_svg():string {
+    return '<svg viewBox="0 0 50 50">' +
+        '<rect width="50" height="50" fill="#ecfeff"/>' +
+        '<path d="M 38 8 L 78 8 L 78 42 L 38 42 Z" fill="#0891b2" fill-opacity="0.9"/>' +
+        '<circle cx="48" cy="48" r="14" fill="#f59e0b"/>' +
+        '</svg>'
+}
+
+fn make_session():fn():ui.node_t {
+    var warned = ui.svg('<svg viewBox="0 0 20 20"><ellipse cx="10" cy="10" rx="5" ry="4"/><rect width="10" height="10" filter="url(#f)"/></svg>')
+    var invalid = ui.svg('<svg viewBox="0 0 10 10"><script>window.__nax_svg_pwned = 1</script></svg>')
+    return fn():ui.node_t {
+        return ui.column().pad(26).gap(16).fill().with_children([
+            ui.heading('NaxUI SVG E2E'),
+            ui.muted_text('Inline canonical SVG with intrinsic aspect sizing and clipping.'),
+            ui.row().gap(16).with_children([
+                ui.svg(aspect_svg()).w(200).label('Aspect SVG'),
+                ui.svg(intrinsic_svg()).label('Intrinsic SVG'),
+            ]),
+            ui.column().w(90).h(80).with_children([
+                ui.svg(clipped_svg()).label('Clipped SVG'),
+            ]),
+            ui.muted_text(fmt.sprintf(
+                'svg ignored %d: %s',
+                warned.svg_ignored_count(), warned.svg_warnings())),
+            invalid.w(180).h(80).label('Invalid SVG'),
+        ])
+    }
+}
+
+fn main() {
+    var port = 8098
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    web.serve_sessions(make_session, port, 'NaxUI SVG E2E')
+}

@@ -37,6 +37,10 @@ fn overlay_canvas_t.image(&self, int x, int y, int w, int h, string path, int op
     return false
 }
 
+fn overlay_canvas_t.svg(&self, int x, int y, int w, int h, string commands, int opacity):bool {
+    return false
+}
+
 fn overlay_canvas_t.push_clip(&self, int x, int y, int w, int h) {
 }
 
