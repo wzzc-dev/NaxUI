@@ -314,7 +314,7 @@ ui.button('Hover for tooltip')
 | macOS arm64 | `NSTrackingArea` + `mouseMoved/Entered/Exited`、真实 Aqua/Metal 窗口 smoke 和截图 |
 | Web | `pointerenter/leave/move` 经 Web 事件通道；Playwright Chromium/Firefox/WebKit 验证 |
 | Windows x86_64 | button-independent `WM_MOUSEMOVE`、`TrackMouseEvent(TME_LEAVE)`/`WM_MOUSELEAVE`、每窗口队列合并；仅编译/static 与共享 core 测试，未声称交互式 GUI 证据 |
-| Linux x86_64 | GTK `motion-notify-event`/`leave-notify-event` 和 X11 PointerMotion/Enter/Leave；id 0 单窗口路径，CI 只证明编译/static 与共享 core，未声称交互式 GUI 证据 |
+| Linux x86_64 | GTK `motion-notify-event`/`leave-notify-event` 和 X11 PointerMotion/Enter/Leave；id 0 单窗口路径，id>0 GL 明确 fail-closed，CI 只证明编译/static 与共享 core，未声称交互式 GUI 证据 |
 
 ### 文本、输入与平台服务
 
@@ -451,7 +451,6 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 ### 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、alignment、layout primitives、widgets、overlays、visuals、accessibility labels、desktop、multiwindow 和 desktop_shell 测试；当前结果分别为 **42/42**、**9/9**、**11/11**、**21/21**、**8/8**、**9/9**、**1/1**、**4/4**、**7/7** 和 **7/7**（共 **119/119**）。
 - `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、alignment、layout primitives、widgets、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow 和 desktop_shell 测试；当前结果分别为 **42/42**、**9/9**、**11/11**、**21/21**、**8/8**、**10/10**、**9/9**、**1/1**、**4/4**、**7/7** 和 **7/7**（共 **129/129**）。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
