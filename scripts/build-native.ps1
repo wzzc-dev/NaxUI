@@ -115,9 +115,15 @@ $exe = Join-Path (Join-Path $Root $OutDir) 'native_counter.exe'
 
 $ldflags = 'native/lib/win32/gnu/win32.obj native/lib/win32/gnu/image.obj native/lib/win32/gnu/platform.obj .toolchain/sdk/gdi32.lib .toolchain/sdk/comdlg32.lib'
 Write-Host "== link native_counter =="
-& $nax build --target windows_amd64 -o $exe --verbose --ldflags $ldflags `
-    examples/native_counter/native_counter.n
-if ($LASTEXITCODE -ne 0) { throw 'nax build failed for examples/native_counter/native_counter.n' }
+$nativeLog = Join-Path $runDir 'native_counter-build.log'
+$nativeOutput = & $nax build --target windows_amd64 -o $exe --verbose --ldflags $ldflags `
+    examples/native_counter/native_counter.n 2>&1
+$nativeExit = $LASTEXITCODE
+$nativeOutput | Set-Content -LiteralPath $nativeLog
+if ($nativeExit -ne 0) {
+    Get-Content -LiteralPath $nativeLog | Write-Host
+}
+if ($nativeExit -ne 0) { throw 'nax build failed for examples/native_counter/native_counter.n' }
 
 Copy-Item -LiteralPath $exe -Destination (Join-Path $runDir 'native_counter.exe') -Force
 $size = (Get-Item $exe).Length
