@@ -215,6 +215,10 @@ fn wall_now_seconds():u64 {
     return value as u64
 }
 
+fn server_now_ms():int {
+    return (libc.uv_hrtime() / 1000000) as int
+}
+
 fn random_bytes(int count):[u8] {
     if count <= 0 {
         return []
@@ -747,6 +751,9 @@ fn reject_state_change(ref<http.response_t> res, string message) {
 }
 
 fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, int ttl_secs, bool secure_cookie, string expected_scheme):void! {
+    if !ui.clock_installed() {
+        ui.set_clock(server_now_ms)
+    }
     var app = http.server()
     {string:session_t} sessions = {}
     var lock = m.mutex_t.new()
@@ -841,7 +848,9 @@ fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, 
             res.headers['Set-Cookie'] = session_cookie(session.token, idle_ttl, secure_cookie)
         }
         no_store_headers(res)
-        var body = html.page_with_csrf(title, session.view(), session.csrf_token)
+        var root = session.view()
+        ui.expire_toasts(root, ui.now_ms())
+        var body = html.page_with_csrf(title, root, session.csrf_token)
         lock.unlock()
         content_html(res, body)
     })
@@ -879,6 +888,7 @@ fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, 
         state.last_seen = now_seconds()
         sessions[token] = state
         var root = state.view()
+        ui.expire_toasts(root, ui.now_ms())
         if kind == 'click' {
             ui.dispatch(root, ui.click(path, 0, 0))
         } else if kind == 'input' {
@@ -894,8 +904,12 @@ fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, 
         } else if kind == 'toggle' {
             var expanded = form_value(req.body, 'expanded') == '1'
             ui.dispatch(root, ui.toggle_value(path, ui.int_value(value), expanded))
+        } else if kind == 'dismiss' {
+            ui.dispatch(root, ui.dismiss(path))
         }
-        var body = html.render_root(state.view())
+        var next = state.view()
+        ui.expire_toasts(next, ui.now_ms())
+        var body = html.render_root(next)
         lock.unlock()
         no_store_headers(res)
         content_html(res, body)
@@ -935,6 +949,9 @@ fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, 
 }
 
 fn serve_auth_sessions_config(fn():fn():ui.node_t make_view, int port, string title, int ttl_secs, bool secure_cookie, string expected_scheme, string data_dir):void! {
+    if !ui.clock_installed() {
+        ui.set_clock(server_now_ms)
+    }
     if data_dir.len() == 0 {
         panic('NaxUI Web authenticated mode requires a persistent data directory')
     }
@@ -1201,7 +1218,9 @@ fn serve_auth_sessions_config(fn():fn():ui.node_t make_view, int port, string ti
         var session = acquire_session(req)
         var body = ''
         if session.username.len() > 0 {
-            body = html.page_with_auth(title, session.view(), session.csrf_token, session.username)
+            var root = session.view()
+            ui.expire_toasts(root, ui.now_ms())
+            body = html.page_with_auth(title, root, session.csrf_token, session.username)
         } else {
             body = html.login_page(title, session.csrf_token, '')
         }
@@ -1302,6 +1321,7 @@ fn serve_auth_sessions_config(fn():fn():ui.node_t make_view, int port, string ti
         state.last_seen = wall_now_seconds()
         sessions[auth.token] = state
         var root = state.view()
+        ui.expire_toasts(root, ui.now_ms())
         if kind == 'click' {
             ui.dispatch(root, ui.click(path, 0, 0))
         } else if kind == 'input' {
@@ -1317,9 +1337,13 @@ fn serve_auth_sessions_config(fn():fn():ui.node_t make_view, int port, string ti
         } else if kind == 'toggle' {
             var expanded = form_value(req.body, 'expanded') == '1'
             ui.dispatch(root, ui.toggle_value(path, ui.int_value(value), expanded))
+        } else if kind == 'dismiss' {
+            ui.dispatch(root, ui.dismiss(path))
         }
         persist_sessions()
-        var body = html.render_root(state.view())
+        var next = state.view()
+        ui.expire_toasts(next, ui.now_ms())
+        var body = html.render_root(next)
         lock.unlock()
         auth_security_headers(res)
         content_html(res, body)

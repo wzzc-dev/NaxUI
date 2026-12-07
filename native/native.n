@@ -196,9 +196,12 @@ fn surface_t.pop_clip(&self) {
 }
 
 fn layout_root_scrolled(ui.node_t node, int w, int h, int scroll_y):ui.box_t {
+    if node.kind == ui.kind_t.OVERLAY || node.kind == ui.kind_t.LAYER {
+        return ui.layout_scrolled_in_viewport(node, 0, 0, w, h, h)
+    }
     var avail = w - 48
     if avail < 1 { avail = 1 }
-    return ui.layout_scrolled(node, 24, 24, avail, scroll_y)
+    return ui.layout_scrolled_in_viewport(node, 24, 24, avail, scroll_y, viewport_height(h))
 }
 
 fn viewport_width(int w):int {
@@ -226,6 +229,9 @@ fn clamp_scroll(int y, int limit):int {
 }
 
 fn hit_root(ui.node_t node, ui.box_t box, int w, int h):[ui.hit_t] {
+    if node.kind == ui.kind_t.OVERLAY || node.kind == ui.kind_t.LAYER {
+        return ui.hit_test_viewport(node, box, 0, 0, w, h)
+    }
     return ui.hit_test_viewport(node, box, 24, 24, viewport_width(w), viewport_height(h))
 }
 
@@ -418,9 +424,17 @@ fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int car
     var box = layout_root_scrolled(node, w, h, scroll_y)
     var surface = new surface_t()
     ui.canvas_t canvas = surface
-    ui.paint_root_viewport(node, box, canvas, w, h, 24, 24, viewport_width(w), viewport_height(h))
+    if node.kind == ui.kind_t.OVERLAY || node.kind == ui.kind_t.LAYER {
+        ui.paint_root_viewport(node, box, canvas, w, h, 0, 0, w, h)
+    } else {
+        ui.paint_root_viewport(node, box, canvas, w, h, 24, 24, viewport_width(w), viewport_height(h))
+    }
     if focus.len() > 0 {
-        canvas.push_clip(24, 24, viewport_width(w), viewport_height(h))
+        if node.kind == ui.kind_t.OVERLAY || node.kind == ui.kind_t.LAYER {
+            canvas.push_clip(0, 0, w, h)
+        } else {
+            canvas.push_clip(24, 24, viewport_width(w), viewport_height(h))
+        }
         ui.paint_focus(box, canvas, focus)
         if caret >= 0 {
             var style = ui.style_at(node, focus)
@@ -535,6 +549,53 @@ fn focus_is_editable([ui.hit_t] hits, string path):bool {
     return false
 }
 
+type run_view_t = struct {
+    ui.node_t root
+    ui.box_t box
+    [ui.hit_t] hits
+    string focus
+    bool focus_editable
+    string active_modal
+    string modal_return_focus
+}
+
+fn settle_run_view(fn():ui.node_t view, int w, int h, int scroll_y, string active_modal, string modal_return_focus, string focus):run_view_t {
+    var root = view()
+    var box = layout_root_scrolled(root, w, h, scroll_y)
+    var hits = hit_root(root, box, w, h)
+    var next_modal = ui.open_modal_path(root)
+    var next_focus = focus
+    var next_return = modal_return_focus
+    if next_modal.len() == 0 {
+        if active_modal.len() > 0 {
+            if next_return.len() > 0 && ui.focusable_path(hits, next_return) {
+                next_focus = next_return
+            } else if !ui.focusable_path(hits, next_focus) {
+                next_focus = ''
+            }
+            next_return = ''
+        }
+    } else {
+        if active_modal.len() == 0 {
+            next_return = focus
+        }
+        if !ui.path_within(next_focus, next_modal) {
+            next_focus = ui.first_focusable_in(hits, next_modal)
+        }
+    }
+    var editable = focus_is_editable(hits, next_focus)
+    publish_a11y(root, box)
+    return run_view_t{
+        root: root,
+        box: box,
+        hits: hits,
+        focus: next_focus,
+        focus_editable: editable,
+        active_modal: next_modal,
+        modal_return_focus: next_return,
+    }
+}
+
 fn caret_clamp(string value, int at):int {
     if at < 0 { return 0 }
     if at > value.len() { return value.len() }
@@ -612,9 +673,32 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
     var select_cursor = 0
     var box = layout_root_scrolled(root, win_w, win_h, scroll_y)
     var hits = hit_root(root, box, win_w, win_h)
+    var active_modal = ui.open_modal_path(root)
+    var modal_return_focus = ''
+    if active_modal.len() > 0 {
+        focus = ui.first_focusable_in(hits, active_modal)
+        focus_editable = focus_is_editable(hits, focus)
+    }
     publish_a11y(root, box)
 
     for running {
+        if ui.expire_toasts(root, ui.now_ms()) > 0 {
+            var previous_focus = focus
+            var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
+            root = settled.root
+            box = settled.box
+            hits = settled.hits
+            focus = settled.focus
+            focus_editable = settled.focus_editable
+            active_modal = settled.active_modal
+            modal_return_focus = settled.modal_return_focus
+            if focus != previous_focus {
+                nu_preedit_reset()
+                caret = -1
+                anchor = 0
+            }
+            dirty = true
+        }
         var selection_active = 0
         if focus.len() > 0 { selection_active = 1 }
         nu_set_a11y_selection(focus.to_cstr(), anchor, caret, selection_active)
@@ -783,6 +867,78 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                 open_select = ''
                 dirty = true
             }
+            var hit_path = ui.hit_at(hits, px, py)
+            if active_modal.len() > 0 {
+                var outside_modal = true
+                match ui.box_at_path(box, active_modal) {
+                    is ui.box_t mb -> {
+                        if mb.children.len() > 0 {
+                            var body = mb.children[0]
+                            if px >= body.x && px < body.x + body.w &&
+                               py >= body.y && py < body.y + body.h {
+                                outside_modal = false
+                            }
+                        }
+                    }
+                    is null -> {
+                    }
+                }
+                if outside_modal {
+                    ui.dispatch(root, ui.dismiss(active_modal))
+                    var previous_focus = focus
+                    var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
+                    root = settled.root
+                    box = settled.box
+                    hits = settled.hits
+                    focus = settled.focus
+                    focus_editable = settled.focus_editable
+                    active_modal = settled.active_modal
+                    modal_return_focus = settled.modal_return_focus
+                    if focus != previous_focus {
+                        nu_preedit_reset()
+                        caret = -1
+                        anchor = 0
+                    }
+                    dirty = true
+                    continue
+                }
+            }
+            if active_modal.len() == 0 {
+                var open_popover = ui.open_popover_path(root)
+                if open_popover.len() > 0 && (hit_path.len() == 0 || !ui.path_within(hit_path, open_popover)) {
+                    ui.dispatch(root, ui.dismiss(open_popover))
+                    var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
+                    root = settled.root
+                    box = settled.box
+                    hits = settled.hits
+                    focus = settled.focus
+                    focus_editable = settled.focus_editable
+                    active_modal = settled.active_modal
+                    modal_return_focus = settled.modal_return_focus
+                    dirty = true
+                    continue
+                }
+            }
+            var popover_owner = ui.popover_ancestor_for_path(root, hit_path)
+            if popover_owner.len() > 0 && !ui.path_within(hit_path, popover_owner + '.1') {
+                match ui.node_at_path(root, popover_owner) {
+                    is ui.node_t owner -> {
+                        ui.dispatch(root, ui.toggle_value(popover_owner, 0, !owner.open))
+                        var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
+                        root = settled.root
+                        box = settled.box
+                        hits = settled.hits
+                        focus = settled.focus
+                        focus_editable = settled.focus_editable
+                        active_modal = settled.active_modal
+                        modal_return_focus = settled.modal_return_focus
+                        dirty = true
+                        continue
+                    }
+                    is null -> {
+                    }
+                }
+            }
             match ui.hit_node_at(hits, px, py) {
                 is ui.hit_t hit -> {
                     if hit.editable {
@@ -868,11 +1024,23 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                                         }
                                     }
                                 } else {
-                                    ui.tap(root, hit.path)
-                                    root = view()
-                                    box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                                    hits = hit_root(root, box, win_w, win_h)
-                                    publish_a11y(root, box)
+                                    if hit.path != active_modal {
+                                        ui.tap(root, hit.path)
+                                    }
+                                    var previous_focus = focus
+                                    var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
+                                    root = settled.root
+                                    box = settled.box
+                                    hits = settled.hits
+                                    focus = settled.focus
+                                    focus_editable = settled.focus_editable
+                                    active_modal = settled.active_modal
+                                    modal_return_focus = settled.modal_return_focus
+                                    if focus != previous_focus {
+                                        nu_preedit_reset()
+                                        caret = -1
+                                        anchor = 0
+                                    }
                                     dirty = true
                                 }
                             }
@@ -955,6 +1123,24 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                     dirty = true
                     continue
                 }
+                if ui.dismiss_top_overlay(root) {
+                    var previous_focus = focus
+                    var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
+                    root = settled.root
+                    box = settled.box
+                    hits = settled.hits
+                    focus = settled.focus
+                    focus_editable = settled.focus_editable
+                    active_modal = settled.active_modal
+                    modal_return_focus = settled.modal_return_focus
+                    if focus != previous_focus {
+                        nu_preedit_reset()
+                        caret = -1
+                        anchor = 0
+                    }
+                    dirty = true
+                    continue
+                }
                 running = false
                 continue
             }
@@ -962,7 +1148,15 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                 open_select = ''
                 drag_slider = ''
                 var previous = focus
-                focus = next_focus(hits, focus)
+                if active_modal.len() > 0 {
+                    if nu_event_shift() == 1 {
+                        focus = ui.previous_focusable_in(hits, focus, active_modal)
+                    } else {
+                        focus = ui.next_focusable_in(hits, focus, active_modal)
+                    }
+                } else {
+                    focus = next_focus(hits, focus)
+                }
                 if focus != previous {
                     nu_preedit_reset()
                 }
@@ -1122,10 +1316,20 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
                         }
                         if key == 13 || key == 32 {
                             ui.tap(root, focus)
-                            root = view()
-                            box = layout_root_scrolled(root, win_w, win_h, scroll_y)
-                            hits = hit_root(root, box, win_w, win_h)
-                            publish_a11y(root, box)
+                            var previous_focus = focus
+                            var settled = settle_run_view(view, win_w, win_h, scroll_y, active_modal, modal_return_focus, focus)
+                            root = settled.root
+                            box = settled.box
+                            hits = settled.hits
+                            focus = settled.focus
+                            focus_editable = settled.focus_editable
+                            active_modal = settled.active_modal
+                            modal_return_focus = settled.modal_return_focus
+                            if focus != previous_focus {
+                                nu_preedit_reset()
+                                caret = -1
+                                anchor = 0
+                            }
                             dirty = true
                         }
                     }

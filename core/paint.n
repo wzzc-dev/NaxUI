@@ -397,17 +397,63 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
         }
         kind_t.GRID -> {
         }
+        kind_t.OVERLAY -> {
+        }
+        kind_t.LAYER -> {
+        }
+        kind_t.MODAL -> {
+            if n.open {
+                c.rect(x, y, b.w, b.h, 0, rgba(15, 23, 42, 116))
+            }
+        }
+        kind_t.POPOVER -> {
+        }
+        kind_t.POPOVER_PANEL -> {
+        }
+        kind_t.TOAST_STACK -> {
+        }
+        kind_t.TOAST -> {
+            if n.open {
+                var title_y = y + pad_y
+                c.text(x + pad_x, title_y, n.text, n.style.font_size, true, fg)
+                var desc_y = title_y + line_height(n.style.font_size) + 4
+                if n.description.len() > 0 {
+                    var lines = wrap_text_weighted(n.description, 13, b.w - pad_x * 2, false)
+                    for line in lines {
+                        c.text(x + pad_x, desc_y, line, 13, false, scaled(muted(), alpha))
+                        desc_y += line_height(13)
+                    }
+                }
+                var accent = primary_color()
+                if n.toast_level == toast_level_t.SUCCESS {
+                    accent = success_color()
+                } else if n.toast_level == toast_level_t.WARNING {
+                    accent = rgb(214, 158, 46)
+                } else if n.toast_level == toast_level_t.ERROR {
+                    accent = danger_color()
+                }
+                c.rect(x, y + 10, 3, b.h - 20, 2, scaled(accent, alpha))
+            }
+        }
     }
 
     if n.style.scroll {
         c.push_clip(x, y, b.w, b.h)
     }
-    var idx = 0
-    for child in n.children {
-        if idx < b.children.len() {
-            paint_alpha(child, b.children[idx], c, at_ms, alpha, own_x, own_y)
+    var hidden = (n.kind == kind_t.MODAL || n.kind == kind_t.TOAST) && !n.open
+    if !hidden {
+        for int pass = 0; pass < 2; pass += 1 {
+            var idx = 0
+            for child in n.children {
+                if idx < b.children.len() {
+                    var floating = child.style.floating
+                    if (pass == 0 && !floating) || (pass == 1 && floating) {
+                        paint_alpha(child, b.children[idx], c, at_ms, alpha, own_x, own_y)
+                    }
+                }
+                idx += 1
+            }
         }
-        idx += 1
     }
     if n.style.scroll {
         c.pop_clip()

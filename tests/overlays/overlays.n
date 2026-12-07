@@ -1,0 +1,334 @@
+mod overlays
+
+import fmt
+import naxui.core as ui
+import naxui.web.html
+import testing
+
+type overlay_canvas_t:ui.canvas_t = struct {
+    int rects
+    int texts
+    int backdrop_rects
+    [string] text_log
+}
+
+fn overlay_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
+}
+
+fn overlay_canvas_t.rect(&self, int x, int y, int w, int h, int radius, ui.color_t c) {
+    self.rects += 1
+    if c.a == 116 {
+        self.backdrop_rects += 1
+    }
+}
+
+fn overlay_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int width, ui.color_t c) {
+}
+
+fn overlay_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c) {
+}
+
+fn overlay_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+    self.texts += 1
+    self.text_log.push(s)
+}
+
+fn overlay_canvas_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
+    return false
+}
+
+fn overlay_canvas_t.push_clip(&self, int x, int y, int w, int h) {
+}
+
+fn overlay_canvas_t.pop_clip(&self) {
+}
+
+fn has_box(ui.box_t root, string path):bool {
+    match ui.box_at_path(root, path) {
+        is ui.box_t box -> { return true }
+        is null -> { return false }
+    }
+}
+
+fn underlay():ui.node_t {
+    return ui.column().pad(24).gap(8).with_children([
+        ui.text('Underlay content'),
+        ui.button('Background action').on_click(fn() {}),
+    ])
+}
+
+test 'overlay primitives layout above content and hidden entries do not hit' {
+    var closed_modal = ui.dialog('Closed dialog', ui.button('Hidden action').on_click(fn() {}))
+    var root = ui.overlay([
+        underlay(),
+        closed_modal,
+        ui.toast('Hidden toast'),
+    ])
+    var box = ui.layout_viewport(root, 0, 0, 800, 600)
+    testing.assert(box.w == 800)
+    testing.assert(box.h == 600)
+    var background_box = box.children[0].children[1]
+    var hits = ui.hit_test_viewport(root, box, 0, 0, 800, 600)
+    testing.assert(ui.hit_at(hits, background_box.x + background_box.w / 2, background_box.y + background_box.h / 2) == '0.0.1')
+    for hit in hits {
+        testing.assert(!ui.path_within(hit.path, '0.1'))
+        testing.assert(!ui.path_within(hit.path, '0.2'))
+    }
+    testing.assert(ui.open_modal_path(root) == '')
+    testing.assert(ui.top_overlay_path(root) == '')
+
+    var open_modal = ui.dialog('Open dialog', ui.button('Visible action').on_click(fn() {})).set_open(true)
+    var open_root = ui.overlay([underlay(), open_modal])
+    var open_box = ui.layout_viewport(open_root, 0, 0, 800, 600)
+    testing.assert(open_box.children[1].x == 0)
+    testing.assert(open_box.children[1].y == 0)
+    testing.assert(open_box.children[1].w == 800)
+    testing.assert(open_box.children[1].h == 600)
+    testing.assert(open_box.children[1].children.len() == 1)
+    testing.assert(ui.open_modal_path(open_root) == '0.1')
+    testing.assert(ui.top_overlay_path(open_root) == '0.1')
+}
+
+test 'modal focus scope wraps and excludes the underlay' {
+    var root = ui.overlay([
+        underlay(),
+        ui.dialog('Settings', ui.column().gap(8).with_children([
+            ui.button('Save').on_click(fn() {}),
+            ui.button('Cancel').on_click(fn() {}),
+        ])).set_open(true),
+    ])
+    var box = ui.layout_viewport(root, 0, 0, 800, 600)
+    var hits = ui.hit_test_viewport(root, box, 0, 0, 800, 600)
+    var modal_path = ui.open_modal_path(root)
+    testing.assert(modal_path == '0.1')
+    var first = ui.first_focusable_in(hits, modal_path)
+    testing.assert(ui.path_within(first, modal_path))
+    testing.assert(first != '0.0.1')
+    var second = ui.next_focusable_in(hits, first, modal_path)
+    testing.assert(second != first)
+    testing.assert(ui.path_within(second, modal_path))
+    testing.assert(ui.next_focusable_in(hits, second, modal_path) == first)
+    testing.assert(ui.previous_focusable_in(hits, first, modal_path) == second)
+    testing.assert(ui.first_focusable_in(hits, '') == '0.0.1')
+}
+
+test 'top overlay dismissal walks the last open layer' {
+    var dismissals = ui.signal<int>(0)
+    var first = ui.dialog('First', ui.text('first body')).set_open(true).on_dismiss(fn() {
+        dismissals.set(dismissals.get() + 1)
+    })
+    var second = ui.dialog('Second', ui.text('second body')).set_open(true).on_dismiss(fn() {
+        dismissals.set(dismissals.get() + 100)
+    })
+    var root = ui.overlay([underlay(), first, second])
+    testing.assert(ui.top_overlay_path(root) == '0.2')
+    testing.assert(ui.dismiss_top_overlay(root))
+    testing.assert(dismissals.get() == 100)
+    ui.dispatch(root, ui.dismiss('0.1'))
+    testing.assert(dismissals.get() == 101)
+    testing.assert(ui.event_path(ui.dismiss('0.1')) == '0.1')
+}
+
+test 'popover anchors to its trigger and only open panels hit-test' {
+    var open_changes = ui.signal<int>(0)
+    var dismissals = ui.signal<int>(0)
+    var item_clicks = ui.signal<int>(0)
+    var closed = ui.popover(
+        ui.button('Open menu').on_click(fn() {}),
+        ui.column().gap(6).with_children([
+            ui.button('First item').on_click(fn() {
+                item_clicks.set(item_clicks.get() + 1)
+            }),
+        ]),
+    ).on_open_change(fn(bool open) {
+        open_changes.set(open_changes.get() + 1)
+    }).on_dismiss(fn() {
+        dismissals.set(dismissals.get() + 1)
+    })
+    var closed_box = ui.layout_viewport(closed, 0, 0, 400, 300)
+    testing.assert(!has_box(closed_box, '0.1'))
+    testing.assert(!ui.path_within('0.1.0', ui.open_popover_path(closed)))
+    testing.assert(ui.open_popover_path(closed) == '')
+    var closed_hits = ui.hit_test(closed, closed_box)
+    testing.assert(ui.hit_at(closed_hits, 10, 10) == '0.0')
+    ui.dispatch(closed, ui.toggle_value('0', 0, true))
+    testing.assert(open_changes.get() == 1)
+    ui.dispatch(closed, ui.dismiss('0'))
+    testing.assert(dismissals.get() == 1)
+
+    var open = closed.set_open(true)
+    var open_box = ui.layout_viewport(open, 0, 0, 400, 300)
+    testing.assert(has_box(open_box, '0.1'))
+    var trigger_box = open_box.children[0]
+    var panel_box = open_box.children[1]
+    testing.assert(panel_box.y == trigger_box.y + trigger_box.h + open.overlay_gap)
+    testing.assert(panel_box.x == trigger_box.x)
+    testing.assert(panel_box.w >= trigger_box.w)
+    var open_hits = ui.hit_test(open, open_box)
+    match ui.box_at_path(open_box, '0.1.0.0') {
+        is ui.box_t item_box -> {
+            testing.assert(ui.hit_at(open_hits, item_box.x + item_box.w / 2, item_box.y + item_box.h / 2) == '0.1.0.0')
+        }
+        is null -> {
+            testing.assert(false)
+        }
+    }
+    testing.assert(ui.popover_ancestor_for_path(open, '0.1.0.0') == '0')
+    testing.assert(ui.path_within('0.1.0.0', '0.1'))
+    testing.assert(!ui.path_within('0.10.0', '0.1'))
+    ui.tap(open, '0.1.0.0')
+    testing.assert(item_clicks.get() == 1)
+}
+
+test 'toast expiry uses a deterministic clock and default timeout' {
+    ui.freeze_clock(1000)
+    var open = ui.signal<bool>(true)
+    var expired_at = 1000
+    var view = fn():ui.node_t {
+        return ui.overlay([
+            underlay(),
+            ui.toast_stack([
+                ui.toast('Saved').set_open(open.get()).set_started_at(expired_at).timeout(500).on_dismiss(fn() {
+                    open.set(false)
+                }),
+            ]),
+        ])
+    }
+    var root = view()
+    testing.assert(ui.expire_toasts(root, 1499) == 0)
+    testing.assert(open.get())
+    root = view()
+    testing.assert(ui.expire_toasts(root, 1500) == 1)
+    testing.assert(!open.get())
+
+    var forever_open = ui.signal<bool>(true)
+    var forever_toast = ui.toast('Forever')
+    forever_toast = forever_toast.set_open(forever_open.get())
+    forever_toast = forever_toast.set_started_at(1500)
+    forever_toast = forever_toast.timeout(-1)
+    forever_toast = forever_toast.on_dismiss(fn() {
+        forever_open.set(false)
+    })
+    var forever = ui.overlay([
+        ui.toast_stack([
+            forever_toast,
+        ]),
+    ])
+    testing.assert(ui.expire_toasts(forever, 1000000) == 0)
+    testing.assert(forever_open.get())
+
+    var default_open = ui.signal<bool>(true)
+    var default_view = fn():ui.node_t {
+        return ui.overlay([
+            ui.toast_stack([
+                ui.toast('Default').set_open(default_open.get()).set_started_at(2000).on_dismiss(fn() {
+                    default_open.set(false)
+                }),
+            ]),
+        ])
+    }
+    var default_root = default_view()
+    testing.assert(ui.expire_toasts(default_root, 6999) == 0)
+    default_root = default_view()
+    testing.assert(ui.expire_toasts(default_root, 7000) == 1)
+    testing.assert(!default_open.get())
+    ui.clear_clock()
+}
+
+test 'toast actions and dismissal dispatch through semantic callbacks' {
+    var action_hits = ui.signal<int>(0)
+    var dismissals = ui.signal<int>(0)
+    var toast = ui.toast('Upload failed')
+        .set_open(true)
+        .level(ui.toast_level_t.ERROR)
+        .action('Retry', fn() {
+            action_hits.set(action_hits.get() + 1)
+        })
+        .on_dismiss(fn() {
+            dismissals.set(dismissals.get() + 1)
+        })
+    testing.assert(toast.children[0].text == 'Retry')
+    testing.assert(!toast.children[0].disabled)
+    ui.dispatch(toast, ui.click('0.0', 0, 0))
+    testing.assert(action_hits.get() == 1)
+    ui.dispatch(toast, ui.click('0.1', 0, 0))
+    testing.assert(dismissals.get() == 1)
+    ui.dispatch(toast, ui.dismiss('0'))
+    testing.assert(dismissals.get() == 2)
+    testing.assert(ui.default_role(toast) == 'alert')
+}
+
+test 'overlay paint orders floating layers last and paints the modal backdrop' {
+    ui.set_theme(ui.light_theme())
+    var root = ui.overlay([
+        underlay(),
+        ui.dialog('Settings', ui.text('Dialog body')).set_open(true),
+        ui.toast_stack([
+            ui.toast('Saved').set_open(true).set_started_at(1000).timeout(-1).level(ui.toast_level_t.SUCCESS),
+        ]),
+    ])
+    var box = ui.layout_viewport(root, 0, 0, 800, 600)
+    var fake = new overlay_canvas_t()
+    ui.canvas_t canvas = fake
+    ui.freeze_clock(1000)
+    ui.paint_root(root, box, canvas, 800, 600)
+    testing.assert(fake.backdrop_rects == 1)
+    testing.assert(fake.text_log.len() >= 4)
+    testing.assert(fake.text_log[0] == 'Underlay content')
+    var settings_at = -1
+    var saved_at = -1
+    for int i = 0; i < fake.text_log.len(); i += 1 {
+        if fake.text_log[i] == 'Settings' { settings_at = i }
+        if fake.text_log[i] == 'Saved' { saved_at = i }
+    }
+    testing.assert(settings_at > 0)
+    testing.assert(saved_at > settings_at)
+
+    var closed = ui.overlay([
+        underlay(),
+        ui.dialog('Closed dialog', ui.text('Closed body')),
+        ui.toast_stack([ui.toast('Closed toast').set_open(false)]),
+    ])
+    var closed_box = ui.layout_viewport(closed, 0, 0, 800, 600)
+    var closed_fake = new overlay_canvas_t()
+    ui.canvas_t closed_canvas = closed_fake
+    ui.paint_root(closed, closed_box, closed_canvas, 800, 600)
+    testing.assert(closed_fake.backdrop_rects == 0)
+    for text in closed_fake.text_log {
+        testing.assert(text != 'Closed dialog')
+        testing.assert(text != 'Closed body')
+        testing.assert(text != 'Closed toast')
+    }
+    ui.clear_clock()
+}
+
+test 'web overlay markup exposes dialog popup status and stack semantics' {
+    var popover = ui.popover(ui.button('Options'), ui.text('Popover body')).set_open(true)
+    var modal = ui.dialog('Settings', ui.text('Dialog body')).set_open(true)
+    var toast = ui.toast('Saved').set_open(true).set_started_at(1000).timeout(600).level(ui.toast_level_t.SUCCESS)
+    var error_toast = ui.toast('Upload failed').set_open(true).level(ui.toast_level_t.ERROR)
+    var root = ui.overlay([
+        underlay(),
+        modal,
+        popover,
+        ui.toast_stack([toast, error_toast]),
+    ])
+    var out = html.render_root(root)
+    testing.assert(out.contains('role="dialog" aria-modal="true" aria-label="Settings"'))
+    testing.assert(out.contains('data-overlay="modal" data-path="0.1" data-open="1"'))
+    testing.assert(out.contains('data-overlay-dismiss="0.1"'))
+    testing.assert(out.contains('data-path="0.2" data-overlay="popover" data-overlay-path="0.2"'))
+    testing.assert(out.contains('aria-haspopup="dialog" aria-expanded="true"'))
+    testing.assert(out.contains('aria-controls="nax-popover-panel-0-2"'))
+    testing.assert(out.contains('data-popover-toggle="0.2"'))
+    testing.assert(out.contains('role="dialog" aria-label="Popover"'))
+    testing.assert(out.contains('role="region" aria-label="Notifications"'))
+    testing.assert(out.contains('role="status" aria-live="polite"'))
+    testing.assert(out.contains('role="alert" aria-live="assertive"'))
+    testing.assert(out.contains('data-toast-timeout="'))
+    testing.assert(out.contains('data-overlay-dismiss='))
+    var layer = ui.layer(ui.text('Layer content'))
+    var layer_html = html.render_root(layer)
+    testing.assert(layer_html.contains('class="nax-layer"'))
+    testing.assert(layer_html.contains('position:fixed;inset:0;z-index:30'))
+}

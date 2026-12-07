@@ -1,0 +1,164 @@
+mod overlays
+
+import fmt
+import syscall
+import naxui.core as ui
+import naxui.native as native
+
+fn open_label(bool value):string {
+    if value { return 'open' }
+    return 'closed'
+}
+
+fn layer_badge():ui.node_t {
+    return ui.layer(ui.column().pad(24).align(ui.align_t.END).with_children([
+        ui.text('layer · pinned').font(12).bold().fg(ui.primary_color())
+            .bg(ui.accent_soft()).pad(8).radius(6),
+    ]))
+}
+
+fn make_view(ref<ui.signal_t<bool>> modal_open, ref<ui.signal_t<bool>> popover_open, ref<ui.signal_t<bool>> toast_open, ref<ui.signal_t<int>> toast_started, ref<ui.signal_t<int>> toast_actions, ref<ui.signal_t<int>> saved, ref<ui.signal_t<int>> canceled, ref<ui.signal_t<int>> duplicated, ref<ui.signal_t<int>> clock_ms, bool deterministic):fn():ui.node_t {
+    return fn():ui.node_t {
+        var status = fmt.sprintf(
+            'state modal=%s popover=%s toast=%s started=%d clock=%d toast-action=%d saved=%d canceled=%d duplicate=%d',
+            open_label(modal_open.get()),
+            open_label(popover_open.get()),
+            open_label(toast_open.get()),
+            toast_started.get(),
+            ui.now_ms(),
+            toast_actions.get(),
+            saved.get(),
+            canceled.get(),
+            duplicated.get(),
+        )
+        var controls = ui.column().gap(8).with_children([
+            ui.row().gap(10).with_children([
+                ui.primary_button('Open dialog')
+                    .named('overlay-open-dialog')
+                    .on_click(fn() {
+                        modal_open.set(true)
+                    }),
+                ui.button('Show toast')
+                    .named('overlay-show-toast')
+                    .on_click(fn() {
+                        toast_open.set(true)
+                        toast_started.set(ui.now_ms())
+                    }),
+            ]),
+            ui.muted_text('Escape dismisses the top overlay; a modal backdrop or an outside click dismisses the popover.'),
+        ])
+        if deterministic {
+            controls = controls.add(ui.row().gap(10).with_children([
+                ui.button('Test clock +6s')
+                    .named('overlay-advance-clock')
+                    .on_click(fn() {
+                        clock_ms.set(clock_ms.get() + 6000)
+                    }),
+                ui.muted_text('Deterministic clock drives toast expiry without sleeping.'),
+            ]))
+        }
+        return ui.overlay([
+            ui.column().pad(28).gap(14).fill().with_children([
+                ui.heading('NaxUI Overlays'),
+                ui.muted_text('One value-semantic tree drives the native window and Web HTML with modal, popover, layer, and toast semantics.'),
+                ui.text(status).font(13).fg(ui.muted()),
+                ui.card().gap(12).with_children([
+                    ui.text('Overlay lab').bold().font(18),
+                    controls,
+                ]),
+                ui.card().gap(10).with_children([
+                    ui.text('Anchored popover').bold().font(18),
+                    ui.muted_text('The panel follows its trigger and is included in topmost hit testing only while open.'),
+                    ui.popover(
+                        ui.button('Open menu').named('overlay-open-menu'),
+                        ui.column().gap(6).with_children([
+                            ui.button('Duplicate item').on_click(fn() {
+                                duplicated.set(duplicated.get() + 1)
+                                popover_open.set(false)
+                            }),
+                            ui.button('Close menu').on_click(fn() {
+                                popover_open.set(false)
+                            }),
+                        ]),
+                    )
+                        .set_open(popover_open.get())
+                        .on_open_change(fn(bool open) {
+                            popover_open.set(open)
+                        })
+                        .on_dismiss(fn() {
+                            popover_open.set(false)
+                        }),
+                ]),
+            ]),
+            layer_badge(),
+            ui.dialog('Overlay lab dialog', ui.column().gap(12).with_children([
+                ui.muted_text('Focus moves into the dialog, Tab wraps inside it, and closing restores focus to the opener.'),
+                ui.text(fmt.sprintf('saved %d · canceled %d', saved.get(), canceled.get())).font(13).fg(ui.muted()),
+                ui.row().gap(10).with_children([
+                    ui.primary_button('Save dialog').on_click(fn() {
+                        saved.set(saved.get() + 1)
+                        modal_open.set(false)
+                    }),
+                    ui.button('Cancel dialog').on_click(fn() {
+                        canceled.set(canceled.get() + 1)
+                        modal_open.set(false)
+                    }),
+                ]),
+            ]))
+                .set_open(modal_open.get())
+                .on_dismiss(fn() {
+                    modal_open.set(false)
+                }),
+            ui.toast_stack([
+                ui.toast('Draft saved')
+                    .set_open(toast_open.get())
+                    .set_started_at(toast_started.get())
+                    .timeout(5000)
+                    .level(ui.toast_level_t.SUCCESS)
+                    .set_description('The notification stack expires by clock and keeps action and dismiss controls.')
+                    .action('Undo', fn() {
+                        toast_actions.set(toast_actions.get() + 1)
+                    })
+                    .on_dismiss(fn() {
+                        toast_open.set(false)
+                    }),
+            ]).placement(ui.align_t.END, ui.align_t.END),
+        ])
+    }
+}
+
+fn main() {
+    var modal_open = ui.signal<bool>(false)
+    var popover_open = ui.signal<bool>(false)
+    var toast_open = ui.signal<bool>(false)
+    var toast_started = ui.signal<int>(0)
+    var toast_actions = ui.signal<int>(0)
+    var saved = ui.signal<int>(0)
+    var canceled = ui.signal<int>(0)
+    var duplicated = ui.signal<int>(0)
+    var fixed_clock = syscall.get_env('NAXUI_OVERLAY_CLOCK_MS')
+    var deterministic = fixed_clock.len() > 0
+    var initial_clock = 0
+    if deterministic {
+        initial_clock = ui.int_value(fixed_clock)
+    }
+    var clock_ms = ui.signal<int>(initial_clock)
+    if deterministic {
+        ui.set_clock(fn():int {
+            return clock_ms.get()
+        })
+    }
+    var view = make_view(
+        modal_open,
+        popover_open,
+        toast_open,
+        toast_started,
+        toast_actions,
+        saved,
+        canceled,
+        duplicated,
+        clock_ms,
+        deterministic,
+    )
+    native.run('NaxUI Overlays', 820, 760, view)
+}

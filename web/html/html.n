@@ -417,6 +417,13 @@ fn a11y_role(ui.node_t n):string {
         ui.kind_t.SELECT -> 'combobox'
         ui.kind_t.TREE -> 'tree'
         ui.kind_t.TREE_ITEM -> 'treeitem'
+        ui.kind_t.OVERLAY -> 'group'
+        ui.kind_t.LAYER -> 'group'
+        ui.kind_t.MODAL -> 'dialog'
+        ui.kind_t.POPOVER -> 'group'
+        ui.kind_t.POPOVER_PANEL -> 'dialog'
+        ui.kind_t.TOAST_STACK -> 'group'
+        ui.kind_t.TOAST -> 'status'
     }
     if kind_role.len() > 0 {
         return kind_role
@@ -951,7 +958,260 @@ fn render_tree(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     return out
 }
 
+fn overlay_element_id(string prefix, string path):string {
+    return prefix + path.replace('.', '-')
+}
+
+fn toast_role(ui.node_t n):string {
+    if n.a11y_role.len() > 0 {
+        return n.a11y_role
+    }
+    if n.toast_level == ui.toast_level_t.ERROR || n.toast_level == ui.toast_level_t.WARNING {
+        return 'alert'
+    }
+    return 'status'
+}
+
+fn toast_timeout_value(ui.node_t n):int {
+    if n.timeout_ms < 0 { return -1 }
+    if n.timeout_ms == 0 { return 5000 }
+    return n.timeout_ms
+}
+
+fn toast_remaining(ui.node_t n):int {
+    var timeout = toast_timeout_value(n)
+    if timeout < 0 || n.started_at <= 0 {
+        return -1
+    }
+    var elapsed = ui.now_ms() - n.started_at
+    if elapsed < 0 { elapsed = 0 }
+    var remaining = timeout - elapsed
+    if remaining < 0 { remaining = 0 }
+    return remaining
+}
+
+fn popover_trigger_markup(ui.node_t trigger, string path, ref<style_buffer_t> styles, string popover_path, bool open, string panel_id):string {
+    var expanded = 'false'
+    if open { expanded = 'true' }
+    var aria = ' aria-haspopup="dialog" aria-expanded="' + expanded + '" aria-controls="' + panel_id + '"'
+    if trigger.kind == ui.kind_t.BUTTON || trigger.kind == ui.kind_t.PRIMARY_BUTTON {
+        var attrs = data_attrs(trigger, path) + a11y_attrs(trigger)
+        attrs += ' data-popover-toggle="' + escape(popover_path) + '"' + aria
+        if trigger.disabled {
+            attrs += ' disabled'
+        }
+        if trigger.text.len() == 0 {
+            attrs += ' aria-label="Popover trigger"'
+        }
+        var button = '<button type="button" class="nax-button nax-popover-trigger"' + attrs
+        button += ' style="' + button_css(trigger) + motion_css(trigger, path, styles) + '">'
+        button += escape(trigger.text) + '</button>'
+        return button
+    }
+    var wrapper = '<div class="nax-popover-trigger" data-popover-toggle="' + escape(popover_path)
+    wrapper += '" role="button" tabindex="0"' + aria + ' style="display:inline-block;">'
+    wrapper += render(trigger, path, styles) + '</div>'
+    return wrapper
+}
+
+fn render_popover(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    if n.children.len() == 0 {
+        return ''
+    }
+    var panel_id = overlay_element_id('nax-popover-panel-', path)
+    var open = n.open
+    var out = '<div class="nax-popover"' + data_attrs(n, path) + ' data-overlay="popover"'
+    out += ' data-overlay-path="' + path + '"'
+    if open { out += ' data-open="1"' }
+    out += ' style="position:relative;display:inline-block;max-width:100%;'
+    out += motion_css(n, path, styles) + '">'
+    out += popover_trigger_markup(n.children[0], path + '.0', styles, path, open, panel_id)
+    if open && n.children.len() > 1 {
+        var panel = n.children[1]
+        var panel_label = panel.a11y_label
+        if panel_label.len() == 0 { panel_label = 'Popover' }
+        var align = n.style.align
+        var placement = 'left:0;'
+        if align == ui.align_t.END {
+            placement = 'right:0;'
+        } else if align == ui.align_t.CENTER {
+            placement = 'left:50%;transform:translateX(-50%);'
+        }
+        out += '<div id="' + panel_id + '" class="nax-popover-panel" role="dialog"'
+        out += ' aria-label="' + escape(panel_label) + '" data-popover-panel="1"'
+        out += ' style="position:absolute;top:calc(100% + ' + px(n.overlay_gap) + ');'
+        out += placement + 'z-index:70;min-width:100%;max-width:calc(100vw - 32px);'
+        out += box_css(panel) + motion_css(panel, path + '.1', styles) + '">'
+        var panel_idx = 0
+        for child in panel.children {
+            out += render(child, path + '.1.' + fmt.sprintf('%d', panel_idx), styles)
+            panel_idx += 1
+        }
+        out += '</div>'
+    }
+    out += '</div>'
+    return out
+}
+
+fn render_modal(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    if !n.open || n.children.len() == 0 {
+        return ''
+    }
+    var label = n.a11y_label
+    if label.len() == 0 { label = n.text }
+    if label.len() == 0 { label = 'Dialog' }
+    var out = '<div class="nax-modal-layer" data-overlay="modal" data-path="' + path + '" data-open="1">'
+    out += '<div class="nax-modal-backdrop" data-overlay-dismiss="' + path + '" aria-hidden="true"></div>'
+    out += '<div class="nax-dialog" role="dialog" aria-modal="true" aria-label="' + escape(label)
+    out += '" tabindex="-1" style="' + motion_css(n, path, styles) + '">'
+    out += render(n.children[0], path + '.0', styles)
+    out += '</div></div>'
+    return out
+}
+
+fn render_layer(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var out = '<div class="nax-layer"' + data_attrs(n, path) + a11y_attrs(n)
+    out += ' style="position:fixed;inset:0;z-index:30;pointer-events:none;display:flex;align-items:flex-start;justify-content:flex-end;'
+    out += 'box-sizing:border-box;' + box_css(n) + motion_css(n, path, styles) + '">'
+    if n.children.len() > 0 {
+        out += render(n.children[0], path + '.0', styles)
+    }
+    out += '</div>'
+    return out
+}
+
+fn toast_alignment_css(ui.node_t n):string {
+    var out = ''
+    if n.style.align == ui.align_t.END {
+        out += 'right:24px;'
+    } else if n.style.align == ui.align_t.CENTER {
+        out += 'left:50%;transform:translateX(-50%);'
+    } else {
+        out += 'left:24px;'
+    }
+    if n.vertical_align == ui.align_t.END {
+        out += 'bottom:24px;'
+    } else if n.vertical_align == ui.align_t.CENTER {
+        out += 'top:50%;'
+    } else {
+        out += 'top:24px;'
+    }
+    return out
+}
+
+fn render_toast(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    if !n.open {
+        return ''
+    }
+    var role = toast_role(n)
+    var live = 'polite'
+    if role == 'alert' { live = 'assertive' }
+    var remaining = toast_remaining(n)
+    var out = '<div class="nax-toast"' + data_attrs(n, path) + ' data-toast="1"'
+    out += ' role="' + escape(role) + '" aria-live="' + live + '" aria-atomic="true"'
+    out += ' aria-label="' + escape(n.text) + '"'
+    if n.description.len() > 0 {
+        out += ' aria-description="' + escape(n.description) + '"'
+    }
+    out += ' style="position:relative;pointer-events:auto;' + box_css(n) + motion_css(n, path, styles) + '">'
+    if remaining >= 0 {
+        out += '<span hidden data-toast-timeout="' + fmt.sprintf('%d', remaining) + '"></span>'
+    }
+    var accent = '#3563e9'
+    var level = 'info'
+    if n.toast_level == ui.toast_level_t.SUCCESS {
+        accent = '#16845b'
+        level = 'success'
+    } else if n.toast_level == ui.toast_level_t.WARNING {
+        accent = '#d69e2e'
+        level = 'warning'
+    } else if n.toast_level == ui.toast_level_t.ERROR {
+        accent = '#c33b3b'
+        level = 'error'
+    }
+    out += '<span aria-hidden="true" data-toast-level="' + level + '" style="position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:3px;background:' + accent + ';"></span>'
+    out += '<div style="padding-left:10px;font-size:' + px(n.style.font_size) + ';font-weight:700;color:' + token_var(ui.color_token_t.INK) + ';">'
+    out += escape(n.text) + '</div>'
+    if n.description.len() > 0 {
+        out += '<div style="padding-left:10px;font-size:13px;color:' + token_var(ui.color_token_t.MUTED) + ';">'
+        out += escape(n.description) + '</div>'
+    }
+    out += '<div class="nax-toast-footer" style="display:flex;align-items:center;gap:8px;justify-content:flex-end;padding-left:10px;margin-top:4px;">'
+    if n.action_label.len() > 0 && n.children.len() > 0 {
+        out += render(n.children[0], path + '.0', styles)
+    }
+    if n.children.len() > 1 {
+        out += render(n.children[1], path + '.1', styles)
+    }
+    out += '</div></div>'
+    return out
+}
+
+fn render_toast_stack(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var out = '<div class="nax-toast-stack"' + data_attrs(n, path) + ' role="region" aria-label="Notifications"'
+    out += ' style="position:fixed;z-index:90;display:flex;flex-direction:column;'
+    out += 'gap:' + px(n.style.gap) + ';max-width:calc(100vw - 48px);pointer-events:none;'
+    out += toast_alignment_css(n) + motion_css(n, path, styles) + '">'
+    for int pass = 0; pass < 2; pass += 1 {
+        var idx = 0
+        for child in n.children {
+            var floating = child.style.floating
+            if (pass == 0 && !floating) || (pass == 1 && floating) {
+                out += render(child, path + '.' + fmt.sprintf('%d', idx), styles)
+            }
+            idx += 1
+        }
+    }
+    out += '</div>'
+    return out
+}
+
+fn render_overlay(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var out = '<div class="nax-overlay-root"' + data_attrs(n, path) + a11y_attrs(n)
+    out += ' style="position:relative;z-index:1;' + box_css(n) + motion_css(n, path, styles) + '">'
+    for int pass = 0; pass < 2; pass += 1 {
+        var idx = 0
+        for child in n.children {
+            var floating = child.style.floating
+            if (pass == 0 && !floating) || (pass == 1 && floating) {
+                out += render(child, path + '.' + fmt.sprintf('%d', idx), styles)
+            }
+            idx += 1
+        }
+    }
+    out += '</div>'
+    return out
+}
+
 fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    if n.kind == ui.kind_t.OVERLAY {
+        return render_overlay(n, path, styles)
+    }
+    if n.kind == ui.kind_t.LAYER {
+        return render_layer(n, path, styles)
+    }
+    if n.kind == ui.kind_t.MODAL {
+        return render_modal(n, path, styles)
+    }
+    if n.kind == ui.kind_t.POPOVER {
+        return render_popover(n, path, styles)
+    }
+    if n.kind == ui.kind_t.POPOVER_PANEL {
+        var panel_out = '<div class="nax-popover-panel"' + data_attrs(n, path) + a11y_attrs(n)
+        panel_out += ' style="' + box_css(n) + motion_css(n, path, styles) + '">'
+        var panel_idx = 0
+        for child in n.children {
+            panel_out += render(child, path + '.' + fmt.sprintf('%d', panel_idx), styles)
+            panel_idx += 1
+        }
+        return panel_out + '</div>'
+    }
+    if n.kind == ui.kind_t.TOAST_STACK {
+        return render_toast_stack(n, path, styles)
+    }
+    if n.kind == ui.kind_t.TOAST {
+        return render_toast(n, path, styles)
+    }
     if n.kind == ui.kind_t.TABS {
         return render_tabs(n, path, styles)
     }
@@ -1211,9 +1471,26 @@ body{min-height:100vh;padding:32px;}
 .nax-virtual-list{overscroll-behavior:contain;}
 .nax-virtual-row{min-width:0;}
 .nax-image-missing[hidden]{display:none!important;}
+.nax-overlay-root,.nax-layer{min-width:0;}
+.nax-layer{position:fixed;inset:0;z-index:30;pointer-events:none;}
+.nax-layer>*{pointer-events:auto;}
+.nax-modal-layer{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:24px;}
+.nax-modal-backdrop{position:absolute;inset:0;background:rgba(15,23,42,.46);}
+.nax-dialog{position:relative;z-index:1;width:min(440px,100%);max-height:calc(100vh - 48px);overflow:auto;outline:none;}
+.nax-dialog:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:2px;}
+.nax-popover{position:relative;display:inline-block;max-width:100%;}
+.nax-popover-panel{position:absolute;top:calc(100% + 6px);z-index:70;min-width:100%;max-width:calc(100vw - 32px);background:var(--nax-color-card,#fff);border:1px solid var(--nax-color-line,#dfe3ea);border-radius:12px;box-shadow:0 14px 36px rgba(15,23,42,.18);}
+.nax-popover-panel:focus-within{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:2px;}
+.nax-popover-trigger{outline:none;}
+.nax-popover-trigger:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:2px;}
+.nax-toast-stack{position:fixed;z-index:90;display:flex;flex-direction:column;max-width:calc(100vw - 48px);pointer-events:none;}
+.nax-toast{position:relative;pointer-events:auto;width:min(340px,calc(100vw - 48px));background:var(--nax-color-card,#fff);border:1px solid var(--nax-color-line,#dfe3ea);border-radius:12px;box-shadow:0 14px 36px rgba(15,23,42,.18);}
+.nax-toast [data-click],.nax-toast button{pointer-events:auto;}
 @media (max-width:480px){
 body{padding:16px;}
 #naxui-root{max-width:100%;}
+.nax-modal-layer{padding:16px;}
+.nax-dialog{width:100%;max-height:calc(100vh - 32px);}
 .nax-row{flex-wrap:wrap;}
 .nax-column,.nax-row,.nax-grid,.nax-text,.nax-checkbox,.nax-button,.nax-tabs,.nax-table,.nax-virtual-list{max-width:100%;}
 .nax-radio-group,.nax-switch,.nax-slider,.nax-select,.nax-tree{max-width:100%;}
@@ -1224,6 +1501,8 @@ body{padding:16px;}
 const BASE_JS = `(function(){
 let seq=0;
 let sendQueue=Promise.resolve();
+let toastTimers={};
+let modalReturnFocus=null;
 function csrfToken(){
 const meta=document.querySelector('meta[name="naxui-csrf-token"]');
 return meta?meta.getAttribute("content"):"";
@@ -1254,12 +1533,100 @@ if(el.scrollTop!==target){el.scrollTop=target;}
 el.setAttribute("data-scroll-top",String(el.scrollTop));
 });
 }
-async function send(path,kind,value,expanded){
+function focusSnapshot(){
+const active=document.activeElement;
+if(!active||!active.getAttribute){return null;}
+return {
+path:active.getAttribute("data-path")||"",
+key:active.getAttribute("data-key")||""
+};
+}
+function elementForFocus(ref){
+if(!ref){return null;}
+if(ref.key){
+const byKey=document.querySelector('[data-key="'+CSS.escape(ref.key)+'"]');
+if(byKey){return byKey;}
+}
+if(ref.path){
+return document.querySelector('[data-path="'+CSS.escape(ref.path)+'"]');
+}
+return null;
+}
+function openModals(){
+return Array.prototype.slice.call(document.querySelectorAll('[data-overlay="modal"][data-open]'));
+}
+function openPopovers(){
+return Array.prototype.slice.call(document.querySelectorAll('[data-overlay="popover"][data-open]'));
+}
+function topModal(){
+const modals=openModals();
+return modals.length?modals[modals.length-1]:null;
+}
+function focusables(container){
+return Array.prototype.slice.call(container.querySelectorAll(
+'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
+)).filter(function(el){
+return el.getAttribute("aria-hidden")!=="true"&&!el.hasAttribute("hidden");
+});
+}
+function focusModal(modal,previous){
+const same=previous?elementForFocus(previous):null;
+if(same&&modal.contains(same)){
+same.focus();
+return;
+}
+const items=focusables(modal);
+if(items.length){
+items[0].focus();
+return;
+}
+modal.focus();
+}
+function dismissTopOverlay(){
+const modal=topModal();
+if(modal){
+const backdrop=modal.querySelector(".nax-modal-backdrop[data-overlay-dismiss]");
+const path=backdrop?backdrop.getAttribute("data-overlay-dismiss"):modal.getAttribute("data-path");
+if(path){send(path,"dismiss","");return true;}
+}
+const popovers=openPopovers();
+if(popovers.length){
+const path=popovers[popovers.length-1].getAttribute("data-overlay-path");
+if(path){send(path,"dismiss","");return true;}
+}
+return false;
+}
+function clearToastTimers(){
+Object.keys(toastTimers).forEach(function(path){
+clearTimeout(toastTimers[path]);
+});
+toastTimers={};
+}
+function scheduleToastTimers(){
+clearToastTimers();
+document.querySelectorAll("[data-toast]").forEach(function(el){
+const timeout=el.querySelector("[data-toast-timeout]");
+if(!timeout){return;}
+const ms=parseInt(timeout.getAttribute("data-toast-timeout"),10);
+const path=el.getAttribute("data-path");
+if(!path||isNaN(ms)||ms<0){return;}
+toastTimers[path]=setTimeout(function(){
+delete toastTimers[path];
+send(path,"dismiss","");
+},ms);
+});
+}
+async function send(path,kind,value,expanded,originPath){
 const active=document.activeElement;
 const focusPath=(active&&active.getAttribute)?active.getAttribute("data-path"):"";
 const caret=(active&&active.matches&&active.matches("[data-input]"))?active.selectionStart:null;
 const caretEnd=(active&&active.matches&&active.matches("[data-input]"))?active.selectionEnd:null;
 const scrolls=rememberScrolling();
+let focusBefore=focusSnapshot();
+if((!focusBefore||(!focusBefore.path&&!focusBefore.key))&&originPath){
+focusBefore={path:originPath,key:""};
+}
+const hadModal=!!topModal();
 const my=++seq;
 let body="path="+encodeURIComponent(path)+"&event="+kind+"&value="+encodeURIComponent(value||"");
 if(expanded!==undefined){body+="&expanded="+(expanded?"1":"0");}
@@ -1270,7 +1637,15 @@ if(!res.ok){console.error("NaxUI event request failed: "+res.status);return;}
 const root=document.getElementById("naxui-root");
 if(root){root.outerHTML=await res.text();}
 restoreScrolling(scrolls);
-if(focusPath){
+const modal=topModal();
+if(modal){
+if(!hadModal){modalReturnFocus=focusBefore;}
+focusModal(modal,focusBefore);
+} else if(hadModal&&modalReturnFocus){
+const target=elementForFocus(modalReturnFocus);
+if(target){target.focus();}
+modalReturnFocus=null;
+} else if(focusPath){
 const el=document.querySelector('[data-path="'+focusPath+'"]');
 if(el){
 el.focus();
@@ -1281,10 +1656,37 @@ el.setSelectionRange(start,end);
 }
 }
 }
+scheduleToastTimers();
 }).catch(function(err){console.error("NaxUI event failed: "+err);});
 return sendQueue;
 }
 document.addEventListener("click",function(e){
+const backdrop=e.target.closest(".nax-modal-backdrop[data-overlay-dismiss]");
+if(backdrop){
+e.preventDefault();
+e.stopPropagation();
+send(backdrop.getAttribute("data-overlay-dismiss"),"dismiss","");
+return;
+}
+const popoverToggle=e.target.closest("[data-popover-toggle]");
+if(popoverToggle){
+e.preventDefault();
+e.stopPropagation();
+const path=popoverToggle.getAttribute("data-popover-toggle");
+const expanded=popoverToggle.getAttribute("aria-expanded")==="true";
+send(path,"toggle","0",!expanded);
+return;
+}
+const popovers=openPopovers();
+if(popovers.length){
+const open=popovers[popovers.length-1];
+if(!open.contains(e.target)){
+e.preventDefault();
+e.stopPropagation();
+send(open.getAttribute("data-overlay-path"),"dismiss","");
+return;
+}
+}
 const toggle=e.target.closest("[data-tree-toggle]");
 if(toggle){
 e.preventDefault();
@@ -1295,7 +1697,9 @@ return;
 }
 const el=e.target.closest("[data-click]");
 if(!el||el.matches("[disabled]")||el.getAttribute("data-disabled")==="1"){return;}
-e.preventDefault();send(el.getAttribute("data-path"),"click","");
+e.preventDefault();
+const path=el.getAttribute("data-path");
+send(path,"click","",undefined,path);
 });
 document.addEventListener("input",function(e){
 const el=e.target;
@@ -1309,6 +1713,31 @@ else if(el.matches("[data-select]")){send(el.getAttribute("data-path"),"select",
 else if(el.matches("[data-range]")){send(el.getAttribute("data-path"),"range",el.value);}
 });
 document.addEventListener("keydown",function(e){
+if(e.key==="Escape"){
+if(dismissTopOverlay()){
+e.preventDefault();
+return;
+}
+}
+const modal=topModal();
+if(modal&&e.key==="Tab"){
+const items=focusables(modal);
+if(items.length===0){
+e.preventDefault();
+modal.focus();
+return;
+}
+const at=items.indexOf(document.activeElement);
+e.preventDefault();
+if(at<0){
+items[e.shiftKey?items.length-1:0].focus();
+} else if(e.shiftKey){
+items[(at+items.length-1)%items.length].focus();
+} else {
+items[(at+1)%items.length].focus();
+}
+return;
+}
 const sw=e.target.closest("[data-switch]");
 if(sw&&(e.key===" "||e.key==="Enter")){
 e.preventDefault();
@@ -1362,6 +1791,20 @@ const delta=current-prev;
 if(delta!==0){send(el.getAttribute("data-path"),"scroll",String(delta));}
 },true);
 restoreScrolling({});
+const initialModal=topModal();
+if(initialModal){
+const active=document.activeElement;
+if(!active||!initialModal.contains(active)){focusModal(initialModal,null);}
+}
+scheduleToastTimers();
+window.__naxuiOverlays={
+dismissTop:dismissTopOverlay,
+flushToastTimers:function(){
+document.querySelectorAll("[data-toast][data-path]").forEach(function(el){
+send(el.getAttribute("data-path"),"dismiss","");
+});
+}
+};
 })();`
 
 pub fn page(string title, ui.node_t root):string {

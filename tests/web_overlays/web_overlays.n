@@ -1,0 +1,150 @@
+mod web_overlays
+
+import fmt
+import os
+import naxui.core as ui
+import naxui.web
+
+fn open_label(bool value):string {
+    if value { return 'open' }
+    return 'closed'
+}
+
+fn layer_badge():ui.node_t {
+    return ui.layer(ui.column().pad(24).align(ui.align_t.END).with_children([
+        ui.text('layer · pinned').font(12).bold().fg(ui.primary_color())
+            .bg(ui.accent_soft()).pad(8).radius(6),
+    ]))
+}
+
+fn make_session():fn():ui.node_t {
+    var modal_open = ui.signal<bool>(false)
+    var popover_open = ui.signal<bool>(false)
+    var toast_open = ui.signal<bool>(false)
+    var toast_started = ui.signal<int>(0)
+    var alert_open = ui.signal<bool>(false)
+    var alert_started = ui.signal<int>(0)
+    var toast_actions = ui.signal<int>(0)
+    var saved = ui.signal<int>(0)
+    var canceled = ui.signal<int>(0)
+    var duplicated = ui.signal<int>(0)
+    return fn():ui.node_t {
+        var status = fmt.sprintf(
+            'state modal=%s popover=%s toast=%s alert=%s started=%d alert-started=%d toast-action=%d saved=%d canceled=%d duplicate=%d',
+            open_label(modal_open.get()),
+            open_label(popover_open.get()),
+            open_label(toast_open.get()),
+            open_label(alert_open.get()),
+            toast_started.get(),
+            alert_started.get(),
+            toast_actions.get(),
+            saved.get(),
+            canceled.get(),
+            duplicated.get(),
+        )
+        return ui.overlay([
+            ui.column().pad(28).gap(14).fill().with_children([
+                ui.heading('NaxUI Overlays'),
+                ui.muted_text('Native and Web share one value-semantic overlay tree with modal focus, anchored popovers, layers, and toast stacks.'),
+                ui.text(status).font(13).fg(ui.muted()).named('overlay-state'),
+                ui.card().gap(12).with_children([
+                    ui.text('Overlay lab').bold().font(18),
+                    ui.row().gap(10).with_children([
+                        ui.primary_button('Open dialog')
+                            .named('open-dialog')
+                            .on_click(fn() {
+                                modal_open.set(true)
+                            }),
+                        ui.button('Show toast')
+                            .named('show-toast')
+                            .on_click(fn() {
+                                toast_open.set(true)
+                                toast_started.set(ui.now_ms())
+                            }),
+                        ui.button('Show alert')
+                            .named('show-alert')
+                            .on_click(fn() {
+                                alert_open.set(true)
+                                alert_started.set(ui.now_ms())
+                            }),
+                    ]),
+                    ui.muted_text('Escape dismisses the top modal or popover; outside clicks dismiss an open popover.'),
+                ]),
+                ui.card().gap(10).with_children([
+                    ui.text('Anchored popover').bold().font(18),
+                    ui.muted_text('The trigger exposes aria-haspopup and aria-expanded; the open panel is a real dialog with topmost hit testing.'),
+                    ui.popover(
+                        ui.button('Open menu').named('open-menu'),
+                        ui.column().gap(6).with_children([
+                            ui.button('Duplicate item').on_click(fn() {
+                                duplicated.set(duplicated.get() + 1)
+                                popover_open.set(false)
+                            }),
+                            ui.button('Close menu').on_click(fn() {
+                                popover_open.set(false)
+                            }),
+                        ]),
+                    )
+                        .set_open(popover_open.get())
+                        .on_open_change(fn(bool open) {
+                            popover_open.set(open)
+                        })
+                        .on_dismiss(fn() {
+                            popover_open.set(false)
+                        }),
+                ]),
+            ]),
+            layer_badge(),
+            ui.dialog('Overlay lab dialog', ui.column().gap(12).with_children([
+                ui.muted_text('Focus enters the dialog, Tab wraps inside it, and Escape restores focus to the opener.'),
+                ui.text(fmt.sprintf('saved %d · canceled %d', saved.get(), canceled.get())).font(13).fg(ui.muted()),
+                ui.row().gap(10).with_children([
+                    ui.primary_button('Save dialog').on_click(fn() {
+                        saved.set(saved.get() + 1)
+                        modal_open.set(false)
+                    }),
+                    ui.button('Cancel dialog').on_click(fn() {
+                        canceled.set(canceled.get() + 1)
+                        modal_open.set(false)
+                    }),
+                ]),
+            ]))
+                .set_open(modal_open.get())
+                .on_dismiss(fn() {
+                    modal_open.set(false)
+                }),
+            ui.toast_stack([
+                ui.toast('Draft saved')
+                    .set_open(toast_open.get())
+                    .set_started_at(toast_started.get())
+                    .timeout(15000)
+                    .level(ui.toast_level_t.SUCCESS)
+                    .set_description('Stacked notifications keep action and dismiss controls.')
+                    .action('Undo', fn() {
+                        toast_actions.set(toast_actions.get() + 1)
+                    })
+                    .on_dismiss(fn() {
+                        toast_open.set(false)
+                    }),
+                ui.toast('Upload failed')
+                    .set_open(alert_open.get())
+                    .set_started_at(alert_started.get())
+                    .timeout(900)
+                    .level(ui.toast_level_t.ERROR)
+                    .set_description('This alert expires after 900 ms.')
+                    .on_dismiss(fn() {
+                        alert_open.set(false)
+                    }),
+            ]).placement(ui.align_t.END, ui.align_t.END),
+        ])
+    }
+}
+
+fn main() {
+    var port = 8098
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    web.serve_sessions(make_session, port, 'NaxUI Overlays E2E')
+}

@@ -414,6 +414,98 @@ fn node_t.measure(self, int avail):size_t {
                 ch += child.h
             }
         }
+        kind_t.OVERLAY -> {
+            var total_h = 0
+            var widest = 0
+            var first = true
+            for c in self.children {
+                if c.style.floating {
+                    continue
+                }
+                var ms = c.measure(inner_avail)
+                widest = max_int(widest, ms.w)
+                if !first {
+                    total_h += self.style.gap
+                }
+                total_h += clamp_dim(main_base(c, ms.h), c.style.min_height, c.style.max_height)
+                first = false
+            }
+            cw = widest
+            ch = total_h
+        }
+        kind_t.LAYER -> {
+            if self.children.len() > 0 {
+                var ms = self.children[0].measure(inner_avail)
+                cw = ms.w
+                ch = ms.h
+            } else {
+                cw = inner_avail
+                ch = self.style.height
+                if ch < 0 { ch = 0 }
+            }
+        }
+        kind_t.MODAL -> {
+            if self.children.len() > 0 {
+                var ms = self.children[0].measure(inner_avail)
+                cw = ms.w
+                ch = ms.h
+            }
+        }
+        kind_t.POPOVER -> {
+            if self.children.len() > 0 {
+                var ms = self.children[0].measure(inner_avail)
+                cw = ms.w
+                ch = ms.h
+            }
+        }
+        kind_t.POPOVER_PANEL -> {
+            var widest = 0
+            var total_h = 0
+            var first = true
+            for c in self.children {
+                var ms = c.measure(inner_avail)
+                widest = max_int(widest, ms.w)
+                if !first {
+                    total_h += self.style.gap
+                }
+                total_h += ms.h
+                first = false
+            }
+            cw = widest + pad_x * 2
+            ch = total_h + pad_y * 2
+        }
+        kind_t.TOAST -> {
+            cw = self.style.width
+            if cw < 0 { cw = 340 }
+            var inner_w = cw - pad_x * 2
+            if inner_w < 1 { inner_w = 1 }
+            var title_h = line_height(self.style.font_size)
+            var desc_h = 0
+            if self.description.len() > 0 {
+                var lines = wrap_text_weighted(self.description, 13, inner_w, false)
+                desc_h = lines.len() * line_height(13) + 4
+            }
+            ch = pad_y * 2 + title_h + desc_h + 8 + 32
+        }
+        kind_t.TOAST_STACK -> {
+            var widest = 0
+            var total_h = 0
+            var first = true
+            for c in self.children {
+                if !c.open {
+                    continue
+                }
+                var ms = c.measure(inner_avail)
+                widest = max_int(widest, ms.w)
+                if !first {
+                    total_h += self.style.gap
+                }
+                total_h += ms.h
+                first = false
+            }
+            cw = widest
+            ch = total_h
+        }
         kind_t.DIVIDER -> {
             cw = inner_avail
             ch = 1
@@ -1047,6 +1139,206 @@ fn node_t.arrange_tree(self, string path, int x, int y, int w, int h):box_t {
     return b
 }
 
+fn node_t.arrange_overlay(self, string path, int x, int y, int w, int h):box_t {
+    var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var cx = x + pad_x
+    var cy = y + pad_y
+    var cw = w - pad_x * 2
+    var ch = h - pad_y * 2
+    if cw < 0 { cw = 0 }
+    if ch < 0 { ch = 0 }
+    var kids = vec<box_t>.cap_of(self.children.len())
+    var offset = 0
+    var idx = 0
+    for c in self.children {
+        var child_path = path + '.' + fmt.sprintf('%d', idx)
+        if c.style.floating {
+            kids.push(c.arrange(child_path, cx, cy, cw, ch))
+        } else {
+            var ms = c.measure(cw)
+            var child_w = clamp_dim(ms.w, c.style.min_width, c.style.max_width)
+            if c.style.fill_width || c.style.stretch {
+                child_w = clamp_dim(cw, c.style.min_width, c.style.max_width)
+            }
+            var child_h = clamp_dim(main_base(c, ms.h), c.style.min_height, c.style.max_height)
+            var child_x = align_x(child_align(self.style.align, c.style.align_set, c.style.align), cx, cw, child_w)
+            kids.push(c.arrange(child_path, child_x, cy + offset, child_w, child_h))
+            offset += child_h + self.style.gap
+        }
+        idx += 1
+    }
+    b.children = kids
+    return b
+}
+
+fn node_t.arrange_layer(self, string path, int x, int y, int w, int h):box_t {
+    var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+    if self.children.len() > 0 {
+        b.children = [self.children[0].arrange(path + '.0', x, y, w, h)]
+    }
+    return b
+}
+
+fn node_t.arrange_modal(self, string path, int x, int y, int w, int h):box_t {
+    var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+    if self.open && self.children.len() > 0 {
+        var max_w = w - 48
+        if max_w < 1 { max_w = 1 }
+        if self.style.width > 0 && self.style.width < max_w {
+            max_w = self.style.width
+        }
+        var max_h = h - 48
+        if max_h < 1 { max_h = 1 }
+        var body = self.children[0]
+        var ms = body.measure(max_w)
+        var bw = clamp_dim(ms.w, body.style.min_width, body.style.max_width)
+        if bw > max_w { bw = max_w }
+        var bh = clamp_dim(ms.h, body.style.min_height, body.style.max_height)
+        if bh > max_h { bh = max_h }
+        var bx = x + (w - bw) / 2
+        var by = y + (h - bh) / 2
+        b.children = [body.arrange(path + '.0', bx, by, bw, bh)]
+    }
+    return b
+}
+
+fn node_t.arrange_popover(self, string path, int x, int y, int w, int h):box_t {
+    var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+    if self.children.len() == 0 {
+        return b
+    }
+    var trigger = self.children[0]
+    var trigger_ms = trigger.measure(w)
+    var trigger_w = clamp_dim(trigger_ms.w, trigger.style.min_width, trigger.style.max_width)
+    if trigger.style.fill_width || trigger.style.stretch {
+        trigger_w = w
+    }
+    var trigger_h = clamp_dim(trigger_ms.h, trigger.style.min_height, trigger.style.max_height)
+    var trigger_box = trigger.arrange(path + '.0', x, y, trigger_w, trigger_h)
+    b.x = trigger_box.x
+    b.y = trigger_box.y
+    b.w = trigger_box.w
+    b.h = trigger_box.h
+    var kids = vec<box_t>.cap_of(self.children.len())
+    kids.push(trigger_box)
+    if self.open && self.children.len() > 1 {
+        var panel = self.children[1]
+        var panel_ms = panel.measure(w)
+        var panel_w = panel_ms.w
+        if panel_w < trigger_box.w {
+            panel_w = trigger_box.w
+        }
+        if panel_w > w {
+            panel_w = w
+        }
+        var align = align_t.START
+        if self.style.align_set {
+            align = self.style.align
+        }
+        var panel_x = align_x(align, trigger_box.x, trigger_box.w, panel_w)
+        var panel_y = trigger_box.y + trigger_box.h + self.overlay_gap
+        kids.push(panel.arrange(path + '.1', panel_x, panel_y, panel_w, panel_ms.h))
+    }
+    b.children = kids
+    return b
+}
+
+fn node_t.arrange_popover_panel(self, string path, int x, int y, int w, int h):box_t {
+    var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var cw = w - pad_x * 2
+    if cw < 0 { cw = 0 }
+    var kids = vec<box_t>.cap_of(self.children.len())
+    var offset = 0
+    var idx = 0
+    for c in self.children {
+        var ms = c.measure(cw)
+        var child_w = clamp_dim(ms.w, c.style.min_width, c.style.max_width)
+        if c.style.fill_width || c.style.stretch {
+            child_w = clamp_dim(cw, c.style.min_width, c.style.max_width)
+        }
+        kids.push(c.arrange(path + '.' + fmt.sprintf('%d', idx), x + pad_x, y + pad_y + offset, child_w, ms.h))
+        offset += ms.h + self.style.gap
+        idx += 1
+    }
+    b.children = kids
+    return b
+}
+
+fn node_t.arrange_toast(self, string path, int x, int y, int w, int h):box_t {
+    var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var button_y = y + h - pad_y - 32
+    var kids = vec<box_t>.cap_of(self.children.len())
+    var idx = 0
+    for c in self.children {
+        var ms = c.measure(w)
+        var bw = ms.w
+        var bh = 32
+        if c.style.width >= 0 {
+            bw = c.style.width
+        }
+        if c.style.height >= 0 {
+            bh = c.style.height
+        }
+        var bx = x + pad_x
+        if idx == 1 {
+            bx = x + w - pad_x - bw
+        }
+        kids.push(c.arrange(path + '.' + fmt.sprintf('%d', idx), bx, button_y, bw, bh))
+        idx += 1
+    }
+    b.children = kids
+    return b
+}
+
+fn node_t.arrange_toast_stack(self, string path, int x, int y, int w, int h):box_t {
+    var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+    var kids = vec<box_t>.cap_of(self.children.len())
+    var inset = 24
+    var avail_w = w - inset * 2
+    if avail_w < 1 { avail_w = 1 }
+    var total_h = 0
+    var gaps = 0
+    for c in self.children {
+        if c.open {
+            var ms = c.measure(avail_w)
+            total_h += ms.h
+            gaps += 1
+        }
+    }
+    if gaps > 1 {
+        total_h += self.style.gap * (gaps - 1)
+    }
+    var cursor_y = y + inset
+    if self.vertical_align == align_t.END {
+        cursor_y = y + h - inset - total_h
+    } else if self.vertical_align == align_t.CENTER {
+        cursor_y = y + (h - total_h) / 2
+    }
+    var idx = 0
+    for c in self.children {
+        var child_path = path + '.' + fmt.sprintf('%d', idx)
+        var ms = c.measure(avail_w)
+        var child_w = ms.w
+        if child_w > avail_w { child_w = avail_w }
+        var child_x = align_x(self.style.align, x + inset, avail_w, child_w)
+        if !c.open {
+            kids.push(box_t{path: child_path, x: child_x, y: cursor_y, w: child_w, h: 0, children: []})
+        } else {
+            kids.push(c.arrange(child_path, child_x, cursor_y, child_w, ms.h))
+            cursor_y += ms.h + self.style.gap
+        }
+        idx += 1
+    }
+    b.children = kids
+    return b
+}
+
 fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
     if self.kind == kind_t.COLUMN || self.kind == kind_t.CARD || self.kind == kind_t.RADIO_GROUP {
         return self.arrange_column(path, x, y, w, h)
@@ -1066,6 +1358,20 @@ fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
         return self.arrange_virtual(path, x, y, w, h)
     } else if self.kind == kind_t.TREE {
         return self.arrange_tree(path, x, y, w, h)
+    } else if self.kind == kind_t.OVERLAY {
+        return self.arrange_overlay(path, x, y, w, h)
+    } else if self.kind == kind_t.LAYER {
+        return self.arrange_layer(path, x, y, w, h)
+    } else if self.kind == kind_t.MODAL {
+        return self.arrange_modal(path, x, y, w, h)
+    } else if self.kind == kind_t.POPOVER {
+        return self.arrange_popover(path, x, y, w, h)
+    } else if self.kind == kind_t.POPOVER_PANEL {
+        return self.arrange_popover_panel(path, x, y, w, h)
+    } else if self.kind == kind_t.TOAST {
+        return self.arrange_toast(path, x, y, w, h)
+    } else if self.kind == kind_t.TOAST_STACK {
+        return self.arrange_toast_stack(path, x, y, w, h)
     }
     return box_t{path: path, x: x, y: y, w: w, h: h, children: []}
 }
@@ -1082,6 +1388,17 @@ pub fn layout_scrolled(node_t root, int x, int y, int avail, int scroll_y):box_t
 
 pub fn layout_width(node_t root, int avail):box_t {
     return layout(root, 0, 0, avail)
+}
+
+pub fn layout_viewport(node_t root, int x, int y, int w, int h):box_t {
+    return root.arrange('0', x, y, w, h)
+}
+
+pub fn layout_scrolled_in_viewport(node_t root, int x, int y, int avail, int scroll_y, int viewport_h):box_t {
+    if root.kind == kind_t.OVERLAY || root.kind == kind_t.LAYER {
+        return layout_viewport(root, x, y, avail, viewport_h)
+    }
+    return layout_scrolled(root, x, y, avail, scroll_y)
 }
 
 // ---------------------------------------------------------------------------
@@ -1113,20 +1430,31 @@ fn no_clip():clip_t {
 }
 
 fn node_t.is_hit_target(self):bool {
+    if !self.open && (self.kind == kind_t.MODAL || self.kind == kind_t.TOAST) {
+        return false
+    }
     return self.clicks.len() > 0 || self.changes.len() > 0 || self.scrolls.len() > 0 ||
            self.selects.len() > 0 || self.row_clicks.len() > 0 || self.ranges.len() > 0 ||
-           self.toggles.len() > 0 ||
+           self.toggles.len() > 0 || self.dismisses.len() > 0 ||
            self.style.scroll || self.kind == kind_t.INPUT ||
            self.kind == kind_t.BUTTON || self.kind == kind_t.PRIMARY_BUTTON ||
            self.kind == kind_t.CHECKBOX || self.kind == kind_t.PROGRESS ||
            self.kind == kind_t.RADIO || self.kind == kind_t.RADIO_GROUP ||
            self.kind == kind_t.SWITCH || self.kind == kind_t.SLIDER ||
            self.kind == kind_t.SELECT || self.kind == kind_t.TREE ||
-           self.kind == kind_t.TREE_ITEM
+           self.kind == kind_t.TREE_ITEM || self.kind == kind_t.MODAL ||
+           self.kind == kind_t.POPOVER_PANEL || self.kind == kind_t.TOAST
+}
+
+fn node_t.hidden_for_hit(self):bool {
+    return !self.open && (self.kind == kind_t.MODAL || self.kind == kind_t.TOAST)
 }
 
 fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
     var out = vec<hit_t>.cap_of(8)
+    if self.hidden_for_hit() {
+        return out
+    }
     var children = self.children
     var local_clip_x = clip.x
     var local_clip_y = clip.y
@@ -1193,7 +1521,9 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
         if idx < b.children.len() {
             var cb = b.children[idx]
             var visible = true
-            if local_has_clip {
+            if c.style.floating || c.hidden_for_hit() {
+                visible = false
+            } else if local_has_clip {
                 if overlap_w(local_clip_x, local_clip_w, cb.x, cb.w) <= 0 ||
                    overlap_h(local_clip_y, local_clip_h, cb.y, cb.h) <= 0 {
                     visible = false
@@ -1211,12 +1541,111 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
     return out
 }
 
+fn node_t.collect_floating_hits(self, box_t b, clip_t clip, [hit_t] out):[hit_t] {
+    var idx = 0
+    for c in self.children {
+        if idx < b.children.len() {
+            var cb = b.children[idx]
+            if c.hidden_for_hit() {
+                // Hidden overlays must not expose descendant hit targets.
+            } else if c.style.floating {
+                var child_hits = c.collect_hits(cb, clip)
+                for hit in child_hits {
+                    out.push(hit)
+                }
+                out = c.collect_floating_hits(cb, clip, out)
+            } else {
+                out = c.collect_floating_hits(cb, clip, out)
+            }
+        }
+        idx += 1
+    }
+    return out
+}
+
 pub fn hit_test(node_t root, box_t b):[hit_t] {
-    return root.collect_hits(b, no_clip())
+    var hits = root.collect_hits(b, no_clip())
+    return root.collect_floating_hits(b, no_clip(), hits)
 }
 
 pub fn hit_test_viewport(node_t root, box_t b, int x, int y, int w, int h):[hit_t] {
-    return root.collect_hits(b, clip_t{x: x, y: y, w: w, h: h, active: true})
+    var clip = clip_t{x: x, y: y, w: w, h: h, active: true}
+    var hits = root.collect_hits(b, clip)
+    return root.collect_floating_hits(b, clip, hits)
+}
+
+pub fn first_focusable_in([hit_t] hits, string scope):string {
+    var fallback = ''
+    for h in hits {
+        if h.focusable && (scope.len() == 0 || path_within(h.path, scope)) {
+            if scope.len() == 0 || h.path != scope {
+                return h.path
+            }
+            fallback = h.path
+        }
+    }
+    return fallback
+}
+
+pub fn next_focusable_in([hit_t] hits, string current, string scope):string {
+    var ring = vec<hit_t>.cap_of(16)
+    for h in hits {
+        if h.focusable && (scope.len() == 0 || path_within(h.path, scope)) {
+            ring.push(h)
+        }
+    }
+    if ring.len() == 0 {
+        return ''
+    }
+    var at = -1
+    for int i = 0; i < ring.len(); i += 1 {
+        if ring[i].path == current {
+            at = i
+        }
+    }
+    if at < 0 {
+        return first_focusable_in(hits, scope)
+    }
+    var next = at + 1
+    if next >= ring.len() {
+        next = 0
+    }
+    return ring[next].path
+}
+
+pub fn previous_focusable_in([hit_t] hits, string current, string scope):string {
+    var ring = vec<hit_t>.cap_of(16)
+    for h in hits {
+        if h.focusable && (scope.len() == 0 || path_within(h.path, scope)) {
+            ring.push(h)
+        }
+    }
+    if ring.len() == 0 {
+        return ''
+    }
+    var at = -1
+    for int i = 0; i < ring.len(); i += 1 {
+        if ring[i].path == current {
+            at = i
+        }
+    }
+    if at < 0 {
+        return first_focusable_in(hits, scope)
+    }
+    var previous = at - 1
+    if previous < 0 {
+        previous = ring.len() - 1
+    }
+    return ring[previous].path
+}
+
+pub fn focusable_path([hit_t] hits, string path):bool {
+    for h in hits {
+        if h.path == path {
+            return h.focusable
+        }
+    }
+    return false
 }
 
 pub fn hit_at([hit_t] hits, int px, int py):string {

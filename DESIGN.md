@@ -190,6 +190,47 @@ callback、三种 panel/alert 和 hotkey 注册/注销；它不合成右键菜�
 CI 只做构建和静态 marker，不声称交互式 GUI 运行时。通知和 Wayland 的精确
 blocker 见对应 bring-up 文档。
 
+### 8.2 共享 overlay 原语
+
+MyGo 的 layer/modal/popover/toast 能力被收敛成同一棵 `node_t` 值树中的节点，
+而不是给每个后端加一套长期存活的窗口对象：
+
+- `OVERLAY` 是 viewport 容器，非 floating 子节点按普通 column 流布局；
+  `LAYER` 占满 viewport 并作为 floating 内容参与后置绘制/命中；
+  `MODAL`/`POPOVER`/`TOAST_STACK` 都是带 `open` 与 callback 的值节点。
+- `style.floating` 是唯一的层标记。`measure`/`arrange` 先处理非 floating 内容，
+  再处理 floating 子节点；`paint_alpha` 和 `collect_hits` 使用同样的两趟顺序，
+  `collect_floating_hits` 把 floating 子树追加到命中列表末尾，`hit_at` 的
+  last-win 语义因此与绘制顺序一致。overlay/layer 根使用窗口 viewport，滚动
+  内容仍由 `push_clip`/`hit_test_viewport` 裁剪；关闭的 modal/toast 子树既不
+  绘制也不产生子命中目标。
+- `ui.dialog` 是带标题的 modal；打开时 backdrop 由 NaxUI paint，初始焦点进入
+  scope 内第一个可聚焦 hit，Tab/Shift+Tab 用 `next_focusable_in`/
+  `previous_focusable_in` 在 scope 内循环。native 的 `settle_run_view` 在每次
+  click/key/expiry 后重新计算 hit/focus，并在 modal 关闭时把焦点恢复到打开前
+  的路径；Web 的 `modalReturnFocus` 保存 `data-path`/`data-key`，对 WebKit
+  点击按钮不自动聚焦的行为使用点击目标路径作为 fallback。
+- popover 把 trigger 与 panel 放在同一个节点里；panel 位于 trigger 下方，
+  `overlay_gap`/水平 alignment 控制位置，只有 open 时才布局/绘制/命中。
+  trigger 点击发 toggle，Escape/outside 发 dismiss，`on_open_change` 把
+  expanded 状态写回视图 signal。
+- toast 的 expiry 由 `started_at + timeout_ms` 和共享时钟计算；native 事件循环
+  每轮调用 `expire_toasts`，Web 在请求处理时过期并把剩余毫秒下发为浏览器
+  timer。`ui.set_clock` 让 core/native/Web 测试使用同一确定性时钟。action 和
+  dismiss 都是普通 Nax callback，不把闭包指针塞进 DOM 或平台对象。
+- Web 层使用语义 markup：modal 是 `role="dialog"` + `aria-modal="true"`，
+  popover trigger 是 `aria-haspopup="dialog"`/`aria-expanded`，panel 是 dialog，
+  toast 按 level 输出 `role="status"` 或 `role="alert"` 加 `aria-live`/
+  `aria-atomic`。layer/modal/popover/toast 的 CSS `z-index` 分别固定为
+  30/80/70/90；inert layer 根使用 `pointer-events:none`，只有实际内容
+  恢复 pointer event，避免满屏透明层挡住 underlay。
+
+这一轮没有实现 tooltip：core 还没有 hover/mouse-move 事件，不能把静态气泡
+当作真实 tooltip。popover 也没有 collision/flip/滚动跟随；native modal 是
+NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog/`<dialog>.showModal()`；交互式
+native 证据只在 macOS arm64 真实窗口验证，Linux/Windows CI 只运行共享
+core 测试和构建。
+
 ## 9. 已知取舍
 
 - Native/GPU 文本宽度来自 Pango advance，Web/headless 仍是估算值；跨后端比较布局时要预期几像素差异；
@@ -201,6 +242,7 @@ blocker 见对应 bring-up 文档。
 - macOS 已提供 Cocoa + Metal present、CoreText 逐字形 glyph atlas 文本、CoreGraphics 非文字图元与强制回退、`NSTextInputClient` IME、最小 NSAccessibility 桥接和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 图元和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端、WebView2 载体并在目标机验证，GPU 文本仍未实现，分别见 `docs/macos-bringup.md` 和 `docs/windows-bringup.md`；
 - 表单控件没有平台原生主题/弹层：select 是 NaxUI 绘制的紧凑按钮 + option list，slider 在 macOS/Windows 有连续拖动，Linux shim 只支持点击和键盘；tree 没有虚拟化、多选、typeahead 或拖放；radio group 的 NaxUI 自绘路径没有 roving focus；
 - 桌面服务是单窗口能力：macOS 有真实 NSMenu/panel/alert/Carbon hotkey，Windows 有 Win32 menu/dialog/hotkey，Linux 有 GTK dialog/X11 hotkey；Linux GTK 菜单/通知、Windows 通知和 raw macOS 二进制通知均显式 unsupported，Wayland 全局快捷键 blocked。没有托盘、多窗口、深链接、最近文档或 start-at-login；macOS 的自动化菜单选择不作为通过证据，真实右键和物理全局快捷键仍需 bring-up runbook 手测；
+- overlay v1 复用单一值树和共享 hit/paint/focus 契约，但 popover 只支持 trigger 下方基本 placement，toast 没有 hover 暂停/队列上限，Web 也没有原生 dialog top-layer；tooltip/hover 在事件模型加入真实 mouse-move 之前保持 deferred；
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；
 - 没有并发渲染锁；Native 单窗口单线程，Web 由 `std/http` 协程调度；
 - `signal_t<T>` 的订阅是同步调用，没有批处理/去重。

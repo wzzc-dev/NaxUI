@@ -273,6 +273,13 @@ pub type align_t = enum {
     END,
 }
 
+pub type toast_level_t = enum {
+    INFO,
+    SUCCESS,
+    WARNING,
+    ERROR,
+}
+
 pub type table_column_t = struct {
     string title
     int width
@@ -475,6 +482,7 @@ pub type style_t = struct {
     bool stretch
     bool wrap
     bool scroll
+    bool floating
     bool align_set
     align_t align
     color_t bg
@@ -519,6 +527,7 @@ fn base_style():style_t {
         stretch: false,
         wrap: false,
         scroll: false,
+        floating: false,
         align_set: false,
         align: align_t.START,
         bg: rgba(0, 0, 0, 0),
@@ -570,6 +579,13 @@ pub type kind_t = enum {
     SELECT,
     TREE,
     TREE_ITEM,
+    OVERLAY,
+    LAYER,
+    MODAL,
+    POPOVER,
+    POPOVER_PANEL,
+    TOAST_STACK,
+    TOAST,
 }
 
 pub type node_t = struct {
@@ -587,6 +603,7 @@ pub type node_t = struct {
     bool disabled
     bool expanded
     bool tree_selected
+    bool open
     [node_t] children
     [table_column_t] columns
     [string] options
@@ -596,6 +613,14 @@ pub type node_t = struct {
     int max_value
     int step
     int tree_depth
+    string description
+    string action_label
+    toast_level_t toast_level
+    int timeout_ms
+    int started_at
+    align_t vertical_align
+    bool vertical_align_set
+    int overlay_gap
     style_t style
     vec<fn()> clicks
     vec<fn(string)> inputs
@@ -605,6 +630,9 @@ pub type node_t = struct {
     vec<fn(int)> selects
     vec<fn(int)> row_clicks
     vec<fn(int, bool)> toggles
+    vec<fn()> dismisses
+    vec<fn()> actions
+    vec<fn(bool)> open_changes
 }
 
 fn new_node(kind_t kind):node_t {
@@ -623,6 +651,7 @@ fn new_node(kind_t kind):node_t {
         disabled: false,
         expanded: false,
         tree_selected: false,
+        open: false,
         style: base_style(),
         children: [],
         columns: [],
@@ -633,6 +662,14 @@ fn new_node(kind_t kind):node_t {
         max_value: 100,
         step: 1,
         tree_depth: 0,
+        description: '',
+        action_label: '',
+        toast_level: toast_level_t.INFO,
+        timeout_ms: 0,
+        started_at: 0,
+        vertical_align: align_t.END,
+        vertical_align_set: false,
+        overlay_gap: 6,
         clicks: vec<fn()>.cap_of(0),
         inputs: vec<fn(string)>.cap_of(0),
         changes: vec<fn(bool)>.cap_of(0),
@@ -641,6 +678,9 @@ fn new_node(kind_t kind):node_t {
         selects: vec<fn(int)>.cap_of(0),
         row_clicks: vec<fn(int)>.cap_of(0),
         toggles: vec<fn(int, bool)>.cap_of(0),
+        dismisses: vec<fn()>.cap_of(0),
+        actions: vec<fn()>.cap_of(0),
+        open_changes: vec<fn(bool)>.cap_of(0),
     }
 }
 
@@ -911,6 +951,107 @@ pub fn tree([tree_node_t] nodes):node_t {
     counter = assign_tree_indices(root_kids, counter, 0)
     n.children = root_kids
     n.value = selected_tree_index(root_kids)
+    return n
+}
+
+pub fn layer(node_t content):node_t {
+    var n = new_node(kind_t.LAYER)
+    n.style.floating = true
+    n.style.fill_width = true
+    n.children = [content]
+    n.a11y_role = 'group'
+    return n
+}
+
+pub fn overlay([node_t] children):node_t {
+    var n = new_node(kind_t.OVERLAY)
+    n.style.fill_width = true
+    n.children = children
+    n.a11y_role = 'group'
+    return n
+}
+
+pub fn modal(node_t content):node_t {
+    var body = content
+    if body.kind != kind_t.CARD {
+        body = card().with_children([content])
+    }
+    var n = new_node(kind_t.MODAL)
+    n.style.floating = true
+    n.style.width = 440
+    n.children = [body]
+    n.a11y_role = 'dialog'
+    n.a11y_label = 'Dialog'
+    return n
+}
+
+pub fn dialog(string title, node_t content):node_t {
+    var n = modal(card().with_children([
+        heading(title),
+        content,
+    ]))
+    n.text = title
+    n.a11y_label = title
+    return n
+}
+
+pub fn popover(node_t trigger, node_t content):node_t {
+    var panel = new_node(kind_t.POPOVER_PANEL)
+    panel.style.floating = true
+    panel.style.padding_x = space_md()
+    panel.style.padding_y = space_md()
+    panel.style.gap = space_sm()
+    panel.style.bg = card_color()
+    panel.style.bg_token = color_token_t.CARD
+    panel.style.radius = radius_md()
+    panel.style.border_width = 1
+    panel.style.border_color = line_color()
+    panel.style.border_token = color_token_t.LINE
+    panel.children = [content]
+    panel.a11y_role = 'dialog'
+    panel.a11y_label = 'Popover'
+    var n = new_node(kind_t.POPOVER)
+    n.children = [trigger, panel]
+    n.a11y_role = 'group'
+    n.a11y_label = 'Popover trigger'
+    return n
+}
+
+pub fn toast(string title):node_t {
+    var action = button('')
+    action.key = 'toast-action'
+    action = action.set_disabled(true)
+    action.style.width = 0
+    action.style.height = 0
+    var dismiss = button('Dismiss')
+    dismiss.key = 'toast-close'
+    var n = new_node(kind_t.TOAST)
+    n.text = title
+    n.style.width = 340
+    n.style.padding_x = space_md()
+    n.style.padding_y = space_md()
+    n.style.gap = space_sm()
+    n.style.bg = card_color()
+    n.style.bg_token = color_token_t.CARD
+    n.style.radius = radius_md()
+    n.style.border_width = 1
+    n.style.border_color = line_color()
+    n.style.border_token = color_token_t.LINE
+    n.children = [action, dismiss]
+    n.a11y_role = 'status'
+    n.a11y_label = title
+    return n
+}
+
+pub fn toast_stack([node_t] toasts):node_t {
+    var n = new_node(kind_t.TOAST_STACK)
+    n.style.floating = true
+    n.style.fill_width = true
+    n.style.align = align_t.END
+    n.style.align_set = true
+    n.children = toasts
+    n.a11y_role = 'group'
+    n.vertical_align = align_t.END
     return n
 }
 
@@ -1536,6 +1677,86 @@ pub fn node_t.progress(self, int percent):node_t {
     return self
 }
 
+pub fn node_t.set_open(self, bool value):node_t {
+    self.open = value
+    return self
+}
+
+pub fn node_t.on_open_change(self, fn(bool) f):node_t {
+    var fs = self.open_changes
+    fs.push(f)
+    self.open_changes = fs
+    return self
+}
+
+pub fn node_t.on_dismiss(self, fn() f):node_t {
+    var fs = self.dismisses
+    fs.push(f)
+    self.dismisses = fs
+    if self.kind == kind_t.TOAST && self.children.len() > 1 {
+        var kids = self.children
+        var close = kids[1]
+        var close_fs = close.clicks
+        close_fs.push(f)
+        close.clicks = close_fs
+        kids[1] = close
+        self.children = kids
+    }
+    return self
+}
+
+pub fn node_t.timeout(self, int ms):node_t {
+    self.timeout_ms = ms
+    return self
+}
+
+pub fn node_t.set_started_at(self, int ms):node_t {
+    self.started_at = ms
+    return self
+}
+
+pub fn node_t.set_description(self, string value):node_t {
+    self.description = value
+    return self
+}
+
+pub fn node_t.level(self, toast_level_t value):node_t {
+    self.toast_level = value
+    if value == toast_level_t.ERROR || value == toast_level_t.WARNING {
+        self.a11y_role = 'alert'
+    } else {
+        self.a11y_role = 'status'
+    }
+    return self
+}
+
+pub fn node_t.action(self, string label, fn() f):node_t {
+    self.action_label = label
+    var fs = self.actions
+    fs.push(f)
+    self.actions = fs
+    if self.kind == kind_t.TOAST && self.children.len() > 0 {
+        var kids = self.children
+        var item = kids[0]
+        item.text = label
+        item = item.set_disabled(false)
+        item.style.width = -1
+        item.style.height = -1
+        item = item.on_click(f)
+        kids[0] = item
+        self.children = kids
+    }
+    return self
+}
+
+pub fn node_t.placement(self, align_t horizontal, align_t vertical):node_t {
+    self.style.align = horizontal
+    self.style.align_set = true
+    self.vertical_align = vertical
+    self.vertical_align_set = true
+    return self
+}
+
 pub fn node_t.with_children(self, [node_t] cs):node_t {
     self.children = cs
     return self
@@ -1802,6 +2023,10 @@ pub type toggle_ev_t = struct {
     bool expanded
 }
 
+pub type dismiss_ev_t = struct {
+    string path
+}
+
 pub type event_t = union {
     click_ev_t click
     input_ev_t input
@@ -1810,6 +2035,7 @@ pub type event_t = union {
     scroll_ev_t scroll
     select_value_ev_t select_value
     toggle_ev_t toggle
+    dismiss_ev_t dismiss
 }
 
 pub fn event_path(event_t ev):string {
@@ -1821,6 +2047,7 @@ pub fn event_path(event_t ev):string {
         is event_t.scroll s -> s.path
         is event_t.select_value s -> s.path
         is event_t.toggle t -> t.path
+        is event_t.dismiss d -> d.path
     }
 }
 
@@ -2076,6 +2303,16 @@ fn node_t.fire(self, event_t ev) {
             for f in self.toggles {
                 f(t.value, t.expanded)
             }
+            if self.kind == kind_t.POPOVER {
+                for f in self.open_changes {
+                    f(t.expanded)
+                }
+            }
+        }
+        is event_t.dismiss d -> {
+            for f in self.dismisses {
+                f()
+            }
         }
         is event_t.scroll s -> {
             for f in self.scrolls {
@@ -2279,8 +2516,129 @@ pub fn toggle_value(string path, int value, bool expanded):event_t {
     return event_t.toggle(toggle_ev_t{path: path, value: value, expanded: expanded})
 }
 
+pub fn dismiss(string path):event_t {
+    return event_t.dismiss(dismiss_ev_t{path: path})
+}
+
 pub fn scroll(string path, int delta):event_t {
     return event_t.scroll(scroll_ev_t{path: path, delta: delta})
+}
+
+pub fn path_within(string path, string ancestor):bool {
+    if ancestor.len() == 0 {
+        return false
+    }
+    if path == ancestor {
+        return true
+    }
+    if path.len() <= ancestor.len() {
+        return false
+    }
+    if path.slice(0, ancestor.len()) != ancestor {
+        return false
+    }
+    return path[ancestor.len()] == 46
+}
+
+fn node_t.collect_overlay_paths(self, string path, [string] out):[string] {
+    if self.open && (self.kind == kind_t.MODAL || self.kind == kind_t.POPOVER) {
+        out.push(path)
+    }
+    var idx = 0
+    for child in self.children {
+        out = child.collect_overlay_paths(path + '.' + fmt.sprintf('%d', idx), out)
+        idx += 1
+    }
+    return out
+}
+
+pub fn top_overlay_path(node_t root):string {
+    var paths = root.collect_overlay_paths('0', vec<string>.cap_of(4))
+    if paths.len() == 0 {
+        return ''
+    }
+    return paths[paths.len() - 1]
+}
+
+fn node_t.collect_kind_paths(self, string path, kind_t kind, bool require_open, [string] out):[string] {
+    if self.kind == kind && (!require_open || self.open) {
+        out.push(path)
+    }
+    var idx = 0
+    for child in self.children {
+        out = child.collect_kind_paths(path + '.' + fmt.sprintf('%d', idx), kind, require_open, out)
+        idx += 1
+    }
+    return out
+}
+
+pub fn open_modal_path(node_t root):string {
+    var paths = root.collect_kind_paths('0', kind_t.MODAL, true, vec<string>.cap_of(2))
+    if paths.len() == 0 {
+        return ''
+    }
+    return paths[paths.len() - 1]
+}
+
+pub fn open_popover_path(node_t root):string {
+    var paths = root.collect_kind_paths('0', kind_t.POPOVER, true, vec<string>.cap_of(4))
+    if paths.len() == 0 {
+        return ''
+    }
+    return paths[paths.len() - 1]
+}
+
+pub fn popover_ancestor_for_path(node_t root, string path):string {
+    var paths = root.collect_kind_paths('0', kind_t.POPOVER, false, vec<string>.cap_of(4))
+    var found = ''
+    for candidate in paths {
+        if path_within(path, candidate) {
+            found = candidate
+        }
+    }
+    return found
+}
+
+pub fn dismiss_top_overlay(node_t root):bool {
+    var path = top_overlay_path(root)
+    if path.len() == 0 {
+        return false
+    }
+    dispatch(root, dismiss(path))
+    return true
+}
+
+fn toast_timeout_ms(node_t node):int {
+    if node.timeout_ms < 0 {
+        return -1
+    }
+    if node.timeout_ms == 0 {
+        return 5000
+    }
+    return node.timeout_ms
+}
+
+fn node_t.collect_expired_toasts(self, string path, int at_ms, [string] out):[string] {
+    if self.kind == kind_t.TOAST && self.open && self.started_at > 0 {
+        var timeout = toast_timeout_ms(self)
+        if timeout > 0 && at_ms >= self.started_at + timeout {
+            out.push(path)
+        }
+    }
+    var idx = 0
+    for child in self.children {
+        out = child.collect_expired_toasts(path + '.' + fmt.sprintf('%d', idx), at_ms, out)
+        idx += 1
+    }
+    return out
+}
+
+pub fn expire_toasts(node_t root, int at_ms):int {
+    var expired = root.collect_expired_toasts('0', at_ms, vec<string>.cap_of(4))
+    for path in expired {
+        dispatch(root, dismiss(path))
+    }
+    return expired.len()
 }
 
 // ---------------------------------------------------------------------------
@@ -2332,12 +2690,23 @@ fn kind_role(kind_t kind):string {
         kind_t.SELECT -> 'combobox'
         kind_t.TREE -> 'tree'
         kind_t.TREE_ITEM -> 'treeitem'
+        kind_t.OVERLAY -> 'group'
+        kind_t.LAYER -> 'group'
+        kind_t.MODAL -> 'dialog'
+        kind_t.POPOVER -> 'group'
+        kind_t.POPOVER_PANEL -> 'dialog'
+        kind_t.TOAST_STACK -> 'group'
+        kind_t.TOAST -> 'status'
     }
 }
 
 pub fn default_role(node_t n):string {
     if n.a11y_role.len() > 0 {
         return n.a11y_role
+    }
+    if n.kind == kind_t.TOAST &&
+       (n.toast_level == toast_level_t.ERROR || n.toast_level == toast_level_t.WARNING) {
+        return 'alert'
     }
     return kind_role(n.kind)
 }
@@ -2409,6 +2778,9 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
         current_value = fmt.sprintf('%d', self.value)
         current_max = 100
         current_range = self.ranges.len() > 0
+    } else if self.kind == kind_t.MODAL || self.kind == kind_t.POPOVER ||
+              self.kind == kind_t.TOAST {
+        current_expanded = self.open
     }
     var out = a11y_node_t{
         path: path,
@@ -2422,7 +2794,7 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
         range_value: current_range,
         min: current_min,
         max: current_max,
-        actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.selects.len() > 0 || self.row_clicks.len() > 0 || self.ranges.len() > 0 || self.toggles.len() > 0 || self.kind == kind_t.INPUT || self.kind == kind_t.SLIDER || self.kind == kind_t.SELECT || self.kind == kind_t.TREE_ITEM,
+        actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.selects.len() > 0 || self.row_clicks.len() > 0 || self.ranges.len() > 0 || self.toggles.len() > 0 || self.dismisses.len() > 0 || self.open_changes.len() > 0 || self.kind == kind_t.INPUT || self.kind == kind_t.SLIDER || self.kind == kind_t.SELECT || self.kind == kind_t.TREE_ITEM,
         enabled: !self.disabled,
         children: [],
     }
@@ -2934,6 +3306,13 @@ fn kind_name(kind_t k):string {
         kind_t.SELECT -> 'select'
         kind_t.TREE -> 'tree'
         kind_t.TREE_ITEM -> 'tree-item'
+        kind_t.OVERLAY -> 'overlay'
+        kind_t.LAYER -> 'layer'
+        kind_t.MODAL -> 'modal'
+        kind_t.POPOVER -> 'popover'
+        kind_t.POPOVER_PANEL -> 'popover-panel'
+        kind_t.TOAST_STACK -> 'toast-stack'
+        kind_t.TOAST -> 'toast'
     }
 }
 
