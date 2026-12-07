@@ -3,7 +3,7 @@
     Real-browser interaction and a11y smoke for the Windows Web target.
 
 .DESCRIPTION
-    Builds web_counter, todo, web_scroll, web_e2e, web_layout_primitives, web_svg, web_widgets, web_auth, web_overlays and tooltip for Windows,
+    Builds web_counter, todo, web_scroll, web_e2e, web_layout_primitives, web_svg, web_widgets, web_auth, web_overlays, tooltip and rich_text for Windows,
     starts each real Nax HTTP server through the shared Playwright fixture, and
     drives the installed Microsoft Edge through Playwright's msedge channel in
     headless mode.  The specs verify page load, counter/todo interaction,
@@ -63,7 +63,8 @@ $builds = @(
     @('tests/web_widgets/web_widgets.n', 'web_widgets.exe'),
     @('tests/web_auth/web_auth.n', 'web_auth.exe'),
     @('tests/web_overlays/web_overlays.n', 'web_overlays.exe'),
-    @('examples/tooltip/tooltip.n', 'tooltip.exe')
+    @('examples/tooltip/tooltip.n', 'tooltip.exe'),
+    @('examples/rich_text/rich_text.n', 'rich_text.exe')
 )
 foreach ($build in $builds) {
     $out = Join-Path $BinDir $build[1]
