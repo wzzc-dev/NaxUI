@@ -9,6 +9,7 @@ NAX_TAG="weekly.2026.49"
 NAX_COMMIT="ec02d4607d78cb9099b9c92d40aa69c2ace251dc"
 NAX_TARBALL_SHA256="14b10b92f134ef87df7f8e6fc03fee5f10a62ea046e17186e4a37350b1a56787"
 NAX_TARBALL_URL="https://codeload.github.com/naxlang/nax/tar.gz/refs/tags/${NAX_TAG}"
+GC_BITS_PATCH="scripts/patches/nax-gc-bits-size.patch"
 
 case "${HOST_OS}:${HOST_ARCH}" in
     Linux:x86_64)
@@ -25,6 +26,10 @@ case "${HOST_OS}:${HOST_ARCH}" in
         exit 2
         ;;
 esac
+PATCHES="${FRAME_PATCH:-none}"
+if [[ -n "${GC_BITS_PATCH}" ]]; then
+    PATCHES="${PATCHES} ${GC_BITS_PATCH}"
+fi
 
 TOOLCHAIN_DIR="${NAX_TOOLCHAIN_DIR:-${ROOT}/.toolchain}"
 NAX_SRC="${TOOLCHAIN_DIR}/nax-src"
@@ -54,7 +59,8 @@ sha256_file() {
 
 if [[ "${FORCE}" != "--force" && -x "${NAX_BIN}" && -f "${PIN_FILE}" ]] &&
         grep -qx "commit=${NAX_COMMIT}" "${PIN_FILE}" &&
-        grep -qx "platform=${NAX_PLATFORM}" "${PIN_FILE}"; then
+        grep -qx "platform=${NAX_PLATFORM}" "${PIN_FILE}" &&
+        grep -qxF "patch=${PATCHES}" "${PIN_FILE}"; then
     echo "Nax is already bootstrapped at ${NAX_BIN}"
     NAX_ROOT="${NAX_SRC}" "${NAX_BIN}" --version
     exit 0
@@ -86,6 +92,10 @@ if [[ -n "${FRAME_PATCH}" ]]; then
     echo "Applying the pinned amd64 frame-addressing fix"
     patch -p1 -d "${NAX_SRC}" < "${ROOT}/${FRAME_PATCH}"
 fi
+if [[ -n "${GC_BITS_PATCH}" ]]; then
+    echo "Applying the pinned GC bitmap sizing fix"
+    patch -p1 -d "${NAX_SRC}" < "${ROOT}/${GC_BITS_PATCH}"
+fi
 
 cat > "${PIN_FILE}" <<EOF
 tag=${NAX_TAG}
@@ -93,7 +103,7 @@ commit=${NAX_COMMIT}
 platform=${NAX_PLATFORM}
 tarball=${NAX_TARBALL_URL}
 sha256=${NAX_TARBALL_SHA256}
-patch=${FRAME_PATCH:-none}
+patch=${PATCHES}
 EOF
 
 if [[ "${HOST_OS}" == "Darwin" ]]; then
