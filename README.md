@@ -287,7 +287,7 @@ ui.overlay([
 `pointer_move` / `hover_enter` / `hover_leave` 事件；节点提供
 `.on_hover(fn() ...)`、`.on_leave(fn() ...)`、`.on_pointer_move(fn(int,int) ...)`。
 enter/leave 从裁剪后的 `hit_t` 路径链计算，只在链路变化时触发；子节点移动到父节点
-会精确产生 child leave 和 parent enter，不会每个像素重复触发。路径链继承现有
+只会产生 child leave，父节点保持已进入状态，不会每个像素重复触发。路径链继承现有
 scroll clipping、overlay/layer 后置命中、隐藏 modal/toast、disabled 和 floating 规则。
 
 **Tooltip**：`.tooltip('...')` 使用默认 500 ms 延迟，`.tooltip_delay(ms)` 可覆盖；
