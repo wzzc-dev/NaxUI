@@ -956,14 +956,34 @@ test("session: independent clients, reload persistence, reset, expiry", async ({
 });
 
 test.describe("mobile viewport 390x844", () => {
-  test.use({ viewport: { width: 390, height: 844 } });
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("fixture: narrow layout, input, scroll, accessibility", async ({
+  test("fixture: narrow layout, touch targets, touch tap/scroll, accessibility", async ({
     page,
+    context,
+    browserName,
   }, testInfo) => {
     await page.goto(urls.fixture, { waitUntil: "networkidle" });
     await expectRendered(page, "NaxUI Web E2E");
     expect(page.viewportSize()).toEqual({ width: 390, height: 844 });
+
+    const viewportMeta = await page
+      .locator('meta[name="viewport"]')
+      .getAttribute("content");
+    expect(viewportMeta).toBe(
+      "width=device-width, initial-scale=1, viewport-fit=cover",
+    );
+
+    const declaredCss = await page.evaluate(() =>
+      Array.from(document.styleSheets)
+        .flatMap((sheet) => Array.from(sheet.cssRules))
+        .map((rule) => rule.cssText)
+        .join("\n"),
+    );
+    for (const side of ["top", "right", "bottom", "left"]) {
+      expect(declaredCss).toContain(`env(safe-area-inset-${side})`);
+    }
+    expect(declaredCss).toContain("min-height: 100dvh");
 
     const layout = await page.evaluate(() => {
       const root = document.querySelector("#naxui-root");
@@ -985,6 +1005,28 @@ test.describe("mobile viewport 390x844", () => {
 
     const form = page.locator('[data-key="form-card"]');
     const name = form.getByRole("textbox", { name: "Name field" });
+    const counter = page.locator('[data-key="counter-card"]');
+    const increment = counter.getByRole("button", { name: "+1" });
+    const reset = counter.getByRole("button", { name: "Reset" });
+    const checkboxLabel = page
+      .locator('[data-key="state-card"]')
+      .getByRole("checkbox", { name: "Done checkbox" })
+      .locator("..");
+
+    for (const control of [increment, reset, name, checkboxLabel]) {
+      const box = await control.boundingBox();
+      expect(box, "touch target has no box").not.toBeNull();
+      expect(box.height, "touch target height").toBeGreaterThanOrEqual(44);
+      expect(box.width, "touch target width").toBeGreaterThanOrEqual(44);
+    }
+
+    const incrementBox = await increment.boundingBox();
+    await page.touchscreen.tap(
+      incrementBox.x + incrementBox.width / 2,
+      incrementBox.y + incrementBox.height / 2,
+    );
+    await expect(counter.getByText("count 1", { exact: true })).toBeVisible();
+
     const inputBox = await name.boundingBox();
     expect(inputBox).not.toBeNull();
     expect(inputBox.x).toBeGreaterThanOrEqual(0);
@@ -1006,6 +1048,39 @@ test.describe("mobile viewport 390x844", () => {
     await expect
       .poll(() => scroll.evaluate((el) => el.scrollTop))
       .toBe(40);
+
+    if (browserName === "chromium") {
+      await scroll.scrollIntoViewIfNeeded();
+      const scrollBox = await scroll.boundingBox();
+      const cdp = await context.newCDPSession(page);
+      const x = scrollBox.x + scrollBox.width / 2;
+      const startY = scrollBox.y + scrollBox.height - 10;
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x, y: startY }],
+      });
+      for (let step = 1; step <= 12; step += 1) {
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x, y: startY - step * 8 }],
+        });
+      }
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+      await expect
+        .poll(() => scroll.evaluate((el) => el.scrollTop))
+        .toBeGreaterThan(0);
+      const touchedScrollTop = await scroll.evaluate((el) =>
+        Math.round(el.scrollTop),
+      );
+      await expect(
+        scrollCard.getByText(`scroll-total ${touchedScrollTop}`, {
+          exact: true,
+        }),
+      ).toBeVisible();
+    }
 
     const state = page.locator('[data-key="state-card"]');
     await expect(state).toHaveAttribute("role", "group");
@@ -1029,5 +1104,186 @@ test.describe("mobile viewport 390x844", () => {
       finalLayout.viewportWidth + 1,
     );
     await capture(page, testInfo, "mobile");
+  });
+
+  test("safe-area CSS is declared for all edges", async ({
+    page,
+  }) => {
+    await page.goto(urls.fixture, { waitUntil: "networkidle" });
+    const css = await page.evaluate(() =>
+      Array.from(document.styleSheets)
+        .flatMap((sheet) => Array.from(sheet.cssRules))
+        .map((rule) => rule.cssText)
+        .join("\n"),
+    );
+    for (const side of ["top", "right", "bottom", "left"]) {
+      expect(css).toContain(`env(safe-area-inset-${side})`);
+    }
+    expect(css).toContain("max(16px,env(safe-area-inset-top))");
+    expect(css).toContain("max(32px,env(safe-area-inset-top))");
+    expect(css).toContain("min-height: 100dvh");
+  });
+
+  test("Chromium applies safe-area inset overrides", async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    test.skip(
+      browserName !== "chromium",
+      "CDP safe-area override is Chromium-only",
+    );
+    await page.goto(urls.fixture, { waitUntil: "networkidle" });
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { top: 47, left: 0, bottom: 34, right: 0 },
+    });
+    await page.reload({ waitUntil: "networkidle" });
+    const padding = await page.evaluate(() => {
+      const style = getComputedStyle(document.body);
+      return {
+        top: style.paddingTop,
+        right: style.paddingRight,
+        bottom: style.paddingBottom,
+        left: style.paddingLeft,
+      };
+    });
+    expect(padding).toEqual({
+      top: "47px",
+      right: "16px",
+      bottom: "34px",
+      left: "16px",
+    });
+    const layout = await page.evaluate(() => ({
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    }));
+    expect(layout.documentWidth).toBeLessThanOrEqual(
+      layout.viewportWidth + 1,
+    );
+  });
+
+  test("PWA: manifest, icons, cache-free worker, session/CSRF after install", async ({
+    page,
+    context,
+    request,
+  }, testInfo) => {
+    const manifestResponse = await request.get(
+      new URL("/manifest.webmanifest", urls.fixture).toString(),
+    );
+    expect(manifestResponse.status()).toBe(200);
+    expect(manifestResponse.headers()["content-type"]).toContain(
+      "application/manifest+json",
+    );
+    expect(manifestResponse.headers()["cache-control"]).toBe(
+      "public, max-age=3600",
+    );
+    expect(manifestResponse.headers()["x-content-type-options"]).toBe(
+      "nosniff",
+    );
+    const manifest = await manifestResponse.json();
+    expect(manifest.name).toBe("NaxUI Web");
+    expect(manifest.short_name).toBe("NaxUI");
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.start_url).toBe("/");
+    expect(manifest.scope).toBe("/");
+    expect(manifest.theme_color).toBe("#101828");
+    expect(manifest.background_color).toBe("#f4f6fa");
+    expect(manifest.icons.map((icon) => icon.sizes)).toEqual([
+      "192x192",
+      "512x512",
+    ]);
+    expect(manifest.icons.every((icon) => icon.type === "image/png")).toBe(
+      true,
+    );
+
+    const iconPaths = [
+      "packaging/icons/naxui-192.png",
+      "packaging/icons/naxui-180.png",
+      "packaging/icons/naxui-512.png",
+    ];
+    for (const iconPath of iconPaths) {
+      const iconResponse = await request.get(
+        new URL(
+          `/asset?path=${encodeURIComponent(iconPath)}`,
+          urls.fixture,
+        ).toString(),
+      );
+      expect(iconResponse.status(), iconPath).toBe(200);
+      expect(iconResponse.headers()["content-type"], iconPath).toContain(
+        "image/png",
+      );
+      expect(iconResponse.headers()["cache-control"], iconPath).toBe(
+        "public, max-age=3600",
+      );
+      const bytes = await iconResponse.body();
+      expect(bytes.subarray(0, 8), iconPath).toEqual(
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      );
+    }
+
+    const workerResponse = await request.get(
+      new URL("/service-worker.js", urls.fixture).toString(),
+    );
+    expect(workerResponse.status()).toBe(200);
+    expect(workerResponse.headers()["content-type"]).toContain(
+      "application/javascript",
+    );
+    expect(workerResponse.headers()["cache-control"]).toBe("no-cache");
+    expect(workerResponse.headers()["service-worker-allowed"]).toBe("/");
+    expect(workerResponse.headers()["x-content-type-options"]).toBe(
+      "nosniff",
+    );
+    const workerBody = await workerResponse.text();
+    expect(workerBody).toContain('self.addEventListener("install"');
+    expect(workerBody).toContain('self.addEventListener("fetch"');
+    expect(workerBody).not.toMatch(/\bcaches\b/);
+    expect(workerBody).not.toContain("respondWith");
+    expect(workerBody).not.toContain("cache.put");
+
+    let eventCsrf = null;
+    page.on("request", (requestEvent) => {
+      if (
+        requestEvent.method() === "POST" &&
+        new URL(requestEvent.url()).pathname === "/event"
+      ) {
+        eventCsrf = requestEvent.headers()["x-csrf-token"] || null;
+      }
+    });
+
+    await page.goto(urls.fixture, { waitUntil: "networkidle" });
+    await expect
+      .poll(() => page.evaluate(() => window.__naxuiPwa.status))
+      .toBe("registered");
+    const pwa = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration("/");
+      return {
+        ...window.__naxuiPwa,
+        active: Boolean(registration?.active),
+      };
+    });
+    expect(pwa.error).toBe("");
+    const origin = new URL(urls.fixture).origin;
+    expect(pwa.scope).toBe(`${origin}/`);
+    expect(pwa.active).toBe(true);
+
+    await page.reload({ waitUntil: "networkidle" });
+    const sessionCookie = await sessionCookieFor(context, urls.fixture);
+    expect(sessionCookie).toMatch(/^[0-9a-f]{64}$/);
+    const increment = page
+      .locator('[data-key="counter-card"]')
+      .getByRole("button", { name: "+1" });
+    const box = await increment.boundingBox();
+    await page.touchscreen.tap(
+      box.x + box.width / 2,
+      box.y + box.height / 2,
+    );
+    await expect(page.getByText("count 1", { exact: true })).toBeVisible();
+    expect(eventCsrf).toMatch(/^[0-9a-f]{64}$/);
+    expect(await sessionCookieFor(context, urls.fixture)).toBe(sessionCookie);
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(page.getByText("count 1", { exact: true })).toBeVisible();
+    await capture(page, testInfo, "mobile-pwa");
+    await capture(page, testInfo, "mobile-pwa-fold", false);
   });
 });

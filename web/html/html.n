@@ -1577,7 +1577,8 @@ pub fn render_root(ui.node_t root):string {
 
 const BASE_CSS = `*{box-sizing:border-box}
 html,body{margin:0;padding:0;background:var(--nax-color-paper,#f4f6fa);color:var(--nax-color-ink,#1f232b);font-family:"Noto Sans CJK SC","Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
-body{min-height:100vh;padding:32px;}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
+body{min-height:100vh;min-height:100dvh;padding:32px;padding:max(32px,env(safe-area-inset-top)) max(32px,env(safe-area-inset-right)) max(32px,env(safe-area-inset-bottom)) max(32px,env(safe-area-inset-left));}
 #naxui-root{max-width:760px;margin:0 auto;}
 .nax-button{font-family:inherit;cursor:pointer;transition:filter .12s ease,transform .12s ease;}
 .nax-button:hover{filter:brightness(.94);}
@@ -1588,7 +1589,7 @@ body{min-height:100vh;padding:32px;}
 .nax-input:disabled{opacity:.45;cursor:not-allowed;background:#eef1f6;}
 .nax-button:focus-visible,.nax-checkbox input:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:2px;}
 .nax-checkbox input:disabled{cursor:not-allowed;}
-.nax-text{min-width:0;}
+.nax-text{min-width:0;overflow-wrap:anywhere;}
 .nax-checkbox{user-select:none;}
 .nax-radio-group{min-width:0;}
 .nax-radio{user-select:none;outline:none;}
@@ -1635,7 +1636,7 @@ body{min-height:100vh;padding:32px;}
 .nax-toast{position:relative;pointer-events:auto;width:min(340px,calc(100vw - 48px));background:var(--nax-color-card,#fff);border:1px solid var(--nax-color-line,#dfe3ea);border-radius:12px;box-shadow:0 14px 36px rgba(15,23,42,.18);}
 .nax-toast [data-click],.nax-toast button{pointer-events:auto;}
 @media (max-width:480px){
-body{padding:16px;}
+body{padding:16px;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));}
 #naxui-root{max-width:100%;}
 .nax-modal-layer{padding:16px;}
 .nax-dialog{width:100%;max-height:calc(100vh - 32px);}
@@ -1644,7 +1645,35 @@ body{padding:16px;}
 .nax-radio-group,.nax-switch,.nax-slider,.nax-select,.nax-tree{max-width:100%;}
 .nax-input{max-width:100%;}
 }
+@media (max-width:480px),(pointer:coarse){
+.nax-button,.nax-tab,.nax-select,.nax-input,.nax-checkbox,.nax-switch,.nax-radio,.nax-slider,.nax-tree-row,.nax-authbar button,.nax-login-submit{min-height:44px;}
+.nax-button,.nax-tab{min-width:44px;}
+}
 @media (prefers-reduced-motion:reduce){.nax-button{transition:none;}}`
+
+const PWA_HEAD = '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
+const PWA_HEAD_LINKS = '<meta name="theme-color" content="#101828">' +
+    '<meta name="apple-mobile-web-app-capable" content="yes">' +
+    '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">' +
+    '<meta name="apple-mobile-web-app-title" content="NaxUI">' +
+    '<link rel="manifest" href="/manifest.webmanifest">' +
+    '<link rel="icon" type="image/png" sizes="192x192" href="/asset?path=packaging/icons/naxui-192.png">' +
+    '<link rel="apple-touch-icon" sizes="180x180" href="/asset?path=packaging/icons/naxui-180.png">'
+
+const PWA_JS = `(function(){
+window.__naxuiPwa={status:"unsupported",scope:"",error:""};
+if(!("serviceWorker" in navigator)){return;}
+if(!window.isSecureContext){window.__naxuiPwa.status="insecure-context";return;}
+window.__naxuiPwa.status="registering";
+navigator.serviceWorker.register("/service-worker.js").then(function(registration){
+window.__naxuiPwa.status="registered";
+window.__naxuiPwa.scope=registration.scope;
+window.dispatchEvent(new CustomEvent("naxui:pwa-ready"));
+}).catch(function(error){
+window.__naxuiPwa.status="failed";
+window.__naxuiPwa.error=String(error&&error.message||error);
+});
+})();`
 
 const BASE_JS = `(function(){
 let seq=0;
@@ -2398,15 +2427,14 @@ pub fn page(string title, ui.node_t root):string {
 
 pub fn page_with_csrf(string title, ui.node_t root, string csrf_token):string {
     var out = '<!doctype html><html lang="zh"><head><meta charset="utf-8">'
-    out += '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    out += PWA_HEAD + PWA_HEAD_LINKS
     if csrf_token.len() > 0 {
         out += '<meta name="naxui-csrf-token" content="' + escape(csrf_token) + '">'
     }
-    out += '<link rel="icon" href="data:,">'
     out += '<title>' + escape(title) + '</title>'
     out += '<style>' + BASE_CSS + '</style></head><body>'
     out += render_root(root)
-    out += '<script>' + BASE_JS + '</script></body></html>'
+    out += '<script>' + BASE_JS + PWA_JS + '</script></body></html>'
     return out
 }
 
@@ -2417,7 +2445,7 @@ const AUTH_CSS = `
 .nax-authbar button{font:inherit;font-size:14px;cursor:pointer;border:0;border-radius:8px;padding:8px 12px;background:#eef1f6;color:#1f232b;}
 .nax-authbar button:hover{background:#e2e7f0;}
 .nax-authbar button:focus-visible{outline:2px solid #3563e9;outline-offset:2px;}
-.nax-login-body{display:grid;place-items:center;min-height:100vh;padding:24px;}
+.nax-login-body{display:grid;place-items:center;min-height:100vh;min-height:100dvh;padding:24px;padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left));}
 .nax-login-page{width:100%;max-width:420px;}
 .nax-login-card{background:#fff;border:1px solid #dbe2ee;border-radius:16px;padding:28px;box-shadow:0 10px 30px rgba(31,35,43,.08);}
 .nax-login-card h1{margin:0 0 6px;font-size:26px;line-height:1.2;}
@@ -2432,17 +2460,16 @@ const AUTH_CSS = `
 .nax-login-submit:focus-visible{outline:2px solid #3563e9;outline-offset:2px;}
 @media (max-width:480px){
 .nax-authbar{margin-bottom:14px;padding:10px 12px;}
-.nax-login-body{padding:16px;}
+.nax-login-body{padding:16px;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));}
 .nax-login-card{padding:22px;}
 }`
 
 pub fn login_page(string title, string csrf_token, string error_message):string {
     var out = '<!doctype html><html lang="en"><head><meta charset="utf-8">'
-    out += '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    out += PWA_HEAD + PWA_HEAD_LINKS
     if csrf_token.len() > 0 {
         out += '<meta name="naxui-csrf-token" content="' + escape(csrf_token) + '">'
     }
-    out += '<link rel="icon" href="data:,">'
     out += '<title>' + escape(title) + ' · Sign in</title>'
     out += '<style>' + BASE_CSS + AUTH_CSS + '</style></head><body class="nax-login-body">'
     out += '<main class="nax-login-page"><section class="nax-login-card" aria-labelledby="nax-login-title">'
@@ -2460,17 +2487,16 @@ pub fn login_page(string title, string csrf_token, string error_message):string 
     out += '<div class="nax-login-field"><label for="nax-password">Password</label>'
     out += '<input id="nax-password" name="password" type="password" autocomplete="current-password" required></div>'
     out += '<button class="nax-login-submit" type="submit">Sign in</button>'
-    out += '</form></section></main></body></html>'
+    out += '</form></section></main><script>' + PWA_JS + '</script></body></html>'
     return out
 }
 
 pub fn page_with_auth(string title, ui.node_t root, string csrf_token, string username):string {
     var out = '<!doctype html><html lang="en"><head><meta charset="utf-8">'
-    out += '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    out += PWA_HEAD + PWA_HEAD_LINKS
     if csrf_token.len() > 0 {
         out += '<meta name="naxui-csrf-token" content="' + escape(csrf_token) + '">'
     }
-    out += '<link rel="icon" href="data:,">'
     out += '<title>' + escape(title) + '</title>'
     out += '<style>' + BASE_CSS + AUTH_CSS + '</style></head><body>'
     out += '<header class="nax-authbar"><span class="nax-auth-user">Signed in as <strong>' + escape(username) + '</strong></span>'
@@ -2480,6 +2506,6 @@ pub fn page_with_auth(string title, ui.node_t root, string csrf_token, string us
     }
     out += '<button type="submit">Sign out</button></form></header>'
     out += render_root(root)
-    out += '<script>' + BASE_JS + '</script></body></html>'
+    out += '<script>' + BASE_JS + PWA_JS + '</script></body></html>'
     return out
 }

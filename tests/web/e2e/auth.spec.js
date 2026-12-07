@@ -267,6 +267,17 @@ test("browser login form, event, and logout work with auth pages", async ({
 }) => {
   await page.goto(server.url);
   await expect(page).toHaveTitle(/Sign in/);
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
+    "content",
+    "#101828",
+  );
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
+    "href",
+    "/manifest.webmanifest",
+  );
+  await expect
+    .poll(() => page.evaluate(() => window.__naxuiPwa?.status))
+    .toBe("registered");
   await page.locator("#nax-username").fill(USER);
   await page.locator("#nax-password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -277,6 +288,9 @@ test("browser login form, event, and logout work with auth pages", async ({
 
   await page.getByRole("button", { name: "+1" }).click();
   await expect(page.locator("#naxui-root")).toContainText("count 1");
+  await expect
+    .poll(() => page.evaluate(() => window.__naxuiPwa?.status))
+    .toBe("registered");
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(server.url);

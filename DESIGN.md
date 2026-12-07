@@ -174,6 +174,48 @@ release workflow 仍然由 `workflow_dispatch` 或 `v*` tag 手动/标签触发�
 
 0.2.1 已把 WebView 适配器放回本仓库（`webview/shim.c` + `webview/webview.n`）：Linux 下用 `dlopen` 加载 GTK3/WebKitGTK 4.1，`run_html` 直接注入 `web.html` 的序列化结果，避免 HTTP 往返；导航和单向 `eval` 已打通。0.2.2 通过 WebKit user content manager 注册 `naxui` 消息通道，页面 `window.naxui.post()` 进入 native 消息队列，native `webview.post()` 反向触发页面 `naxui-message` 事件；`pump` 让测试或宿主循环可以非阻塞推进 GTK 事件。
 
+### 7.1 Mobile Web/PWA 架构与边界
+
+Mobile/PWA 是 Web target 的窄视口外壳，不是新的 native 后端。服务端仍把同一棵
+`node_t` 序列化为 HTML；移动端只增加 viewport/安全区/触控 CSS 和 PWA 元数据，
+不复制布局逻辑，也不在浏览器里维护第二份状态。
+
+- **布局与输入**：`html.html` 固定输出
+  `width=device-width, initial-scale=1, viewport-fit=cover`；body 的四周 padding
+  使用 `max(16px|32px, env(safe-area-inset-*))`，因此在无 notch 的桌面和移动
+  视口保持原值，在带安全区的设备上只扩大需要的边。`100dvh` 作为 `100vh` 之后的
+  回退，不替换旧值。`max-width:480px` 或 `pointer:coarse` 下把主要控件的
+  `min-height` 提升到 44 px；移动断点继续把固定宽度根节点/卡片夹到容器宽度。
+  这些规则由真实 Playwright 浏览器在 390×844 下验证，包含
+  `page.touchscreen.tap()`、Chromium CDP touch 拖动滚动和
+  `Emulation.setSafeAreaInsetsOverride`。
+- **PWA 元数据**：HTML head 同时输出 manifest、`theme-color`、Apple
+  standalone/status-bar/title meta、192 px favicon 和 180 px Apple touch icon。
+  `/manifest.webmanifest` 与 `/service-worker.js` 由 `web/web.n` 的真实 HTTP
+  路由返回；图标通过受限 `/asset?path=` 白名单读取 `packaging/icons/`。manifest
+  使用 `display: standalone`、`scope`/`start_url: /`，192/512 图标均为真实 PNG。
+- **Service worker 的 fail-closed 选择**：worker 只做 `skipWaiting()` 和
+  `clients.claim()`，`fetch` listener 是空实现，不调用 `respondWith`、不写
+  `caches`、不缓存页面或事件响应。原因是本框架的会话 Cookie、CSRF meta、
+  `POST /event`、登录/登出和 reset 都是服务端权威；缓存 HTML 或事件响应会在
+  离线/多标签页场景中复活旧 CSRF token 或旧认证页面。当前 PWA 基础只提供
+  可安装元数据和文件路由，不提供 offline claim；断网时直接走网络失败。
+  `/service-worker.js` 使用 `Cache-Control: no-cache` 和
+  `Service-Worker-Allowed: /`，页面脚本把注册状态暴露为
+  `window.__naxuiPwa.status` 供自动化断言；非 secure context 明确进入
+  `insecure-context`，不伪装注册成功。
+- **桌面不变**：所有触控命中规则只在 `max-width:480px` 或 `pointer:coarse`
+  生效；safe-area 的 `max()` 在普通桌面 inset=0 时回到原 32 px/16 px；PWA head
+  和 manifest 是附加元数据。现有 1000×900 Playwright 测试继续覆盖桌面行为。
+- **原生移动 blocker**：pinned Nax `v0.7.4` (`weekly.2026.49`) 的 target
+  registry 只有 `linux_amd64`、`linux_arm64`、`linux_riscv64`、`darwin_amd64`、
+  `darwin_arm64`、`windows_amd64`；`--target ios_arm64` 和
+  `--target android_arm64` 都以精确的 `Invalid target` 失败，
+  `BUILD_OS=ios` 被 `only support compiles to os linux/darwin/windows` 拒绝，
+  且工具链没有 `lib/ios_*`/`lib/android_*` runtime 或 sysroot。因此没有
+  UIKit/Android UI、原生输入/IME、mobile GPU、商店打包或原生 App 路径；
+  `tests/smoke/mobile_native_blocker.sh` 在每次 Web E2E 前真实执行这些检查。
+
 ## 8. 0.2.x 对 MyGo 的参照
 
 MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango，能力完整但也把窗口、GPU、字体和输入法的平台细节带进框架。NaxUI 先用 X11 + EGL/GLES2 验证 GPU 加速，0.2.4 再把默认窗口后端切到 GTK3 + `GtkGLArea` + `GtkIMContext`，同时覆盖 X11 和 Wayland，并保留旧路径作为回退。无头 CI 继续用 Cairo image surface 输出 PNG，并参照 MyGo 把 WebKitGTK WebView 留在仓库内。

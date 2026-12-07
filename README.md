@@ -330,7 +330,7 @@ ui.button('Hover for tooltip')
 - **语义 token**：组件默认样式保存 `color_token_t`（如 `CARD`、`INK`、`PRIMARY`），native 在 draw 时解析，Web 输出 `--nax-color-*` CSS 变量，因此切换主题不需要重建另一套组件。自定义主题可修改 `theme_t` 字段后调用 `ui.set_theme()`。
 - **动画 v1**：`ui.animate(from, to, duration_ms, easing)` 和 `ui.animate_color(from, to, duration_ms, easing)` 创建补间；`*_at(start_ms, ...)` 版本用于固定起始时间。节点修饰符支持 `.opacity()`、`.offset()`、`.animate_opacity()`、`.animate_offset_x/y()` 与 `.animate_bg/fg/border()`。Native 使用现有 16 ms poll/present 循环重绘，Web 序列化为 CSS keyframes；没有新增线程。
 - **确定性时钟**：native 窗口安装单调时钟，`animations_active()` 驱动动画帧。测试/headless 可调用 `freeze_clock(ms)`、`set_clock(fn)`、`clear_clock()` 和 `animations_active_at(root, ms)`，在同一毫秒得到相同的 opacity、offset 和颜色。
-- **图片**：`ui.image(path).size(w, h).alt('...')` 在 native 走 `canvas_t.image` 光栅路径，Web 输出带 missing fallback 的 `<img>`。macOS 使用 ImageIO，Linux/Windows/GPU 使用 vendored `stb_image`；解码器启用 PNG/JPEG，当前 fixture、测试和截图验证 PNG。Native 路径按进程工作目录解析；Web 资源只允许 `assets/` 或 `examples/` 下的 PNG/JPEG，并通过 `/asset?path=` 提供。
+- **图片**：`ui.image(path).size(w, h).alt('...')` 在 native 走 `canvas_t.image` 光栅路径，Web 输出带 missing fallback 的 `<img>`。macOS 使用 ImageIO，Linux/Windows/GPU 使用 vendored `stb_image`；解码器启用 PNG/JPEG，当前 fixture、测试和截图验证 PNG。Native 路径按进程工作目录解析；Web 资源只允许 `assets/`、`examples/` 和 PWA 图标目录 `packaging/icons/` 下的 PNG/JPEG，并通过 `/asset?path=` 提供。
 
 ```nax
 ui.set_theme(ui.dark_theme())
@@ -481,7 +481,8 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 | **Linux x86_64** | 默认 GTK3 + `GtkGLArea`（X11/Wayland）；X11 + EGL/GLES2 回退；X11 + Cairo 回退 | GTK `GtkIMContext` / XIM；真实 IBus/libpinyin；AT-SPI/ATK 语义树和 action | GTK3 + WebKitGTK 4.1；同一 Nax `std/http` Web 目标 | Ubuntu 24.04 CI：Xvfb/X11、Weston 嵌套 Wayland、真实 IBus、AT-SPI；**没有硬件 Wayland/GPU 证据** |
 | **Windows x86_64** | Win32 + D3D11/DXGI flip-model；GDI/DIB 回退 | IMM32 preedit/commit；MSAA `IAccessible` 回退/兼容路径，以及真实 UIAutomationCore fragment provider | Win32 + WebView2；Windows Edge Web E2E | Windows 11 主机 Console Session 1 真实窗口、UIA probe/event 客户端、WebView2；CI 只覆盖构建、无桌面渲染和静态 marker |
 | **macOS arm64** | Cocoa + Metal present；CoreText 逐字形 R8 glyph atlas + textured quads 绘制文本；CoreGraphics 非文字图元与强制回退 | `NSTextInputClient` IME；最小 `NSAccessibilityElement` 桥接；radio/switch/slider/combobox/outline 角色与状态；`NSTrackingArea` hover/tooltip | Cocoa + WKWebView；同一 Web 目标 | macOS 26.3 arm64 真实 Aqua 窗口、Metal atlas 文本、表单控件拖动/弹层/树键盘、overlay focus/popover/toast、tooltip hover/focus/clamp/dismissal、WKWebView、截图和输入；CI 覆盖构建、atlas 像素/装箱自测、上传字节基准、确定性协议、headless 快照和 WebKit 链接 |
-| **Web（浏览器）** | 不适用，使用服务端 HTML + DOM/HTML 序列化 | 真实 `<input type=radio>`、`role=switch`、`type=range`、`<select>`、`role=tree`、modal dialog、toast live-role 与 tooltip `role`/`aria-describedby`；没有读屏器端到端审计 | Nax `std/http`；独立会话、CSRF、Secure Cookie、PBKDF2 认证、磁盘持久化 | Linux CI Playwright Chromium/Firefox/WebKit + HTTPS；表单控件语义/键盘、overlay 焦点/ARIA/dismissal 和 tooltip hover/focus/clamp/dismissal E2E；本机真实 Chrome/Edge/Firefox/Safari 证据 |
+| **Web（浏览器 / mobile PWA）** | 不适用，使用服务端 HTML + DOM/HTML 序列化 | 真实 `<input type=radio>`、`role=switch`、`<input type=range>`、`<select>`、`role=tree`、modal dialog、toast live-role 与 tooltip `role`/`aria-describedby`；没有读屏器端到端审计 | Nax `std/http`；独立会话、CSRF、Secure Cookie、PBKDF2 认证、磁盘持久化；manifest + cache-free worker | Linux CI Playwright Chromium/Firefox/WebKit + HTTPS；390×844 三引擎真实触控 tap、Chromium 触控拖动/safe-area 注入、PWA 路由和认证后 CSRF E2E；本机真实 Chrome/Edge/Firefox/Safari 证据 |
+| **iOS / Android 原生** | **blocked**：pinned Nax 无 iOS/Android target、runtime、linker 或平台 UI/输入后端 | 不适用 | 不适用；只有浏览器 Web/PWA | `tests/smoke/mobile_native_blocker.sh` 真实验证 `Invalid target`、OS allowlist 和缺失 sysroot；没有原生 App、商店包或 mobile GPU 声明 |
 
 **证据说明**
 
@@ -736,6 +737,59 @@ npx playwright install chromium firefox webkit
 ./scripts/test-web-e2e.sh
 ```
 
+#### Mobile Web / PWA
+
+Web 目标是当前唯一的 mobile/PWA 载体；它不是原生 iOS/Android 后端。移动端
+外壳直接复用同一棵 Nax 节点树和服务端 HTML，桌面尺寸仍保持原有布局：
+
+- viewport 固定为 `width=device-width, initial-scale=1, viewport-fit=cover`；
+  body padding 使用 `env(safe-area-inset-*)` 与 `max(16px, ...)`/`max(32px, ...)`，
+  `min-height` 同时保留 `100vh` 与 `100dvh` 回退；
+- 在 `max-width:480px` 或 `pointer:coarse` 下，按钮、tab、输入、复选框、switch、
+  radio、slider、tree row 和登录按钮的命中高度至少 44 px；按钮/tab 最小宽度
+  也是 44 px。`390×844` 窄视口断言 `scrollWidth <= innerWidth + 1`，根节点和
+  输入框都不超出视口；
+- Playwright 三引擎使用 `hasTouch: true` 执行真实 `page.touchscreen.tap()`；
+  Chromium 另用 CDP touch 序列拖动滚动容器，并断言 `scroll-total` 随触控滚动
+  更新。Chromium 还通过 `Emulation.setSafeAreaInsetsOverride` 注入
+  `47/0/34/0` 的 safe-area inset，验证 computed padding 为 `47px/16px/34px/16px`；
+- HTML head 输出 manifest、`theme-color`、Apple standalone/status-bar/title meta、
+  192 px favicon 和 180 px Apple touch icon。`/manifest.webmanifest` 返回 192/512
+  PNG 图标、`display: standalone`、`start_url`/`scope: /` 和与 theme-color 一致的
+  `#101828`；
+- `/service-worker.js` 返回 `application/javascript`、`Cache-Control: no-cache` 和
+  `Service-Worker-Allowed: /`。worker **不拦截响应、不缓存任何请求**（没有
+  `respondWith`、`caches` 或 `cache.put`），因此 `GET /` 的会话 Cookie、CSRF meta、
+  `POST /event`、登录/登出和 reset 仍由真实服务器逐次处理；在 worker 注册并刷新
+  后，触控 `+1` 仍得到 `count 1`，会话 Cookie 不变。当前没有 offline 模式；断网时
+  浏览器按网络失败处理，而不是返回可能过期的旧会话页面；
+- 认证 fixture 的登录页也声明同一套 PWA 元数据并完成 worker 注册，Playwright
+  随后执行真实登录、`+1`、登出，证明 worker 不会绕过认证或 CSRF。
+
+移动/PWA 证据截图（Playwright Chromium，390×844，触控后 `count 1`）：
+
+![NaxUI mobile/PWA 390x844](docs/screenshots/web/naxui-mobile-pwa-390x844.png)
+
+复跑命令：
+
+```bash
+./scripts/test-web-e2e.sh --grep 'mobile viewport'
+./tests/smoke/web_smoke.sh
+./tests/smoke/mobile_native_blocker.sh
+```
+
+**原生 iOS/Android 的精确 blocker**：仓库 pin 的 Nax `v0.7.4`
+(`weekly.2026.49`) 只注册 `linux_amd64`、`linux_arm64`、`linux_riscv64`、
+`darwin_amd64`、`darwin_arm64`、`windows_amd64` 六个 target。
+`nax build --target ios_arm64 ...` 和 `--target android_arm64` 都以 exit 1 失败，
+输出 `Invalid target: ios_arm64` / `Invalid target: android_arm64` 和上述六项
+`Available targets`；`BUILD_OS=ios BUILD_ARCH=arm64` 以
+`only support compiles to os linux/darwin/windows` 中止；pinned Nax 下也没有
+`lib/ios_*` 或 `lib/android_*` runtime/sysroot。因而当前没有 UIKit/Android UI
+后端、原生触摸/IME、mobile GPU、App Store/Play 打包或原生 App；不能把本节的
+Web/PWA 结果扩展成原生移动支持。`tests/smoke/mobile_native_blocker.sh` 会真实
+调用 pinned 编译器验证这些诊断和目标注册表。
+
 认证会话示例使用磁盘用户库和 PBKDF2-HMAC-SHA256（120000 次迭代、16 字节 salt、32 字节 hash）。先构建 `tests/web_auth` fixture：
 
 ```bash
@@ -946,7 +1000,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 - macOS Metal 的非文字图元（矩形、圆角、描边、线段）仍由 CoreGraphics 生成 RGBA 软件帧缓冲，Metal 只上传变化的背景纹理；文本本身已由 atlas glyph quads 绘制。Windows D3D11 路径是 GDI 栅格化整帧 → GPU 纹理上传 → flip-model present，尚无 GPU 文本。
 - 桌面服务按 key/focused 窗口工作：macOS 的 `NSMenu`/右键菜单、`NSOpenPanel`/`NSSavePanel`/`NSAlert`、Carbon 全局快捷键和上述桌面 shell 服务，Windows 的 Win32 菜单/文件对话框/`RegisterHotKey` 与 `Shell_NotifyIconW` 托盘，以及 Linux GTK 文件/消息对话框和 X11 `XGrabKey` 已提供。macOS desktop shell 有真实 Aqua 运行时证据；Windows 托盘只有编译/PE/marker 证据；Windows 的 deep-link/recent/start-at-login 与 Linux 的四个 shell 服务明确 blocked，Linux GTK 菜单/通知 unsupported，Wayland 全局快捷键 blocked；Windows 通知 unsupported；macOS raw 非 bundle 二进制通知与 deep-link/recent/start-at-login fail-closed。热重载或运行时自动更新仍未实现。已交付原生 tar.gz/zip、macOS `.app`/DMG、Linux deb/rpm 和 Windows per-user NSIS，未提供 MSI/MSIX/AppImage。更新清单只是签名/验证基础，不包含下载器、delta、版本回退或 key 轮换。
 - Overlay v1 是 NaxUI 自绘层，不是 OS modal/panel：Native modal 没有 `NSModalPanel`/GTK dialog 窗口级 modality，Web 也没有使用原生 `<dialog>.showModal()`；popover 只支持 trigger 下方和水平 alignment，没有 collision/flip/滚动跟随，toast 不支持 hover 暂停、分组或队列上限。Tooltip 已使用真实 hover/pointer-move（事件码 16/17/18）和共享时钟，而不是 CSS `:hover` 或静态气泡；native 交互式证据只在 macOS arm64 Aqua 捕获，Windows/Linux 只证明编译/static 和共享 core，不声称 GUI parity。
-- Web 没有外部 IdP/OIDC/SAML、MFA、密码重置、登录限速、审计日志或多租户；CSRF 不是认证。真实 Safari 只在当前 macOS Aqua 会话验证，Playwright WebKit 不能替代 Safari。390×844 只是 viewport 证据，不是真实触控、软键盘或 IME。
+- Web 没有外部 IdP/OIDC/SAML、MFA、密码重置、登录限速、审计日志或多租户；CSRF 不是认证。真实 Safari 只在当前 macOS Aqua 会话验证，Playwright WebKit 不能替代 Safari。mobile/PWA 在 390×844 有三引擎真实触控 tap 和 Chromium 触控拖动/safe-area 证据，但仍不是真实移动设备矩阵，也没有软键盘、IME、横竖屏/缩放覆盖和 offline 缓存；原生 iOS/Android 仍被 pinned Nax target/toolchain 阻断。
 - Linux/Windows 只支持 x86_64，macOS 只支持 arm64；`naxui-native` 不保证字节级可复现，校验应使用同目录的 `.sha256`。
 - Native 多窗口事件循环仍为单线程；每窗口状态隔离，但没有跨窗口同步/批处理；`signal_t` 订阅是同步调用，保留树 diff 和按路径局部重绘仍未实现。
 

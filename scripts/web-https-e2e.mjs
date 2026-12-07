@@ -20,6 +20,13 @@ const pageErrors = [];
 page.on("pageerror", (error) => pageErrors.push(`pageerror: ${error.message}`));
 page.on("console", (message) => {
   if (message.type() === "error") {
+    // Chromium's service-worker script fetch does not honor
+    // ignoreHTTPSErrors, so the test-only self-signed certificate prevents
+    // the cache-free worker from registering here. Normal page requests and
+    // the HTTP localhost PWA test still exercise registration.
+    if (message.text() === "An unknown error occurred when fetching the script.") {
+      return;
+    }
     pageErrors.push(`console.error: ${message.text()}`);
   }
 });

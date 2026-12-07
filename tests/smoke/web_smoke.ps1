@@ -90,6 +90,95 @@ try {
     if ($html.Contains('addEventListener("scroll"')) { Pass 'scroll listener present' } else { Fail 'scroll listener missing' }
     if ($html.Contains('scroll-total 0')) { Pass 'initial scroll-total 0' } else { Fail 'initial scroll-total marker missing' }
 
+    $mobileMarkers = @(
+        'viewport-fit=cover',
+        '<link rel="manifest" href="/manifest.webmanifest">',
+        '<meta name="theme-color" content="#101828">',
+        'href="/asset?path=packaging/icons/naxui-180.png"',
+        'navigator.serviceWorker.register("/service-worker.js")'
+    )
+    foreach ($marker in $mobileMarkers) {
+        if ($html.Contains($marker)) { Pass "mobile marker present: $marker" } else { Fail "mobile marker missing: $marker" }
+    }
+
+    $manifestHeaders = Join-Path $OutDir 'manifest.headers'
+    $manifestBody = Join-Path $OutDir 'manifest.json'
+    $manifestCode = & $curl -s -D $manifestHeaders -o $manifestBody -w '%{http_code}' `
+        "http://127.0.0.1:$Port/manifest.webmanifest"
+    if ($manifestCode -eq '200') { Pass 'manifest route 200' } else { Fail "manifest route returned $manifestCode" }
+    $manifestHeaderLines = Get-Content -LiteralPath $manifestHeaders
+    $manifestType = (($manifestHeaderLines | Where-Object { $_ -match '^Content-Type:' } | Select-Object -First 1) -replace '^Content-Type:\s*', '').Trim()
+    if ($manifestType -eq 'application/manifest+json; charset=utf-8') {
+        Pass 'manifest Content-Type'
+    } else {
+        Fail "manifest Content-Type was $manifestType"
+    }
+    if ($manifestHeaderLines | Where-Object { $_ -match '^Cache-Control:\s*public, max-age=3600' }) {
+        Pass 'manifest cache policy'
+    } else {
+        Fail 'manifest cache policy missing'
+    }
+    if ($manifestHeaderLines | Where-Object { $_ -match '^Set-Cookie:' }) {
+        Fail 'manifest route must not set a session cookie'
+    } else {
+        Pass 'manifest route is session-neutral'
+    }
+    $manifest = [System.IO.File]::ReadAllText($manifestBody, [System.Text.Encoding]::UTF8)
+    foreach ($marker in @('"display": "standalone"', '"theme_color": "#101828"', 'naxui-192.png', 'naxui-512.png')) {
+        if ($manifest.Contains($marker)) { Pass "manifest marker present: $marker" } else { Fail "manifest marker missing: $marker" }
+    }
+
+    $workerHeaders = Join-Path $OutDir 'service-worker.headers'
+    $workerBody = Join-Path $OutDir 'service-worker.js'
+    $workerCode = & $curl -s -D $workerHeaders -o $workerBody -w '%{http_code}' `
+        "http://127.0.0.1:$Port/service-worker.js"
+    if ($workerCode -eq '200') { Pass 'service-worker route 200' } else { Fail "service-worker route returned $workerCode" }
+    $workerHeaderLines = Get-Content -LiteralPath $workerHeaders
+    $workerType = (($workerHeaderLines | Where-Object { $_ -match '^Content-Type:' } | Select-Object -First 1) -replace '^Content-Type:\s*', '').Trim()
+    if ($workerType -eq 'application/javascript; charset=utf-8') {
+        Pass 'service-worker Content-Type'
+    } else {
+        Fail "service-worker Content-Type was $workerType"
+    }
+    foreach ($header in @('^Cache-Control:\s*no-cache', '^Service-Worker-Allowed:\s*/', '^X-Content-Type-Options:\s*nosniff')) {
+        if ($workerHeaderLines | Where-Object { $_ -match $header }) {
+            Pass "service-worker header present: $header"
+        } else {
+            Fail "service-worker header missing: $header"
+        }
+    }
+    if ($workerHeaderLines | Where-Object { $_ -match '^Set-Cookie:' }) {
+        Fail 'service-worker route must not set a session cookie'
+    } else {
+        Pass 'service-worker route is session-neutral'
+    }
+    $worker = [System.IO.File]::ReadAllText($workerBody, [System.Text.Encoding]::UTF8)
+    if ($worker -match 'caches|respondWith|cache\.put') {
+        Fail 'service worker must remain cache-free and pass requests through'
+    } else {
+        Pass 'service worker is cache-free'
+    }
+
+    foreach ($iconPath in @('packaging/icons/naxui-192.png', 'packaging/icons/naxui-180.png', 'packaging/icons/naxui-512.png')) {
+        $iconName = $iconPath.Replace('/', '-')
+        $iconHeaders = Join-Path $OutDir "$iconName.headers"
+        $iconFile = Join-Path $OutDir "$iconName.png"
+        $iconCode = & $curl -s -D $iconHeaders -o $iconFile -w '%{http_code}' `
+            "http://127.0.0.1:$Port/asset?path=$iconPath"
+        if ($iconCode -ne '200') { Fail "icon route $iconPath returned $iconCode" ; continue }
+        $iconType = ((Get-Content -LiteralPath $iconHeaders | Where-Object { $_ -match '^Content-Type:' } | Select-Object -First 1) -replace '^Content-Type:\s*', '').Trim()
+        if ($iconType -match '^image/png') { Pass "icon Content-Type: $iconPath" } else { Fail "icon $iconPath Content-Type was $iconType" }
+        $bytes = [System.IO.File]::ReadAllBytes($iconFile)
+        $pngMagic = @(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+        $magicOk = $bytes.Length -ge 8
+        if ($magicOk) {
+            for ($i = 0; $i -lt 8; $i++) {
+                if ($bytes[$i] -ne $pngMagic[$i]) { $magicOk = $false; break }
+            }
+        }
+        if ($magicOk) { Pass "icon PNG magic: $iconPath" } else { Fail "icon $iconPath did not return a PNG" }
+    }
+
     $csrfMatch = [regex]::Match($html, '<meta name="naxui-csrf-token" content="([0-9a-f]{64})">')
     if (-not $csrfMatch.Success) { Fail 'session CSRF meta tag missing' }
     $csrfToken = $csrfMatch.Groups[1].Value

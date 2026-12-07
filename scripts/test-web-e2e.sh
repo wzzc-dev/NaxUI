@@ -20,6 +20,9 @@ bash scripts/build-web.sh tests/web_widgets/web_widgets.n "${BIN_DIR}/web_widget
 bash scripts/build-web.sh tests/web_overlays/web_overlays.n "${BIN_DIR}/web_overlays"
 bash scripts/build-web.sh examples/tooltip/tooltip.n "${BIN_DIR}/tooltip"
 
+echo "== native iOS/Android target blocker =="
+bash tests/smoke/mobile_native_blocker.sh
+
 if [[ ! -x "${ROOT}/node_modules/.bin/playwright" ]]; then
     echo "error: Playwright is not installed; run 'npm ci' first." >&2
     exit 2

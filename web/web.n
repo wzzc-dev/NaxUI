@@ -24,6 +24,42 @@ const CSRF_HEADER = 'X-CSRF-Token'
 const TOKEN_BYTES = 32
 const USERS_FILE_HEADER = 'naxui-web-users-v1'
 const SESSIONS_FILE_HEADER = 'naxui-web-sessions-v1'
+const PWA_MANIFEST_JSON = `{
+  "name": "NaxUI Web",
+  "short_name": "NaxUI",
+  "description": "Server-rendered NaxUI Web/PWA shell",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#101828",
+  "background_color": "#f4f6fa",
+  "icons": [
+    {
+      "src": "/asset?path=packaging/icons/naxui-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/asset?path=packaging/icons/naxui-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}`
+const SERVICE_WORKER_JS = `'use strict';
+self.addEventListener("install", function(event) {
+  self.skipWaiting();
+});
+self.addEventListener("activate", function(event) {
+  event.waitUntil(self.clients.claim());
+});
+self.addEventListener("fetch", function(event) {
+});
+`
 
 type session_t = struct {
     fn():ui.node_t view
@@ -165,7 +201,8 @@ fn valid_asset_path(string path):bool {
     if path.len() == 0 || path[0] == 47 || path.ends_with('/') {
         return false
     }
-    var allowed = path.starts_with('assets/') || path.starts_with('examples/')
+    var allowed = path.starts_with('assets/') || path.starts_with('examples/') ||
+                  path.starts_with('packaging/icons/')
     if !allowed || path.contains('..') {
         return false
     }
@@ -208,6 +245,21 @@ fn send_asset(http.request_t req, ref<http.response_t> res) {
     res.headers['X-Content-Type-Options'] = 'nosniff'
     res.content_type = content_type
     res.send(content)
+}
+
+fn send_manifest(ref<http.response_t> res) {
+    res.headers['Cache-Control'] = 'public, max-age=3600'
+    res.headers['X-Content-Type-Options'] = 'nosniff'
+    res.content_type = 'application/manifest+json'
+    res.send(PWA_MANIFEST_JSON)
+}
+
+fn send_service_worker(ref<http.response_t> res) {
+    res.headers['Cache-Control'] = 'no-cache'
+    res.headers['X-Content-Type-Options'] = 'nosniff'
+    res.headers['Service-Worker-Allowed'] = '/'
+    res.content_type = 'application/javascript'
+    res.send(SERVICE_WORKER_JS)
 }
 
 fn header_value(http.request_t req, string name):string {
@@ -914,6 +966,14 @@ fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, 
         send_asset(req, res)
     })
 
+    app.get('/manifest.webmanifest', fn(http.request_t req, ref<http.response_t> res):void! {
+        send_manifest(res)
+    })
+
+    app.get('/service-worker.js', fn(http.request_t req, ref<http.response_t> res):void! {
+        send_service_worker(res)
+    })
+
     app.post('/event', fn(http.request_t req, ref<http.response_t> res):void! {
         lock.lock()
         var auth_error = authorize_post(req)
@@ -1276,6 +1336,14 @@ fn serve_auth_sessions_config(fn():fn():ui.node_t make_view, int port, string ti
 
     app.get('/asset', fn(http.request_t req, ref<http.response_t> res):void! {
         send_asset(req, res)
+    })
+
+    app.get('/manifest.webmanifest', fn(http.request_t req, ref<http.response_t> res):void! {
+        send_manifest(res)
+    })
+
+    app.get('/service-worker.js', fn(http.request_t req, ref<http.response_t> res):void! {
+        send_service_worker(res)
     })
 
     app.post('/login', fn(http.request_t req, ref<http.response_t> res):void! {

@@ -488,3 +488,100 @@ curl 通过 `--cacert` 校验，Chromium 只在测试上下文启用
 拒绝、跨源拒绝和登出；它证明 TLS 终止接线和浏览器行为正确，不证明公共
 CA 信任、证书透明度、主域名部署或生产证书轮换。自签名证书不能对外宣称
 受浏览器或操作系统默认信任。
+
+## 11. Mobile Web/PWA addendum (2026-12-08)
+
+本节更新 2026-12-05 P1/P2 记录中的移动状态。它只扩展 **Web 浏览器/PWA**
+载体，不新增 native iOS/Android target，也不把结果推断到 UIKit、Android、
+WebView、软键盘或真实设备矩阵。
+
+### 11.1 实际改动
+
+- `web/html/html.n` 输出
+  `width=device-width, initial-scale=1, viewport-fit=cover`；body 使用
+  `max(16px|32px, env(safe-area-inset-*))` 的四边 padding，并保留
+  `100vh` + `100dvh` 双回退。
+- `max-width:480px` 或 `pointer:coarse` 下，主要按钮、tab、输入、复选框、
+  switch、radio、slider、tree row 和登录按钮的命中高度至少 44 px；按钮/tab
+  最小宽度 44 px。移动断点继续限制固定宽度卡片，避免横向溢出。
+- HTML head 增加 manifest、theme-color、Apple standalone/status/title meta、
+  192 px favicon 和 180 px Apple touch icon；登录页和认证页使用同一套 head。
+- `web/web.n` 新增 `/manifest.webmanifest` 和 `/service-worker.js` 真实路由；
+  `/asset?path=` 白名单只额外允许 `packaging/icons/` 下的 PWA 图标。
+- worker 只执行 `skipWaiting()`/`clients.claim()`，`fetch` listener 为空，
+  没有 `respondWith`、`caches` 或 `cache.put`。这是刻意的 fail-closed 选择：
+  服务端会话 Cookie、CSRF meta、`POST /event`、login/logout/reset 都不能被
+  离线 HTML 或旧事件响应替代；当前没有 offline 模式。
+- `window.__naxuiPwa` 暴露 `unsupported`、`insecure-context`、`registering`、
+  `registered`、`failed` 状态，供真实浏览器断言注册路径，不把非安全上下文
+  伪装成成功。
+
+### 11.2 浏览器证据
+
+本轮在 macOS 主机使用 pinned Nax `v0.7.4` 和 Playwright 1.65.2：
+
+```bash
+NAX_ROOT=<pinned-nax> ./scripts/test-web-e2e.sh --grep 'mobile viewport'
+NAX_ROOT=<pinned-nax> NAXUI_WEB_SMOKE_PORT=8190 \
+  NAXUI_WEB_SMOKE_SECURE_PORT=8191 ./tests/smoke/web_smoke.sh
+NAX_ROOT=<pinned-nax> ./tests/smoke/mobile_native_blocker.sh
+```
+
+移动子集的实际结果：
+
+- Chromium、Firefox、WebKit 都在 `390×844` + `hasTouch: true` 下通过真实
+  `page.touchscreen.tap()`，点击 `+1` 后服务器返回 `count 1`；
+- 三引擎都断言 viewport meta、无横向溢出、body `16px` padding、safe-area
+  CSS、44 px 命中目标、输入/滚动/a11y 和 PWA 注册；
+- Chromium 额外通过 `Input.dispatchTouchEvent` 拖动滚动容器，确认
+  `scrollTop > 0` 且页面 `scroll-total` 同步；并通过
+  `Emulation.setSafeAreaInsetsOverride` 注入 `top=47,right=0,bottom=34,left=0`，
+  computed padding 为 `47px/16px/34px/16px`；
+- worker 注册后刷新页面，触控 `+1` 仍发送 64 hex `X-CSRF-Token`，会话
+  Cookie 不轮换，reload 后仍为 `count 1`；
+- 认证 fixture 的登录页也完成 worker 注册，之后真实登录、`+1`、登出通过；
+- 移动子集结果：`10 passed, 2 skipped`（仅 Chromium 的 safe-area 注入在另外
+  两个引擎显式 skip）。
+
+截图由同一次 Playwright Chromium 运行以 `390×844` viewport 捕获，已提交为
+`docs/screenshots/web/naxui-mobile-pwa-390x844.png`。`web_smoke.sh` 另外用
+真实 HTTP server 验证 manifest 200、`application/manifest+json`、图标 3 个
+PNG 和 worker 的 `no-cache`/`Service-Worker-Allowed: /`/无缓存关键字。
+
+### 11.3 iOS/Android native blocker（精确）
+
+pinned Nax 的 CLI help 和 `--target` 错误都只列出六个 target：
+`linux_amd64`、`linux_arm64`、`linux_riscv64`、`darwin_amd64`、
+`darwin_arm64`、`windows_amd64`。实际尝试：
+
+```text
+$ nax build --target ios_arm64 tests/web_e2e/web_e2e.n -o /tmp/ios
+Invalid target: ios_arm64
+Available targets: linux_amd64, linux_arm64, linux_riscv64, darwin_amd64, darwin_arm64, windows_amd64
+exit=1
+
+$ nax build --target android_arm64 tests/web_e2e/web_e2e.n -o /tmp/android
+Invalid target: android_arm64
+Available targets: linux_amd64, linux_arm64, linux_riscv64, darwin_amd64, darwin_arm64, windows_amd64
+exit=1
+
+$ BUILD_OS=ios BUILD_ARCH=arm64 nax build tests/web_e2e/web_e2e.n -o /tmp/ios-env
+Assert (false) failed: only support compiles to os linux/darwin/windows
+```
+
+工具链 `lib/` 下只有上述六个平台目录，没有 `lib/ios_*` 或 `lib/android_*`
+runtime/sysroot。因此当前缺少 iOS/Android native target、runtime、linker、
+UIKit/Android UI 后端、原生输入/IME、mobile GPU 和 App Store/Play 打包路径。
+`tests/smoke/mobile_native_blocker.sh` 每次 Web E2E 前真实重跑这些检查；不能
+把本节的浏览器/PWA 结果写成 native mobile 支持。
+
+### 11.4 仍未覆盖
+
+- 没有真实 iPhone/iPad/Android 设备、软键盘、触控 IME、横竖屏切换、缩放、
+  平板视口或浏览器版本矩阵；证据是 Playwright 390×844 模拟视口；
+- 没有 offline service worker 缓存，也没有安装提示 UI、推送、后台同步、
+  File System Access 或应用商店包；
+- PWA manifest/service worker 的可用性取决于宿主浏览器的 safe context 和
+  standalone 支持，不能保证每个移动浏览器都提供相同安装行为；
+- 真实 Safari 仍需当前 macOS Aqua 会话手动验证，Playwright WebKit 不能替代
+  真实 Safari/iOS Safari 证据。
