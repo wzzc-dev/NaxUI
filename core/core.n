@@ -677,6 +677,11 @@ pub type node_t = struct {
     vec<fn()> dismisses
     vec<fn()> actions
     vec<fn(bool)> open_changes
+    vec<fn()> hovers
+    vec<fn()> leaves
+    vec<fn(int, int)> pointer_moves
+    string tooltip_text
+    int tooltip_delay_ms
 }
 
 fn new_node(kind_t kind):node_t {
@@ -725,6 +730,11 @@ fn new_node(kind_t kind):node_t {
         dismisses: vec<fn()>.cap_of(0),
         actions: vec<fn()>.cap_of(0),
         open_changes: vec<fn(bool)>.cap_of(0),
+        hovers: vec<fn()>.cap_of(0),
+        leaves: vec<fn()>.cap_of(0),
+        pointer_moves: vec<fn(int, int)>.cap_of(0),
+        tooltip_text: '',
+        tooltip_delay_ms: 500,
     }
 }
 
@@ -1862,6 +1872,38 @@ pub fn node_t.on_click(self, fn() f):node_t {
     return self
 }
 
+pub fn node_t.on_hover(self, fn() f):node_t {
+    var fs = self.hovers
+    fs.push(f)
+    self.hovers = fs
+    return self
+}
+
+pub fn node_t.on_leave(self, fn() f):node_t {
+    var fs = self.leaves
+    fs.push(f)
+    self.leaves = fs
+    return self
+}
+
+pub fn node_t.on_pointer_move(self, fn(int, int) f):node_t {
+    var fs = self.pointer_moves
+    fs.push(f)
+    self.pointer_moves = fs
+    return self
+}
+
+pub fn node_t.tooltip(self, string text):node_t {
+    self.tooltip_text = text
+    return self
+}
+
+pub fn node_t.tooltip_delay(self, int ms):node_t {
+    if ms < 0 { ms = 0 }
+    self.tooltip_delay_ms = ms
+    return self
+}
+
 pub fn node_t.on_input(self, fn(string) f):node_t {
     var fs = self.inputs
     fs.push(f)
@@ -2078,6 +2120,12 @@ pub type click_ev_t = struct {
     int y
 }
 
+pub type pointer_ev_t = struct {
+    string path
+    int x
+    int y
+}
+
 pub type input_ev_t = struct {
     string path
     string value
@@ -2115,6 +2163,9 @@ pub type dismiss_ev_t = struct {
 
 pub type event_t = union {
     click_ev_t click
+    pointer_ev_t pointer_move
+    pointer_ev_t hover_enter
+    pointer_ev_t hover_leave
     input_ev_t input
     change_ev_t change
     range_value_ev_t range_value
@@ -2127,6 +2178,9 @@ pub type event_t = union {
 pub fn event_path(event_t ev):string {
     return match ev {
         is event_t.click c -> c.path
+        is event_t.pointer_move p -> p.path
+        is event_t.hover_enter p -> p.path
+        is event_t.hover_leave p -> p.path
         is event_t.input i -> i.path
         is event_t.change c -> c.path
         is event_t.range_value r -> r.path
@@ -2356,6 +2410,24 @@ fn node_t.fire(self, event_t ev) {
                 f()
             }
         }
+        is event_t.pointer_move p -> {
+            if self.disabled { return }
+            for f in self.pointer_moves {
+                f(p.x, p.y)
+            }
+        }
+        is event_t.hover_enter p -> {
+            if self.disabled { return }
+            for f in self.hovers {
+                f()
+            }
+        }
+        is event_t.hover_leave p -> {
+            if self.disabled { return }
+            for f in self.leaves {
+                f()
+            }
+        }
         is event_t.input i -> {
             for f in self.inputs {
                 f(i.value)
@@ -2582,6 +2654,18 @@ pub fn click(string path, int x, int y):event_t {
     return event_t.click(click_ev_t{path: path, x: x, y: y})
 }
 
+pub fn pointer_move(string path, int x, int y):event_t {
+    return event_t.pointer_move(pointer_ev_t{path: path, x: x, y: y})
+}
+
+pub fn hover_enter(string path, int x, int y):event_t {
+    return event_t.hover_enter(pointer_ev_t{path: path, x: x, y: y})
+}
+
+pub fn hover_leave(string path, int x, int y):event_t {
+    return event_t.hover_leave(pointer_ev_t{path: path, x: x, y: y})
+}
+
 pub fn input_event(string path, string value):event_t {
     return event_t.input(input_ev_t{path: path, value: value})
 }
@@ -2624,6 +2708,236 @@ pub fn path_within(string path, string ancestor):bool {
         return false
     }
     return path[ancestor.len()] == 46
+}
+
+pub fn path_depth(string path):int {
+    var depth = 0
+    for ch in path {
+        if (ch as int) == 46 {
+            depth += 1
+        }
+    }
+    return depth
+}
+
+// Pointer enter/leave is derived from the ordered hit path. The deepest hit
+// wins, and only hit targets that are ancestors of that target participate.
+// Repeated pointer motion inside the same chain therefore produces no
+// enter/leave transitions.
+pub fn hover_chain([hit_t] hits, int px, int py):[string] {
+    var top = ''
+    for h in hits {
+        if px >= h.x && px < h.x + h.w && py >= h.y && py < h.y + h.h {
+            top = h.path
+        }
+    }
+    var chain = vec<string>.cap_of(8)
+    if top.len() == 0 {
+        return chain
+    }
+    for h in hits {
+        if px >= h.x && px < h.x + h.w && py >= h.y && py < h.y + h.h &&
+           path_within(top, h.path) {
+            chain.push(h.path)
+        }
+    }
+    return chain
+}
+
+pub fn hover_path_chain(string path):[string] {
+    var chain = vec<string>.cap_of(8)
+    if path.len() == 0 {
+        return chain
+    }
+    var i = 0
+    for i < path.len() {
+        if (path[i] as int) == 46 {
+            chain.push(path.slice(0, i))
+        }
+        i += 1
+    }
+    chain.push(path)
+    return chain
+}
+
+pub fn hover_transition([string] previous, [string] next, int x, int y):[event_t] {
+    var common = 0
+    for common < previous.len() && common < next.len() && previous[common] == next[common] {
+        common += 1
+    }
+    var events = vec<event_t>.cap_of(8)
+    var i = previous.len() - 1
+    for i >= common {
+        events.push(hover_leave(previous[i], x, y))
+        i -= 1
+    }
+    var j = common
+    for j < next.len() {
+        events.push(hover_enter(next[j], x, y))
+        j += 1
+    }
+    return events
+}
+
+pub fn hit_path_visible([hit_t] hits, string path):bool {
+    for h in hits {
+        if h.path == path && h.w > 0 && h.h > 0 {
+            return true
+        }
+    }
+    return false
+}
+
+pub fn hover_path_visible([hit_t] hits, string path, int px, int py):bool {
+    for h in hits {
+        if h.path == path && px >= h.x && px < h.x + h.w &&
+           py >= h.y && py < h.y + h.h {
+            return true
+        }
+    }
+    return false
+}
+
+pub fn tooltip_wait_ms(node_t n):int {
+    if n.tooltip_delay_ms < 0 {
+        return 500
+    }
+    return n.tooltip_delay_ms
+}
+
+pub type tooltip_session_t = struct {
+    string path
+    int due_ms
+    bool armed
+    bool shown
+}
+
+pub fn tooltip_session():tooltip_session_t {
+    return tooltip_session_t{path: '', due_ms: 0, armed: false, shown: false}
+}
+
+// Arm a tooltip against the shared Nax clock. Native and tests use the same
+// transition logic; only the clock source differs.
+pub fn tooltip_session_arm(string path, int delay_ms):tooltip_session_t {
+    if path.len() == 0 {
+        return tooltip_session()
+    }
+    if delay_ms < 0 { delay_ms = 0 }
+    return tooltip_session_t{
+        path: path,
+        due_ms: now_ms() + delay_ms,
+        armed: true,
+        shown: false,
+    }
+}
+
+// A tick clears the session when its trigger disappears, is clipped out of
+// the hit path, or the pointer/blur dismissal path cleared it.
+pub fn tooltip_session_tick(tooltip_session_t timer, int at_ms, bool available):tooltip_session_t {
+    var next = timer
+    if !next.armed || next.path.len() == 0 || !available {
+        return tooltip_session()
+    }
+    if !next.shown && at_ms >= next.due_ms {
+        next.shown = true
+    }
+    return next
+}
+
+pub fn tooltip_session_visible(tooltip_session_t timer):bool {
+    return timer.armed && timer.shown && timer.path.len() > 0
+}
+
+pub fn tooltip_session_clear():tooltip_session_t {
+    return tooltip_session_t{path: '', due_ms: 0, armed: false, shown: false}
+}
+
+pub fn tooltip_path_for_chain(node_t root, [string] chain):string {
+    var found = ''
+    for path in chain {
+        match node_at_path(root, path) {
+            is node_t node -> {
+                if node.tooltip_text.len() > 0 {
+                    found = path
+                }
+            }
+            is null -> {
+            }
+        }
+    }
+    return found
+}
+
+pub type tooltip_layout_t = struct {
+    node_t node
+    box_t box
+    bool above
+}
+
+// Deterministic tooltip placement shared by native and tests. The bubble is
+// anchored to the trigger, clamped to the viewport, and flips above when the
+// preferred below position would overflow.
+pub fn tooltip_layout(string content, box_t trigger, int vx, int vy, int vw, int vh):tooltip_layout_t {
+    var font = 13
+    var pad_x = 10
+    var pad_y = 7
+    var min_w = 44
+    var max_w = vw - 16
+    if max_w < min_w { max_w = min_w }
+    var w = text_width(content, font) + pad_x * 2 + 2
+    if w < min_w { w = min_w }
+    if w > max_w { w = max_w }
+    var inner = w - pad_x * 2 - 2
+    if inner < 1 { inner = 1 }
+    var lines = wrap_text(content, font, inner)
+    var h = lines.len() * line_height(font) + pad_y * 2 + 2
+    var max_h = vh - 16
+    if max_h < line_height(font) + pad_y * 2 + 2 {
+        max_h = line_height(font) + pad_y * 2 + 2
+    }
+    if h > max_h { h = max_h }
+
+    var gap = 6
+    var left = vx + 8
+    var right = vx + vw - w - 8
+    var x = trigger.x + trigger.w / 2 - w / 2
+    if right < left {
+        x = vx + vw - w
+        if x < vx { x = vx }
+    } else {
+        if x < left { x = left }
+        if x > right { x = right }
+    }
+
+    var top = vy + 8
+    var bottom = vy + vh - h - 8
+    var y = trigger.y + trigger.h + gap
+    var above = false
+    if y > bottom {
+        y = trigger.y - gap - h
+        above = true
+    }
+    if y < top { y = top }
+    if y > bottom { y = bottom }
+
+    var bubble = text(content)
+    bubble.style.font_size = font
+    bubble.style.padding_x = pad_x
+    bubble.style.padding_y = pad_y
+    bubble.style.width = w
+    bubble.style.height = h
+    bubble.style.radius = 6
+    bubble.style.bg = rgba(31, 35, 43, 246)
+    bubble.style.bg_token = color_token_t.NONE
+    bubble.style.fg = white()
+    bubble.style.fg_token = color_token_t.NONE
+    bubble.a11y_role = 'tooltip'
+    bubble.tooltip_text = ''
+    return tooltip_layout_t{
+        node: bubble,
+        box: box_t{path: 'tooltip', x: x, y: y, w: w, h: h, children: []},
+        above: above,
+    }
 }
 
 fn node_t.collect_overlay_paths(self, string path, [string] out):[string] {

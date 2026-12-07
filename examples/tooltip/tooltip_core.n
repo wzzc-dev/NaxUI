@@ -1,0 +1,134 @@
+import fmt
+import naxui.core as ui
+
+fn status_text(ref<ui.signal_t<string>> hover, ref<ui.signal_t<int>> enters,
+               ref<ui.signal_t<int>> leaves, ref<ui.signal_t<int>> px,
+               ref<ui.signal_t<int>> py):string {
+    var label = hover.get()
+    if label.len() == 0 {
+        label = 'none'
+    }
+    return fmt.sprintf(
+        'hover=%s enters=%d leaves=%d pointer=%d,%d',
+        label,
+        enters.get(),
+        leaves.get(),
+        px.get(),
+        py.get(),
+    )
+}
+
+fn tracked_button(string label, string tooltip, string key,
+                  ref<ui.signal_t<string>> hover, ref<ui.signal_t<int>> enters,
+                  ref<ui.signal_t<int>> leaves):ui.node_t {
+    return ui.primary_button(label)
+        .named(key)
+        .tooltip(tooltip)
+        .on_hover(fn() {
+            hover.set(label)
+            enters.set(enters.get() + 1)
+        })
+        .on_leave(fn() {
+            if hover.get() == label {
+                hover.set('')
+            }
+            leaves.set(leaves.get() + 1)
+        })
+}
+
+fn make_view(ref<ui.signal_t<string>> hover, ref<ui.signal_t<int>> enters,
+             ref<ui.signal_t<int>> leaves, ref<ui.signal_t<int>> px,
+             ref<ui.signal_t<int>> py):fn():ui.node_t {
+    return fn():ui.node_t {
+        var button = tracked_button(
+            'Hover for tooltip',
+            'Native and Web share this delayed tooltip.',
+            'tooltip-button',
+            hover,
+            enters,
+            leaves,
+        )
+        var input = ui.input('Name')
+            .named('tooltip-input')
+            .tooltip('Focus this input to show the accessible tooltip.')
+            .tooltip_delay(200)
+            .on_hover(fn() {
+                hover.set('Name input')
+                enters.set(enters.get() + 1)
+            })
+            .on_leave(fn() {
+                if hover.get() == 'Name input' {
+                    hover.set('')
+                }
+                leaves.set(leaves.get() + 1)
+            })
+        var scroll_rows = ui.column()
+            .w(360)
+            .h(104)
+            .gap(6)
+            .scroll()
+            .scroll_to(56)
+            .with_children([
+                ui.button('Clipped row')
+                    .named('tooltip-clipped')
+                    .tooltip('Scroll up to reveal this clipped trigger.'),
+                ui.button('Visible scroll row')
+                    .named('tooltip-scroll')
+                    .tooltip('The tooltip tracks the visible clipped row.'),
+                ui.button('Third row')
+                    .named('tooltip-scroll-third')
+                    .tooltip('Scroll dismissal is shared by native and Web.'),
+                ui.button('Fourth row')
+                    .named('tooltip-scroll-fourth')
+                    .tooltip('The scroll container clips hit testing.'),
+            ])
+        var edge_trigger = ui.button('Viewport edge trigger')
+            .named('tooltip-edge')
+            .tooltip('This tooltip flips above and clamps at the edge.')
+            .tooltip_delay(120)
+        return ui.overlay([
+            ui.column().pad(28).gap(14).fill().with_children([
+                ui.heading('NaxUI Tooltip'),
+                ui.muted_text('Hover, move, leave, focus, delay, clipping and dismissal are real pointer/focus lifecycles.'),
+                ui.card().gap(12).with_children([
+                    ui.text('Pointer and focus').bold().font(18),
+                    ui.row().gap(10).align(ui.align_t.CENTER).with_children([
+                        button,
+                        input,
+                    ]),
+                    ui.text(status_text(hover, enters, leaves, px, py))
+                        .named('tooltip-status')
+                        .font(13)
+                        .fg(ui.muted()),
+                ]),
+                ui.card().gap(8).with_children([
+                    ui.text('Clipped scroll row').bold().font(18),
+                    ui.muted_text('The first row starts fully clipped; the scroll viewport owns hit testing and dismissal.'),
+                    scroll_rows,
+                ]),
+            ]),
+            ui.layer(
+                ui.column().pad(24).gap(10).stretch().align(ui.align_t.END).with_children([
+                    ui.column().w(1).grow(1),
+                    edge_trigger,
+                ]),
+            ),
+        ])
+    }
+}
+
+pub fn make_session():fn():ui.node_t {
+    var hover = ui.signal<string>('')
+    var enters = ui.signal<int>(0)
+    var leaves = ui.signal<int>(0)
+    var px = ui.signal<int>(-1)
+    var py = ui.signal<int>(-1)
+    var view = make_view(hover, enters, leaves, px, py)
+    return fn():ui.node_t {
+        var root = view().on_pointer_move(fn(int x, int y) {
+            px.set(x)
+            py.set(y)
+        })
+        return root
+    }
+}

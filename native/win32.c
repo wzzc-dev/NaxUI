@@ -142,6 +142,7 @@ typedef struct {
     int force_backend; // 0 = auto, 1 = require D3D11, 2 = force GDI
     int backend_fail_closed;
     int destroying;
+    int mouse_tracking;
     wchar_t base_title[512];
     char title[512];
 } nu_win32_window_t;
@@ -1026,6 +1027,38 @@ static void event_push_desktop(int window_id, int token, int kind) {
     event.code = 11;
     event.key = token;
     event.scroll = kind;
+    event_push(window_id, &event);
+}
+
+static void event_push_pointer_move(int window_id, int x, int y) {
+    nu_event_t event;
+    if (g_queue_count > 0) {
+        int previous = (g_queue_tail + NU_EVENT_QUEUE - 1) % NU_EVENT_QUEUE;
+        if (g_queue[previous].code == NU_EVENT_POINTER_MOVE &&
+            g_queue[previous].window_id == window_id) {
+            g_queue[previous].x = x;
+            g_queue[previous].y = y;
+            return;
+        }
+    }
+    event_clear(&event);
+    event.code = NU_EVENT_POINTER_MOVE;
+    event.x = x;
+    event.y = y;
+    event_push(window_id, &event);
+}
+
+static void event_push_pointer_leave(int window_id) {
+    nu_event_t event;
+    event_clear(&event);
+    event.code = NU_EVENT_POINTER_LEAVE;
+    event_push(window_id, &event);
+}
+
+static void event_push_pointer_blur(int window_id) {
+    nu_event_t event;
+    event_clear(&event);
+    event.code = NU_EVENT_POINTER_BLUR;
     event_push(window_id, &event);
 }
 
@@ -5617,9 +5650,16 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
                 g_focus_window = window_id;
                 g_active_window = window_id;
                 event_push_redraw(window_id);
+            } else {
+                event_push_pointer_blur(window_id);
             }
             return DefWindowProcW(hwnd, message, wparam, lparam);
         case WM_ACTIVATEAPP:
+            if (wparam) {
+                InvalidateRect(hwnd, NULL, FALSE);
+                event_push_redraw(window_id);
+            }
+            return DefWindowProcW(hwnd, message, wparam, lparam);
         case WM_SHOWWINDOW:
             if (wparam) {
                 InvalidateRect(hwnd, NULL, FALSE);
@@ -5633,10 +5673,24 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
                              GET_Y_LPARAM(lparam));
             return 0;
         case WM_MOUSEMOVE:
+            event_push_pointer_move(window_id, GET_X_LPARAM(lparam),
+                                    GET_Y_LPARAM(lparam));
             if (wparam & MK_LBUTTON) {
                 event_push_drag(window_id, GET_X_LPARAM(lparam),
                                 GET_Y_LPARAM(lparam));
             }
+            if (!window->mouse_tracking) {
+                TRACKMOUSEEVENT tracking;
+                memset(&tracking, 0, sizeof(tracking));
+                tracking.cbSize = sizeof(tracking);
+                tracking.dwFlags = TME_LEAVE;
+                tracking.hwndTrack = hwnd;
+                if (TrackMouseEvent(&tracking)) window->mouse_tracking = 1;
+            }
+            return 0;
+        case WM_MOUSELEAVE:
+            window->mouse_tracking = 0;
+            event_push_pointer_leave(window_id);
             return 0;
         case WM_LBUTTONUP:
             event_push_drag_end(window_id);

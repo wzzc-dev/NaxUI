@@ -1,0 +1,15 @@
+mod tooltip
+
+import os
+import naxui.core as ui
+import naxui.web
+import 'tooltip_core.n'
+
+fn main() {
+    var port = 8084
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    web.serve_sessions(tooltip_core.make_session, port, 'NaxUI Tooltip')
+}

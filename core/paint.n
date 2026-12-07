@@ -476,6 +476,15 @@ pub fn paint_root_viewport(node_t n, box_t b, canvas_t c, int w, int h, int x, i
     c.pop_clip()
 }
 
+pub fn paint_tooltip(string text, box_t trigger, canvas_t c, int w, int h, int vx, int vy, int vw, int vh) {
+    var layout = tooltip_layout(text, trigger, vx, vy, vw, vh)
+    c.push_clip(vx, vy, vw, vh)
+    c.rect(layout.box.x + 1, layout.box.y + 3, layout.box.w, layout.box.h,
+           layout.node.style.radius, rgba(0, 0, 0, 55))
+    paint_alpha(layout.node, layout.box, c, now_ms(), 255, 0, 0)
+    c.pop_clip()
+}
+
 pub fn paint_focus(box_t b, canvas_t c, string path) {
     match box_at_path(b, path) {
         is box_t bb -> {

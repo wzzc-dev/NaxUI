@@ -315,6 +315,9 @@ static void nui_event_push_desktop(int window_id, int token, int kind);
 static void nui_event_push_deep_link(int window_id);
 static void nui_event_push_quit(void);
 static void nui_pump_events(void);
+static void nui_event_push_pointer_move(int window_id, int x, int y);
+static void nui_event_push_pointer_leave(int window_id);
+static void nui_event_push_pointer_blur(int window_id);
 static void nui_handle_key_event(NSEvent *event);
 static void nui_refresh_backing_scale(NSWindow *window);
 static void nui_set_preedit(NSString *text, NSRange selected_range);
@@ -351,6 +354,7 @@ int nu_preedit_caret(void);
 
 @interface NaxUIView : NSView <NSTextInputClient>
 @property(nonatomic, strong) NSImage *nuiImage;
+@property(nonatomic, strong) NSTrackingArea *nuiTrackingArea;
 @end
 
 @implementation NaxUIWindowContext
@@ -1019,6 +1023,41 @@ static void nui_event_push_deep_link(int window_id) {
     nu_event_t event;
     nui_event_clear(&event);
     event.code = NU_EVENT_DEEP_LINK;
+    event.window_id = window_id;
+    nui_event_push(&event);
+}
+
+static void nui_event_push_pointer_move(int window_id, int x, int y) {
+    nu_event_t event;
+    if (g_queue_count > 0) {
+        int previous = (g_queue_tail + NU_EVENT_QUEUE - 1) % NU_EVENT_QUEUE;
+        if (g_queue[previous].code == NU_EVENT_POINTER_MOVE &&
+            g_queue[previous].window_id == window_id) {
+            g_queue[previous].x = x;
+            g_queue[previous].y = y;
+            return;
+        }
+    }
+    nui_event_clear(&event);
+    event.code = NU_EVENT_POINTER_MOVE;
+    event.window_id = window_id;
+    event.x = x;
+    event.y = y;
+    nui_event_push(&event);
+}
+
+static void nui_event_push_pointer_leave(int window_id) {
+    nu_event_t event;
+    nui_event_clear(&event);
+    event.code = NU_EVENT_POINTER_LEAVE;
+    event.window_id = window_id;
+    nui_event_push(&event);
+}
+
+static void nui_event_push_pointer_blur(int window_id) {
+    nu_event_t event;
+    nui_event_clear(&event);
+    event.code = NU_EVENT_POINTER_BLUR;
     event.window_id = window_id;
     nui_event_push(&event);
 }
@@ -2697,6 +2736,33 @@ static void nui_publish_frame(void) {
     return YES;
 }
 
+- (void)updateTrackingAreas {
+    NSTrackingAreaOptions options;
+    NSTrackingArea *area;
+    [super updateTrackingAreas];
+    if (self.nuiTrackingArea) {
+        [self removeTrackingArea:self.nuiTrackingArea];
+        self.nuiTrackingArea = nil;
+    }
+    options = NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited |
+              NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
+    area = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                        options:options
+                                          owner:self
+                                       userInfo:nil];
+    if (!area) return;
+    self.nuiTrackingArea = area;
+    [self addTrackingArea:area];
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    if (self.window) {
+        [self.window setAcceptsMouseMovedEvents:YES];
+        [self updateTrackingAreas];
+    }
+}
+
 - (BOOL)acceptsFirstResponder {
     return YES;
 }
@@ -2777,6 +2843,29 @@ static void nui_publish_frame(void) {
     point = [self convertPoint:event.locationInWindow fromView:nil];
     nui_event_push_click(window_id, (int) floor(point.x), (int) floor(point.y),
                          shift, ctrl, alt);
+}
+
+- (void)mouseMoved:(NSEvent *)event {
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    nui_event_push_pointer_move(
+        nui_window_id_for_view(self),
+        (int) floor(point.x),
+        (int) floor(point.y)
+    );
+}
+
+- (void)mouseEntered:(NSEvent *)event {
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    nui_event_push_pointer_move(
+        nui_window_id_for_view(self),
+        (int) floor(point.x),
+        (int) floor(point.y)
+    );
+}
+
+- (void)mouseExited:(NSEvent *)event {
+    (void) event;
+    nui_event_push_pointer_leave(nui_window_id_for_view(self));
 }
 
 - (void)mouseDragged:(NSEvent *)event {
@@ -3138,6 +3227,7 @@ static void nui_publish_frame(void) {
     ctx = nui_window_context(window_id);
     if (!ctx.used || !ctx.view) return;
     bounds = ctx.view.bounds;
+    [ctx.view updateTrackingAreas];
     nui_event_push_resize(window_id, (int) lround(NSWidth(bounds)),
                           (int) lround(NSHeight(bounds)));
 }
@@ -3153,6 +3243,8 @@ static void nui_publish_frame(void) {
     ctx = nui_window_context(window_id);
     if (!ctx.used) return;
     g_active_window = window_id;
+    [ctx.window setAcceptsMouseMovedEvents:YES];
+    [ctx.view updateTrackingAreas];
     if (ctx.view.inputContext) [ctx.view.inputContext activate];
 }
 
@@ -3165,6 +3257,7 @@ static void nui_publish_frame(void) {
     nu_select_window(window_id);
     if (ctx.view.inputContext) [ctx.view.inputContext deactivate];
     nui_clear_preedit();
+    nui_event_push_pointer_blur(window_id);
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:
@@ -4957,6 +5050,8 @@ int nu_window_open(int id, int width, int height, const char *title) {
     [window setContentView:view];
     [window setContentSize:NSMakeSize(width, height)];
     [window setDelegate:g_delegate];
+    [window setAcceptsMouseMovedEvents:YES];
+    [view updateTrackingAreas];
 
     ctx = nui_window_context(id);
     ctx.window = window;
@@ -5799,6 +5894,23 @@ static void nui_test_post_mouse_click(int x, int y) {
     [g_view mouseUp:up];
 }
 
+static void nui_test_post_mouse_move(int x, int y) {
+    NSPoint location;
+    NSEvent *event;
+    if (!g_window) return;
+    location = NSMakePoint(x, nui_content_height() - y);
+    event = [NSEvent mouseEventWithType:NSEventTypeMouseMoved
+                              location:location
+                         modifierFlags:0
+                             timestamp:[[NSProcessInfo processInfo] systemUptime]
+                            windowNumber:g_window.windowNumber
+                                 context:nil
+                             eventNumber:(NSInteger) g_test_event_number++
+                              clickCount:0
+                                pressure:0.0];
+    [g_view mouseMoved:event];
+}
+
 static void nui_test_post_drag(int x1, int y1, int x2, int y2) {
     NSPoint start;
     NSPoint end;
@@ -6303,6 +6415,39 @@ static void nui_test_pump(void) {
                 fflush(stdout);
                 return;
             }
+        } else if (strncmp(line, "move-window ", 12) == 0) {
+            int id = 0;
+            int x = 0;
+            int y = 0;
+            if (sscanf(line + 12, "%d %d %d", &id, &x, &y) == 3 &&
+                nu_select_window(id)) {
+                nui_test_post_mouse_move(x, y);
+                printf("SMOKE action=move-window id=%d x=%d y=%d\n", id, x,
+                       y);
+                fflush(stdout);
+                return;
+            }
+        } else if (strncmp(line, "move ", 5) == 0) {
+            int x = 0;
+            int y = 0;
+            if (sscanf(line + 5, "%d %d", &x, &y) == 2) {
+                nui_test_post_mouse_move(x, y);
+                printf("SMOKE action=move x=%d y=%d\n", x, y);
+                fflush(stdout);
+                return;
+            }
+        } else if (strcmp(line, "leave") == 0) {
+            int window_id = nui_active_window_id();
+            nui_event_push_pointer_leave(window_id);
+            printf("SMOKE action=leave window-id=%d\n", window_id);
+            fflush(stdout);
+            return;
+        } else if (strcmp(line, "blur") == 0) {
+            int window_id = nui_active_window_id();
+            nui_event_push_pointer_blur(window_id);
+            printf("SMOKE action=blur window-id=%d\n", window_id);
+            fflush(stdout);
+            return;
         } else if (strncmp(line, "drag-window ", 12) == 0) {
             int id = 0;
             int x1 = 0;

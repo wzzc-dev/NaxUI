@@ -274,6 +274,69 @@ fn hit_root(ui.node_t node, ui.box_t box, int w, int h):[ui.hit_t] {
     return ui.hit_test_viewport(node, box, 24, 24, viewport_width(w), viewport_height(h))
 }
 
+fn same_chain([string] a, [string] b):bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for int i = 0; i < a.len(); i += 1 {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    return true
+}
+
+fn dispatch_hover_transition(ui.node_t root, [string] previous, [string] next, int x, int y) {
+    for ev in ui.hover_transition(previous, next, x, y) {
+        ui.dispatch(root, ev)
+    }
+}
+
+fn log_tooltip_state(string state, string path, string text) {
+    println(fmt.sprintf('[NaxUI] tooltip event=%s path=%s text=%s', state, path, text))
+}
+
+fn log_tooltip_geometry(string path, ui.node_t root, ui.box_t box, int w, int h) {
+    match ui.node_at_path(root, path) {
+        is ui.node_t node -> {
+            match ui.box_at_path(box, path) {
+                is ui.box_t trigger -> {
+                    var vx = 0
+                    var vy = 0
+                    var vw = w
+                    var vh = h
+                    if root.kind != ui.kind_t.OVERLAY && root.kind != ui.kind_t.LAYER {
+                        vx = 24
+                        vy = 24
+                        vw = viewport_width(w)
+                        vh = viewport_height(h)
+                    }
+                    var layout = ui.tooltip_layout(node.tooltip_text, trigger, vx, vy, vw, vh)
+                    var placement = 'below'
+                    if layout.above {
+                        placement = 'above'
+                    }
+                    println(fmt.sprintf(
+                        '[NaxUI] tooltip geometry path=%s placement=%s x=%d y=%d w=%d h=%d viewport=%dx%d',
+                        path,
+                        placement,
+                        layout.box.x,
+                        layout.box.y,
+                        layout.box.w,
+                        layout.box.h,
+                        vw,
+                        vh,
+                    ))
+                }
+                is null -> {
+                }
+            }
+        }
+        is null -> {
+        }
+    }
+}
+
 fn select_row_height(int font_size):int {
     var row = ui.line_height(font_size) + 12
     if row < 30 { row = 30 }
@@ -468,7 +531,7 @@ fn use_native_metrics() {
     ui.set_text_metrics(native_measure_metric)
 }
 
-fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int caret, int scroll_y, string open_select, int select_cursor) {
+fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int caret, int scroll_y, string open_select, int select_cursor, string tooltip_path) {
     var box = layout_root_scrolled(node, w, h, scroll_y)
     var surface = new surface_t()
     ui.canvas_t canvas = surface
@@ -531,10 +594,36 @@ fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int car
     if open_select.len() > 0 {
         paint_select_popup(node, box, canvas, open_select, select_cursor, viewport_width(w), viewport_height(h))
     }
+    if tooltip_path.len() > 0 {
+        match ui.node_at_path(node, tooltip_path) {
+            is ui.node_t tip -> {
+                match ui.box_at_path(box, tooltip_path) {
+                    is ui.box_t trigger -> {
+                        var vx = 0
+                        var vy = 0
+                        var vw = w
+                        var vh = h
+                        if node.kind != ui.kind_t.OVERLAY && node.kind != ui.kind_t.LAYER {
+                            vx = 24
+                            vy = 24
+                            vw = viewport_width(w)
+                            vh = viewport_height(h)
+                        }
+                        nu_flush_text()
+                        ui.paint_tooltip(tip.tooltip_text, trigger, canvas, w, h, vx, vy, vw, vh)
+                    }
+                    is null -> {
+                    }
+                }
+            }
+            is null -> {
+            }
+        }
+    }
 }
 
 fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret, int scroll_y) {
-    draw_state_ui(node, w, h, focus, anchor, caret, scroll_y, '', 0)
+    draw_state_ui(node, w, h, focus, anchor, caret, scroll_y, '', 0, '')
 }
 
 fn draw_plain(ui.node_t node, int w, int h, string focus) {
@@ -711,6 +800,15 @@ type run_window_t = struct {
     ui.node_t root = ui.text('')
     ui.box_t box
     [ui.hit_t] hits
+    [string] hover
+    bool pointer_inside
+    int pointer_x
+    int pointer_y
+    ui.tooltip_session_t pointer_tip
+    ui.tooltip_session_t focus_tip
+    bool focus_from_keyboard
+    string last_focus
+    string visible_tooltip
 }
 
 fn eval_window_view(ref<run_window_t> w):ui.node_t {
@@ -829,6 +927,9 @@ fn make_run_window(int id, window_spec_t spec):ref<run_window_t> {
     w.state = window_model.new_window_state(id, spec.title, width, height)
     w.view = spec.view as window_view_fn_t
     w.view_epoch_ms = ui.now_ms()
+    w.hover = vec<string>.cap_of(0)
+    w.pointer_tip = ui.tooltip_session()
+    w.focus_tip = ui.tooltip_session()
     nu_select_window(id)
     w.root = eval_window_view(w)
     w.box = layout_root_scrolled(w.root, width, height, 0)
@@ -978,6 +1079,69 @@ fn run_open_windows([window_spec_t] specs):bool {
                 w.state.caret,
                 selection_active,
             )
+            if w.state.focus != w.last_focus {
+                w.focus_tip = ui.tooltip_session_clear()
+                if w.focus_from_keyboard && w.state.focus.len() > 0 &&
+                   ui.hit_path_visible(w.hits, w.state.focus) {
+                    match ui.node_at_path(w.root, w.state.focus) {
+                        is ui.node_t node -> {
+                            if node.tooltip_text.len() > 0 {
+                                w.focus_tip = ui.tooltip_session_arm(
+                                    w.state.focus,
+                                    ui.tooltip_wait_ms(node),
+                                )
+                            }
+                        }
+                        is null -> {
+                        }
+                    }
+                }
+                w.last_focus = w.state.focus
+            }
+            w.focus_from_keyboard = false
+            var pointer_available = w.pointer_inside &&
+                ui.hover_path_visible(
+                    w.hits,
+                    w.pointer_tip.path,
+                    w.pointer_x,
+                    w.pointer_y,
+                )
+            w.pointer_tip = ui.tooltip_session_tick(
+                w.pointer_tip,
+                now,
+                pointer_available,
+            )
+            var focus_available = w.focus_tip.path.len() > 0 &&
+                ui.hit_path_visible(w.hits, w.focus_tip.path)
+            w.focus_tip = ui.tooltip_session_tick(w.focus_tip, now, focus_available)
+            var active_tooltip = ''
+            if ui.tooltip_session_visible(w.pointer_tip) {
+                active_tooltip = w.pointer_tip.path
+            } else if ui.tooltip_session_visible(w.focus_tip) {
+                active_tooltip = w.focus_tip.path
+            }
+            if active_tooltip != w.visible_tooltip {
+                if active_tooltip.len() > 0 {
+                    match ui.node_at_path(w.root, active_tooltip) {
+                        is ui.node_t node -> {
+                            log_tooltip_state('show', active_tooltip, node.tooltip_text)
+                            log_tooltip_geometry(
+                                active_tooltip,
+                                w.root,
+                                w.box,
+                                w.state.width,
+                                w.state.height,
+                            )
+                        }
+                        is null -> {
+                        }
+                    }
+                } else if w.visible_tooltip.len() > 0 {
+                    log_tooltip_state('hide', w.visible_tooltip, '')
+                }
+                w.visible_tooltip = active_tooltip
+                w.state.dirty = true
+            }
             var animating = ui.animations_active(w.root)
             if w.state.dirty || animating || w.state.was_animating {
                 draw_state_ui(
@@ -990,6 +1154,7 @@ fn run_open_windows([window_spec_t] specs):bool {
                     w.state.scroll_y,
                     w.state.open_select,
                     w.state.select_cursor,
+                    active_tooltip,
                 )
                 nu_present()
                 w.state.dirty = false
@@ -1114,6 +1279,9 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         var px = nu_event_x()
         var py = nu_event_y()
         var delta = 0 - (nu_event_scroll() as int)
+        w.pointer_tip = ui.tooltip_session_clear()
+        w.focus_tip = ui.tooltip_session_clear()
+        w.state.dirty = true
         var chain = ui.scroll_chain_at(w.hits, px, py)
         var remaining = delta
         for target in chain {
@@ -1172,10 +1340,62 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         w.state.drag_slider = ''
         return
     }
+    if ev == 16 {
+        var px = nu_event_x()
+        var py = nu_event_y()
+        w.pointer_x = px
+        w.pointer_y = py
+        w.pointer_inside = true
+        var next_chain = ui.hover_chain(w.hits, px, py)
+        var next_tooltip = ui.tooltip_path_for_chain(w.root, next_chain)
+        var next_delay = 500
+        if next_tooltip.len() > 0 {
+            match ui.node_at_path(w.root, next_tooltip) {
+                is ui.node_t node -> {
+                    next_delay = ui.tooltip_wait_ms(node)
+                }
+                is null -> {
+                }
+            }
+        }
+        if !same_chain(w.hover, next_chain) {
+            dispatch_hover_transition(w.root, w.hover, next_chain, px, py)
+        }
+        for path in next_chain {
+            ui.dispatch(w.root, ui.pointer_move(path, px, py))
+        }
+        w.hover = next_chain
+        if next_tooltip != w.pointer_tip.path {
+            w.pointer_tip = ui.tooltip_session_arm(next_tooltip, next_delay)
+        }
+        rebuild_window(w)
+        return
+    }
+    if ev == 17 {
+        dispatch_hover_transition(w.root, w.hover, [], w.pointer_x, w.pointer_y)
+        w.hover = []
+        w.pointer_inside = false
+        w.pointer_tip = ui.tooltip_session_clear()
+        rebuild_window(w)
+        return
+    }
+    if ev == 18 {
+        dispatch_hover_transition(w.root, w.hover, [], w.pointer_x, w.pointer_y)
+        w.hover = []
+        w.pointer_inside = false
+        w.pointer_tip = ui.tooltip_session_clear()
+        w.focus_tip = ui.tooltip_session_clear()
+        w.focus_from_keyboard = false
+        rebuild_window(w)
+        return
+    }
     if ev == 1 {
         var px = nu_event_x()
         var py = nu_event_y()
         var shift_click = nu_event_shift() == 1
+        w.pointer_tip = ui.tooltip_session_clear()
+        w.focus_tip = ui.tooltip_session_clear()
+        w.focus_from_keyboard = false
         if w.state.open_select.len() > 0 {
             var option_index = select_popup_index(
                 w.root, w.box, w.state.open_select, px, py,
@@ -1411,8 +1631,11 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         return
     }
     if ev == 3 {
+        w.focus_from_keyboard = true
         var key = nu_event_key()
         if key == 27 {
+            w.pointer_tip = ui.tooltip_session_clear()
+            w.focus_tip = ui.tooltip_session_clear()
             if w.state.open_select.len() > 0 {
                 w.state.open_select = ''
                 w.state.dirty = true

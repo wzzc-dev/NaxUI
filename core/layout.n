@@ -1831,6 +1831,8 @@ fn node_t.is_hit_target(self):bool {
     return self.clicks.len() > 0 || self.changes.len() > 0 || self.scrolls.len() > 0 ||
            self.selects.len() > 0 || self.row_clicks.len() > 0 || self.ranges.len() > 0 ||
            self.toggles.len() > 0 || self.dismisses.len() > 0 ||
+           self.hovers.len() > 0 || self.leaves.len() > 0 ||
+           self.pointer_moves.len() > 0 || self.tooltip_text.len() > 0 ||
            self.style.scroll || self.kind == kind_t.INPUT ||
            self.kind == kind_t.BUTTON || self.kind == kind_t.PRIMARY_BUTTON ||
            self.kind == kind_t.CHECKBOX || self.kind == kind_t.PROGRESS ||

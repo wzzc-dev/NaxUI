@@ -107,6 +107,9 @@ int nu_desktop_set_start_at_login(int enabled);
 // Native event codes shared with the Nax event loop.
 #define NU_EVENT_DEEP_LINK 14
 #define NU_EVENT_QUIT 15
+#define NU_EVENT_POINTER_MOVE 16
+#define NU_EVENT_POINTER_LEAVE 17
+#define NU_EVENT_POINTER_BLUR 18
 
 #ifdef __cplusplus
 }

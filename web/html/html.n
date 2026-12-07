@@ -140,6 +140,7 @@ fn style_border_css(ui.style_t s):string {
 
 type style_buffer_t = struct {
     string css
+    string tooltips
 }
 
 fn alpha_css(int value):string {
@@ -437,6 +438,47 @@ fn container_css(ui.node_t n, string direction):string {
     return out
 }
 
+fn tooltip_html_id(string path):string {
+    return 'nax-tooltip-' + path.replace('.', '-')
+}
+
+fn hover_target_attrs(ui.node_t n, string path):string {
+    var out = ''
+    if n.hovers.len() > 0 || n.leaves.len() > 0 ||
+       n.pointer_moves.len() > 0 || n.tooltip_text.len() > 0 {
+        out += ' data-hover-target="1"'
+    }
+    if n.hovers.len() > 0 { out += ' data-hover="1"' }
+    if n.leaves.len() > 0 { out += ' data-leave="1"' }
+    if n.pointer_moves.len() > 0 { out += ' data-pointer-move="1"' }
+    if n.tooltip_text.len() > 0 {
+        out += ' data-tooltip="1"'
+        out += ' data-tooltip-id="' + tooltip_html_id(path) + '"'
+        out += ' data-tooltip-delay="' + fmt.sprintf('%d', ui.tooltip_wait_ms(n)) + '"'
+        out += ' aria-describedby="' + tooltip_html_id(path) + '"'
+    }
+    return out
+}
+
+fn hover_wrapper_attrs(ui.node_t n, string path):string {
+    return ' data-path="' + path + '"' + hover_target_attrs(n, path)
+}
+
+fn tooltip_markup(ui.node_t n, string path):string {
+    if n.tooltip_text.len() == 0 {
+        return ''
+    }
+    return '<div class="nax-tooltip" role="tooltip" id="' + tooltip_html_id(path) +
+           '" data-tooltip-for="' + path + '" hidden>' + escape(n.tooltip_text) + '</div>'
+}
+
+fn note_tooltip(ui.node_t n, string path, ref<style_buffer_t> styles) {
+    var markup = tooltip_markup(n, path)
+    if markup.len() > 0 && !styles.tooltips.contains(markup) {
+        styles.tooltips += markup
+    }
+}
+
 fn data_attrs(ui.node_t n, string path):string {
     var out = ' data-path="' + path + '"'
     if n.disabled {
@@ -474,6 +516,7 @@ fn data_attrs(ui.node_t n, string path):string {
             out += ' data-scroll-handler="1"'
         }
     }
+    out += hover_target_attrs(n, path)
     return out
 }
 
@@ -653,6 +696,7 @@ fn render_tabs(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     for child in n.children {
         if child.kind == ui.kind_t.TAB {
             var tab_path = path + '.' + fmt.sprintf('%d', tab_index)
+            note_tooltip(child, tab_path, styles)
             var active = tab_index == selected
             var attrs = data_attrs(child, tab_path)
             attrs += ' role="tab" id="' + tab_id(path, tab_index) + '"'
@@ -742,11 +786,13 @@ fn render_table(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     var row_index = 0
     for row in n.children {
         var row_path = path + '.' + fmt.sprintf('%d', row_index)
+        note_tooltip(row, row_path, styles)
         out += '<tr class="nax-table-row"' + data_attrs(row, row_path) + ' role="row"'
         out += ' style="height:' + px(n.item_height) + ';' + motion_css(row, row_path, styles) + '">'
         var cell_index = 0
         for cell in row.children {
             var cell_path = row_path + '.' + fmt.sprintf('%d', cell_index)
+            note_tooltip(cell, cell_path, styles)
             var cell_fg = style_fg_css(cell.style)
             out += '<td' + data_attrs(cell, cell_path) + ' style="height:' + px(n.item_height)
             out += ';padding:0 12px;font-size:' + px(cell.style.font_size)
@@ -820,13 +866,14 @@ fn render_radio_group(ui.node_t n, string path, ref<style_buffer_t> styles):stri
     for child in n.children {
         if child.kind == ui.kind_t.RADIO {
             var child_path = path + '.' + fmt.sprintf('%d', idx)
+            note_tooltip(child, child_path, styles)
             var checked = ''
             if child.checked { checked = ' checked' }
             var disabled = ''
             if child.disabled { disabled = ' disabled' }
             var label = child.a11y_label
             if label.len() == 0 { label = child.text }
-            out += '<label class="nax-radio"'
+            out += '<label class="nax-radio"' + hover_wrapper_attrs(child, child_path)
             out += ' style="' + radio_css(child) + motion_css(child, child_path, styles) + '">'
             out += '<input type="radio" role="radio"' + data_attrs(child, child_path)
             out += ' data-radio-index="' + fmt.sprintf('%d', idx) + '" name="' + escape(group_name) + '" value="' + fmt.sprintf('%d', idx) + '"'
@@ -860,7 +907,8 @@ fn render_switch(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     if n.checked { checked = 'true' }
     var disabled = ''
     if n.disabled { disabled = ' disabled' }
-    var out = '<label class="nax-switch" style="' + switch_css(n) + motion_css(n, path, styles) + '">'
+    var out = '<label class="nax-switch"' + hover_wrapper_attrs(n, path)
+    out += ' style="' + switch_css(n) + motion_css(n, path, styles) + '">'
     out += '<input type="checkbox" role="switch"' + data_attrs(n, path)
     out += ' data-switch="1" aria-checked="' + checked + '" aria-label="' + escape(label) + '"'
     if n.checked { out += ' checked' }
@@ -978,6 +1026,7 @@ fn tree_has_visible_focus_selection([ui.node_t] nodes):bool {
 }
 
 fn render_tree_item(ui.node_t n, string path, int level, bool tabbable, ref<style_buffer_t> styles):string {
+    note_tooltip(n, path, styles)
     var expanded = 'false'
     if n.expanded { expanded = 'true' }
     var selected = 'false'
@@ -1083,6 +1132,7 @@ fn toast_remaining(ui.node_t n):int {
 }
 
 fn popover_trigger_markup(ui.node_t trigger, string path, ref<style_buffer_t> styles, string popover_path, bool open, string panel_id):string {
+    note_tooltip(trigger, path, styles)
     var expanded = 'false'
     if open { expanded = 'true' }
     var aria = ' aria-haspopup="dialog" aria-expanded="' + expanded + '" aria-controls="' + panel_id + '"'
@@ -1276,6 +1326,7 @@ fn render_overlay(ui.node_t n, string path, ref<style_buffer_t> styles):string {
 }
 
 fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    note_tooltip(n, path, styles)
     if n.kind == ui.kind_t.OVERLAY {
         return render_overlay(n, path, styles)
     }
@@ -1329,7 +1380,8 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         return render_tree(n, path, styles)
     }
     if n.kind == ui.kind_t.RADIO {
-        var radio_out = '<label class="nax-radio" style="' + radio_css(n) + motion_css(n, path, styles) + '">'
+        var radio_out = '<label class="nax-radio"' + hover_wrapper_attrs(n, path)
+        radio_out += ' style="' + radio_css(n) + motion_css(n, path, styles) + '">'
         var checked = ''
         if n.checked { checked = ' checked' }
         var disabled = ''
@@ -1442,7 +1494,7 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         if n.a11y_hint.len() > 0 {
             check_a11y += ' aria-description="' + escape(n.a11y_hint) + '"'
         }
-        return '<label class="nax-checkbox" style="' + style + '"><input type="checkbox"' + attrs + checked + disabled + check_a11y + ' style="' + input_style + '"><span>' + escape(n.text) + '</span></label>'
+        return '<label class="nax-checkbox" style="' + style + '"' + hover_wrapper_attrs(n, path) + '><input type="checkbox"' + attrs + checked + disabled + check_a11y + ' style="' + input_style + '"><span>' + escape(n.text) + '</span></label>'
     }
     if n.kind == ui.kind_t.DIVIDER {
         return '<div class="nax-divider"' + a11y_attrs(n) + ' style="height:1px;width:100%;background:' + token_var(ui.color_token_t.LINE) + ';' + motion_css(n, path, styles) + '"></div>'
@@ -1518,8 +1570,9 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
 pub fn render_root(ui.node_t root):string {
     var styles = new style_buffer_t()
     styles.css = ''
+    styles.tooltips = ''
     var body = render(root, '0', styles)
-    return '<style>' + theme_css() + styles.css + '</style><div id="naxui-root">' + body + '</div>'
+    return '<style>' + theme_css() + styles.css + '</style><div id="naxui-root">' + body + styles.tooltips + '</div>'
 }
 
 const BASE_CSS = `*{box-sizing:border-box}
@@ -1564,6 +1617,8 @@ body{min-height:100vh;padding:32px;}
 .nax-virtual-list{overscroll-behavior:contain;}
 .nax-virtual-row{min-width:0;}
 .nax-image-missing[hidden]{display:none!important;}
+.nax-tooltip{position:fixed;z-index:140;max-width:calc(100vw - 16px);padding:7px 10px;border-radius:6px;background:rgba(31,35,43,.96);color:#fff;font-size:13px;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none;box-shadow:0 6px 18px rgba(15,23,42,.24);}
+.nax-tooltip[hidden]{display:none!important;}
 .nax-overlay-root,.nax-layer{min-width:0;}
 .nax-layer{position:fixed;inset:0;z-index:30;pointer-events:none;}
 .nax-layer>*{pointer-events:auto;}
@@ -1596,6 +1651,27 @@ let seq=0;
 let sendQueue=Promise.resolve();
 let toastTimers={};
 let modalReturnFocus=null;
+let hoveredChain=[];
+let postedHoverChain=[];
+let hoverTransitionTimer=0;
+let hoverPoint={x:0,y:0};
+let pointerInWindow=true;
+let pointerMoveTimer=0;
+let lastPointerMoveAt=0;
+let pointerTooltipPath="";
+let pointerTooltipAt=0;
+let pointerTooltipShown=false;
+let pointerTooltipTimer=0;
+let pointerTooltipToken=0;
+let focusTooltipPath="";
+let focusTooltipAt=0;
+let focusTooltipShown=false;
+let focusTooltipTimer=0;
+let focusTooltipToken=0;
+let focusTooltipSuppressed=false;
+let lastPointerDownAt=-1000000;
+let lastKeyAt=-1000000;
+let expectedScrolls={};
 function csrfToken(){
 const meta=document.querySelector('meta[name="naxui-csrf-token"]');
 return meta?meta.getAttribute("content"):"";
@@ -1622,9 +1698,21 @@ let target=el.scrollTop;
 if(y!==null){target=parseInt(y,10)||0;}
 else if(scrolls[p]!==undefined){target=scrolls[p];}
 el.setAttribute("data-scroll-top",String(target));
-if(el.scrollTop!==target){el.scrollTop=target;}
+if(el.scrollTop!==target){
+expectedScrolls[p]=target;
+el.scrollTop=target;
+}
 el.setAttribute("data-scroll-top",String(el.scrollTop));
 });
+}
+function consumeProgrammaticScroll(el){
+if(!el||!el.matches||!el.matches("[data-scroll]")){return false;}
+const path=el.getAttribute("data-path")||"";
+const expected=expectedScrolls[path];
+if(expected===undefined){return false;}
+if(Math.abs(el.scrollTop-expected)>1){return false;}
+delete expectedScrolls[path];
+return true;
 }
 function focusSnapshot(){
 const active=document.activeElement;
@@ -1709,7 +1797,313 @@ send(path,"dismiss","");
 },ms);
 });
 }
-async function send(path,kind,value,expanded,originPath){
+function pathDepth(path){
+return path.split(".").length;
+}
+function sameChain(a,b){
+if(a.length!==b.length){return false;}
+for(let i=0;i<a.length;i+=1){
+if(a[i]!==b[i]){return false;}
+}
+return true;
+}
+function targetsForPath(path){
+return Array.prototype.slice.call(document.querySelectorAll("[data-hover-target]")).filter(function(el){
+return el.getAttribute("data-path")===path;
+});
+}
+function visibleTarget(path){
+const items=targetsForPath(path);
+for(let i=0;i<items.length;i+=1){
+const el=items[i];
+if(!el.isConnected||el.getClientRects().length===0){continue;}
+const style=getComputedStyle(el);
+if(style.display==="none"||style.visibility==="hidden"){continue;}
+const rect=el.getBoundingClientRect();
+if(rect.width<=0||rect.height<=0){continue;}
+let clip={left:0,top:0,right:window.innerWidth,bottom:window.innerHeight};
+let parent=el.parentElement;
+let visible=true;
+while(parent&&parent!==document.body){
+const parentStyle=getComputedStyle(parent);
+if(parentStyle.display==="none"||parentStyle.visibility==="hidden"){
+visible=false;
+break;
+}
+const overflow=parentStyle.overflow+parentStyle.overflowX+parentStyle.overflowY;
+if(overflow.indexOf("auto")>=0||overflow.indexOf("scroll")>=0||overflow.indexOf("hidden")>=0||overflow.indexOf("clip")>=0){
+const pr=parent.getBoundingClientRect();
+clip.left=Math.max(clip.left,pr.left);
+clip.top=Math.max(clip.top,pr.top);
+clip.right=Math.min(clip.right,pr.right);
+clip.bottom=Math.min(clip.bottom,pr.bottom);
+}
+parent=parent.parentElement;
+}
+if(!visible){continue;}
+const left=Math.max(rect.left,clip.left);
+const top=Math.max(rect.top,clip.top);
+const right=Math.min(rect.right,clip.right);
+const bottom=Math.min(rect.bottom,clip.bottom);
+if(right<=left||bottom<=top){continue;}
+return el;
+}
+return null;
+}
+function tooltipPathForChain(chain){
+for(let i=chain.length-1;i>=0;i-=1){
+const target=visibleTarget(chain[i]);
+if(target&&target.getAttribute("data-tooltip-id")){
+return chain[i];
+}
+}
+return "";
+}
+function activeTooltipPath(){
+if(pointerTooltipShown&&pointerTooltipPath){return pointerTooltipPath;}
+if(focusTooltipShown&&focusTooltipPath){return focusTooltipPath;}
+return "";
+}
+function placeTooltip(tip,target){
+const rect=target.getBoundingClientRect();
+const gap=6;
+const margin=8;
+const vw=window.innerWidth;
+const vh=window.innerHeight;
+tip.hidden=false;
+const tw=tip.offsetWidth;
+const th=tip.offsetHeight;
+let left=rect.left+rect.width/2-tw/2;
+left=Math.max(margin,Math.min(left,vw-tw-margin));
+let top=rect.bottom+gap;
+let above=false;
+if(top+th>vh-margin){
+const candidate=rect.top-gap-th;
+if(candidate>=margin){
+top=candidate;
+above=true;
+} else if(rect.top*2>vh){
+top=Math.max(margin,vh-th-margin);
+above=true;
+}
+}
+top=Math.max(margin,Math.min(top,vh-th-margin));
+tip.style.left=Math.round(left)+"px";
+tip.style.top=Math.round(top)+"px";
+tip.setAttribute("data-placement",above?"above":"below");
+}
+function renderTooltipState(){
+const active=activeTooltipPath();
+document.querySelectorAll(".nax-tooltip").forEach(function(tip){
+const path=tip.getAttribute("data-tooltip-for");
+if(path!==active){
+tip.hidden=true;
+return;
+}
+const target=visibleTarget(path);
+if(!target){
+tip.hidden=true;
+return;
+}
+placeTooltip(tip,target);
+});
+}
+function armPointerTooltip(){
+if(!pointerTooltipPath||pointerTooltipShown){return;}
+const path=pointerTooltipPath;
+const token=++pointerTooltipToken;
+clearTimeout(pointerTooltipTimer);
+const wait=Math.max(0,pointerTooltipAt-performance.now());
+pointerTooltipTimer=setTimeout(function(){
+pointerTooltipTimer=0;
+if(token!==pointerTooltipToken||path!==pointerTooltipPath){return;}
+if(!visibleTarget(path)){
+clearPointerTooltip();
+return;
+}
+pointerTooltipShown=true;
+renderTooltipState();
+},wait);
+}
+function clearPointerTooltip(){
+pointerTooltipToken+=1;
+clearTimeout(pointerTooltipTimer);
+pointerTooltipTimer=0;
+pointerTooltipPath="";
+pointerTooltipShown=false;
+renderTooltipState();
+}
+function schedulePointerTooltip(path){
+if(path===pointerTooltipPath){
+armPointerTooltip();
+return;
+}
+clearPointerTooltip();
+if(!path){return;}
+const target=visibleTarget(path);
+if(!target){return;}
+const delay=parseInt(target.getAttribute("data-tooltip-delay")||"500",10);
+pointerTooltipPath=path;
+pointerTooltipAt=performance.now()+(isNaN(delay)?500:Math.max(0,delay));
+armPointerTooltip();
+}
+function armFocusTooltip(){
+if(!focusTooltipPath||focusTooltipShown||focusTooltipSuppressed){return;}
+const path=focusTooltipPath;
+const token=++focusTooltipToken;
+clearTimeout(focusTooltipTimer);
+const wait=Math.max(0,focusTooltipAt-performance.now());
+focusTooltipTimer=setTimeout(function(){
+focusTooltipTimer=0;
+if(token!==focusTooltipToken||path!==focusTooltipPath||focusTooltipSuppressed){return;}
+if(!visibleTarget(path)){
+clearFocusTooltip();
+return;
+}
+focusTooltipShown=true;
+renderTooltipState();
+},wait);
+}
+function clearFocusTooltip(){
+focusTooltipToken+=1;
+clearTimeout(focusTooltipTimer);
+focusTooltipTimer=0;
+focusTooltipPath="";
+focusTooltipShown=false;
+renderTooltipState();
+}
+function scheduleFocusTooltip(path){
+if(path===focusTooltipPath){
+armFocusTooltip();
+return;
+}
+clearFocusTooltip();
+if(!path){return;}
+const target=visibleTarget(path);
+if(!target){return;}
+const delay=parseInt(target.getAttribute("data-tooltip-delay")||"500",10);
+focusTooltipPath=path;
+focusTooltipAt=performance.now()+(isNaN(delay)?500:Math.max(0,delay));
+armFocusTooltip();
+}
+function hideAllTooltips(suppressFocus){
+clearPointerTooltip();
+clearFocusTooltip();
+if(suppressFocus){focusTooltipSuppressed=true;}
+}
+function updatePointerTooltip(chain){
+schedulePointerTooltip(tooltipPathForChain(chain));
+}
+function chainFromPoint(x,y){
+const out=[];
+let el=document.elementFromPoint(x,y);
+while(el){
+if(el.nodeType===1&&el.hasAttribute("data-hover-target")){
+const path=el.getAttribute("data-path")||"";
+if(path&&out.indexOf(path)<0){out.push(path);}
+}
+el=el.parentElement;
+}
+out.sort(function(a,b){
+return pathDepth(a)-pathDepth(b)||a.localeCompare(b);
+});
+return out;
+}
+function updateHoveredChain(next,scheduleTooltip){
+if(sameChain(hoveredChain,next)){return false;}
+hoveredChain=next;
+if(scheduleTooltip){updatePointerTooltip(next);}
+return true;
+}
+function syncHoverFromPoint(x,y,notify,scheduleTooltip){
+hoverPoint={x:x,y:y};
+const next=pointerInWindow?chainFromPoint(x,y):[];
+const changed=updateHoveredChain(next,scheduleTooltip);
+if(changed&&notify){scheduleHoverTransition();}
+}
+function scheduleHoverTransition(){
+clearTimeout(hoverTransitionTimer);
+hoverTransitionTimer=setTimeout(function(){
+hoverTransitionTimer=0;
+postHoverTransition();
+},20);
+}
+function postHoverTransition(){
+if(sameChain(postedHoverChain,hoveredChain)){return;}
+const previous=postedHoverChain.slice();
+const next=hoveredChain.slice();
+postedHoverChain=next.slice();
+send("0","hover-transition","",undefined,undefined,{
+previous:previous.join(","),
+next:next.join(","),
+x:String(Math.round(hoverPoint.x)),
+y:String(Math.round(hoverPoint.y))
+});
+}
+function queuePointerMove(){
+const chain=[];
+hoveredChain.forEach(function(path){
+const target=visibleTarget(path);
+if(target&&target.getAttribute("data-pointer-move")==="1"){chain.push(path);}
+});
+if(chain.length===0){return;}
+const x=Math.round(hoverPoint.x);
+const y=Math.round(hoverPoint.y);
+clearTimeout(pointerMoveTimer);
+const wait=Math.max(0,100-(performance.now()-lastPointerMoveAt));
+pointerMoveTimer=setTimeout(function(){
+pointerMoveTimer=0;
+if(!pointerInWindow){return;}
+lastPointerMoveAt=performance.now();
+send(chain[0],"pointermove","",undefined,undefined,{
+paths:chain.join(","),
+x:String(x),
+y:String(y)
+});
+},wait);
+}
+function bindHoverTargets(){
+document.querySelectorAll("[data-hover-target]").forEach(function(el){
+if(el.getAttribute("data-hover-bound")==="1"){return;}
+el.setAttribute("data-hover-bound","1");
+el.addEventListener("pointerenter",function(e){
+pointerInWindow=true;
+syncHoverFromPoint(e.clientX,e.clientY,true,true);
+});
+el.addEventListener("pointerleave",function(e){
+syncHoverFromPoint(e.clientX,e.clientY,true,true);
+});
+el.addEventListener("pointermove",function(e){
+pointerInWindow=true;
+syncHoverFromPoint(e.clientX,e.clientY,true,true);
+queuePointerMove();
+});
+});
+}
+function refreshTooltipsAfterRender(){
+if(pointerInWindow){
+syncHoverFromPoint(hoverPoint.x,hoverPoint.y,true,false);
+}
+if(pointerTooltipPath){
+if(!visibleTarget(pointerTooltipPath)){
+clearPointerTooltip();
+} else if(!pointerTooltipShown){
+armPointerTooltip();
+}
+}
+if(focusTooltipPath){
+const active=document.activeElement;
+const target=active&&active.closest?active.closest("[data-tooltip='1']"):null;
+const activePath=target?target.getAttribute("data-path")||"":"";
+if(activePath!==focusTooltipPath||!visibleTarget(focusTooltipPath)){
+clearFocusTooltip();
+} else if(!focusTooltipShown){
+armFocusTooltip();
+}
+}
+renderTooltipState();
+}
+async function send(path,kind,value,expanded,originPath,fields){
 const active=document.activeElement;
 const focusPath=(active&&active.getAttribute)?active.getAttribute("data-path"):"";
 const caret=(active&&active.matches&&active.matches("[data-input]"))?active.selectionStart:null;
@@ -1723,6 +2117,12 @@ const hadModal=!!topModal();
 const my=++seq;
 let body="path="+encodeURIComponent(path)+"&event="+kind+"&value="+encodeURIComponent(value||"");
 if(expanded!==undefined){body+="&expanded="+(expanded?"1":"0");}
+if(fields){
+Object.keys(fields).forEach(function(key){
+const fieldValue=fields[key]===undefined?"":String(fields[key]);
+body+="&"+encodeURIComponent(key)+"="+encodeURIComponent(fieldValue);
+});
+}
 sendQueue=sendQueue.then(async function(){
 const res=await fetch("/event",{method:"POST",credentials:"same-origin",headers:postHeaders(),body:body});
 if(my!==seq){return;}
@@ -1730,6 +2130,7 @@ if(!res.ok){console.error("NaxUI event request failed: "+res.status);return;}
 const root=document.getElementById("naxui-root");
 if(root){root.outerHTML=await res.text();}
 restoreScrolling(scrolls);
+bindHoverTargets();
 const modal=topModal();
 if(modal){
 if(!hadModal){modalReturnFocus=focusBefore;}
@@ -1749,10 +2150,42 @@ el.setSelectionRange(start,end);
 }
 }
 }
+refreshTooltipsAfterRender();
 scheduleToastTimers();
 }).catch(function(err){console.error("NaxUI event failed: "+err);});
 return sendQueue;
 }
+document.addEventListener("pointerdown",function(e){
+lastPointerDownAt=performance.now();
+hideAllTooltips(true);
+},true);
+document.addEventListener("pointermove",function(e){
+pointerInWindow=true;
+syncHoverFromPoint(e.clientX,e.clientY,true,true);
+});
+document.addEventListener("pointerout",function(e){
+if(e.relatedTarget){return;}
+pointerInWindow=false;
+hideAllTooltips(true);
+hoveredChain=[];
+scheduleHoverTransition();
+});
+document.addEventListener("focusin",function(e){
+const target=e.target&&e.target.closest?e.target.closest("[data-tooltip='1']"):null;
+if(!target){return;}
+const path=target.getAttribute("data-path")||"";
+if(!path){return;}
+const now=performance.now();
+if(lastPointerDownAt>=lastKeyAt&&now-lastPointerDownAt<500){return;}
+focusTooltipSuppressed=false;
+scheduleFocusTooltip(path);
+});
+document.addEventListener("focusout",function(e){
+const target=e.target&&e.target.closest?e.target.closest("[data-tooltip='1']"):null;
+if(!target){return;}
+if(e.relatedTarget&&target.contains(e.relatedTarget)){return;}
+clearFocusTooltip();
+});
 document.addEventListener("click",function(e){
 const backdrop=e.target.closest(".nax-modal-backdrop[data-overlay-dismiss]");
 if(backdrop){
@@ -1806,7 +2239,9 @@ else if(el.matches("[data-select]")){send(el.getAttribute("data-path"),"select",
 else if(el.matches("[data-range]")){send(el.getAttribute("data-path"),"range",el.value);}
 });
 document.addEventListener("keydown",function(e){
+lastKeyAt=performance.now();
 if(e.key==="Escape"){
+hideAllTooltips(true);
 if(dismissTopOverlay()){
 e.preventDefault();
 return;
@@ -1876,6 +2311,7 @@ if(parent){e.preventDefault();parent.focus();}
 });
 document.addEventListener("scroll",function(e){
 const el=e.target;
+if(!consumeProgrammaticScroll(el)){hideAllTooltips(true);}
 if(!el||!el.matches||!el.matches("[data-scroll]")){return;}
 const prev=parseInt(el.getAttribute("data-scroll-top")||"0",10)||0;
 const current=Math.round(el.scrollTop);
@@ -1921,6 +2357,24 @@ applied=true;
 }
 if(applied){e.preventDefault();}
 },{passive:false});
+window.addEventListener("blur",function(){
+pointerInWindow=false;
+hideAllTooltips(true);
+hoveredChain=[];
+scheduleHoverTransition();
+});
+window.addEventListener("resize",function(){
+renderTooltipState();
+});
+document.addEventListener("visibilitychange",function(){
+if(document.visibilityState==="hidden"){
+pointerInWindow=false;
+hideAllTooltips(true);
+hoveredChain=[];
+scheduleHoverTransition();
+}
+});
+bindHoverTargets();
 restoreScrolling({});
 const initialModal=topModal();
 if(initialModal){

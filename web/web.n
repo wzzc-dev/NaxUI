@@ -92,6 +92,56 @@ fn form_value(string body, string key):string {
     return ''
 }
 
+fn csv_paths(string raw):[string] {
+    var out = vec<string>.cap_of(8)
+    for part in raw.split(',') {
+        var path = part.trim([' ', '\t'])
+        if path.len() > 0 {
+            out.push(path)
+        }
+    }
+    return out
+}
+
+fn dispatch_form_event(ui.node_t root, string body, string kind, string path, string value) {
+    if kind == 'click' {
+        ui.dispatch(root, ui.click(path, 0, 0))
+    } else if kind == 'input' {
+        ui.dispatch(root, ui.input_event(path, value))
+    } else if kind == 'change' {
+        ui.dispatch(root, ui.change(path, value == '1'))
+    } else if kind == 'scroll' {
+        ui.dispatch(root, ui.scroll(path, ui.int_value(value)))
+    } else if kind == 'range' {
+        ui.dispatch(root, ui.range_value(path, ui.int_value(value)))
+    } else if kind == 'select' {
+        ui.dispatch(root, ui.select_value(path, ui.int_value(value)))
+    } else if kind == 'toggle' {
+        var expanded = form_value(body, 'expanded') == '1'
+        ui.dispatch(root, ui.toggle_value(path, ui.int_value(value), expanded))
+    } else if kind == 'dismiss' {
+        ui.dispatch(root, ui.dismiss(path))
+    } else if kind == 'hover-transition' {
+        var previous = csv_paths(form_value(body, 'previous'))
+        var next = csv_paths(form_value(body, 'next'))
+        var x = ui.int_value(form_value(body, 'x'))
+        var y = ui.int_value(form_value(body, 'y'))
+        for ev in ui.hover_transition(previous, next, x, y) {
+            ui.dispatch(root, ev)
+        }
+    } else if kind == 'pointermove' {
+        var paths = csv_paths(form_value(body, 'paths'))
+        if paths.len() == 0 {
+            paths.push(path)
+        }
+        var x = ui.int_value(form_value(body, 'x'))
+        var y = ui.int_value(form_value(body, 'y'))
+        for target in paths {
+            ui.dispatch(root, ui.pointer_move(target, x, y))
+        }
+    }
+}
+
 fn content_html(ref<http.response_t> res, string body) {
     // Nax's server serializes content_type separately from headers. Setting a
     // manual Content-Type header here emits it twice, and browsers honor the
@@ -889,24 +939,7 @@ fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, 
         sessions[token] = state
         var root = state.view()
         ui.expire_toasts(root, ui.now_ms())
-        if kind == 'click' {
-            ui.dispatch(root, ui.click(path, 0, 0))
-        } else if kind == 'input' {
-            ui.dispatch(root, ui.input_event(path, value))
-        } else if kind == 'change' {
-            ui.dispatch(root, ui.change(path, value == '1'))
-        } else if kind == 'scroll' {
-            ui.dispatch(root, ui.scroll(path, ui.int_value(value)))
-        } else if kind == 'range' {
-            ui.dispatch(root, ui.range_value(path, ui.int_value(value)))
-        } else if kind == 'select' {
-            ui.dispatch(root, ui.select_value(path, ui.int_value(value)))
-        } else if kind == 'toggle' {
-            var expanded = form_value(req.body, 'expanded') == '1'
-            ui.dispatch(root, ui.toggle_value(path, ui.int_value(value), expanded))
-        } else if kind == 'dismiss' {
-            ui.dispatch(root, ui.dismiss(path))
-        }
+        dispatch_form_event(root, req.body, kind, path, value)
         var next = state.view()
         ui.expire_toasts(next, ui.now_ms())
         var body = html.render_root(next)
@@ -1322,24 +1355,7 @@ fn serve_auth_sessions_config(fn():fn():ui.node_t make_view, int port, string ti
         sessions[auth.token] = state
         var root = state.view()
         ui.expire_toasts(root, ui.now_ms())
-        if kind == 'click' {
-            ui.dispatch(root, ui.click(path, 0, 0))
-        } else if kind == 'input' {
-            ui.dispatch(root, ui.input_event(path, value))
-        } else if kind == 'change' {
-            ui.dispatch(root, ui.change(path, value == '1'))
-        } else if kind == 'scroll' {
-            ui.dispatch(root, ui.scroll(path, ui.int_value(value)))
-        } else if kind == 'range' {
-            ui.dispatch(root, ui.range_value(path, ui.int_value(value)))
-        } else if kind == 'select' {
-            ui.dispatch(root, ui.select_value(path, ui.int_value(value)))
-        } else if kind == 'toggle' {
-            var expanded = form_value(req.body, 'expanded') == '1'
-            ui.dispatch(root, ui.toggle_value(path, ui.int_value(value), expanded))
-        } else if kind == 'dismiss' {
-            ui.dispatch(root, ui.dismiss(path))
-        }
+        dispatch_form_event(root, req.body, kind, path, value)
         persist_sessions()
         var next = state.view()
         ui.expire_toasts(next, ui.now_ms())

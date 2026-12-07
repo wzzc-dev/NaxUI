@@ -1,0 +1,6 @@
+import naxui.native as native
+import 'tooltip_core.n'
+
+fn main() {
+    native.run('NaxUI Tooltip', 660, 560, tooltip_core.make_session())
+}

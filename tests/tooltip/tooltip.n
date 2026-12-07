@@ -1,0 +1,308 @@
+mod tooltip
+
+import fmt
+import naxui.core as ui
+import naxui.web.html
+import testing
+
+fn check(string label, bool cond):void! {
+    if !cond {
+        println('tooltip check failed: ' + label)
+    }
+    testing.assert(cond)
+}
+
+fn has_hit([ui.hit_t] hits, string path):bool {
+    for hit in hits {
+        if hit.path == path { return true }
+    }
+    return false
+}
+
+fn dispatch_transition(ui.node_t root, [string] previous, [string] next) {
+    for ev in ui.hover_transition(previous, next, 0, 0) {
+        ui.dispatch(root, ev)
+    }
+}
+
+fn dispatch_pointer_chain(ui.node_t root, [string] chain, int x, int y) {
+    for path in chain {
+        ui.dispatch(root, ui.pointer_move(path, x, y))
+    }
+}
+
+test 'pointer events carry hit paths and hover transitions are once per edge' {
+    var parent_enter = ui.signal<int>(0)
+    var parent_leave = ui.signal<int>(0)
+    var child_enter = ui.signal<int>(0)
+    var child_leave = ui.signal<int>(0)
+    var parent_moves = ui.signal<int>(0)
+    var last_x = ui.signal<int>(-1)
+    var last_y = ui.signal<int>(-1)
+
+    var root = ui.column().pad(20).on_hover(fn() {
+        parent_enter.set(parent_enter.get() + 1)
+    }).on_leave(fn() {
+        parent_leave.set(parent_leave.get() + 1)
+    }).on_pointer_move(fn(int x, int y) {
+        parent_moves.set(parent_moves.get() + 1)
+        last_x.set(x)
+        last_y.set(y)
+    }).with_children([
+        ui.button('Child').on_hover(fn() {
+            child_enter.set(child_enter.get() + 1)
+        }).on_leave(fn() {
+            child_leave.set(child_leave.get() + 1)
+        }),
+    ])
+    var box = ui.layout(root, 0, 0, 400)
+    var hits = ui.hit_test(root, box)
+    var child = box.children[0]
+    var child_chain = ui.hover_chain(hits, child.x + child.w / 2, child.y + child.h / 2)
+    check('child chain length', child_chain.len() == 2)
+    check('child chain root', child_chain[0] == '0')
+    check('child chain child', child_chain[1] == '0.0')
+
+    var parent_chain = ui.hover_chain(hits, 4, 4)
+    check('parent chain length', parent_chain.len() == 1)
+    check('parent chain root', parent_chain[0] == '0')
+
+    dispatch_transition(root, [], child_chain)
+    check('parent enter once', parent_enter.get() == 1)
+    check('child enter once', child_enter.get() == 1)
+    dispatch_transition(root, child_chain, child_chain)
+    check('repeat parent enter unchanged', parent_enter.get() == 1)
+    check('repeat child enter unchanged', child_enter.get() == 1)
+
+    dispatch_transition(root, child_chain, parent_chain)
+    check('child leave once', child_leave.get() == 1)
+    check('parent leave unchanged', parent_leave.get() == 0)
+    dispatch_transition(root, parent_chain, [])
+    check('parent leave once', parent_leave.get() == 1)
+
+    var ev = ui.pointer_move('0.1', 17, 31)
+    check('pointer event path', ui.event_path(ev) == '0.1')
+    dispatch_pointer_chain(root, child_chain, 17, 31)
+    check('ancestor pointer move', parent_moves.get() == 1)
+    check('pointer x', last_x.get() == 17)
+    check('pointer y', last_y.get() == 31)
+}
+
+test 'disabled nodes suppress hover callbacks but can expose an explicit tooltip' {
+    var enters = ui.signal<int>(0)
+    var leaves = ui.signal<int>(0)
+    var moves = ui.signal<int>(0)
+    var trigger = ui.button('Disabled trigger')
+        .set_disabled(true)
+        .tooltip('Explicit disabled tooltip')
+        .on_hover(fn() { enters.set(enters.get() + 1) })
+        .on_leave(fn() { leaves.set(leaves.get() + 1) })
+        .on_pointer_move(fn(int x, int y) {
+            moves.set(moves.get() + 1)
+        })
+    var root = ui.column().with_children([trigger])
+    var box = ui.layout(root, 0, 0, 320)
+    var hits = ui.hit_test(root, box)
+    testing.assert(has_hit(hits, '0.0'))
+    var chain = ui.hover_chain(hits, 10, 10)
+    testing.assert(chain.len() == 1)
+    testing.assert(chain[0] == '0.0')
+    dispatch_transition(root, [], chain)
+    ui.dispatch(root, ui.pointer_move('0.0', 10, 10))
+    testing.assert(enters.get() == 0)
+    testing.assert(moves.get() == 0)
+    dispatch_transition(root, chain, [])
+    testing.assert(leaves.get() == 0)
+    testing.assert(ui.tooltip_path_for_chain(root, chain) == '0.0')
+    match ui.node_at_path(root, '0.0') {
+        is ui.node_t node -> {
+            testing.assert(node.tooltip_text == 'Explicit disabled tooltip')
+        }
+        is null -> {
+            testing.assert(false)
+        }
+    }
+}
+
+test 'scroll clipping hides fully clipped hover targets' {
+    var enters = ui.signal<int>(0)
+    var root = ui.column().with_children([
+        ui.column().w(200).h(80).scroll().scroll_to(80).with_children([
+            ui.button('First').h(60).tooltip('First tip').on_hover(fn() {
+                enters.set(enters.get() + 1)
+            }),
+            ui.button('Second').h(60).tooltip('Second tip'),
+        ]),
+    ])
+    var box = ui.layout(root, 0, 0, 240)
+    var hits = ui.hit_test(root, box)
+    check('fully clipped first row hidden', !ui.hit_path_visible(hits, '0.0.0'))
+    check('visible second row', ui.hit_path_visible(hits, '0.0.1'))
+    var chain = ui.hover_chain(hits, 10, 5)
+    check('scroll chain length', chain.len() == 2)
+    check('scroll chain container', chain[0] == '0.0')
+    check('scroll chain target', chain[1] == '0.0.1')
+    check('scroll tooltip target', ui.tooltip_path_for_chain(root, chain) == '0.0.1')
+    dispatch_transition(root, [], chain)
+    testing.assert(enters.get() == 0)
+    var outside = ui.hover_chain(hits, 10, 90)
+    testing.assert(outside.len() == 0)
+}
+
+test 'overlay z-order and floating hits choose the topmost tooltip target' {
+    var under_enters = ui.signal<int>(0)
+    var top_enters = ui.signal<int>(0)
+    var root = ui.overlay([
+        ui.column().size(300, 200).tooltip('Underlay').on_hover(fn() {
+            under_enters.set(under_enters.get() + 1)
+        }),
+        ui.layer(ui.column().size(300, 200).tooltip('Top layer').on_hover(fn() {
+            top_enters.set(top_enters.get() + 1)
+        })),
+    ])
+    var box = ui.layout_viewport(root, 0, 0, 300, 200)
+    var hits = ui.hit_test_viewport(root, box, 0, 0, 300, 200)
+    var chain = ui.hover_chain(hits, 150, 100)
+    testing.assert(chain.len() == 1)
+    testing.assert(chain[0] == '0.1.0')
+    testing.assert(ui.tooltip_path_for_chain(root, chain) == '0.1.0')
+    dispatch_transition(root, [], chain)
+    testing.assert(top_enters.get() == 1)
+    testing.assert(under_enters.get() == 0)
+}
+
+test 'hidden modals and toasts do not expose hover or tooltip targets' {
+    var closed_modal = ui.dialog('Closed', ui.button('Hidden modal action')
+        .tooltip('Hidden modal tooltip')).set_open(false)
+    var closed_toast = ui.toast_stack([
+        ui.toast('Hidden toast').tooltip('Hidden toast tooltip').set_open(false),
+    ])
+    var root = ui.overlay([
+        ui.column().size(300, 200).tooltip('Underlay'),
+        closed_modal,
+        closed_toast,
+    ])
+    var box = ui.layout_viewport(root, 0, 0, 300, 200)
+    var hits = ui.hit_test_viewport(root, box, 0, 0, 300, 200)
+    for hit in hits {
+        testing.assert(!ui.path_within(hit.path, '0.1'))
+        testing.assert(!ui.path_within(hit.path, '0.2'))
+    }
+    var underlay_chain = ui.hover_chain(hits, 150, 100)
+    testing.assert(ui.tooltip_path_for_chain(root, underlay_chain) == '0.0')
+
+    var open_modal = ui.dialog('Open', ui.button('Visible modal action')).set_open(true)
+    var open_root = ui.overlay([
+        ui.column().size(300, 200).tooltip('Underlay'),
+        open_modal,
+    ])
+    var open_box = ui.layout_viewport(open_root, 0, 0, 300, 200)
+    var open_hits = ui.hit_test_viewport(open_root, open_box, 0, 0, 300, 200)
+    var chain = ui.hover_chain(open_hits, 150, 100)
+    testing.assert(chain.len() > 0)
+    testing.assert(ui.path_within(chain[0], '0.1'))
+}
+
+test 'closed floating popovers stay out of hover and open panels own the tooltip chain' {
+    var closed = ui.popover(
+        ui.button('Open menu').tooltip('Trigger tooltip').on_click(fn() {}),
+        ui.column().gap(6).with_children([
+            ui.button('First item').tooltip('Panel tooltip').on_click(fn() {}),
+        ]),
+    )
+    var closed_box = ui.layout_viewport(closed, 0, 0, 400, 300)
+    var closed_hits = ui.hit_test(closed, closed_box)
+    var closed_chain = ui.hover_chain(closed_hits, 10, 10)
+    testing.assert(closed_chain.len() >= 1)
+    testing.assert(ui.tooltip_path_for_chain(closed, closed_chain) == '0.0')
+    testing.assert(!has_hit(closed_hits, '0.1'))
+
+    var open = closed.set_open(true)
+    var open_box = ui.layout_viewport(open, 0, 0, 400, 300)
+    var open_hits = ui.hit_test(open, open_box)
+    match ui.box_at_path(open_box, '0.1.0.0') {
+        is ui.box_t item -> {
+            var chain = ui.hover_chain(open_hits, item.x + item.w / 2, item.y + item.h / 2)
+            testing.assert(ui.tooltip_path_for_chain(open, chain) == '0.1.0.0')
+        }
+        is null -> {
+            testing.assert(false)
+        }
+    }
+}
+
+test 'tooltip delay is deterministic and follows the shared clock' {
+    ui.freeze_clock(1000)
+    var default_tip = ui.button('Hover').tooltip('Default delay')
+    testing.assert(ui.tooltip_wait_ms(default_tip) == 500)
+    var custom_tip = ui.button('Hover').tooltip('Custom delay').tooltip_delay(120)
+    testing.assert(ui.tooltip_wait_ms(custom_tip) == 120)
+    var immediate_tip = ui.button('Hover').tooltip('Immediate').tooltip_delay(0)
+    testing.assert(ui.tooltip_wait_ms(immediate_tip) == 0)
+    var negative_tip = ui.button('Hover').tooltip('Negative').tooltip_delay(-50)
+    testing.assert(ui.tooltip_wait_ms(negative_tip) == 0)
+
+    var timer = ui.tooltip_session_arm('0.0', 500)
+    timer = ui.tooltip_session_tick(timer, 1499, true)
+    testing.assert(!ui.tooltip_session_visible(timer))
+    timer = ui.tooltip_session_tick(timer, 1500, true)
+    testing.assert(ui.tooltip_session_visible(timer))
+    testing.assert(!ui.tooltip_session_visible(ui.tooltip_session_clear()))
+    var disappearing = ui.tooltip_session_arm('0.0', 500)
+    disappearing = ui.tooltip_session_tick(disappearing, 1500, false)
+    testing.assert(!ui.tooltip_session_visible(disappearing))
+    ui.clear_clock()
+}
+
+test 'tooltip placement flips above and clamps to the viewport' {
+    var bottom_trigger = ui.box_t{path: '0.0', x: 70, y: 90, w: 50, h: 20, children: []}
+    var bottom = ui.tooltip_layout('A tooltip near the bottom edge', bottom_trigger, 0, 0, 200, 120)
+    testing.assert(bottom.above)
+    testing.assert(bottom.box.y >= 8)
+    testing.assert(bottom.box.y + bottom.box.h <= 112)
+
+    var right_trigger = ui.box_t{path: '0.1', x: 190, y: 20, w: 10, h: 20, children: []}
+    var right = ui.tooltip_layout('Edge tooltip', right_trigger, 0, 0, 200, 120)
+    testing.assert(right.box.x >= 8)
+    testing.assert(right.box.x + right.box.w <= 192)
+    testing.assert(!right.above)
+}
+
+test 'keyboard focus can arm the same deterministic tooltip path' {
+    var root = ui.column().with_children([
+        ui.button('Focus me').tooltip('Focus tooltip'),
+    ])
+    var box = ui.layout(root, 0, 0, 320)
+    var hits = ui.hit_test(root, box)
+    var focus = ui.first_focusable_in(hits, '')
+    testing.assert(focus == '0.0')
+    var timer = ui.tooltip_session_arm(focus, 500)
+    timer = ui.tooltip_session_tick(timer, 500, true)
+    testing.assert(ui.tooltip_session_visible(timer))
+    testing.assert(ui.tooltip_path_for_chain(root, ui.hover_path_chain(focus)) == '0.0')
+}
+
+test 'web markup exposes semantic tooltip and client lifecycle hooks' {
+    var root = ui.column().with_children([
+        ui.button('Save').tooltip('Save changes').tooltip_delay(120),
+        ui.input('name').tooltip('Input help'),
+    ])
+    var out = html.render_root(root)
+    var page = html.page('Tooltip test', root)
+    check('semantic tooltip role', out.contains('role="tooltip"'))
+    check('two semantic tooltips', out.split('role="tooltip"').len() == 3)
+    check('button aria describedby', out.contains('aria-describedby="nax-tooltip-0-0"'))
+    check('tooltip data marker', out.contains('data-tooltip="1"'))
+    check('custom delay', out.contains('data-tooltip-delay="120"'))
+    check('default delay', out.contains('data-tooltip-delay="500"'))
+    check('fixed tooltip css', page.contains('.nax-tooltip{position:fixed'))
+    check('tooltip pointer events', page.contains('pointer-events:none'))
+    check('tooltip hidden css', page.contains('.nax-tooltip[hidden]{display:none'))
+    check('pointerenter handler', page.contains('pointerenter'))
+    check('pointerleave handler', page.contains('pointerleave'))
+    check('pointermove handler', page.contains('pointermove'))
+    check('focusin handler', page.contains('focusin'))
+    check('focusout handler', page.contains('focusout'))
+    check('hover transition channel', page.contains('hover-transition'))
+    check('pointermove channel', page.contains('pointermove'))
+}

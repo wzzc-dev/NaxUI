@@ -155,6 +155,14 @@ typedef struct {
     int x, y, width, height;
 } GdkRectangle;
 
+// GTK3 GdkEventMask values. This shim dlopens GTK and therefore keeps the
+// stable numeric ABI instead of requiring development headers.
+#define NX_GDK_POINTER_MOTION_MASK 4u
+#define NX_GDK_BUTTON_PRESS_MASK 256u
+#define NX_GDK_KEY_PRESS_MASK 1024u
+#define NX_GDK_ENTER_NOTIFY_MASK 4096u
+#define NX_GDK_LEAVE_NOTIFY_MASK 8192u
+
 typedef gboolean (*PFN_gtk_init_check)(int *, char ***);
 typedef void *(*PFN_gtk_window_new)(int);
 typedef void (*PFN_gtk_window_set_title)(void *, const char *);
@@ -1187,6 +1195,33 @@ static gboolean gtk_scroll_cb(void *widget, void *event, void *data) {
     return 1;
 }
 
+static gboolean gtk_motion_cb(void *widget, void *event, void *data) {
+    double x = 0, y = 0;
+    (void) widget;
+    (void) data;
+    if (!event) return 0;
+    if (gdk_event_get_coords) gdk_event_get_coords(event, &x, &y);
+    g_event_x = (int) x;
+    g_event_y = (int) y;
+    g_event_shift = 0;
+    g_event_ctrl = 0;
+    g_event_alt = 0;
+    g_event = NU_EVENT_POINTER_MOVE;
+    return 1;
+}
+
+static gboolean gtk_enter_cb(void *widget, void *event, void *data) {
+    return gtk_motion_cb(widget, event, data);
+}
+
+static gboolean gtk_leave_cb(void *widget, void *event, void *data) {
+    (void) widget;
+    (void) event;
+    (void) data;
+    g_event = NU_EVENT_POINTER_LEAVE;
+    return 1;
+}
+
 static void gtk_destroy_cb(void *widget, void *data) {
     (void) widget;
     (void) data;
@@ -1218,6 +1253,7 @@ static gboolean gtk_focus_out_cb(void *widget, void *event, void *data) {
     (void) event;
     (void) data;
     if (g_gtk_im) gtk_im_context_focus_out(g_gtk_im);
+    g_event = NU_EVENT_POINTER_BLUR;
     return 0;
 }
 
@@ -1239,13 +1275,21 @@ static int gtk_open(int w, int h, const char *title) {
     gtk_window_set_title(g_gtk_window, title ? title : "NaxUI");
     gtk_window_set_default_size(g_gtk_window, w, h);
     gtk_gl_area_set_has_depth_buffer(g_gtk_area, 0);
-    gtk_widget_add_events(g_gtk_area, 256 | 1024 | 4096);
+    gtk_widget_add_events(g_gtk_area,
+                          NX_GDK_BUTTON_PRESS_MASK |
+                          NX_GDK_KEY_PRESS_MASK |
+                          NX_GDK_POINTER_MOTION_MASK |
+                          NX_GDK_ENTER_NOTIFY_MASK |
+                          NX_GDK_LEAVE_NOTIFY_MASK);
     gtk_widget_set_can_focus(g_gtk_area, 1);
     gtk_container_add(g_gtk_window, g_gtk_area);
     g_signal_connect_data(g_gtk_area, "render", (void *) gtk_draw_cb, NULL, NULL, 0);
     g_signal_connect_data(g_gtk_area, "key-press-event", (void *) gtk_key_cb, NULL, NULL, 0);
     g_signal_connect_data(g_gtk_area, "button-press-event", (void *) gtk_button_cb, NULL, NULL, 0);
     g_signal_connect_data(g_gtk_area, "scroll-event", (void *) gtk_scroll_cb, NULL, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "motion-notify-event", (void *) gtk_motion_cb, NULL, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "enter-notify-event", (void *) gtk_enter_cb, NULL, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "leave-notify-event", (void *) gtk_leave_cb, NULL, NULL, 0);
     g_signal_connect_data(g_gtk_area, "size-allocate", (void *) gtk_size_allocate_cb, NULL, NULL, 0);
     g_signal_connect_data(g_gtk_area, "focus-in-event", (void *) gtk_focus_in_cb, NULL, NULL, 0);
     g_signal_connect_data(g_gtk_area, "focus-out-event", (void *) gtk_focus_out_cb, NULL, NULL, 0);
@@ -1739,7 +1783,9 @@ int nu_open(int w, int h, const char *title) {
     XStoreName(g_dpy, g_win, title ? title : "NaxUI");
     Atom wm_delete = XInternAtom(g_dpy, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(g_dpy, g_win, &wm_delete, 1);
-    XSelectInput(g_dpy, g_win, ExposureMask | ButtonPressMask | StructureNotifyMask | KeyPressMask | FocusChangeMask);
+    XSelectInput(g_dpy, g_win, ExposureMask | ButtonPressMask | StructureNotifyMask |
+                   KeyPressMask | FocusChangeMask | PointerMotionMask |
+                   EnterWindowMask | LeaveWindowMask);
     a_clipboard = XInternAtom(g_dpy, "CLIPBOARD", False);
     a_utf8 = XInternAtom(g_dpy, "UTF8_STRING", False);
     a_targets = XInternAtom(g_dpy, "TARGETS", False);
@@ -2086,6 +2132,22 @@ int nu_poll(void) {
             g_event_alt = (e.xbutton.state & Mod1Mask) ? 1 : 0;
             return g_event;
         }
+        if (e.type == MotionNotify) {
+            g_event = NU_EVENT_POINTER_MOVE;
+            g_event_x = e.xmotion.x;
+            g_event_y = e.xmotion.y;
+            return g_event;
+        }
+        if (e.type == EnterNotify) {
+            g_event = NU_EVENT_POINTER_MOVE;
+            g_event_x = e.xcrossing.x;
+            g_event_y = e.xcrossing.y;
+            return g_event;
+        }
+        if (e.type == LeaveNotify) {
+            g_event = NU_EVENT_POINTER_LEAVE;
+            return g_event;
+        }
         if (e.type == ClientMessage) {
             g_event = 2;
             return g_event;
@@ -2100,7 +2162,8 @@ int nu_poll(void) {
             g_preedit_len = 0;
             g_preedit_caret = 0;
             g_preedit_active = 0;
-            continue;
+            g_event = NU_EVENT_POINTER_BLUR;
+            return g_event;
         }
         if (e.type == KeyPress) {
             if (g_ic && XFilterEvent(&e, g_win)) {

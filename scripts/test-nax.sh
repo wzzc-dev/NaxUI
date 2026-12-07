@@ -16,6 +16,8 @@ echo "== tests/widgets/widgets.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/widgets/widgets.n
 echo "== tests/overlays/overlays.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/overlays/overlays.n
+echo "== tests/tooltip/tooltip.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/tooltip/tooltip.n
 echo "== tests/visuals/visuals.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/visuals/visuals.n
 echo "== tests/accessibility_labels/accessibility_labels.n =="

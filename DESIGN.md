@@ -224,15 +224,16 @@ title/size 的查询映射。`native.close_window(id)`、`focus_window(id)`、
 
 每窗口状态包括 view closure、root tree、layout box、hits、focus/focus_editable、
 anchor/caret、scroll_y、open_select/select_cursor、drag_slider、
-active_modal/modal_return_focus、dirty、was_animating、size 和 title。view 回调
+active_modal/modal_return_focus、hover chain、pointer 坐标/inside、pointer/focus
+tooltip session、dirty、was_animating、size 和 title。view 回调
 每窗口每帧单独求值；signal 或 overlay 状态只属于该窗口。事件循环只 poll 一次，
 `nu_event_window()` 返回事件所属 id，路由规则是：
 
 | 事件 | 目标 |
 | --- | --- |
 | key/text/paste | key window |
-| click/scroll | 事件命中的窗口；click 同时成为 key window |
-| close/resize/redraw/range/select/desktop/deep-link/drag/drag-end | 事件所属窗口 |
+| click (1)/scroll (5)/pointer-move (16)/pointer-leave (17)/pointer-blur (18) | 事件命中的窗口；click 同时成为 key window |
+| close/resize/redraw/range/select/desktop/deep-link (14)/drag/drag-end | 事件所属窗口 |
 | quit（编码 15） | 无窗口，显式终止事件循环 |
 | 未知编码 | 丢弃 |
 
@@ -336,11 +337,56 @@ MyGo 的 layer/modal/popover/toast 能力被收敛成同一棵 `node_t` 值树�
   30/80/70/90；inert layer 根使用 `pointer-events:none`，只有实际内容
   恢复 pointer event，避免满屏透明层挡住 underlay。
 
-这一轮没有实现 tooltip：core 还没有 hover/mouse-move 事件，不能把静态气泡
-当作真实 tooltip。popover 也没有 collision/flip/滚动跟随；native modal 是
-NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog/`<dialog>.showModal()`；交互式
-native 证据只在 macOS arm64 真实窗口验证，Linux/Windows CI 只运行共享
-core 测试和构建。
+### 8.3 Hover/pointer-move 与 tooltip
+
+- **事件模型**：`pointer_ev_t { path, x, y }` 是值语义结构；union 增加
+  `pointer_move` / `hover_enter` / `hover_leave`，并保留 click 为独立语义。
+  `pointer_move(path,x,y)`、`hover_enter(path,x,y)`、`hover_leave(path,x,y)` 是公开
+  构造器。事件编码 12/13 继续是 drag-end/drag，新增 14/15/16 分别表示
+  pointer-move/leave/blur，避免与既有 multi-window ABI 冲突。
+- **节点 API**：`.on_hover(fn() ...)`、`.on_leave(fn() ...)`、
+  `.on_pointer_move(fn(int,int) ...)`、`.tooltip(string)`、`.tooltip_delay(ms)`。
+  回调仍走 `ui.dispatch`/`node_t.fire`；disabled 节点不触发 hover/leave/move
+  callback，但显式 tooltip 仍可作为 intentional 行为命中并显示。
+- **路径链语义**：`hover_chain(hits,px,py)` 从裁剪后的 hit 列表选择最深的 top target，
+  只收集它的祖先路径；`hover_transition(previous,next,x,y)` 计算公共前缀，先自底向上
+  发 leave，再自顶向下发 enter。相同链上的移动不重复 enter/leave；child→parent
+  只 leave child，parent 仍是公共祖先。pointer-move 对链中每个路径派发，坐标来自
+  同一 hit viewport。命中沿用 scroll clip、floating 后置、隐藏 modal/toast、
+  popover open 和 overlay/layer z-order。
+- **后端路径**：macOS 每窗口 `NaxUIView` 安装
+  `NSTrackingMouseMoved|NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect`
+  跟踪区域，`updateTrackingAreas` 在 view 挂载/resize/open 后刷新，窗口
+  `setAcceptsMouseMovedEvents:YES`；坐标经 `convertPoint` 转到 view 坐标。Windows
+  对每个 HWND 在 button-independent `WM_MOUSEMOVE` 上发 pointer event，首次移动
+  调用 `TrackMouseEvent(TME_LEAVE)`，`WM_MOUSELEAVE` 发 leave；队列只在相邻
+  pointer-move 的 window_id 相同时合并坐标。Linux id 0 GTK 路径增加
+  `motion-notify-event`/`leave-notify-event` 和 pointer-motion mask，X11 回退增加
+  `PointerMotionMask`/Enter/Leave；id>0 仍按既有 GL 全局状态 fail-closed。Web
+  在渲染节点上监听 `pointerenter`/`pointerleave`/`pointermove`，通过既有 Web 事件
+  通道发送 ancestry previous/next；pointermove 在客户端 100 ms 合并，transition
+  发送再做 20 ms 合并，避免快速鼠标洪泛服务端。
+- **Tooltip 生命周期**：`tooltip_wait_ms` 默认 500 ms，`.tooltip_delay(0)` 可立即、
+  负值归零；`tooltip_session_arm/tick` 使用 `now_ms()`，`ui.set_clock` /
+  `freeze_clock` 可确定性推进。native 每窗口循环在绘制前 tick，16 ms poll 循环
+  在延时到期时自然唤醒并重绘，不依赖键盘/点击。pointer tooltip 在 pointer leave、
+  pointer down、scroll、Escape、modal dismissal、window blur/resign-key、trigger
+  被裁剪/移除时清除；focusable trigger 的键盘焦点使用同一 session 延时显示，blur
+  隐藏。隐藏或完全 clipped 的 trigger 不在 hit 列表，不显示 tooltip。
+- **绘制与命中**：tooltip 不创建额外 window，也不是 OS tooltip；`paint_tooltip`
+  在普通内容、focus、select popup 之后绘制，因此位于 floating overlay 最上层；
+  bubble 由 `tooltip_layout` 锚定 trigger、横向 clamp 到 viewport、下方空间不足时
+  翻到上方。它不进入 `hit_t`，所以不会拦截 click/hover/scroll。Web 输出固定定位
+  `.nax-tooltip`，带 `role="tooltip"` 和 `aria-describedby`，`pointer-events:none`；
+  scroll restore 通过 programmatic-scroll 标记避免误 dismissal。
+- **证据边界**：macOS arm64 的 `tests/smoke/tooltip_macos_smoke.sh` 在真实
+  Aqua/Metal 窗口验证 hover 延时、clipped trigger、scroll/pointer-down/blur、
+  edge flip/clamp、键盘焦点和截图；Web 由 Playwright Chromium/Firefox/WebKit
+  验证。Windows/Linux 的 mouse-move 代码路径已接通并由 CI 编译/static + 共享 core
+  测试覆盖，但当前没有交互式 GUI 截图或 parity 声明。
+
+popover 仍只有 trigger 下方基本 placement，没有 collision/flip/滚动跟随；native
+modal 是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog/`<dialog>.showModal()`。
 
 ## 9. 已知取舍
 
@@ -353,7 +399,7 @@ core 测试和构建。
 - macOS 已提供 Cocoa + Metal present、CoreText 逐字形 glyph atlas 文本、CoreGraphics 非文字图元与强制回退、`NSTextInputClient` IME、最小 NSAccessibility 桥接和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 图元和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端、WebView2 载体并在目标机验证，GPU 文本仍未实现，分别见 `docs/macos-bringup.md` 和 `docs/windows-bringup.md`；
 - 表单控件没有平台原生主题/弹层：select 是 NaxUI 绘制的紧凑按钮 + option list，slider 在 macOS/Windows 有连续拖动，Linux shim 只支持点击和键盘；tree 没有虚拟化、多选、typeahead 或拖放；radio group 的 NaxUI 自绘路径没有 roving focus；
 - 桌面服务按 key/focused 窗口工作：macOS 有真实 NSMenu/panel/alert/Carbon hotkey、`NSStatusItem`、LaunchServices URL、NSDocumentController 和 SMAppService，Windows 有 Win32 menu/dialog/hotkey 与 `Shell_NotifyIconW` tray，Linux 有 GTK dialog/X11 hotkey；Linux GTK 菜单/通知、Windows 通知和 raw macOS 二进制通知均显式 unsupported，Wayland 全局快捷键 blocked。macOS desktop shell 有 Aqua 运行时证据；Windows tray 和 Linux/Windows 的其余 shell 服务只有编译/static marker 或精确 blocker，不声称 GUI parity。macOS 的自动化菜单选择不作为通过证据，真实右键和物理全局快捷键仍需 bring-up runbook 手测；
-- overlay v1 复用单一值树和共享 hit/paint/focus 契约，但 popover 只支持 trigger 下方基本 placement，toast 没有 hover 暂停/队列上限，Web 也没有原生 dialog top-layer；tooltip/hover 在事件模型加入真实 mouse-move 之前保持 deferred；
+- overlay v1 复用单一值树和共享 hit/paint/focus 契约，但 popover 只支持 trigger 下方基本 placement，toast 没有 hover 暂停/队列上限，Web 也没有原生 dialog top-layer；tooltip 已使用真实 pointer/hover 链和共享时钟，native 交互式证据只限 macOS Aqua，Windows/Linux 只证明编译/static 与共享 core，不声称 GUI parity；
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；
 - 没有并发渲染锁；Native 多窗口单线程，每窗口状态隔离但没有跨窗口同步/批处理；Web 由 `std/http` 协程调度；
 - `signal_t<T>` 的订阅是同步调用，没有批处理/去重。
