@@ -1,12 +1,20 @@
 mod desktop
 
 import libc
+import fmt
 import naxui.desktop.model as model
 
 pub const SERVICE_MENU = 0
 pub const SERVICE_DIALOG = 1
 pub const SERVICE_NOTIFICATION = 2
 pub const SERVICE_HOTKEY = 3
+pub const SERVICE_TRAY = 4
+pub const SERVICE_DEEP_LINK = 5
+pub const SERVICE_RECENT_DOCUMENTS = 6
+pub const SERVICE_START_AT_LOGIN = 7
+
+pub const DEEP_LINK_EVENT = 14
+pub const QUIT_EVENT = 15
 
 #linkid nu_desktop_supported
 fn nu_desktop_supported(int service):int
@@ -46,6 +54,69 @@ fn nu_desktop_hotkey_unregister(int token):int
 
 #linkid nu_desktop_hotkey_count
 fn nu_desktop_hotkey_count():int
+
+#linkid nu_desktop_tray_supported
+fn nu_desktop_tray_supported():int
+
+#linkid nu_desktop_tray_blocker
+fn nu_desktop_tray_blocker():libc.cstr
+
+#linkid nu_desktop_set_tray
+fn nu_desktop_set_tray(libc.cstr menu_model):int
+
+#linkid nu_desktop_clear_tray
+fn nu_desktop_clear_tray():int
+
+#linkid nu_desktop_tray_active
+fn nu_desktop_tray_active():int
+
+#linkid nu_desktop_tray_show
+fn nu_desktop_tray_show(int id):int
+
+#linkid nu_desktop_tray_hide
+fn nu_desktop_tray_hide(int id):int
+
+#linkid nu_desktop_tray_focus
+fn nu_desktop_tray_focus(int id):int
+
+#linkid nu_desktop_tray_quit
+fn nu_desktop_tray_quit():int
+
+#linkid nu_desktop_deep_link_supported
+fn nu_desktop_deep_link_supported():int
+
+#linkid nu_desktop_deep_link_blocker
+fn nu_desktop_deep_link_blocker():libc.cstr
+
+#linkid nu_desktop_take_deep_link
+fn nu_desktop_take_deep_link():libc.cstr
+
+#linkid nu_desktop_recent_documents_supported
+fn nu_desktop_recent_documents_supported():int
+
+#linkid nu_desktop_recent_documents_blocker
+fn nu_desktop_recent_documents_blocker():libc.cstr
+
+#linkid nu_desktop_note_recent_document
+fn nu_desktop_note_recent_document(libc.cstr path):int
+
+#linkid nu_desktop_recent_documents
+fn nu_desktop_recent_documents():libc.cstr
+
+#linkid nu_desktop_clear_recent_documents
+fn nu_desktop_clear_recent_documents():int
+
+#linkid nu_desktop_start_at_login_supported
+fn nu_desktop_start_at_login_supported():int
+
+#linkid nu_desktop_start_at_login_blocker
+fn nu_desktop_start_at_login_blocker():libc.cstr
+
+#linkid nu_desktop_start_at_login_enabled
+fn nu_desktop_start_at_login_enabled():int
+
+#linkid nu_desktop_set_start_at_login
+fn nu_desktop_set_start_at_login(int enabled):int
 
 #linkid nu_event_key
 fn desktop_event_key():int
@@ -104,6 +175,10 @@ pub fn submenu(string id, string label, [model.menu_item_t] children):model.menu
 
 pub fn menu_bar([model.menu_item_t] items):model.menu_t {
     return model.menu_bar(items)
+}
+
+pub fn tray_menu([model.menu_item_t] items):model.menu_t {
+    return model.tray_menu(items)
 }
 
 pub fn context_menu([model.menu_item_t] items):model.menu_t {
@@ -323,6 +398,245 @@ pub fn hotkey_count():int {
 
 pub fn handle_desktop_event():bool {
     return model.dispatch_action(desktop_event_key(), desktop_event_scroll() as int)
+}
+
+pub fn tray_supported():bool {
+    return nu_desktop_tray_supported() == 1
+}
+
+pub fn tray_blocker():string {
+    var blocker = nu_desktop_tray_blocker().to_string()
+    if tray_supported() {
+        return blocker
+    }
+    if blocker.len() == 0 {
+        blocker = 'native tray or menu-bar items are unavailable on this backend'
+    }
+    return blocker
+}
+
+pub fn set_tray([model.menu_item_t] items):model.install_result_t {
+    var menu = model.tray_menu(items)
+    var supported = tray_supported()
+    var built = model.menu_model(menu, supported, tray_blocker())
+    if !built.ok {
+        return built
+    }
+    if nu_desktop_set_tray(built.model.to_cstr()) == 0 {
+        model.discard_menu(model.MENU_TRAY)
+        return model.install_result_t{
+            ok: false,
+            model: '',
+            blocker: tray_blocker(),
+        }
+    }
+    return built
+}
+
+pub fn clear_tray():bool {
+    var cleared = nu_desktop_clear_tray() == 1
+    model.discard_menu(model.MENU_TRAY)
+    return cleared
+}
+
+pub fn tray_active():bool {
+    return nu_desktop_tray_active() == 1
+}
+
+fn tray_target_result(int id, int result, string action):service_result_t {
+    if !tray_supported() {
+        return service_result_t{ok: false, blocker: tray_blocker()}
+    }
+    if result == 1 {
+        return service_result_t{ok: true, blocker: ''}
+    }
+    return service_result_t{
+        ok: false,
+        blocker: fmt.sprintf(
+            'tray %s failed for window id %d: the window does not exist or the native backend refused the action',
+            action,
+            id,
+        ),
+    }
+}
+
+pub fn tray_show_window(int id):service_result_t {
+    return tray_target_result(id, nu_desktop_tray_show(id), 'show')
+}
+
+pub fn tray_hide_window(int id):service_result_t {
+    return tray_target_result(id, nu_desktop_tray_hide(id), 'hide')
+}
+
+pub fn tray_focus_window(int id):service_result_t {
+    return tray_target_result(id, nu_desktop_tray_focus(id), 'focus')
+}
+
+pub fn tray_quit():service_result_t {
+    if !tray_supported() {
+        return service_result_t{ok: false, blocker: tray_blocker()}
+    }
+    if nu_desktop_tray_quit() == 1 {
+        return service_result_t{ok: true, blocker: ''}
+    }
+    return service_result_t{
+        ok: false,
+        blocker: 'the native tray could not schedule a clean process quit',
+    }
+}
+
+pub fn deep_link_supported():bool {
+    return nu_desktop_deep_link_supported() == 1
+}
+
+pub fn deep_link_blocker():string {
+    var blocker = nu_desktop_deep_link_blocker().to_string()
+    if deep_link_supported() {
+        return blocker
+    }
+    if blocker.len() == 0 {
+        blocker = 'native URL deep links are unavailable on this backend'
+    }
+    return blocker
+}
+
+pub fn take_deep_link():string {
+    var value = nu_desktop_take_deep_link().to_string()
+    if value.len() == 0 || model.normalize_deep_link(value).valid {
+        return value
+    }
+    return ''
+}
+
+pub fn on_deep_link(fn(string) callback):bool {
+    return model.on_deep_link(callback)
+}
+
+pub fn handle_deep_link_event():bool {
+    var link = take_deep_link()
+    if link.len() == 0 {
+        return false
+    }
+    model.dispatch_deep_link(link)
+    return true
+}
+
+pub fn last_deep_link():string {
+    return model.last_deep_link()
+}
+
+pub fn recent_documents_supported():bool {
+    return nu_desktop_recent_documents_supported() == 1
+}
+
+pub fn recent_documents_blocker():string {
+    var blocker = nu_desktop_recent_documents_blocker().to_string()
+    if recent_documents_supported() {
+        return blocker
+    }
+    if blocker.len() == 0 {
+        blocker = 'the native recent-documents store is unavailable on this backend'
+    }
+    return blocker
+}
+
+pub fn note_recent_document(string path):service_result_t {
+    if !recent_documents_supported() {
+        return service_result_t{ok: false, blocker: recent_documents_blocker()}
+    }
+    if nu_desktop_note_recent_document(path.to_cstr()) != 1 {
+        return service_result_t{
+            ok: false,
+            blocker: fmt.sprintf(
+                'the native recent-documents store rejected %s; the file may not exist or the OS integration failed',
+                path,
+            ),
+        }
+    }
+    return service_result_t{ok: true, blocker: ''}
+}
+
+pub fn recent_documents():[string] {
+    if !recent_documents_supported() {
+        return []
+    }
+    var raw = nu_desktop_recent_documents().to_string()
+    return model.dedupe_recent(ui_split_lines(raw), model.RECENT_DOCUMENTS_LIMIT)
+}
+
+pub fn clear_recent_documents():service_result_t {
+    if !recent_documents_supported() {
+        return service_result_t{ok: false, blocker: recent_documents_blocker()}
+    }
+    if nu_desktop_clear_recent_documents() != 1 {
+        return service_result_t{
+            ok: false,
+            blocker: 'the native recent-documents store refused the clear request',
+        }
+    }
+    return service_result_t{ok: true, blocker: ''}
+}
+
+fn ui_split_lines(string value):[string] {
+    var lines = vec<string>.cap_of(8)
+    var start = 0
+    var i = 0
+    for i < value.len() {
+        if value[i] as int == 10 {
+            var line = value.slice(start, i)
+            if line.len() > 0 {
+                lines.push(line)
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < value.len() {
+        var line = value.slice(start, value.len())
+        if line.len() > 0 {
+            lines.push(line)
+        }
+    }
+    return lines
+}
+
+pub fn start_at_login_supported():bool {
+    return nu_desktop_start_at_login_supported() == 1
+}
+
+pub fn start_at_login_blocker():string {
+    var blocker = nu_desktop_start_at_login_blocker().to_string()
+    if start_at_login_supported() {
+        return blocker
+    }
+    if blocker.len() == 0 {
+        blocker = 'start-at-login is unavailable on this backend'
+    }
+    return blocker
+}
+
+pub fn start_at_login_enabled():bool {
+    return nu_desktop_start_at_login_enabled() == 1
+}
+
+pub fn set_start_at_login(bool enabled):service_result_t {
+    if !start_at_login_supported() {
+        return service_result_t{
+            ok: false,
+            blocker: start_at_login_blocker(),
+        }
+    }
+    var requested = 0
+    if enabled {
+        requested = 1
+    }
+    if nu_desktop_set_start_at_login(requested) != 1 {
+        return service_result_t{
+            ok: false,
+            blocker: start_at_login_blocker(),
+        }
+    }
+    return service_result_t{ok: true, blocker: ''}
 }
 
 pub type notification_api_t = struct {

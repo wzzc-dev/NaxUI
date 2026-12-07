@@ -192,12 +192,12 @@ MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango�
 
 公开 API 是 `menu_bar`、`context_menu`、`set_menu_bar`、`set_context_menu`、
 `popup_context_menu`、`open_file`/`save_file`、`message`、
-`notification.show`、`hotkey.register`/`unregister`，以及对应的
-`*_supported()`/`*_blocker()`。平台不支持或身份/权限不足时返回 `false`、
-空路径、`-1` 或显式 blocker；没有 console-only 对话框，也没有把 unsupported
-伪装成成功。桌面菜单、对话框和全局快捷键继续按 key/focused 窗口工作；native
-窗口生命周期已扩展为多窗口单线程事件循环，新增 window id 路由，现有
-click/close/IME/scroll/resize/focus 编码不变。
+`notification.show`、`hotkey.register`/`unregister`、8.1.2 的桌面 shell API，
+以及对应的 `*_supported()`/`*_blocker()`。平台不支持或身份/权限不足时返回
+`false`、空路径、`-1` 或显式 blocker；没有 console-only 对话框，也没有把
+unsupported 伪装成成功。桌面菜单、对话框和全局快捷键继续按 key/focused 窗口
+工作；native 窗口生命周期已扩展为多窗口单线程事件循环，新增 window id 路由，
+现有 click/close/IME/scroll/resize/focus 编码不变。
 
 | 平台 | 菜单 | 文件/消息对话框 | 通知 | 全局快捷键 |
 | --- | --- | --- | --- | --- |
@@ -232,13 +232,15 @@ active_modal/modal_return_focus、dirty、was_animating、size 和 title。view 
 | --- | --- |
 | key/text/paste | key window |
 | click/scroll | 事件命中的窗口；click 同时成为 key window |
-| close/resize/redraw/range/select/desktop/drag/drag-end | 事件所属窗口 |
+| close/resize/redraw/range/select/desktop/deep-link/drag/drag-end | 事件所属窗口 |
+| quit（编码 15） | 无窗口，显式终止事件循环 |
 | 未知编码 | 丢弃 |
 
 关闭一个窗口只移除该窗口状态和 OS 窗口；只要还有窗口就继续循环。最后一个窗口关闭
-后退出，`run_windows` 返回成功。backend 的通用 ABI 是 `nu_window_open/close/
-focus/count/exists/select/title/width/height`、`nu_event_window` 和 `nu_quit`；
-Nax 在绘制/呈现每个窗口前调用 `nu_select_window(id)`，避免共用目标覆盖其他窗口。
+后退出，`run_windows` 返回成功；安装了托盘时最后一个窗口只隐藏，显式 Quit 事件
+才终止进程。backend 的通用 ABI 是 `nu_window_open/close/focus/count/exists/
+select/title/width/height`、`nu_event_window` 和 `nu_quit`；Nax 在绘制/呈现每个
+窗口前调用 `nu_select_window(id)`，避免共用目标覆盖其他窗口。
 
 | 平台 | 多窗口实现与诚实证据 |
 | --- | --- |
@@ -251,7 +253,53 @@ Nax 在绘制/呈现每个窗口前调用 `nu_select_window(id)`，避免共用�
 close-one/last-close、背景 close 不抢 key、focus 切换、每窗口 scroll/modal/select
 以及 `native.run` 的 id 0 兼容语义。真实 GUI 证据只来自 macOS Aqua；Windows/Linux
 CI 只证明构建和 backend marker，不声称 GUI parity。托盘、深链接、最近文档和
-start-at-login 仍明确 out of scope。
+start-at-login 的桌面 shell 契约见 8.1.2。
+
+#### 8.1.2 桌面 shell 服务与事件目标
+
+托盘、深链接、最近文档和 start-at-login 保持值语义并且不向平台对象泄漏 Nax
+callback。`desktop/desktop.n` 暴露 `tray_supported/blocker`、
+`set_tray([menu_item_t])`、`clear_tray`、`tray_active`、
+`tray_show_window(id)`/`tray_hide_window(id)`/`tray_focus_window(id)`、
+`tray_quit`；`deep_link_supported/blocker`、`take_deep_link`、`on_deep_link`、
+`handle_deep_link_event`、`last_deep_link`；`recent_documents_supported/blocker`、
+`note_recent_document(path)`、`recent_documents`、`clear_recent_documents`；以及
+`start_at_login_supported/blocker/enabled`、`set_start_at_login(bool)`。
+对应 C ABI 在 `native/platform.h` 中为 `nu_desktop_*`，所有后端都必须实现。
+
+托盘菜单复用 `menu_item_t` 序列化格式，普通项仍只投递桌面事件码 `11`。平台
+托盘的 Show/Hide/Quit 使用保留 tag `-1/-2/-3`；`set_tray` 安装真实
+`NSStatusItem` 或 Win32 `Shell_NotifyIconW`，`clear_tray` 删除平台对象。显式
+Show/Hide/Focus 接收 window id，缺失窗口返回失败而不是回退到 id 0。macOS 安装
+托盘后最后一个窗口的 close 只 `orderOut:`，tray Quit 投递事件码 `15`，Nax 循环
+显式退出；无托盘时保留原 close-last-window 行为。Windows 使用 message-only
+callback window 和 `HMENU`，`NIM_DELETE` 清理图标。
+
+冷启动深链接在首个 view 构建前进入有界队列，`take_deep_link()` 消费第一条并保留
+其余 URL；运行中深链接同时投递事件码 `14`。目标策略是：若存在窗口，聚焦当前
+focused window id 并只重建该窗口；若没有窗口，target 为 `-1`、URL 留在队列，
+下一次窗口首帧消费。这样既不把 URL 发给不存在的 view，也不覆盖另一个窗口的
+focus/modal 状态。macOS `.app` 的 `Info.plist` 写入 `CFBundleURLTypes` 的
+`naxui` scheme，`application:openURLs:` 处理冷启动和运行中 URL；raw 非 bundle
+二进制没有 LaunchServices identity，`deep_link_supported()` 返回 false 和精确
+`.app`/`CFBundleIdentifier` blocker。
+
+macOS recent documents 使用 `NSDocumentController`，只在真实文件被 store 接受后
+返回成功，列表按最近优先、去重、上限 12；`clear_recent_documents()` 清空系统
+store。start-at-login 首选 `SMAppService.mainAppService`，不可用或未达到 Enabled
+时使用带 bundle executable 的 per-user LaunchAgent；enable/disable 幂等，并报告
+实际状态和 blocker。Windows/Linux 的 deep-link、recent-documents、start-at-login
+以及 Linux 的托盘均 fail-closed，blocker 精确说明缺失的 registry/desktop-file/
+AppIndicator/GtkRecentManager/XDG autostart 集成；Windows tray 已实现
+`Shell_NotifyIconW`，但当前只有编译/PE/static marker 证据。
+
+纯模型测试是 `tests/desktop_shell/desktop_shell.n`（7/7），覆盖 URL 规范化/有界
+take、callback 保留、recent 去重/顺序/上限、tray tag、菜单替换后 callback 和
+start-at-login 状态迁移。真实 Aqua 证据由
+`tests/smoke/desktop_shell_macos_smoke.sh` 生成：同一 PID 的 cold/running URL、
+隐藏窗口重新显示、recent-document round-trip、login toggle/cleanup、真实
+`NSStatusItem`/菜单截图、close-keeps-alive 和 tray Quit。Windows/Linux CI 只做
+构建和 static marker，不声称交互式托盘/URL/recent/login runtime parity。
 
 ### 8.2 共享 overlay 原语
 
@@ -304,7 +352,7 @@ core 测试和构建。
 - WebView 覆盖 Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2 和 macOS arm64 Cocoa/WKWebView，三者共享 `window.naxui.post`/`receive` 双向桥接；macOS WKWebView 已在 matching-host Aqua 会话验证，CI 只做构建/静态检查；
 - macOS 已提供 Cocoa + Metal present、CoreText 逐字形 glyph atlas 文本、CoreGraphics 非文字图元与强制回退、`NSTextInputClient` IME、最小 NSAccessibility 桥接和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 图元和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端、WebView2 载体并在目标机验证，GPU 文本仍未实现，分别见 `docs/macos-bringup.md` 和 `docs/windows-bringup.md`；
 - 表单控件没有平台原生主题/弹层：select 是 NaxUI 绘制的紧凑按钮 + option list，slider 在 macOS/Windows 有连续拖动，Linux shim 只支持点击和键盘；tree 没有虚拟化、多选、typeahead 或拖放；radio group 的 NaxUI 自绘路径没有 roving focus；
-- 桌面服务按 key/focused 窗口工作：macOS 有真实 NSMenu/panel/alert/Carbon hotkey，Windows 有 Win32 menu/dialog/hotkey，Linux 有 GTK dialog/X11 hotkey；Linux GTK 菜单/通知、Windows 通知和 raw macOS 二进制通知均显式 unsupported，Wayland 全局快捷键 blocked。多窗口基础已落地，但 macOS 的自动化菜单选择不作为通过证据，真实右键和物理全局快捷键仍需 bring-up runbook 手测；托盘、深链接、最近文档和 start-at-login 仍 out of scope；
+- 桌面服务按 key/focused 窗口工作：macOS 有真实 NSMenu/panel/alert/Carbon hotkey、`NSStatusItem`、LaunchServices URL、NSDocumentController 和 SMAppService，Windows 有 Win32 menu/dialog/hotkey 与 `Shell_NotifyIconW` tray，Linux 有 GTK dialog/X11 hotkey；Linux GTK 菜单/通知、Windows 通知和 raw macOS 二进制通知均显式 unsupported，Wayland 全局快捷键 blocked。macOS desktop shell 有 Aqua 运行时证据；Windows tray 和 Linux/Windows 的其余 shell 服务只有编译/static marker 或精确 blocker，不声称 GUI parity。macOS 的自动化菜单选择不作为通过证据，真实右键和物理全局快捷键仍需 bring-up runbook 手测；
 - overlay v1 复用单一值树和共享 hit/paint/focus 契约，但 popover 只支持 trigger 下方基本 placement，toast 没有 hover 暂停/队列上限，Web 也没有原生 dialog top-layer；tooltip/hover 在事件模型加入真实 mouse-move 之前保持 deferred；
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；
 - 没有并发渲染锁；Native 多窗口单线程，每窗口状态隔离但没有跨窗口同步/批处理；Web 由 `std/http` 协程调度；

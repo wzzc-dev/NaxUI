@@ -1001,6 +1001,9 @@ fn run_open_windows([window_spec_t] specs):bool {
             co.sleep(16)
             continue
         }
+        if ev == desktop.QUIT_EVENT {
+            break
+        }
         var event_id = nu_event_window()
         if ev == 2 {
             if event_id >= 0 && nu_window_exists(event_id) == 1 {
@@ -1025,6 +1028,8 @@ fn run_open_windows([window_spec_t] specs):bool {
                 window_model.route_t.POINTER -> {
                 }
                 window_model.route_t.WINDOW -> {
+                }
+                window_model.route_t.QUIT -> {
                 }
                 window_model.route_t.NONE -> {
                 }
@@ -1073,6 +1078,12 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
     }
     if ev == 11 {
         if desktop.handle_desktop_event() {
+            rebuild_window(w)
+        }
+        return
+    }
+    if ev == 14 {
+        if desktop.handle_deep_link_event() {
             rebuild_window(w)
         }
         return

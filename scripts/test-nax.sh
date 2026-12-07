@@ -24,3 +24,5 @@ echo "== tests/desktop/desktop.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/desktop/desktop.n
 echo "== tests/multiwindow/multiwindow.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/multiwindow/multiwindow.n
+echo "== tests/desktop_shell/desktop_shell.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/desktop_shell/desktop_shell.n

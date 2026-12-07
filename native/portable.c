@@ -181,6 +181,18 @@ const char *nu_desktop_blocker(int service) {
             return "the portable scaffold has no native notification backend";
         case NU_DESKTOP_SERVICE_HOTKEY:
             return "the portable scaffold has no native global shortcut backend";
+        case NU_DESKTOP_SERVICE_TRAY:
+            return "the portable scaffold has no NSStatusItem or "
+                   "Shell_NotifyIconW tray backend";
+        case NU_DESKTOP_SERVICE_DEEP_LINK:
+            return "the portable scaffold has no packaged URL handler or "
+                   "LaunchServices/running-instance deep-link backend";
+        case NU_DESKTOP_SERVICE_RECENT_DOCUMENTS:
+            return "the portable scaffold has no native recent-documents "
+                   "store backend";
+        case NU_DESKTOP_SERVICE_START_AT_LOGIN:
+            return "the portable scaffold has no per-user start-at-login "
+                   "registration backend";
         default:
             return "unknown desktop service";
     }
@@ -253,5 +265,95 @@ int nu_desktop_hotkey_unregister(int token) {
 }
 
 int nu_desktop_hotkey_count(void) {
+    return 0;
+}
+
+int nu_desktop_tray_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_tray_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_TRAY);
+}
+
+int nu_desktop_set_tray(const char *model) {
+    (void) model;
+    return 0;
+}
+
+int nu_desktop_clear_tray(void) {
+    return 0;
+}
+
+int nu_desktop_tray_active(void) {
+    return 0;
+}
+
+int nu_desktop_tray_show(int id) {
+    (void) id;
+    return 0;
+}
+
+int nu_desktop_tray_hide(int id) {
+    (void) id;
+    return 0;
+}
+
+int nu_desktop_tray_focus(int id) {
+    (void) id;
+    return 0;
+}
+
+int nu_desktop_tray_quit(void) {
+    return 0;
+}
+
+int nu_desktop_deep_link_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_deep_link_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_DEEP_LINK);
+}
+
+const char *nu_desktop_take_deep_link(void) {
+    return "";
+}
+
+int nu_desktop_recent_documents_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_recent_documents_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_RECENT_DOCUMENTS);
+}
+
+int nu_desktop_note_recent_document(const char *path) {
+    (void) path;
+    return 0;
+}
+
+const char *nu_desktop_recent_documents(void) {
+    return "";
+}
+
+int nu_desktop_clear_recent_documents(void) {
+    return 0;
+}
+
+int nu_desktop_start_at_login_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_start_at_login_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_START_AT_LOGIN);
+}
+
+int nu_desktop_start_at_login_enabled(void) {
+    return 0;
+}
+
+int nu_desktop_set_start_at_login(int enabled) {
+    (void) enabled;
     return 0;
 }

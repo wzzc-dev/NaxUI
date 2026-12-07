@@ -31,10 +31,15 @@ void nu_quit(void);
 #define NU_DESKTOP_SERVICE_DIALOG 1
 #define NU_DESKTOP_SERVICE_NOTIFICATION 2
 #define NU_DESKTOP_SERVICE_HOTKEY 3
+#define NU_DESKTOP_SERVICE_TRAY 4
+#define NU_DESKTOP_SERVICE_DEEP_LINK 5
+#define NU_DESKTOP_SERVICE_RECENT_DOCUMENTS 6
+#define NU_DESKTOP_SERVICE_START_AT_LOGIN 7
 
 // Menu kinds.
 #define NU_DESKTOP_MENU_BAR 0
 #define NU_DESKTOP_MENU_CONTEXT 1
+#define NU_DESKTOP_MENU_TRAY 2
 
 int nu_desktop_supported(int service);
 const char *nu_desktop_blocker(int service);
@@ -59,6 +64,49 @@ int nu_desktop_hotkey_register(int primary, int ctrl, int alt, int shift,
                                int command, int key_code, int token);
 int nu_desktop_hotkey_unregister(int token);
 int nu_desktop_hotkey_count(void);
+
+// Tray / menu-bar.  The model uses the same tab-separated menu format as
+// nu_desktop_set_menu.  Returning 1 means a real platform tray item exists.
+// Tray menu callbacks use the normal desktop event path (event code 11) and
+// carry the active window id; native Show/Hide/Quit items use reserved tags
+// -1/-2/-3.  Show/hide/focus take an explicit window id and fail for a missing
+// window instead of silently targeting id 0.
+int nu_desktop_tray_supported(void);
+const char *nu_desktop_tray_blocker(void);
+int nu_desktop_set_tray(const char *model);
+int nu_desktop_clear_tray(void);
+int nu_desktop_tray_active(void);
+int nu_desktop_tray_show(int id);
+int nu_desktop_tray_hide(int id);
+int nu_desktop_tray_focus(int id);
+int nu_desktop_tray_quit(void);
+
+// Deep links.  take returns the next validated naxui: URL and clears it from
+// the backend queue; an empty string means no pending link.  A link received
+// while a window exists is also surfaced as event code 14.  Raw binaries
+// without a bundle URL identity fail closed.
+int nu_desktop_deep_link_supported(void);
+const char *nu_desktop_deep_link_blocker(void);
+const char *nu_desktop_take_deep_link(void);
+
+// Recent documents.  Implementations must use the real OS recent-documents
+// store; a Nax-only in-memory list is not a successful platform feature.
+int nu_desktop_recent_documents_supported(void);
+const char *nu_desktop_recent_documents_blocker(void);
+int nu_desktop_note_recent_document(const char *path);
+const char *nu_desktop_recent_documents(void);
+int nu_desktop_clear_recent_documents(void);
+
+// Start at login.  Enabling/disabling must be idempotent and reflect the real
+// per-user OS registration state.
+int nu_desktop_start_at_login_supported(void);
+const char *nu_desktop_start_at_login_blocker(void);
+int nu_desktop_start_at_login_enabled(void);
+int nu_desktop_set_start_at_login(int enabled);
+
+// Native event codes shared with the Nax event loop.
+#define NU_EVENT_DEEP_LINK 14
+#define NU_EVENT_QUIT 15
 
 #ifdef __cplusplus
 }

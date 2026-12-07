@@ -541,7 +541,8 @@ status, not Linux runtime proof.
 - The GTK/X11 runtime remains single-window at id 0. The multi-window ABI is
   present, but id > 0 fails closed because `native/gl.c` still owns one global
   GLCanvas/EGL surface and texture cache; tray, deep links, recent documents
-  and start-at-login remain out of scope.
+  and start-at-login are also fail-closed in this backend; see section 9 for
+  the exact blockers and evidence boundary.
 
 ## 8. Linux multi-window status (2026-12-08)
 
@@ -585,3 +586,60 @@ and checks the `Linux GTK multi-window is fail-closed` marker. The Nax suite
 These checks prove the API model, compilation, and explicit fail-closed
 diagnostic. They do not open two GTK windows, and this PR makes no Linux
 multi-window GUI runtime claim.
+
+## 9. Linux desktop shell services (2026-12-08)
+
+### 9.1 API and fail-closed contract
+
+The Nax API is shared with macOS/Windows: `tray_supported()`/`tray_blocker()`,
+`set_tray([menu_item_t])`/`clear_tray()`/`tray_active()`,
+`tray_show_window(id)`/`tray_hide_window(id)`/`tray_focus_window(id)`/
+`tray_quit()`, `deep_link_supported()`/`deep_link_blocker()`/
+`take_deep_link()`/`on_deep_link(...)`, `recent_documents_supported()`/
+`recent_documents_blocker()`/`note_recent_document(path)`/
+`recent_documents()`/`clear_recent_documents()`, and
+`start_at_login_supported()`/`start_at_login_blocker()`/
+`start_at_login_enabled()`/`set_start_at_login(bool)`.
+
+`native/shim.c` returns `supported = 0` for all four services. Every mutation
+returns failure and every support query exposes one exact blocker:
+
+- Tray: `Linux tray requires a GTK/AppIndicator bridge
+  (libayatana-appindicator3); this GTK/X11 shim has no status-icon
+  implementation, so tray requests fail closed`
+- Deep links: `Linux URL deep links require a desktop entry with
+  MimeType=x-scheme-handler/naxui, a registered default handler, and a
+  running-instance handoff; this shim has no such packaging or IPC path`
+- Recent documents: `Linux recent documents require a GtkRecentManager bridge
+  to the real GTK recent-files store; this shim does not expose or persist
+  that store`
+- Start-at-login: `Linux start-at-login requires a tested XDG autostart
+  entry with a verified disable and cleanup path; this shim does not
+  implement one`
+
+The shim does not draw a fake status icon, does not keep a private Nax-only
+recent list, does not parse a URL without an OS handler/handoff, and does not
+write an autostart file. `native/portable.c` mirrors the same no-service
+contract with portable-scaffold-specific blockers.
+
+### 9.2 Build, tests, and CI evidence
+
+The example is built with:
+
+```bash
+./scripts/build-native.sh examples/desktop_shell/desktop_shell.n \
+  build-linux/desktop_shell
+```
+
+The Linux workflow requires `build-linux/desktop_shell` to be an ELF 64-bit
+executable and checks the four exact blocker strings above with `strings`.
+It also builds `examples/desktop/desktop.n` and checks the existing GTK menu
+and Wayland shortcut blockers. The shared desktop-shell model suite
+`tests/desktop_shell/desktop_shell.n` passes **7/7** through
+`scripts/test-nax.sh`; it validates pure URL/tray/recent/start-at-login
+semantics, not a Linux OS integration.
+
+These checks prove compilation and fail-closed diagnostics only. CI does not
+launch a GTK/AppIndicator tray, register or deliver a `naxui:` URL, write the
+GTK recent-files store, or create/remove an XDG autostart entry. There is no
+Linux interactive runtime evidence for these four services in this PR.

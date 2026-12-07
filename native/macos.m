@@ -22,6 +22,7 @@
 #import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
+#import <ServiceManagement/ServiceManagement.h>
 #import <UserNotifications/UserNotifications.h>
 
 #include <math.h>
@@ -30,6 +31,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "glyph_atlas.h"
 #include "platform.h"
@@ -49,6 +51,10 @@
 #define NU_DESKTOP_PATH_MAX 4096
 #define NU_DESKTOP_MENU_DEPTH_MAX 12
 #define NU_DESKTOP_HOTKEY_MAX 16
+#define NU_DEEP_LINK_MAX 8
+#define NU_DEEP_LINK_URL_MAX 2048
+#define NU_RECENT_DOCUMENTS_MAX 12
+#define NU_RECENT_DOCUMENTS_BUFFER 16384
 #define NU_MAX_WINDOWS 16
 
 typedef struct {
@@ -269,6 +275,16 @@ static int g_notification_authorized;
 static char g_notification_blocker[512];
 static int g_hotkey_handler_installed;
 static EventHandlerRef g_hotkey_handler_ref;
+static NSStatusItem *g_tray_status_item;
+static NSMenu *g_tray_menu;
+static NSMutableArray<NSString *> *g_deep_link_queue;
+static int g_deep_link_first_view_taken;
+static int g_launch_events_pumped;
+static char g_deep_link_take_buffer[NU_DEEP_LINK_URL_MAX];
+static char g_deep_link_blocker[512];
+static char g_recent_documents_blocker[512];
+static char g_recent_documents_buffer[NU_RECENT_DOCUMENTS_BUFFER];
+static char g_start_at_login_blocker[2048];
 
 typedef struct {
     EventHotKeyRef ref;
@@ -296,6 +312,9 @@ static void nui_event_push_scroll(int window_id, int x, int y, int amount);
 static void nui_event_push_paste(int window_id, const char *text);
 static void nui_event_push_redraw(int window_id);
 static void nui_event_push_desktop(int window_id, int token, int kind);
+static void nui_event_push_deep_link(int window_id);
+static void nui_event_push_quit(void);
+static void nui_pump_events(void);
 static void nui_handle_key_event(NSEvent *event);
 static void nui_refresh_backing_scale(NSWindow *window);
 static void nui_set_preedit(NSString *text, NSRange selected_range);
@@ -321,6 +340,10 @@ static int nui_content_height(void);
 #endif
 static void nui_test_init(void);
 static void nui_test_pump(void);
+static int nui_deep_link_accept(NSURL *url, int running);
+static int nui_sm_main_service_status(void);
+static int nui_launch_agent_loaded(void);
+static NSString *nui_launch_agent_path(void);
 void nu_close(void);
 int nu_preedit_active(void);
 const char *nu_preedit_text(void);
@@ -989,6 +1012,22 @@ static void nui_event_push_desktop(int window_id, int token, int kind) {
     event.window_id = window_id;
     event.key = token;
     event.scroll = kind;
+    nui_event_push(&event);
+}
+
+static void nui_event_push_deep_link(int window_id) {
+    nu_event_t event;
+    nui_event_clear(&event);
+    event.code = NU_EVENT_DEEP_LINK;
+    event.window_id = window_id;
+    nui_event_push(&event);
+}
+
+static void nui_event_push_quit(void) {
+    nu_event_t event;
+    nui_event_clear(&event);
+    event.code = NU_EVENT_QUIT;
+    event.window_id = -1;
     nui_event_push(&event);
 }
 
@@ -2994,24 +3033,99 @@ static void nui_publish_frame(void) {
 
 @interface NaxUIDelegate : NSObject <NSWindowDelegate, NSApplicationDelegate>
 - (void)nuiDesktopMenuAction:(NSMenuItem *)sender;
+- (void)nuiTrayShow:(NSMenuItem *)sender;
+- (void)nuiTrayHide:(NSMenuItem *)sender;
+- (void)nuiTrayQuit:(NSMenuItem *)sender;
 @end
 
 @implementation NaxUIDelegate
 
 - (void)nuiDesktopMenuAction:(NSMenuItem *)sender {
     int window_id;
-    if (!sender || sender.tag <= 0) return;
+    if (!sender) return;
+    if (sender.tag == -1) {
+        [self nuiTrayShow:sender];
+        return;
+    }
+    if (sender.tag == -2) {
+        [self nuiTrayHide:sender];
+        return;
+    }
+    if (sender.tag == -3) {
+        [self nuiTrayQuit:sender];
+        return;
+    }
+    if (sender.tag <= 0) return;
     window_id = nui_focused_window_id();
     if (window_id < 0) return;
 #ifdef NAXUI_MACOS_TEST_CONTROL
-    printf("SMOKE action=desktop-menu token=%d\n", (int) sender.tag);
+    printf("SMOKE action=desktop-menu token=%d window-id=%d kind=0\n",
+           (int) sender.tag, window_id);
     fflush(stdout);
 #endif
     nui_event_push_desktop(window_id, (int) sender.tag, 0);
 }
 
+- (void)nuiTrayShow:(NSMenuItem *)sender {
+    int window_id;
+    (void) sender;
+    window_id = nui_focused_window_id();
+    if (window_id >= 0) {
+        nu_window_focus(window_id);
+        printf("[NaxUI] macOS tray show window-id=%d\n", window_id);
+    } else {
+        printf("[NaxUI] macOS tray show ignored: no NaxUI window exists\n");
+    }
+    fflush(stdout);
+}
+
+- (void)nuiTrayHide:(NSMenuItem *)sender {
+    NaxUIWindowContext *ctx;
+    int window_id;
+    (void) sender;
+    window_id = nui_focused_window_id();
+    if (window_id < 0) {
+        printf("[NaxUI] macOS tray hide ignored: no NaxUI window exists\n");
+        fflush(stdout);
+        return;
+    }
+    ctx = g_windows[window_id];
+    if (!ctx || !ctx.used || !ctx.window) {
+        printf("[NaxUI] macOS tray hide failed: window id %d is missing\n",
+               window_id);
+        fflush(stdout);
+        return;
+    }
+    [ctx.window orderOut:nil];
+    printf("[NaxUI] macOS tray hide window-id=%d\n", window_id);
+    fflush(stdout);
+}
+
+- (void)nuiTrayQuit:(NSMenuItem *)sender {
+    (void) sender;
+    printf("[NaxUI] macOS tray quit requested\n");
+    fflush(stdout);
+    nui_event_push_quit();
+}
+
+- (void)application:(NSApplication *)application
+    openURLs:(NSArray<NSURL *> *)urls {
+    NSInteger i;
+    (void) application;
+    for (i = 0; i < (NSInteger) urls.count; i++) {
+        nui_deep_link_accept(urls[(NSUInteger) i], nu_window_count() > 0);
+    }
+}
+
 - (BOOL)windowShouldClose:(NSWindow *)sender {
     int window_id = nui_window_id_for_window(sender);
+    if (g_tray_status_item && nu_window_count() <= 1) {
+        [sender orderOut:nil];
+        printf("[NaxUI] macOS tray kept last window alive: id=%d hidden\n",
+               window_id);
+        fflush(stdout);
+        return NO;
+    }
     if (window_id >= 0) nui_event_push_close(window_id);
     return NO;
 }
@@ -3138,6 +3252,7 @@ static NSMenu *nui_test_menu_root(const char *kind) {
     if (!kind) return nil;
     if (strcmp(kind, "context") == 0) return g_context_menu;
     if (strcmp(kind, "bar") == 0) return g_app ? g_app.mainMenu : nil;
+    if (strcmp(kind, "tray") == 0) return g_tray_menu;
     return nil;
 }
 
@@ -3217,6 +3332,100 @@ static void nui_test_emit_desktop_state(void) {
            nu_desktop_supported(NU_DESKTOP_SERVICE_HOTKEY),
            nu_desktop_hotkey_count(),
            nu_desktop_blocker(NU_DESKTOP_SERVICE_NOTIFICATION));
+    fflush(stdout);
+}
+
+static void nui_test_emit_desktop_shell_state(void) {
+    NSRect screen_frame = [NSScreen mainScreen].frame;
+    NSRect button_frame = NSZeroRect;
+    int sm_status = nui_sm_main_service_status();
+    NSString *agent_path = nui_launch_agent_path();
+    int agent_exists = agent_path.length > 0 &&
+        [[NSFileManager defaultManager] fileExistsAtPath:agent_path] ? 1 : 0;
+    if (g_tray_status_item && g_tray_status_item.button.window) {
+        button_frame = g_tray_status_item.button.window.frame;
+    }
+    printf("SMOKE desktop-shell tray-supported=%d tray-active=%d "
+           "status-item=%d tray-menu-items=%lu tray-button=%.1f,%.1f "
+           "tray-button-visible=%d screen-height=%.1f "
+           "deep-link-supported=%d recent-supported=%d "
+           "start-at-login-supported=%d start-at-login-enabled=%d "
+           "sm-status=%d launch-agent-exists=%d launch-agent-loaded=%d pid=%d\n",
+           nu_desktop_tray_supported(),
+           nu_desktop_tray_active(),
+           g_tray_status_item ? 1 : 0,
+           (unsigned long) (g_tray_menu ? g_tray_menu.numberOfItems : 0),
+           g_tray_status_item ? NSMinX(button_frame) : 0.0,
+           g_tray_status_item ? NSMinY(button_frame) : 0.0,
+           g_tray_status_item && g_tray_status_item.visible ? 1 : 0,
+           NSHeight(screen_frame),
+           nu_desktop_deep_link_supported(),
+           nu_desktop_recent_documents_supported(),
+           nu_desktop_start_at_login_supported(),
+           nu_desktop_start_at_login_enabled(),
+           sm_status,
+           agent_exists,
+           nui_launch_agent_loaded(),
+           (int) getpid());
+    printf("SMOKE blocker service=tray text=%s\n",
+           nu_desktop_tray_blocker());
+    printf("SMOKE blocker service=deep-link text=%s\n",
+           nu_desktop_deep_link_blocker());
+    printf("SMOKE blocker service=recent-documents text=%s\n",
+           nu_desktop_recent_documents_blocker());
+    printf("SMOKE blocker service=start-at-login text=%s\n",
+           nu_desktop_start_at_login_blocker());
+    fflush(stdout);
+}
+
+static void nui_test_emit_recent_documents(void) {
+    const char *raw = nu_desktop_recent_documents();
+    const char *at = raw;
+    int count = 0;
+    while (at && *at) {
+        const char *end = strchr(at, '\n');
+        int length = end ? (int) (end - at) : (int) strlen(at);
+        printf("SMOKE recent-item index=%d path=%.*s\n", count, length, at);
+        count++;
+        at = end ? end + 1 : at + strlen(at);
+    }
+    printf("SMOKE recent-list count=%d supported=%d blocker=%s\n", count,
+           nu_desktop_recent_documents_supported(),
+           nu_desktop_recent_documents_blocker());
+    fflush(stdout);
+}
+
+static void nui_test_schedule_tray_cancel(int delay_ms) {
+    NSTimer *timer;
+    if (!g_tray_menu) return;
+    timer = [NSTimer timerWithTimeInterval:(NSTimeInterval) delay_ms / 1000.0
+                                   repeats:NO
+                                     block:^(NSTimer *unused) {
+        (void) unused;
+        printf("SMOKE action=tray-cancel\n");
+        fflush(stdout);
+        [g_tray_menu cancelTracking];
+    }];
+    if (!timer) return;
+    [[NSRunLoop mainRunLoop] addTimer:timer
+                              forMode:NSRunLoopCommonModes];
+    [[NSRunLoop mainRunLoop] addTimer:timer
+                              forMode:NSEventTrackingRunLoopMode];
+}
+
+static void nui_test_emit_window_visibility(int id) {
+    NaxUIWindowContext *ctx;
+    int visible = 0;
+    int on_screen = 0;
+    if (id >= 0 && id < NU_MAX_WINDOWS) {
+        ctx = g_windows[id];
+        if (ctx && ctx.used && ctx.window) {
+            visible = ctx.window.isVisible ? 1 : 0;
+            on_screen = ctx.window.isOnActiveSpace ? 1 : 0;
+        }
+    }
+    printf("SMOKE window-visible id=%d exists=%d visible=%d on-active-space=%d\n",
+           id, nu_window_exists(id), visible, on_screen);
     fflush(stdout);
 }
 
@@ -3466,12 +3675,224 @@ static int nui_install_menu_model(NSMenu *root, const char *model) {
     return 1;
 }
 
+static NSString *nui_bundle_identifier(void) {
+    NSString *identifier = [[NSBundle mainBundle] bundleIdentifier];
+    return identifier ? identifier : @"";
+}
+
+static int nui_bundle_has_naxui_url_scheme(void) {
+    NSArray *types;
+    if (nui_bundle_identifier().length == 0) return 0;
+    types = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleURLTypes"];
+    if (![types isKindOfClass:[NSArray class]]) return 0;
+    for (id entry in types) {
+        NSDictionary *type;
+        NSArray *schemes;
+        if (![entry isKindOfClass:[NSDictionary class]]) continue;
+        type = (NSDictionary *) entry;
+        schemes = type[@"CFBundleURLSchemes"];
+        if (![schemes isKindOfClass:[NSArray class]]) continue;
+        for (id scheme in schemes) {
+            if ([scheme isKindOfClass:[NSString class]] &&
+                [(NSString *) scheme caseInsensitiveCompare:@"naxui"] ==
+                    NSOrderedSame) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int nui_deep_link_accept(NSURL *url, int running) {
+    NSString *raw;
+    NSString *scheme;
+    int target;
+    int deliver;
+    if (!url) return 0;
+    scheme = url.scheme;
+    if (![scheme isKindOfClass:[NSString class]] ||
+        [scheme caseInsensitiveCompare:@"naxui"] != NSOrderedSame) {
+        printf("[NaxUI] macOS deep-link rejected scheme=%s url=%s\n",
+               scheme ? scheme.UTF8String : "-",
+               url.absoluteString ? url.absoluteString.UTF8String : "-");
+        fflush(stdout);
+        return 0;
+    }
+    raw = url.absoluteString;
+    if (raw.length <= 6 || raw.length >= NU_DEEP_LINK_URL_MAX) {
+        printf("[NaxUI] macOS deep-link rejected: URL is empty or too long\n");
+        fflush(stdout);
+        return 0;
+    }
+    if (!g_deep_link_queue) g_deep_link_queue = [NSMutableArray array];
+    if (g_deep_link_queue.count >= NU_DEEP_LINK_MAX) {
+        printf("[NaxUI] macOS deep-link rejected: queue is full (%d)\n",
+               NU_DEEP_LINK_MAX);
+        fflush(stdout);
+        return 0;
+    }
+    [g_deep_link_queue addObject:raw];
+    deliver = running && g_deep_link_first_view_taken;
+    target = deliver ? nui_focused_window_id() : -1;
+    if (target >= 0) {
+        nu_window_focus(target);
+        nui_event_push_deep_link(target);
+    }
+    printf("[NaxUI] macOS deep-link received pid=%d url=%s target=%d "
+           "running=%d queued=%lu\n",
+           (int) getpid(), raw.UTF8String, target, deliver ? 1 : 0,
+           (unsigned long) g_deep_link_queue.count);
+    fflush(stdout);
+    return 1;
+}
+
+static NSString *nui_launch_agent_label(void) {
+    return nui_bundle_identifier();
+}
+
+static NSString *nui_launch_agent_path(void) {
+    NSString *label = nui_launch_agent_label();
+    NSString *agents;
+    if (label.length == 0) return nil;
+    agents = [[NSHomeDirectory() stringByAppendingPathComponent:@"Library"]
+        stringByAppendingPathComponent:@"LaunchAgents"];
+    return [agents stringByAppendingPathComponent:
+        [label stringByAppendingString:@".plist"]];
+}
+
+static int nui_run_launchctl(NSArray<NSString *> *arguments, NSString **output) {
+    NSTask *task = [[NSTask alloc] init];
+    NSPipe *pipe = [NSPipe pipe];
+    NSData *data;
+    int status = -1;
+    task.launchPath = @"/bin/launchctl";
+    task.arguments = arguments;
+    task.standardOutput = pipe;
+    task.standardError = pipe;
+    @try {
+        [task launch];
+        [task waitUntilExit];
+        status = task.terminationStatus;
+        data = [pipe.fileHandleForReading readDataToEndOfFile];
+        if (output) {
+            *output = [[NSString alloc] initWithData:data
+                                            encoding:NSUTF8StringEncoding];
+        }
+    } @catch (NSException *exception) {
+        if (output) *output = exception.reason ?: @"launchctl failed";
+        return -1;
+    }
+    return status == 0 ? 1 : 0;
+}
+
+static int nui_launch_agent_loaded(void) {
+    NSString *label = nui_launch_agent_label();
+    NSString *domain;
+    if (label.length == 0) return 0;
+    domain = [NSString stringWithFormat:@"gui/%u/%@", getuid(), label];
+    return nui_run_launchctl(@[@"print", domain], NULL);
+}
+
+static int nui_sm_main_service_status(void) {
+    if (NSClassFromString(@"SMAppService") == nil) return -1;
+    return (int) [SMAppService mainAppService].status;
+}
+
+static NSString *nui_sm_status_name(int status) {
+    switch (status) {
+        case SMAppServiceStatusNotRegistered: return @"not-registered";
+        case SMAppServiceStatusEnabled: return @"enabled";
+        case SMAppServiceStatusRequiresApproval: return @"requires-approval";
+        case SMAppServiceStatusNotFound: return @"not-found";
+        default: return @"unavailable";
+    }
+}
+
+static int nui_start_at_login_supported(void) {
+    if (nui_bundle_identifier().length == 0) return 0;
+    return [NSBundle mainBundle].executablePath.length > 0 ? 1 : 0;
+}
+
+static int nui_start_at_login_agent_enabled(void) {
+    if (nui_bundle_identifier().length == 0) return 0;
+    return nui_launch_agent_loaded() ? 1 : 0;
+}
+
+static int nui_start_at_login_enabled_state(void) {
+    int sm_status;
+    if (!nui_start_at_login_supported()) return 0;
+    sm_status = nui_sm_main_service_status();
+    if (sm_status == SMAppServiceStatusEnabled) return 1;
+    return nui_start_at_login_agent_enabled();
+}
+
+static int nui_write_launch_agent(NSString **error_text) {
+    NSString *label = nui_launch_agent_label();
+    NSString *path = nui_launch_agent_path();
+    NSString *executable = [NSBundle mainBundle].executablePath;
+    NSString *directory;
+    NSDictionary *plist;
+    NSData *data;
+    NSError *error = nil;
+    if (label.length == 0 || path.length == 0 || executable.length == 0) {
+        if (error_text) *error_text = @"bundle identity or executable is missing";
+        return 0;
+    }
+    directory = [path stringByDeletingLastPathComponent];
+    if (![[NSFileManager defaultManager]
+            createDirectoryAtPath:directory
+       withIntermediateDirectories:YES
+                        attributes:nil
+                             error:&error]) {
+        if (error_text) *error_text = error.localizedDescription ?: @"could not create LaunchAgents directory";
+        return 0;
+    }
+    plist = @{
+        @"Label": label,
+        @"ProgramArguments": @[executable],
+        @"RunAtLoad": @YES,
+        @"ProcessType": @"Interactive",
+        @"LimitLoadToSessionType": @"Aqua",
+    };
+    data = [NSPropertyListSerialization
+        dataWithPropertyList:plist
+                      format:NSPropertyListXMLFormat_v1_0
+                     options:0
+                       error:&error];
+    if (!data || ![data writeToFile:path atomically:YES]) {
+        if (error_text) *error_text = error.localizedDescription ?: @"could not write LaunchAgent plist";
+        return 0;
+    }
+    return 1;
+}
+
+static int nui_remove_launch_agent(void) {
+    NSString *label = nui_launch_agent_label();
+    NSString *path = nui_launch_agent_path();
+    NSString *domain;
+    NSString *output = nil;
+    if (label.length == 0 || path.length == 0) return 0;
+    domain = [NSString stringWithFormat:@"gui/%u/%@", getuid(), label];
+    nui_run_launchctl(@[@"bootout", domain], &output);
+    [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+    return !nui_launch_agent_loaded();
+}
+
 int nu_desktop_supported(int service) {
     switch (service) {
         case NU_DESKTOP_SERVICE_MENU:
         case NU_DESKTOP_SERVICE_DIALOG:
         case NU_DESKTOP_SERVICE_HOTKEY:
             return 1;
+        case NU_DESKTOP_SERVICE_TRAY:
+            return NSClassFromString(@"NSStatusItem") != nil;
+        case NU_DESKTOP_SERVICE_DEEP_LINK:
+            return nui_bundle_has_naxui_url_scheme();
+        case NU_DESKTOP_SERVICE_RECENT_DOCUMENTS:
+            return nui_bundle_identifier().length > 0 &&
+                NSClassFromString(@"NSDocumentController") != nil;
+        case NU_DESKTOP_SERVICE_START_AT_LOGIN:
+            return nui_start_at_login_supported();
         case NU_DESKTOP_SERVICE_NOTIFICATION: {
             NSString *bundle_id = [[NSBundle mainBundle] bundleIdentifier];
             return bundle_id.length > 0 &&
@@ -3501,6 +3922,58 @@ const char *nu_desktop_blocker(int service) {
         service == NU_DESKTOP_SERVICE_HOTKEY) {
         return "";
     }
+    if (service == NU_DESKTOP_SERVICE_TRAY) {
+        if (NSClassFromString(@"NSStatusItem") == nil) {
+            return "AppKit NSStatusItem is unavailable on this macOS host";
+        }
+        return "";
+    }
+    if (service == NU_DESKTOP_SERVICE_DEEP_LINK) {
+        if (nui_bundle_identifier().length == 0) {
+            snprintf(g_deep_link_blocker, sizeof(g_deep_link_blocker),
+                     "%s",
+                     "macOS URL deep links require a packaged .app with a "
+                     "CFBundleIdentifier; a raw Nax executable cannot receive "
+                     "LaunchServices naxui: URLs. Register the built .app and "
+                     "open it with the naxui: scheme.");
+            return g_deep_link_blocker;
+        }
+        if (!nui_bundle_has_naxui_url_scheme()) {
+            return "the packaged .app Info.plist is missing CFBundleURLTypes "
+                   "with a CFBundleURLSchemes entry for naxui";
+        }
+        return "";
+    }
+    if (service == NU_DESKTOP_SERVICE_RECENT_DOCUMENTS) {
+        if (nui_bundle_identifier().length == 0) {
+            snprintf(g_recent_documents_blocker,
+                     sizeof(g_recent_documents_blocker), "%s",
+                     "macOS recent documents require a packaged .app with a "
+                     "CFBundleIdentifier; a raw Nax executable has no "
+                     "NSDocumentController application identity");
+            return g_recent_documents_blocker;
+        }
+        if (NSClassFromString(@"NSDocumentController") == nil) {
+            return "NSDocumentController is unavailable on this macOS host";
+        }
+        return "";
+    }
+    if (service == NU_DESKTOP_SERVICE_START_AT_LOGIN) {
+        if (nui_bundle_identifier().length == 0) {
+            snprintf(g_start_at_login_blocker,
+                     sizeof(g_start_at_login_blocker), "%s",
+                     "macOS start-at-login requires a packaged .app with a "
+                     "CFBundleIdentifier and bundle executable; a raw Nax "
+                     "executable has no stable login item identity");
+            return g_start_at_login_blocker;
+        }
+        if ([NSBundle mainBundle].executablePath.length == 0) {
+            return "the .app bundle has no executable path for SMAppService "
+                   "or a per-user LaunchAgent";
+        }
+        if (g_start_at_login_blocker[0]) return g_start_at_login_blocker;
+        return "";
+    }
     return "unknown desktop service";
 }
 
@@ -3528,6 +4001,317 @@ int nu_desktop_set_menu(int menu_kind, const char *model) {
             [main_menu addItem:item];
         }
         [g_app setMainMenu:main_menu];
+    }
+    return 1;
+}
+
+int nu_desktop_tray_supported(void) {
+    return nu_desktop_supported(NU_DESKTOP_SERVICE_TRAY);
+}
+
+const char *nu_desktop_tray_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_TRAY);
+}
+
+int nu_desktop_tray_active(void) {
+    return g_tray_status_item ? 1 : 0;
+}
+
+int nu_desktop_clear_tray(void) {
+    if (g_tray_status_item) {
+        [[NSStatusBar systemStatusBar] removeStatusItem:g_tray_status_item];
+        g_tray_status_item = nil;
+    }
+    g_tray_menu = nil;
+    return 1;
+}
+
+int nu_desktop_set_tray(const char *model) {
+    NSMenu *menu;
+    NSMenuItem *show;
+    NSMenuItem *hide;
+    NSMenuItem *quit;
+    if (!nu_desktop_tray_supported()) return 0;
+    @autoreleasepool {
+        nu_desktop_clear_tray();
+        nui_prepare_app();
+        menu = [[NSMenu alloc] initWithTitle:@"NaxUI Tray"];
+        if (!nui_install_menu_model(menu, model ? model : "")) return 0;
+
+        show = [[NSMenuItem alloc] initWithTitle:@"Show NaxUI Window"
+                                          action:@selector(nuiDesktopMenuAction:)
+                                   keyEquivalent:@""];
+        show.tag = -1;
+        show.target = g_delegate;
+        show.representedObject = @"tray.show";
+        hide = [[NSMenuItem alloc] initWithTitle:@"Hide NaxUI Window"
+                                          action:@selector(nuiDesktopMenuAction:)
+                                   keyEquivalent:@""];
+        hide.tag = -2;
+        hide.target = g_delegate;
+        hide.representedObject = @"tray.hide";
+        quit = [[NSMenuItem alloc] initWithTitle:@"Quit NaxUI"
+                                          action:@selector(nuiDesktopMenuAction:)
+                                   keyEquivalent:@""];
+        quit.tag = -3;
+        quit.target = g_delegate;
+        quit.representedObject = @"tray.quit";
+        [menu insertItem:show atIndex:0];
+        [menu insertItem:hide atIndex:1];
+        [menu insertItem:[NSMenuItem separatorItem] atIndex:2];
+        [menu addItem:[NSMenuItem separatorItem]];
+        [menu addItem:quit];
+
+        g_tray_status_item = [[NSStatusBar systemStatusBar]
+            statusItemWithLength:NSVariableStatusItemLength];
+        if (!g_tray_status_item) return 0;
+        g_tray_status_item.button.title = @"NaxUI";
+        g_tray_status_item.button.toolTip = @"NaxUI desktop shell";
+        g_tray_status_item.menu = menu;
+        g_tray_menu = menu;
+        g_tray_status_item.visible = YES;
+    }
+    return 1;
+}
+
+int nu_desktop_tray_show(int id) {
+    return nu_window_focus(id);
+}
+
+int nu_desktop_tray_hide(int id) {
+    NaxUIWindowContext *ctx;
+    if (id < 0 || id >= NU_MAX_WINDOWS) {
+        fprintf(stderr,
+                "[NaxUI] tray hide failed: window id %d is outside [0,%d]\n",
+                id, NU_MAX_WINDOWS - 1);
+        return 0;
+    }
+    ctx = g_windows[id];
+    if (!ctx || !ctx.used || !ctx.window) {
+        fprintf(stderr,
+                "[NaxUI] tray hide failed: window id %d does not exist\n", id);
+        return 0;
+    }
+    [ctx.window orderOut:nil];
+    return 1;
+}
+
+int nu_desktop_tray_focus(int id) {
+    return nu_window_focus(id);
+}
+
+int nu_desktop_tray_quit(void) {
+    if (!nu_desktop_tray_supported()) return 0;
+    nui_event_push_quit();
+    return 1;
+}
+
+int nu_desktop_deep_link_supported(void) {
+    return nu_desktop_supported(NU_DESKTOP_SERVICE_DEEP_LINK);
+}
+
+const char *nu_desktop_deep_link_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_DEEP_LINK);
+}
+
+const char *nu_desktop_take_deep_link(void) {
+    NSString *raw;
+    g_deep_link_take_buffer[0] = 0;
+    g_deep_link_first_view_taken = 1;
+    if (!g_deep_link_queue || g_deep_link_queue.count == 0) {
+        return g_deep_link_take_buffer;
+    }
+    raw = g_deep_link_queue[0];
+    [g_deep_link_queue removeObjectAtIndex:0];
+    snprintf(g_deep_link_take_buffer, sizeof(g_deep_link_take_buffer), "%s",
+             raw.UTF8String ? raw.UTF8String : "");
+    return g_deep_link_take_buffer;
+}
+
+int nu_desktop_recent_documents_supported(void) {
+    return nu_desktop_supported(NU_DESKTOP_SERVICE_RECENT_DOCUMENTS);
+}
+
+const char *nu_desktop_recent_documents_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_RECENT_DOCUMENTS);
+}
+
+int nu_desktop_note_recent_document(const char *path) {
+    NSString *candidate;
+    NSString *resolved_candidate;
+    NSURL *url;
+    BOOL is_directory = NO;
+    if (!nu_desktop_recent_documents_supported() || !path || !path[0]) {
+        return 0;
+    }
+    @autoreleasepool {
+        candidate = [NSString stringWithUTF8String:path];
+        if (!candidate || candidate.length == 0) return 0;
+        candidate = candidate.stringByStandardizingPath;
+        if (![[NSFileManager defaultManager]
+                fileExistsAtPath:candidate
+                     isDirectory:&is_directory] ||
+            is_directory) {
+            return 0;
+        }
+        url = [NSURL fileURLWithPath:candidate isDirectory:NO];
+        url = url.URLByResolvingSymlinksInPath ?: url;
+        resolved_candidate = url.path ?: candidate;
+        [[NSDocumentController sharedDocumentController]
+            noteNewRecentDocumentURL:url];
+        for (NSURL *recent in
+             [NSDocumentController sharedDocumentController].recentDocumentURLs) {
+            NSString *recent_path = recent.path;
+            NSString *resolved_recent =
+                recent.URLByResolvingSymlinksInPath.path ?: recent_path;
+            if ([recent_path isEqualToString:candidate] ||
+                [recent_path isEqualToString:resolved_candidate] ||
+                [resolved_recent isEqualToString:resolved_candidate]) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+const char *nu_desktop_recent_documents(void) {
+    NSMutableArray<NSString *> *paths;
+    g_recent_documents_buffer[0] = 0;
+    if (!nu_desktop_recent_documents_supported()) {
+        return g_recent_documents_buffer;
+    }
+    @autoreleasepool {
+        size_t used = 0;
+        paths = [NSMutableArray array];
+        for (NSURL *url in
+             [NSDocumentController sharedDocumentController].recentDocumentURLs) {
+            NSString *path = url.path;
+            if (path.length == 0 || [path containsString:@"\n"] ||
+                [paths containsObject:path]) {
+                continue;
+            }
+            [paths addObject:path];
+            if (paths.count >= NU_RECENT_DOCUMENTS_MAX) break;
+        }
+        for (NSString *path in paths) {
+            const char *utf8 = path.UTF8String;
+            size_t length;
+            if (!utf8) continue;
+            length = strlen(utf8);
+            if (used > 0 && used + 1 >= sizeof(g_recent_documents_buffer))
+                break;
+            if (used > 0) g_recent_documents_buffer[used++] = '\n';
+            if (used + length >= sizeof(g_recent_documents_buffer)) break;
+            memcpy(g_recent_documents_buffer + used, utf8, length);
+            used += length;
+            g_recent_documents_buffer[used] = 0;
+        }
+    }
+    return g_recent_documents_buffer;
+}
+
+int nu_desktop_clear_recent_documents(void) {
+    if (!nu_desktop_recent_documents_supported()) return 0;
+    @autoreleasepool {
+        [[NSDocumentController sharedDocumentController]
+            clearRecentDocuments:nil];
+    }
+    return 1;
+}
+
+int nu_desktop_start_at_login_supported(void) {
+    return nu_desktop_supported(NU_DESKTOP_SERVICE_START_AT_LOGIN);
+}
+
+const char *nu_desktop_start_at_login_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_START_AT_LOGIN);
+}
+
+int nu_desktop_start_at_login_enabled(void) {
+    return nui_start_at_login_enabled_state();
+}
+
+int nu_desktop_set_start_at_login(int enabled) {
+    NSString *error_text = nil;
+    NSString *output = nil;
+    NSString *domain;
+    int sm_status;
+    int bootstrap;
+    if (!nu_desktop_start_at_login_supported()) return 0;
+    g_start_at_login_blocker[0] = 0;
+    if (enabled) {
+        if (nui_start_at_login_enabled_state()) return 1;
+        sm_status = nui_sm_main_service_status();
+        if (sm_status >= 0) {
+            NSError *error = nil;
+            SMAppService *service = [SMAppService mainAppService];
+            if (service.status == SMAppServiceStatusEnabled) return 1;
+            if ([service registerAndReturnError:&error] &&
+                service.status == SMAppServiceStatusEnabled) {
+                return 1;
+            }
+            snprintf(g_start_at_login_blocker,
+                     sizeof(g_start_at_login_blocker),
+                     "SMAppService registration did not reach Enabled "
+                     "(status=%s%s%s); falling back to a per-user LaunchAgent",
+                     nui_sm_status_name(service.status).UTF8String,
+                     error ? "; error=" : "",
+                     error ? error.localizedDescription.UTF8String : "");
+        }
+        if (!nui_write_launch_agent(&error_text)) {
+            snprintf(g_start_at_login_blocker,
+                     sizeof(g_start_at_login_blocker),
+                     "SMAppService/LaunchAgent enable failed: %s",
+                     error_text ? error_text.UTF8String
+                                : "could not write the LaunchAgent plist");
+            return 0;
+        }
+        domain = [NSString stringWithFormat:@"gui/%u/%@", getuid(),
+                  nui_launch_agent_label()];
+        nui_run_launchctl(@[@"bootout", domain], NULL);
+        bootstrap = nui_run_launchctl(
+            @[@"bootstrap", domain, nui_launch_agent_path()], &output);
+        if (!bootstrap || !nui_launch_agent_loaded()) {
+            nui_remove_launch_agent();
+            snprintf(g_start_at_login_blocker,
+                     sizeof(g_start_at_login_blocker),
+                     "launchctl bootstrap failed for %s: %s",
+                     nui_launch_agent_path().UTF8String,
+                     output ? output.UTF8String : "no output");
+            return 0;
+        }
+        return 1;
+    }
+
+    sm_status = nui_sm_main_service_status();
+    if (sm_status == SMAppServiceStatusEnabled ||
+        sm_status == SMAppServiceStatusRequiresApproval) {
+        NSError *error = nil;
+        [[SMAppService mainAppService] unregisterAndReturnError:&error];
+        if (error) {
+            snprintf(g_start_at_login_blocker,
+                     sizeof(g_start_at_login_blocker),
+                     "SMAppService unregister failed: %s",
+                     error.localizedDescription.UTF8String);
+        }
+    }
+    if (!nui_remove_launch_agent()) {
+        snprintf(g_start_at_login_blocker,
+                 sizeof(g_start_at_login_blocker),
+                 "the per-user LaunchAgent %s is still loaded after bootout",
+                 nui_launch_agent_path().UTF8String);
+        return 0;
+    }
+    sm_status = nui_sm_main_service_status();
+    if (sm_status == SMAppServiceStatusEnabled ||
+        nui_start_at_login_enabled_state()) {
+        snprintf(g_start_at_login_blocker,
+                 sizeof(g_start_at_login_blocker),
+                 "start-at-login is still enabled after disable "
+                 "(SMAppService status=%s, LaunchAgent loaded=%d)",
+                 nui_sm_status_name(sm_status).UTF8String,
+                 nui_launch_agent_loaded());
+        return 0;
     }
     return 1;
 }
@@ -4241,6 +5025,14 @@ int nu_window_open(int id, int width, int height, const char *title) {
            id, (long) window.windowNumber, ctx->title, nui_content_width(),
            nui_content_height(), ctx->pixel_scale);
     fflush(stdout);
+    if (!g_launch_events_pumped && nu_window_count() == 1) {
+        g_launch_events_pumped = 1;
+        nui_pump_events();
+    }
+    if (g_deep_link_queue && g_deep_link_queue.count > 0 &&
+        g_deep_link_first_view_taken && nu_window_count() == 1) {
+        nui_event_push_deep_link(id);
+    }
     nui_test_init();
     return 1;
 }
@@ -4878,6 +5670,7 @@ void nu_preedit_reset(void) {
 }
 
 void nu_close(void) {
+    nu_desktop_clear_tray();
     for (int i = 0; i < NU_MAX_WINDOWS; i++) {
         if (g_windows[i] && g_windows[i].used) nui_window_teardown(i);
     }
@@ -5232,6 +6025,90 @@ static void nui_test_pump(void) {
             nui_test_emit_native_a11y(line + 12);
         } else if (strcmp(line, "desktop-state") == 0) {
             nui_test_emit_desktop_state();
+        } else if (strcmp(line, "desktop-shell-state") == 0 ||
+                   strcmp(line, "tray-state") == 0) {
+            nui_test_emit_desktop_shell_state();
+        } else if (strcmp(line, "pid") == 0) {
+            printf("SMOKE pid=%d\n", (int) getpid());
+            fflush(stdout);
+        } else if (strcmp(line, "deep-link-state") == 0) {
+            printf("SMOKE deep-link supported=%d queued=%lu blocker=%s\n",
+                   nu_desktop_deep_link_supported(),
+                   (unsigned long) (g_deep_link_queue
+                                        ? g_deep_link_queue.count
+                                        : 0),
+                   nu_desktop_deep_link_blocker());
+            fflush(stdout);
+        } else if (strcmp(line, "deep-link-take") == 0) {
+            const char *link = nu_desktop_take_deep_link();
+            printf("SMOKE deep-link take=%s\n", link);
+            fflush(stdout);
+        } else if (strncmp(line, "window-visible ", 15) == 0) {
+            nui_test_emit_window_visibility(atoi(line + 15));
+        } else if (strncmp(line, "tray-show ", 10) == 0) {
+            int id = atoi(line + 10);
+            int result = nu_desktop_tray_show(id);
+            printf("SMOKE action=tray-show id=%d result=%d\n", id, result);
+            fflush(stdout);
+        } else if (strncmp(line, "tray-hide ", 10) == 0) {
+            int id = atoi(line + 10);
+            int result = nu_desktop_tray_hide(id);
+            printf("SMOKE action=tray-hide id=%d result=%d\n", id, result);
+            fflush(stdout);
+        } else if (strncmp(line, "tray-focus ", 11) == 0) {
+            int id = atoi(line + 11);
+            int result = nu_desktop_tray_focus(id);
+            printf("SMOKE action=tray-focus id=%d result=%d\n", id, result);
+            fflush(stdout);
+        } else if (strcmp(line, "tray-quit") == 0) {
+            int result = nu_desktop_tray_quit();
+            printf("SMOKE action=tray-quit result=%d\n", result);
+            fflush(stdout);
+        } else if (strcmp(line, "tray-open-menu") == 0) {
+            const char *delay_env = getenv("NAXUI_MACOS_TEST_DELAY_MS");
+            int delay_ms = delay_env && delay_env[0] ? atoi(delay_env) : 1500;
+            if (g_tray_status_item && g_tray_menu) {
+                nui_test_schedule_tray_cancel(delay_ms);
+                printf("SMOKE action=tray-open-menu opening=1 items=%lu\n",
+                       (unsigned long) g_tray_menu.numberOfItems);
+                fflush(stdout);
+                [g_tray_status_item.button performClick:nil];
+                printf("SMOKE action=tray-open-menu closed=1\n");
+            } else {
+                printf("SMOKE action=tray-open-menu opening=0\n");
+            }
+            fflush(stdout);
+        } else if (strncmp(line, "recent-note ", 12) == 0) {
+            int result = nu_desktop_note_recent_document(line + 12);
+            printf("SMOKE action=recent-note path=%s result=%d blocker=%s\n",
+                   line + 12, result,
+                   nu_desktop_recent_documents_blocker());
+            fflush(stdout);
+        } else if (strcmp(line, "recent-list") == 0) {
+            nui_test_emit_recent_documents();
+        } else if (strcmp(line, "recent-clear") == 0) {
+            int result = nu_desktop_clear_recent_documents();
+            printf("SMOKE action=recent-clear result=%d\n", result);
+            fflush(stdout);
+        } else if (strcmp(line, "start-at-login-state") == 0) {
+            printf("SMOKE start-at-login supported=%d enabled=%d sm-status=%d "
+                   "launch-agent-loaded=%d blocker=%s\n",
+                   nu_desktop_start_at_login_supported(),
+                   nu_desktop_start_at_login_enabled(),
+                   nui_sm_main_service_status(),
+                   nui_launch_agent_loaded(),
+                   nu_desktop_start_at_login_blocker());
+            fflush(stdout);
+        } else if (strncmp(line, "start-at-login-set ", 19) == 0) {
+            int requested = atoi(line + 19) ? 1 : 0;
+            int before = nu_desktop_start_at_login_enabled();
+            int result = nu_desktop_set_start_at_login(requested);
+            int after = nu_desktop_start_at_login_enabled();
+            printf("SMOKE action=start-at-login-set requested=%d result=%d "
+                   "before=%d after=%d blocker=%s\n",
+                   requested, result, before, after,
+                   nu_desktop_start_at_login_blocker());
+            fflush(stdout);
         } else if (strcmp(line, "notification-show") == 0) {
             int result = nu_desktop_notify(
                 "NaxUI Smoke Notification",
@@ -5300,6 +6177,10 @@ static void nui_test_pump(void) {
                 [NSString stringWithUTF8String:ident]);
             if (!item && g_context_menu) {
                 item = nui_test_find_menu_item_by_id(g_context_menu,
+                    [NSString stringWithUTF8String:ident]);
+            }
+            if (!item && g_tray_menu) {
+                item = nui_test_find_menu_item_by_id(g_tray_menu,
                     [NSString stringWithUTF8String:ident]);
             }
             printf("SMOKE action=menu-id id=%s found=%d invoked=%d\n",

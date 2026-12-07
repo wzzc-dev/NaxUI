@@ -94,6 +94,11 @@ $comdlgSource = Find-SdkLib 'ComDlg32.Lib'
 if ([System.IO.Path]::GetFullPath($comdlgSource) -ne [System.IO.Path]::GetFullPath($comdlg)) {
     Copy-Item -LiteralPath $comdlgSource -Destination $comdlg -Force
 }
+$shell32 = Join-Path $sdkDir 'shell32.lib'
+$shell32Source = Find-SdkLib 'Shell32.Lib'
+if ([System.IO.Path]::GetFullPath($shell32Source) -ne [System.IO.Path]::GetFullPath($shell32)) {
+    Copy-Item -LiteralPath $shell32Source -Destination $shell32 -Force
+}
 
 $flags = @('-target', 'x86_64-windows-gnu', '-O2', '-c')
 if ($Configuration -eq 'Debug') { $flags = @('-target', 'x86_64-windows-gnu', '-O0', '-g', '-c') }
@@ -113,7 +118,7 @@ $runDir = Join-Path $Root (Join-Path $OutDir 'run')
 New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 $exe = Join-Path (Join-Path $Root $OutDir) 'native_counter.exe'
 
-$ldflags = 'native/lib/win32/gnu/win32.obj native/lib/win32/gnu/image.obj native/lib/win32/gnu/platform.obj .toolchain/sdk/gdi32.lib .toolchain/sdk/comdlg32.lib'
+$ldflags = 'native/lib/win32/gnu/win32.obj native/lib/win32/gnu/image.obj native/lib/win32/gnu/platform.obj .toolchain/sdk/gdi32.lib .toolchain/sdk/comdlg32.lib .toolchain/sdk/shell32.lib'
 Write-Host "== link native_counter =="
 $nativeLog = Join-Path $runDir 'native_counter-build.log'
 $nativeOutput = & $nax build --target windows_amd64 -o $exe --verbose --ldflags $ldflags `
@@ -149,3 +154,11 @@ Write-Host "== link multiwindow example =="
 if ($LASTEXITCODE -ne 0) { throw 'nax build failed for examples/multiwindow/multiwindow.n' }
 Copy-Item -LiteralPath $multiwindowExe -Destination (Join-Path $runDir 'multiwindow.exe') -Force
 Write-Host "built $multiwindowExe ($(Get-Item $multiwindowExe).Length bytes)"
+
+$desktopShellExe = Join-Path (Join-Path $Root $OutDir) 'desktop_shell.exe'
+Write-Host "== link desktop-shell example =="
+& $nax build --target windows_amd64 -o $desktopShellExe --verbose --ldflags $ldflags `
+    examples/desktop_shell/desktop_shell.n
+if ($LASTEXITCODE -ne 0) { throw 'nax build failed for examples/desktop_shell/desktop_shell.n' }
+Copy-Item -LiteralPath $desktopShellExe -Destination (Join-Path $runDir 'desktop_shell.exe') -Force
+Write-Host "built $desktopShellExe ($(Get-Item $desktopShellExe).Length bytes)"

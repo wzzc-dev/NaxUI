@@ -23,6 +23,7 @@
 #include <math.h>
 #include <oleacc.h>
 #include <oleauto.h>
+#include <shellapi.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -52,6 +53,12 @@
 #define NU_DESKTOP_CMD_EDIT_COPY 50011
 #define NU_DESKTOP_CMD_EDIT_PASTE 50012
 #define NU_DESKTOP_CMD_EDIT_SELECT_ALL 50013
+#define NU_DESKTOP_CMD_TRAY_SHOW 50020
+#define NU_DESKTOP_CMD_TRAY_HIDE 50021
+#define NU_DESKTOP_CMD_TRAY_QUIT 50022
+
+#define NU_WM_TRAY_CALLBACK (WM_APP + 3)
+#define NU_TRAY_ICON_ID 1
 
 #define NU_STATE_UNAVAILABLE 0x00000001
 #define NU_STATE_SELECTED 0x00000002
@@ -257,6 +264,12 @@ typedef struct {
 } nu_desktop_hotkey_t;
 
 static nu_desktop_hotkey_t g_desktop_hotkeys[NU_DESKTOP_HOTKEY_MAX];
+
+static HWND g_tray_hwnd;
+static HMENU g_tray_menu;
+static int g_tray_icon_added;
+static int g_tray_class_registered;
+static char g_tray_blocker[512];
 
 static RECT g_clip[NU_CLIP_MAX];
 static int g_clip_depth;
@@ -885,9 +898,8 @@ static void event_clear(nu_event_t *event) {
     memset(event, 0, sizeof(*event));
 }
 
-static void event_push(int window_id, const nu_event_t *event) {
+static void event_push_raw(int window_id, const nu_event_t *event) {
     nu_event_t tagged = *event;
-    if (window_id < 0 || window_id >= NU_MAX_WINDOWS) return;
     tagged.window_id = window_id;
     if (g_queue_count >= NU_EVENT_QUEUE) {
         // Drop the oldest event rather than blocking the window procedure.
@@ -897,6 +909,18 @@ static void event_push(int window_id, const nu_event_t *event) {
     g_queue[g_queue_tail] = tagged;
     g_queue_tail = (g_queue_tail + 1) % NU_EVENT_QUEUE;
     g_queue_count++;
+}
+
+static void event_push(int window_id, const nu_event_t *event) {
+    if (window_id < 0 || window_id >= NU_MAX_WINDOWS) return;
+    event_push_raw(window_id, event);
+}
+
+static void event_push_quit(void) {
+    nu_event_t event;
+    event_clear(&event);
+    event.code = NU_EVENT_QUIT;
+    event_push_raw(-1, &event);
 }
 
 static void event_push_key(int window_id, int key) {
@@ -1338,7 +1362,13 @@ int nu_desktop_supported(int service) {
             return g_hwnd ? 1 : 0;
         case NU_DESKTOP_SERVICE_HOTKEY:
             return g_hwnd ? 1 : 0;
+        case NU_DESKTOP_SERVICE_TRAY:
+            return 1;
         case NU_DESKTOP_SERVICE_NOTIFICATION:
+            return 0;
+        case NU_DESKTOP_SERVICE_DEEP_LINK:
+        case NU_DESKTOP_SERVICE_RECENT_DOCUMENTS:
+        case NU_DESKTOP_SERVICE_START_AT_LOGIN:
             return 0;
         default:
             return 0;
@@ -1354,10 +1384,25 @@ const char *nu_desktop_blocker(int service) {
             return g_desktop_dialog_blocker;
         case NU_DESKTOP_SERVICE_HOTKEY:
             return g_hwnd ? "" : "RegisterHotKey requires a Win32 window handle";
+        case NU_DESKTOP_SERVICE_TRAY:
+            return g_tray_blocker;
         case NU_DESKTOP_SERVICE_NOTIFICATION:
             return "Win32 toast notifications require a packaged app identity "
                    "and WinRT/AppUserModelID integration; this raw Win32 binary "
                    "does not deliver them";
+        case NU_DESKTOP_SERVICE_DEEP_LINK:
+            return "Win32 URL deep links require a registered naxui: URL "
+                   "handler and a single-instance handoff (WM_COPYDATA or "
+                   "named IPC) to the running process; this raw Win32 binary "
+                   "has neither packaging nor a handoff channel";
+        case NU_DESKTOP_SERVICE_RECENT_DOCUMENTS:
+            return "Win32 recent documents require SHAddToRecentDocs and a "
+                   "real shell jump-list/recent-store integration; this "
+                   "backend does not implement or verify that store";
+        case NU_DESKTOP_SERVICE_START_AT_LOGIN:
+            return "Win32 start-at-login requires a per-user HKCU Run entry "
+                   "with a tested disable/cleanup path; this backend does not "
+                   "implement a verified login-item mechanism";
         default:
             return "unknown desktop service";
     }
@@ -1797,6 +1842,273 @@ int nu_desktop_hotkey_count(void) {
         if (g_desktop_hotkeys[i].used) count++;
     }
     return count;
+}
+
+static void nui_tray_notify_data(NOTIFYICONDATAW *data) {
+    memset(data, 0, sizeof(*data));
+    data->cbSize = sizeof(NOTIFYICONDATAW);
+    data->hWnd = g_tray_hwnd;
+    data->uID = NU_TRAY_ICON_ID;
+    data->uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    data->uCallbackMessage = NU_WM_TRAY_CALLBACK;
+    data->hIcon = LoadIconW(NULL, (LPCWSTR) IDI_APPLICATION);
+    wcscpy(data->szTip, L"NaxUI desktop shell");
+}
+
+static int nui_dispatch_tray_command(int command) {
+    int window_id = nui_focus_window_id();
+    if (command == NU_DESKTOP_CMD_TRAY_SHOW) {
+        if (window_id >= 0) return nu_desktop_tray_show(window_id);
+        fprintf(stderr,
+                "[NaxUI] Win32 tray show ignored: no NaxUI window exists\n");
+        return 0;
+    }
+    if (command == NU_DESKTOP_CMD_TRAY_HIDE) {
+        if (window_id >= 0) return nu_desktop_tray_hide(window_id);
+        fprintf(stderr,
+                "[NaxUI] Win32 tray hide ignored: no NaxUI window exists\n");
+        return 0;
+    }
+    if (command == NU_DESKTOP_CMD_TRAY_QUIT) {
+        return nu_desktop_tray_quit();
+    }
+    if (command >= NU_DESKTOP_CMD_BASE) {
+        if (window_id >= 0) {
+            event_push_desktop(window_id, command - NU_DESKTOP_CMD_BASE, 0);
+            return 1;
+        }
+        fprintf(stderr,
+                "[NaxUI] Win32 tray action ignored: no NaxUI window exists\n");
+        return 0;
+    }
+    return 0;
+}
+
+static void nui_show_tray_menu(void) {
+    POINT point;
+    UINT command;
+    HWND anchor;
+    if (!g_tray_menu) return;
+    GetCursorPos(&point);
+    anchor = nui_focus_hwnd();
+    if (!anchor) anchor = g_tray_hwnd;
+    if (anchor) SetForegroundWindow(anchor);
+    command = TrackPopupMenu(
+        g_tray_menu,
+        TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON |
+            TPM_LEFTALIGN | TPM_TOPALIGN,
+        point.x, point.y, 0, anchor, NULL);
+    if (command) (void) nui_dispatch_tray_command((int) command);
+    if (anchor) PostMessageW(anchor, WM_NULL, 0, 0);
+}
+
+static LRESULT CALLBACK naxui_tray_wnd_proc(HWND hwnd, UINT message,
+                                            WPARAM wparam, LPARAM lparam) {
+    (void) hwnd;
+    if (message == NU_WM_TRAY_CALLBACK) {
+        UINT event = LOWORD(lparam);
+        if (event == WM_LBUTTONUP || event == WM_RBUTTONUP ||
+            event == WM_CONTEXTMENU || event == NIN_SELECT ||
+            event == NIN_KEYSELECT) {
+            nui_show_tray_menu();
+        }
+        return 0;
+    }
+    if (message == WM_COMMAND) {
+        if (nui_dispatch_tray_command((int) LOWORD(wparam))) return 0;
+    }
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+static int nui_register_tray_window(HWND *out) {
+    WNDCLASSEXW window_class;
+    HINSTANCE instance;
+    HWND hwnd;
+    if (!g_tray_class_registered) {
+        instance = GetModuleHandleW(NULL);
+        memset(&window_class, 0, sizeof(window_class));
+        window_class.cbSize = sizeof(window_class);
+        window_class.lpfnWndProc = naxui_tray_wnd_proc;
+        window_class.hInstance = instance;
+        window_class.lpszClassName = L"NaxUITrayWindow";
+        if (!RegisterClassExW(&window_class) &&
+            GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+            snprintf(g_tray_blocker, sizeof(g_tray_blocker),
+                     "Win32 tray callback window class registration failed "
+                     "(GetLastError=%lu)",
+                     (unsigned long) GetLastError());
+            return 0;
+        }
+        g_tray_class_registered = 1;
+    }
+    hwnd = CreateWindowExW(0, L"NaxUITrayWindow", L"NaxUI Tray", 0,
+                           0, 0, 0, 0, HWND_MESSAGE, NULL,
+                           GetModuleHandleW(NULL), NULL);
+    if (!hwnd) {
+        snprintf(g_tray_blocker, sizeof(g_tray_blocker),
+                 "Win32 tray requires a message-only callback window; "
+                 "CreateWindowExW failed (GetLastError=%lu)",
+                 (unsigned long) GetLastError());
+        return 0;
+    }
+    *out = hwnd;
+    return 1;
+}
+
+int nu_desktop_tray_supported(void) {
+    return 1;
+}
+
+const char *nu_desktop_tray_blocker(void) {
+    return g_tray_blocker;
+}
+
+int nu_desktop_tray_active(void) {
+    return g_tray_icon_added ? 1 : 0;
+}
+
+int nu_desktop_clear_tray(void) {
+    NOTIFYICONDATAW data;
+    if (g_tray_icon_added && g_tray_hwnd) {
+        nui_tray_notify_data(&data);
+        Shell_NotifyIconW(NIM_DELETE, &data);
+    }
+    g_tray_icon_added = 0;
+    if (g_tray_menu) {
+        DestroyMenu(g_tray_menu);
+        g_tray_menu = NULL;
+    }
+    if (g_tray_hwnd) {
+        DestroyWindow(g_tray_hwnd);
+        g_tray_hwnd = NULL;
+    }
+    return 1;
+}
+
+int nu_desktop_set_tray(const char *model) {
+    NOTIFYICONDATAW data;
+    HMENU menu;
+    HWND hwnd = NULL;
+    nu_desktop_clear_tray();
+    g_tray_blocker[0] = 0;
+    if (!nui_register_tray_window(&hwnd)) return 0;
+    menu = CreatePopupMenu();
+    if (!menu) {
+        snprintf(g_tray_blocker, sizeof(g_tray_blocker),
+                 "Win32 tray requires a popup HMENU; CreatePopupMenu failed");
+        DestroyWindow(hwnd);
+        return 0;
+    }
+    g_tray_hwnd = hwnd;
+    if (!nui_append_menu_model(menu, model ? model : "")) {
+        snprintf(g_tray_blocker, sizeof(g_tray_blocker),
+                 "Win32 tray menu model is malformed");
+        DestroyMenu(menu);
+        DestroyWindow(hwnd);
+        g_tray_hwnd = NULL;
+        return 0;
+    }
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, NU_DESKTOP_CMD_TRAY_SHOW,
+                L"Show NaxUI Window");
+    AppendMenuW(menu, MF_STRING, NU_DESKTOP_CMD_TRAY_HIDE,
+                L"Hide NaxUI Window");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, NU_DESKTOP_CMD_TRAY_QUIT, L"Quit NaxUI");
+    g_tray_menu = menu;
+    nui_tray_notify_data(&data);
+    if (!Shell_NotifyIconW(NIM_ADD, &data)) {
+        snprintf(g_tray_blocker, sizeof(g_tray_blocker),
+                 "Shell_NotifyIconW(NIM_ADD) failed; Win32 tray needs "
+                 "Explorer's notification area in the interactive session");
+        nu_desktop_clear_tray();
+        return 0;
+    }
+    g_tray_icon_added = 1;
+    data.uVersion = NOTIFYICON_VERSION_4;
+    (void) Shell_NotifyIconW(NIM_SETVERSION, &data);
+    return 1;
+}
+
+int nu_desktop_tray_show(int id) {
+    if (!nu_window_exists(id)) {
+        fprintf(stderr,
+                "[NaxUI] Win32 tray show failed: window id %d does not exist\n",
+                id);
+        return 0;
+    }
+    ShowWindow(g_windows[id].hwnd, SW_SHOW);
+    return nu_window_focus(id);
+}
+
+int nu_desktop_tray_hide(int id) {
+    if (!nu_window_exists(id)) {
+        fprintf(stderr,
+                "[NaxUI] Win32 tray hide failed: window id %d does not exist\n",
+                id);
+        return 0;
+    }
+    ShowWindow(g_windows[id].hwnd, SW_HIDE);
+    return 1;
+}
+
+int nu_desktop_tray_focus(int id) {
+    return nu_window_focus(id);
+}
+
+int nu_desktop_tray_quit(void) {
+    event_push_quit();
+    return 1;
+}
+
+int nu_desktop_deep_link_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_deep_link_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_DEEP_LINK);
+}
+
+const char *nu_desktop_take_deep_link(void) {
+    return "";
+}
+
+int nu_desktop_recent_documents_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_recent_documents_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_RECENT_DOCUMENTS);
+}
+
+int nu_desktop_note_recent_document(const char *path) {
+    (void) path;
+    return 0;
+}
+
+const char *nu_desktop_recent_documents(void) {
+    return "";
+}
+
+int nu_desktop_clear_recent_documents(void) {
+    return 0;
+}
+
+int nu_desktop_start_at_login_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_start_at_login_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_START_AT_LOGIN);
+}
+
+int nu_desktop_start_at_login_enabled(void) {
+    return 0;
+}
+
+int nu_desktop_set_start_at_login(int enabled) {
+    (void) enabled;
+    return 0;
 }
 
 static void event_push_preedit(int window_id) {
@@ -5463,6 +5775,13 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
             return 0;
         }
         case WM_CLOSE:
+            if (g_tray_icon_added && nu_window_count() <= 1) {
+                ShowWindow(hwnd, SW_HIDE);
+                printf("[NaxUI] Win32 tray kept last window alive: id=%d hidden\n",
+                       window_id);
+                fflush(stdout);
+                return 0;
+            }
             event_push_close(window_id);
             return 0;
         case WM_DESTROY:
@@ -6342,6 +6661,7 @@ int nu_window_close(int id) {
 }
 
 void nu_quit(void) {
+    nu_desktop_clear_tray();
     for (int i = 0; i < NU_MAX_WINDOWS; i++) {
         if (g_windows[i].used) nu_window_close(i);
     }
@@ -6352,6 +6672,7 @@ void nu_quit(void) {
 }
 
 void nu_close(void) {
+    nu_desktop_clear_tray();
     for (int i = 0; i < NU_MAX_WINDOWS; i++) {
         if (g_windows[i].used) nu_window_close(i);
     }

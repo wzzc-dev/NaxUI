@@ -46,6 +46,7 @@ jobs:
           bash -n tests/smoke/webview_smoke_macos.sh
           bash -n tests/smoke/macos_desktop_smoke.sh
           bash -n tests/smoke/multiwindow_macos_smoke.sh
+          bash -n tests/smoke/desktop_shell_macos_smoke.sh
 
       - name: Build macOS targets
         run: |
@@ -56,6 +57,9 @@ jobs:
           NAXUI_MACOS_SMOKE_OUTPUT=build-macos/multiwindow_smoke \
             ./scripts/build-native-macos.sh examples/multiwindow/multiwindow.n \
               build-macos/multiwindow
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/desktop_shell_smoke \
+            ./scripts/build-native-macos.sh examples/desktop_shell/desktop_shell.n \
+              build-macos/desktop_shell
           ./scripts/build-portable-macos.sh
           ./scripts/build-headless-macos.sh
           ./scripts/build-web.sh
@@ -96,6 +100,24 @@ jobs:
           strings build-macos/multiwindow_smoke | grep -F "SMOKE control=%s" >/dev/null
           echo "CI covers the real per-window Cocoa/Metal build and multiwindow test-control driver."
           echo "The Aqua two-window screenshot and close-one/last-close lifecycle evidence is local-only."
+
+      - name: Verify desktop-shell Mach-O identity and native API markers
+        run: |
+          for binary in build-macos/desktop_shell build-macos/desktop_shell_smoke; do
+            test -x "$binary"
+            file "$binary"
+            file "$binary" | grep -F "Mach-O 64-bit executable arm64"
+            strings "$binary" | grep -F "macos-cocoa-metal-coregraphics" >/dev/null
+            for marker in NSStatusItem NSDocumentController SMAppService \
+                          "application:openURLs:" \
+                          "macOS URL deep links require a packaged .app"; do
+              strings "$binary" | grep -F "$marker" >/dev/null
+            done
+            otool -L "$binary" | grep -F "ServiceManagement.framework" >/dev/null
+          done
+          strings build-macos/desktop_shell_smoke | grep -F "SMOKE control=%s" >/dev/null
+          echo "CI covers arm64 build/link and static markers for NSStatusItem, application:openURLs:, NSDocumentController, SMAppService, and deep-link fail-closed text."
+          echo "Real Aqua status-item/menu actions, LaunchServices URL delivery, recent-document round-trip, and start-at-login state changes are local-only."
 
       - name: Native packaging ad-hoc and fail-closed test
         run: ./scripts/test-native-signing.sh

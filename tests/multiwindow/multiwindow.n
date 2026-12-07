@@ -78,6 +78,8 @@ test 'event routing sends keys to key window and pointer to hit window' {
     testing.assert(window_model.route_kind(11) == window_model.route_t.WINDOW)
     testing.assert(window_model.route_kind(12) == window_model.route_t.WINDOW)
     testing.assert(window_model.route_kind(13) == window_model.route_t.WINDOW)
+    testing.assert(window_model.route_kind(14) == window_model.route_t.WINDOW)
+    testing.assert(window_model.route_kind(15) == window_model.route_t.QUIT)
     testing.assert(window_model.route_kind(99) == window_model.route_t.NONE)
 
     testing.assert(window_model.route_target(1, 0, 3) == 1)
@@ -88,6 +90,8 @@ test 'event routing sends keys to key window and pointer to hit window' {
     testing.assert(window_model.route_target(1, 0, 2) == 0)
     testing.assert(window_model.route_target(1, 0, 7) == 0)
     testing.assert(window_model.route_target(1, 0, 13) == 0)
+    testing.assert(window_model.route_target(1, 3, 14) == 3)
+    testing.assert(window_model.route_target(1, 3, 15) == -1)
     testing.assert(window_model.route_target(1, 0, 99) == -1)
 }
 

@@ -27,7 +27,7 @@ VOLUME_NAME="${NAXUI_MACOS_DMG_VOLUME:-NaxUI ${VERSION}}"
 BUNDLE_ID="${NAXUI_MACOS_BUNDLE_ID:-dev.naxui.desktop}"
 MIN_MACOS="${NAXUI_MACOS_MIN_VERSION:-13.0}"
 BACKEND="macos-cocoa-metal-coregraphics"
-BUILT_BINARY="$ROOT/build-macos/native_counter"
+BUILT_BINARY="${NAXUI_MACOS_BINARY:-$ROOT/build-macos/native_counter}"
 SKIP_BUILD="${NAXUI_PACKAGE_SKIP_BUILD:-0}"
 SIGNING_REQUIRED="${NAXUI_REQUIRE_SIGNING:-0}"
 MACOS_SIGNING_IDENTITY="${NAXUI_MACOS_SIGNING_IDENTITY:-}"
@@ -448,6 +448,17 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
     <string>${VERSION}</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>${BUNDLE_ID}.naxui</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>naxui</string>
+            </array>
+        </dict>
+    </array>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.developer-tools</string>
     <key>LSMinimumSystemVersion</key>

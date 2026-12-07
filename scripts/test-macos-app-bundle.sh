@@ -49,6 +49,7 @@ CLEAN_ENV=(
     -u NAXUI_MACOS_NOTARY_KEYCHAIN
     -u NAXUI_MACOS_NOTARYTOOL
     -u NAXUI_PACKAGE_SKIP_BUILD
+    -u NAXUI_MACOS_BINARY
 )
 
 if [[ ! -x "$BUILT_BINARY" ]]; then
@@ -98,6 +99,11 @@ if [[ "$(plutil -extract NSHighResolutionCapable raw "$PLIST")" != "true" ]]; th
 fi
 if [[ "$(plutil -extract LSApplicationCategoryType raw "$PLIST")" != "public.app-category.developer-tools" ]]; then
     echo "error: unexpected LSApplicationCategoryType" >&2
+    exit 1
+fi
+if ! plutil -extract CFBundleURLTypes json -o - "$PLIST" | grep -F '"naxui"' >/dev/null; then
+    echo "error: app Info.plist is missing the naxui CFBundleURLSchemes entry" >&2
+    plutil -extract CFBundleURLTypes json -o - "$PLIST" >&2 || true
     exit 1
 fi
 for resource in naxui.icns BUILD_INFO Documentation/README.md Documentation/packaging.md; do

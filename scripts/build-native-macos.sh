@@ -26,8 +26,8 @@ xcrun clang -O2 -Wall -Wextra -c "$ROOT/native/glyph_atlas.c" \
 xcrun clang -O2 -Wall -Wextra -c "$ROOT/native/platform.c" \
     -o "$OBJ_DIR/platform.o"
 
-LINK_FLAGS="$OBJ_DIR/macos.o $OBJ_DIR/glyph_atlas.o $OBJ_DIR/platform.o -framework Cocoa -framework Carbon -framework CoreText -framework ImageIO -framework Metal -framework QuartzCore -framework UserNotifications -lobjc"
-SMOKE_LINK_FLAGS="$OBJ_DIR/macos_smoke.o $OBJ_DIR/glyph_atlas.o $OBJ_DIR/platform.o -framework Cocoa -framework Carbon -framework CoreText -framework ImageIO -framework Metal -framework QuartzCore -framework UserNotifications -lobjc"
+LINK_FLAGS="$OBJ_DIR/macos.o $OBJ_DIR/glyph_atlas.o $OBJ_DIR/platform.o -framework Cocoa -framework Carbon -framework CoreText -framework ImageIO -framework Metal -framework QuartzCore -framework ServiceManagement -framework UserNotifications -lobjc"
+SMOKE_LINK_FLAGS="$OBJ_DIR/macos_smoke.o $OBJ_DIR/glyph_atlas.o $OBJ_DIR/platform.o -framework Cocoa -framework Carbon -framework CoreText -framework ImageIO -framework Metal -framework QuartzCore -framework ServiceManagement -framework UserNotifications -lobjc"
 
 cd "$ROOT"
 echo "== link $(basename "$OUTPUT") =="

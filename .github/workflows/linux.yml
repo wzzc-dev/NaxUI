@@ -84,6 +84,23 @@ jobs:
           echo "CI covers the Linux desktop example build and explicit menu/Wayland shortcut blockers."
           echo "GTK dialogs and X11 XGrabKey are compiled but this CI step makes no interactive runtime claim."
 
+      - name: Build desktop-shell example and verify explicit blockers
+        run: |
+          ./scripts/build-native.sh examples/desktop_shell/desktop_shell.n \
+            build-linux/desktop_shell
+          test -x build-linux/desktop_shell
+          file build-linux/desktop_shell
+          file build-linux/desktop_shell | grep -F "ELF 64-bit" >/dev/null
+          for marker in \
+            'Linux tray requires a GTK/AppIndicator bridge' \
+            'Linux URL deep links require a desktop entry' \
+            'Linux recent documents require a GtkRecentManager bridge' \
+            'Linux start-at-login requires a tested XDG autostart'; do
+            strings build-linux/desktop_shell | grep -F "$marker" >/dev/null
+          done
+          echo "CI covers the Linux desktop-shell ELF build and exact tray/deep-link/recent-documents/start-at-login blocker strings."
+          echo "Linux shell services are fail-closed; this step does not launch a GTK tray, URL handler, recent store, or autostart entry."
+
       - name: Headless snapshot
         run: |
           ./headless_report > /tmp/headless-report.txt

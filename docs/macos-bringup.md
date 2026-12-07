@@ -541,12 +541,18 @@ menu-id 调用进入同一 callback 路径。
 - 编译 `webview/macos.m`，并检查 `tests/smoke/webview_smoke_macos.sh` 和
   `tests/smoke/macos_desktop_smoke.sh` 的 shell 语法；
 - 构建 native/portable/headless/protocol targets、headless snapshot、
-  `webview_runtime_smoke` WebView target，以及 `examples/desktop/desktop.n`
-  的 `build-macos/desktop` 和 `desktop_smoke`；
+  `webview_runtime_smoke` WebView target，`examples/desktop/desktop.n` 的
+  `build-macos/desktop`/`desktop_smoke`，以及
+  `examples/desktop_shell/desktop_shell.n` 的
+  `build-macos/desktop_shell`/`desktop_shell_smoke`；
 - 断言 `build-macos/desktop`/`desktop_smoke` 是 arm64 Mach-O，包含
   `NSOpenPanel`、`NSSavePanel`、`NSAlert`、`RegisterEventHotKey`、
   `UNUserNotificationCenter`、`CFBundleIdentifier` 和 test-control marker，
   `otool -L` 含 Carbon/UserNotifications framework；
+- 断言 desktop-shell 产物是 arm64 Mach-O，包含 `NSStatusItem`、
+  `application:openURLs:`、`NSDocumentController`、`SMAppService` 和
+  deep-link fail-closed marker，`otool -L` 含 ServiceManagement framework；
+  不运行 Aqua 托盘、LaunchServices、recent store 或 login-item toggle；
 - 运行 `macos_protocols`，断言 IME=1、A11Y=1、atlas=1、benchmark=1；
   检查 800×120 atlas/old PNG 和 benchmark 输出；Metal device 可用时断言
   offscreen Metal=1、128×128 四色 PNG；不可用时接受并明确输出
@@ -559,11 +565,13 @@ menu-id 调用进入同一 callback 路径。
 - 不启动 GUI 窗口、不调用 `screencapture`、不注入键盘，也不运行 VoiceOver。
 
 因此 CI 绿勾只代表构建、完整 Nax 单元测试、确定性 IME/a11y/Metal/atlas
-探针、上传字节基准、无头渲染、Web HTTP、WebView 构建/静态检查和 desktop
-二进制/API marker 检查，不代表真实 desktop GUI、Aqua 菜单 popup、右键选择、
-dialog cancellation、hotkey callback、窗口截图、WKWebView GUI/JS eval、
-System Events 输入、Metal drawable resize、VoiceOver 或完整输入法矩阵。
-真实 desktop services 证据只在本文第 4 节的 Aqua smoke 中成立。
+探针、上传字节基准、无头渲染、Web HTTP、WebView 构建/静态检查和 desktop/
+desktop-shell 二进制/API marker 检查，不代表真实 desktop GUI、Aqua 菜单
+popup、右键选择、dialog cancellation、hotkey callback、`NSStatusItem` 菜单
+点击、LaunchServices URL delivery、NSDocumentController store、SMAppService
+toggle、窗口截图、WKWebView GUI/JS eval、System Events 输入、Metal drawable
+resize、VoiceOver 或完整输入法矩阵。真实 desktop/shell services 证据只在本文
+第 4 节、7.1 和 7.2 的 Aqua smoke 中成立。
 
 ## 6. 后端状态
 
@@ -572,6 +580,7 @@ System Events 输入、Metal drawable resize、VoiceOver 或完整输入法矩�
 | `naxui.native`（macOS Cocoa + Metal present） | 是 | 是 | 真实窗口、Metal first-frame、CoreText R8 glyph atlas 文本、resize、点击、IME、键盘、截图、Cocoa a11y；本机目标验证 |
 | `naxui.native`（macOS CoreGraphics fallback） | 是 | 是 | `NAXUI_MACOS_RENDER=coregraphics` 强制真实窗口路径；截图非空 |
 | `naxui.desktop`（macOS） | 是 | 是（Aqua smoke） | 真实 NSMenu/NSMenuItem、标准 App/Edit 角色、右键/显式 popup、`NSOpenPanel`/`NSSavePanel`/`NSAlert`、Carbon hotkey 注册/注销；raw 非 bundle 通知 fail-closed |
+| `naxui.desktop` shell（macOS） | 是 | 是（Aqua smoke） | 真实 `NSStatusItem`/菜单、LaunchServices cold/running URL、`NSDocumentController` recent-document store、`SMAppService.mainAppService` start-at-login；raw binary 的 deep-link/recent/login fail-closed，tray 仍可用 |
 | `naxui.native`（Linux GTK3） | Linux 基线 | Linux 历史验证 | 本轮新增跨后端 ABI stub，未重新执行 Linux GUI |
 | `naxui.native`（Windows Win32 + GDI） | Windows 基线 | Windows 历史验证 | 本轮新增跨后端 ABI stub，未重新执行 Windows GUI |
 | portable ABI | 是 | 不是窗口后端 | `portable-stub` |
@@ -602,7 +611,11 @@ System Events 输入、Metal drawable resize、VoiceOver 或完整输入法矩�
   authorization grant 和实际 notification delivery 尚未验证，不能把
   `UNUserNotificationCenter` 链接存在当作投递成功。
 - `naxui.desktop` 的菜单/对话框/通知/hotkey façade 继续按 key/focused 窗口
-  工作；托盘、菜单栏常驻应用、深链接、最近文档和 start-at-login 不在本轮范围。
+  工作；shell façade 的托盘、深链接、最近文档和 start-at-login 已实现。macOS
+  `.app` 支持 LaunchServices `naxui:` URL、NSDocumentController store 和
+  SMAppService/LaunchAgent toggle；raw 非 bundle 二进制的这三项 fail-closed，
+  但 `NSStatusItem` tray 仍可用。Windows tray 只有编译/static marker 证据，
+  deep-link/recent/login 明确 blocked；Linux 四个 shell 服务全部 blocked，
   Windows 通知 unsupported，Linux GTK 菜单/通知 unsupported，Wayland 全局
   快捷键 blocked，详见各自 bring-up 文档。
 - CI 不执行 GUI、截图、System Events 输入或 VoiceOver；这些证据只在本机
@@ -616,9 +629,10 @@ System Events 输入、Metal drawable resize、VoiceOver 或完整输入法矩�
 - pinned Nax 的内部 Darwin linker 只接受 arm64，因此 Intel Mac 和 x86_64
   `macos-latest-large` 不在本轮支持范围；需要使用 arm64 runner。
 - 打包脚本支持可选 `codesign`（配置 `NAXUI_MACOS_SIGNING_IDENTITY` 时），但
-  没有 notarization、Hardened Runtime/entitlements、安装器、菜单栏常驻应用/
-  托盘打包或崩溃恢复；未配置签名时产物记录 `signing: skipped`。多窗口基础见
-  7.1，本轮提交的是源码、测试和本机证据。
+  没有 Developer ID、notarization、安装器或崩溃恢复；未配置签名时产物记录
+  `signing: skipped`。`.app` 已包含 `CFBundleURLTypes` 的 `naxui` scheme 和
+  菜单栏 tray 入口；多窗口和 shell 证据见 7.1/7.2，本轮提交的是源码、测试和
+  本机证据。
 
 ### 7.1 macOS 多窗口基础与 Aqua 证据（2026-12-08）
 
@@ -661,6 +675,98 @@ focus 切换、每窗口 scroll/modal/select 和 `native.run` id 0 兼容。
 CI 的 macOS job 只构建 `build-macos/multiwindow` 与
 `build-macos/multiwindow_smoke`，检查 arm64 Mach-O、Cocoa/Metal backend 和
 test-control marker；它不运行 Aqua GUI，也不把 CI 构建当作截图证据。
+
+### 7.2 macOS 桌面 shell 服务与 Aqua 证据（2026-12-08）
+
+本分支以 `origin/main` 的
+`702f5e3a3dae9ed92dbf4d1ef485c093084e2b2c` 为基线。公开 Nax API 是：
+
+```nax
+desktop.tray_supported()
+desktop.tray_blocker()
+desktop.set_tray([menu_item_t])
+desktop.clear_tray()
+desktop.tray_show_window(id)
+desktop.tray_hide_window(id)
+desktop.tray_focus_window(id)
+
+desktop.deep_link_supported()
+desktop.take_deep_link()
+desktop.on_deep_link(fn(string url) { ... })
+desktop.handle_deep_link_event()
+
+desktop.note_recent_document(path)
+desktop.recent_documents()
+desktop.clear_recent_documents()
+
+desktop.start_at_login_supported()
+desktop.start_at_login_enabled()
+desktop.set_start_at_login(true)
+```
+
+实现边界：
+
+- 托盘复用 `menu_item_t` 序列化模型，普通项仍经桌面事件码 `11` 回到 Nax
+  callback；平台 Show/Hide/Quit tag 为 `-1/-2/-3`。macOS 安装真实
+  `NSStatusItem`/`NSMenu`，不绘制伪图标。安装 tray 后关闭最后一个窗口只
+  `orderOut:` 隐藏，显式 tray Quit 投递事件码 `15` 并以 0 退出；无 tray 时保留
+  原 close-last-window 行为。
+- `Info.plist` 生成
+  `CFBundleURLTypes -> CFBundleURLSchemes -> naxui`。Cocoa delegate 的
+  `application:openURLs:` 接收 cold-start 和 running URL；cold URL 在首个 view
+  构建前进入有界队列，`take_deep_link()` 逐条消费。running URL 额外投递事件码
+  `14`，目标为当前 focused window id；无窗口时 target 为 `-1`，URL 保留给下一次
+  首帧，不发给不存在的 view。`open -a` 在 smoke 中验证同一 PID 的第二条 URL。
+- recent documents 使用系统 `NSDocumentController`；`note_recent_document` 先
+  检查文件存在并解析 `/tmp -> /private/tmp` 等路径，再以真实 store 是否出现该
+  URL 判定成功。读取列表按最近优先、去重、上限 12；clear 同时清空系统 store。
+- start-at-login 首选 `SMAppService.mainAppService`；若状态未达到 Enabled，使用
+  带 bundle executable、`RunAtLoad` 和 Aqua session 的 per-user LaunchAgent
+  回退。enable/disable 幂等，禁用后 `launchctl bootout` 并删除 plist；smoke
+  断言没有 stale plist/loaded job。
+- raw 非 bundle 二进制保留真实 `NSStatusItem`，但 deep-link、recent documents
+  和 start-at-login 均返回 `supported=false`，blocker 要求 `.app`、
+  `CFBundleIdentifier` 和 bundle executable。
+
+复现命令（当前 macOS 26.3 arm64、Aqua host）：
+
+```bash
+NAXUI_MACOS_SMOKE_OUTPUT=build-macos/desktop_shell_smoke \
+  ./scripts/build-native-macos.sh examples/desktop_shell/desktop_shell.n \
+    build-macos/desktop_shell
+
+NAXUI_MACOS_APP_NAME=NaxUIDesktopShellSmoke \
+NAXUI_MACOS_BUNDLE_ID=dev.naxui.desktop.smoke \
+NAXUI_MACOS_BINARY="$PWD/build-macos/desktop_shell_smoke" \
+  ./scripts/package-macos-app.sh
+
+./tests/smoke/desktop_shell_macos_smoke.sh
+```
+
+最近一次运行 `SUMMARY PASS`，证据在
+`build-macos/smoke/desktop_shell/`：`out.log`、`err.log`、`raw-out.log`、
+`summary.txt`、`tray-menu.png`。输出确认：
+
+- `Info.plist` URL scheme 为 `naxui`；cold URL target=`-1`，首帧收到 URL；
+- running URL PID 相同（本次 `85490`）并路由到 view，隐藏窗口 URL 重新显示
+  同一 window id；
+- 临时文件 note=`1`、列出精确路径、clear 后 count=`0`；
+- start-at-login 方法为 `SMAppService.mainAppService`，enable/disable 和幂等
+  通过，`launch-agent-exists=0`、`launch-agent-loaded=0`；
+- 真实 `NSStatusItem` 出现，8 个 menu item，Show/Hide/Focus、非法 id `999` 失败、
+  close-keeps-alive、menu callback 和 tray Quit 全部通过；
+- raw binary tray=1、deep-link=0、recent=0、start-at-login=0，tray Quit 退出 0。
+
+菜单栏截图已裁为
+[`docs/screenshots/readme/native-tray-deeplinks.png`](screenshots/readme/native-tray-deeplinks.png)；
+全屏原始截图保留在 `build-macos/smoke/desktop_shell/tray-menu.png`。截图显示
+真实 NaxUI `NSStatusItem` 和打开的下拉菜单，不是合成图标。
+
+CI 的 macOS job 构建 `desktop_shell`/`desktop_shell_smoke`，检查 arm64 Mach-O、
+`NSStatusItem`、`application:openURLs:`、`NSDocumentController`、`SMAppService`
+和 ServiceManagement framework marker；app/DMG 测试断言 `naxui` URL scheme。
+CI 不运行 Aqua smoke，因此不得把 CI marker 当作托盘、LaunchServices、recent
+store 或 login-item 的交互式运行时证据。
 
 ## 8. macOS WebView P2 addendum (2026-12-05)
 

@@ -658,6 +658,11 @@ int nu_desktop_supported(int service) {
             return 0;
         case NU_DESKTOP_SERVICE_HOTKEY:
             return nax_hotkey_display_available() ? 1 : 0;
+        case NU_DESKTOP_SERVICE_TRAY:
+        case NU_DESKTOP_SERVICE_DEEP_LINK:
+        case NU_DESKTOP_SERVICE_RECENT_DOCUMENTS:
+        case NU_DESKTOP_SERVICE_START_AT_LOGIN:
+            return 0;
         default:
             return 0;
     }
@@ -678,6 +683,23 @@ const char *nu_desktop_blocker(int service) {
                    "shim does not implement that backend";
         case NU_DESKTOP_SERVICE_HOTKEY:
             return nax_hotkey_blocker();
+        case NU_DESKTOP_SERVICE_TRAY:
+            return "Linux tray requires a GTK/AppIndicator bridge "
+                   "(libayatana-appindicator3); this GTK/X11 shim has no "
+                   "status-icon implementation, so tray requests fail closed";
+        case NU_DESKTOP_SERVICE_DEEP_LINK:
+            return "Linux URL deep links require a desktop entry with "
+                   "MimeType=x-scheme-handler/naxui, a registered default "
+                   "handler, and a running-instance handoff; this shim has no "
+                   "such packaging or IPC path";
+        case NU_DESKTOP_SERVICE_RECENT_DOCUMENTS:
+            return "Linux recent documents require a GtkRecentManager bridge "
+                   "to the real GTK recent-files store; this shim does not "
+                   "expose or persist that store";
+        case NU_DESKTOP_SERVICE_START_AT_LOGIN:
+            return "Linux start-at-login requires a tested XDG autostart "
+                   "entry with a verified disable and cleanup path; this shim "
+                   "does not implement one";
         default:
             return "unknown desktop service";
     }
@@ -888,6 +910,96 @@ int nu_desktop_hotkey_count(void) {
         if (g_desktop_hotkeys[i].used) count++;
     }
     return count;
+}
+
+int nu_desktop_tray_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_tray_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_TRAY);
+}
+
+int nu_desktop_set_tray(const char *model) {
+    (void) model;
+    return 0;
+}
+
+int nu_desktop_clear_tray(void) {
+    return 0;
+}
+
+int nu_desktop_tray_active(void) {
+    return 0;
+}
+
+int nu_desktop_tray_show(int id) {
+    (void) id;
+    return 0;
+}
+
+int nu_desktop_tray_hide(int id) {
+    (void) id;
+    return 0;
+}
+
+int nu_desktop_tray_focus(int id) {
+    (void) id;
+    return 0;
+}
+
+int nu_desktop_tray_quit(void) {
+    return 0;
+}
+
+int nu_desktop_deep_link_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_deep_link_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_DEEP_LINK);
+}
+
+const char *nu_desktop_take_deep_link(void) {
+    return "";
+}
+
+int nu_desktop_recent_documents_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_recent_documents_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_RECENT_DOCUMENTS);
+}
+
+int nu_desktop_note_recent_document(const char *path) {
+    (void) path;
+    return 0;
+}
+
+const char *nu_desktop_recent_documents(void) {
+    return "";
+}
+
+int nu_desktop_clear_recent_documents(void) {
+    return 0;
+}
+
+int nu_desktop_start_at_login_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_start_at_login_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_START_AT_LOGIN);
+}
+
+int nu_desktop_start_at_login_enabled(void) {
+    return 0;
+}
+
+int nu_desktop_set_start_at_login(int enabled) {
+    (void) enabled;
+    return 0;
 }
 
 static void gtk_copy_event_text(const char *text) {

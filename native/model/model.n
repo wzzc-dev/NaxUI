@@ -8,6 +8,7 @@ pub type route_t = enum {
     KEY,
     POINTER,
     WINDOW,
+    QUIT,
     NONE,
 }
 
@@ -61,7 +62,8 @@ pub fn new_window_state(int id, string title, int width, int height):window_stat
 
 // Event codes are the stable native ABI shared by all backends.
 // 1 mouse click, 2 close, 3 key, 4 text, 5 scroll, 6 paste, 7 resize,
-// 8 redraw, 9 range, 10 select, 11 desktop, 12 drag-end, 13 drag.
+// 8 redraw, 9 range, 10 select, 11 desktop, 12 drag-end, 13 drag,
+// 14 deep-link, 15 quit.
 pub fn route_kind(int code):route_t {
     if code == 3 || code == 4 || code == 6 {
         return route_t.KEY
@@ -70,8 +72,11 @@ pub fn route_kind(int code):route_t {
         return route_t.POINTER
     }
     if code == 2 || code == 7 || code == 8 || code == 9 || code == 10 ||
-       code == 11 || code == 12 || code == 13 {
+       code == 11 || code == 12 || code == 13 || code == 14 {
         return route_t.WINDOW
+    }
+    if code == 15 {
+        return route_t.QUIT
     }
     return route_t.NONE
 }
@@ -86,6 +91,9 @@ pub fn route_target(int key_id, int event_id, int code):int {
         }
         route_t.WINDOW -> {
             return event_id
+        }
+        route_t.QUIT -> {
+            return -1
         }
         route_t.NONE -> {
             return -1

@@ -795,14 +795,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-nax.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build-native.ps1
 ```
 
-The build script now links `comdlg32.lib` in addition to `gdi32.lib` and builds
-both `native_counter.exe` and `desktop.exe` under `build-win`. The Windows
+The build script now links `comdlg32.lib` and `shell32.lib` in addition to
+`gdi32.lib` and builds `native_counter.exe`, `desktop.exe`,
+`desktop_shell.exe` and `multiwindow.exe` under `build-win`. The Windows
 workflow performs an MZ/PE check and asserts the static markers
 `GetOpenFileNameW`, `GetSaveFileNameW`, `RegisterHotKey`, `TrackPopupMenu`,
-`TaskDialogIndirect` and the fail-closed packaged-identity notification
-message. It runs in a service session; it does not open an interactive window,
-right-click a menu, cancel a file dialog, choose an alert button, register a
-physical hotkey, or observe `WM_HOTKEY`.
+`TaskDialogIndirect`, `Shell_NotifyIconW` and the fail-closed packaged-identity
+notification/shell messages. It runs in a service session; it does not open an
+interactive window, click a notification-area icon, right-click a menu, cancel
+a file dialog, choose an alert button, register a physical hotkey, observe
+`WM_HOTKEY`, or write a URL handler/login entry.
 
 The cross-compilation syntax check used during development was:
 
@@ -818,10 +820,10 @@ zig cc -target x86_64-windows-gnu -O2 -Wall -Wextra -c native/win32.c -o /tmp/wi
   implementation/build status, not as GUI runtime proof.
 - Notifications remain unsupported without a packaged app identity and
   WinRT/AppUserModelID integration; a raw `desktop.exe` cannot deliver toasts.
-- There is no tray, deep-link, recent-documents or start-at-login support in
-  this desktop-services scope. The separate multi-window foundation is
-  implemented and build-checked in section 14; it does not change the
-  desktop-services runtime claim above.
+- Tray support is implemented with `Shell_NotifyIconW`, but this scope has no
+  interactive notification-area runtime evidence. Deep links, recent
+  documents and start-at-login remain explicitly blocked; section 15 records
+  the exact missing OS/packaging integration.
 
 ## 14. Windows multi-window foundation (2026-12-08)
 
@@ -887,4 +889,65 @@ evidence only.
   real desktop.
 - The process-level UIA tree does not prove two independent simultaneous
   accessible window trees; that is explicitly deferred.
-- Tray, deep links, recent documents, and start-at-login remain out of scope.
+- Tray is implemented and build/static-marker checked in section 15;
+  deep-link, recent-document and start-at-login runtime paths remain
+  fail-closed.
+
+## 15. Windows desktop shell services (2026-12-08)
+
+This addendum records the Win32 disposition for the `naxui.desktop` shell API.
+The checkout is based on `origin/main` at
+`702f5e3a3dae9ed92dbf4d1ef485c093084e2b2c`.
+
+### 15.1 Implementation
+
+- `set_tray` registers a message-only `NaxUITrayWindow`, creates a real popup
+  `HMENU`, calls `Shell_NotifyIconW(NIM_ADD)` with `NOTIFYICON_VERSION_4`, and
+  removes it on `clear_tray` with `Shell_NotifyIconW(NIM_DELETE)`. The tray
+  menu contains Show, Hide, Quit and serialized Nax `menu_item_t` entries.
+- Tray callbacks use the existing desktop event code `11`; Show/Hide/Quit use
+  reserved command IDs. `tray_show/hide/focus(id)` reject a missing window id
+  instead of falling back to id 0. `tray_quit` pushes event code `15`.
+- With the icon installed, `WM_CLOSE` for the last window hides the `HWND` and
+  keeps the process alive; closing any non-last window keeps the normal
+  close-one-window behavior. `clear_tray` destroys the callback window/menu.
+- Deep links, recent documents and start-at-login return `supported=0` with
+  exact blockers because this raw Win32 binary has no URL registry/handoff,
+  shell recent-store bridge, or tested per-user autostart disable/cleanup.
+
+### 15.2 Build and static evidence
+
+Reproduction:
+
+```powershell
+pwsh -NoProfile -File scripts/test-nax.ps1
+pwsh -NoProfile -File scripts/build-native.ps1
+```
+
+The build produces `build-win/desktop_shell.exe`. The Windows workflow checks
+that it is an MZ/PE image and contains `Shell_NotifyIconW`, the message-only
+callback diagnostic, and the exact deep-link/recent/login blockers. It also
+checks `desktop.exe` for the existing Win32 menu/dialog/hotkey markers.
+
+Independent cross-compilation on this macOS host:
+
+```bash
+zig cc -target x86_64-windows-gnu -O0 -Wall -Wextra \
+  -c native/win32.c -o /tmp/naxui-win32-check.o
+```
+
+It exited 0 and produced an Intel amd64 COFF object. Zig reported only
+pre-existing unused-symbol warnings (`codepoint`, `utf8_char_width`,
+`crc32_bytes`). This is compile/static evidence only.
+
+### 15.3 Honest limits and blockers
+
+- No interactive Windows host is available in this task. The tray icon,
+  notification-area menu, `Shell_NotifyIconW` callback, last-window hide and
+  cleanup are not claimed as a runtime PASS.
+- Deep links require a registered `naxui:` URL handler plus a single-instance
+  handoff (`WM_COPYDATA` or named IPC); neither is implemented.
+- Recent documents require `SHAddToRecentDocs` and a real shell jump-list/
+  recent-store integration; the current backend does not claim that store.
+- Start-at-login requires a per-user `HKCU\Run` entry with a tested
+  disable/cleanup path; no registry entry is written by this branch.

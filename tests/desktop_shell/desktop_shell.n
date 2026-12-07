@@ -1,0 +1,151 @@
+mod desktop_shell
+
+import naxui.desktop.model as model
+import testing
+
+fn atoi(string value):int {
+    var n = 0
+    var i = 0
+    for i < value.len() {
+        var ch = value[i] as int
+        if ch < 48 || ch > 57 {
+            return -1
+        }
+        n = n * 10 + (ch - 48)
+        i += 1
+    }
+    return n
+}
+
+fn first_token(string serialized):int {
+    var line = serialized.split('\n')[0]
+    return atoi(line.split('\t')[2])
+}
+
+test 'deep links require the naxui scheme and normalize cold-start arguments' {
+    testing.assert(model.valid_deep_link('naxui://docs/open?path=a'))
+    testing.assert(model.valid_deep_link('NAXUI://docs/open?path=a'))
+    testing.assert(!model.valid_deep_link('https://docs/open'))
+    testing.assert(!model.valid_deep_link('naxui:'))
+    testing.assert(!model.valid_deep_link('naxui://bad path'))
+
+    var cold = model.normalize_deep_link('  NAXUI://cold/start?from=open  ')
+    testing.assert(cold.valid)
+    testing.assert(cold.url == 'naxui://cold/start?from=open')
+
+    var argument = model.normalize_deep_link_arg('--url=naxui://argv/1')
+    testing.assert(argument == 'naxui://argv/1')
+    testing.assert(model.normalize_deep_link_arg('naxui://argv/2') ==
+                    'naxui://argv/2')
+    testing.assert(model.normalize_deep_link_arg('--url=https://nope') == '')
+}
+
+test 'deep-link queue is bounded and take consumes only the first URL' {
+    var links = model.deep_link_enqueue([], 'naxui://one', 2)
+    links = model.deep_link_enqueue(links, 'naxui://two', 2)
+    links = model.deep_link_enqueue(links, 'naxui://three', 2)
+    testing.assert(links.len() == 2)
+    testing.assert(links[0] == 'naxui://one')
+    testing.assert(links[1] == 'naxui://two')
+
+    var first = model.deep_link_take(links)
+    testing.assert(first.found)
+    testing.assert(first.value == 'naxui://one')
+    testing.assert(first.rest.len() == 1)
+    testing.assert(first.rest[0] == 'naxui://two')
+
+    var second = model.deep_link_take(first.rest)
+    testing.assert(second.found)
+    testing.assert(second.value == 'naxui://two')
+    testing.assert(second.rest.len() == 0)
+    testing.assert(!model.deep_link_take(second.rest).found)
+}
+
+test 'deep-link events dispatch callbacks and retain links without a callback' {
+    testing.assert(model.dispatch_deep_link('naxui://before/callback') == 0)
+    testing.assert(model.last_deep_link() == 'naxui://before/callback')
+    testing.assert(model.take_last_deep_link() == 'naxui://before/callback')
+    testing.assert(model.last_deep_link() == '')
+
+    var seen = ''
+    model.on_deep_link(fn(string url) {
+        seen = url
+    })
+    testing.assert(model.deep_link_callback_count() > 0)
+    testing.assert(model.dispatch_deep_link('naxui://running/2') == 1)
+    testing.assert(seen == 'naxui://running/2')
+}
+
+test 'recent documents are ordered deduplicated and bounded' {
+    var documents = model.recent_with_path([], '/tmp/a', 3)
+    documents = model.recent_with_path(documents, '/tmp/b', 3)
+    documents = model.recent_with_path(documents, '/tmp/c', 3)
+    testing.assert(documents.len() == 3)
+    testing.assert(documents[0] == '/tmp/c')
+    testing.assert(documents[1] == '/tmp/b')
+    testing.assert(documents[2] == '/tmp/a')
+
+    var revisited = model.recent_with_path(documents, '/tmp/b', 3)
+    testing.assert(revisited.len() == 3)
+    testing.assert(revisited[0] == '/tmp/b')
+    testing.assert(revisited[1] == '/tmp/c')
+    testing.assert(revisited[2] == '/tmp/a')
+
+    var bounded = model.recent_with_path(revisited, '/tmp/d', 2)
+    testing.assert(bounded.len() == 2)
+    testing.assert(bounded[0] == '/tmp/d')
+    testing.assert(bounded[1] == '/tmp/b')
+
+    var deduped = model.dedupe_recent([
+        '/tmp/a/',
+        '/tmp/a',
+        '/tmp/b',
+        '/tmp/b/',
+        '/tmp/c',
+    ], 2)
+    testing.assert(deduped.len() == 2)
+    testing.assert(deduped[0] == '/tmp/a')
+    testing.assert(deduped[1] == '/tmp/b')
+}
+
+test 'tray tags map to native actions and Nax callbacks' {
+    testing.assert(model.tray_action(-1) == model.tray_action_t.SHOW)
+    testing.assert(model.tray_action(-2) == model.tray_action_t.HIDE)
+    testing.assert(model.tray_action(-3) == model.tray_action_t.QUIT)
+    testing.assert(model.tray_action(42) == model.tray_action_t.CALLBACK)
+    testing.assert(model.tray_action(0) == model.tray_action_t.NONE)
+    testing.assert(model.tray_action(-9) == model.tray_action_t.NONE)
+}
+
+test 'tray menu callbacks survive menu bar replacement' {
+    var hits = 0
+    var tray = model.tray_menu([
+        model.menu_item('tray.status', 'Show status').action(fn() {
+            hits += 1
+        }),
+    ])
+    var installed = model.menu_model(tray, true, '')
+    testing.assert(installed.ok)
+    var token = first_token(installed.model)
+    testing.assert(token > 0)
+
+    var bar = model.menu_bar([
+        model.menu_item('app.about', 'About').action(fn() {}),
+    ])
+    testing.assert(model.menu_model(bar, true, '').ok)
+    testing.assert(model.dispatch_action(token, 0))
+    testing.assert(hits == 1)
+}
+
+test 'start-at-login transitions are idempotent and fail closed' {
+    testing.assert(model.start_at_login_plan(false, false, true) ==
+                    model.start_at_login_plan_t.BLOCKED)
+    testing.assert(model.start_at_login_plan(true, true, true) ==
+                    model.start_at_login_plan_t.ALREADY_ENABLED)
+    testing.assert(model.start_at_login_plan(true, false, false) ==
+                    model.start_at_login_plan_t.ALREADY_DISABLED)
+    testing.assert(model.start_at_login_plan(true, false, true) ==
+                    model.start_at_login_plan_t.ENABLE)
+    testing.assert(model.start_at_login_plan(true, true, false) ==
+                    model.start_at_login_plan_t.DISABLE)
+}

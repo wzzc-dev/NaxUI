@@ -26,6 +26,22 @@ pub type menu_t = struct {
     [menu_item_t] items
 }
 
+pub const MENU_BAR = 0
+pub const MENU_CONTEXT = 1
+pub const MENU_TRAY = 2
+
+pub const TRAY_TAG_SHOW = -1
+pub const TRAY_TAG_HIDE = -2
+pub const TRAY_TAG_QUIT = -3
+
+pub type tray_action_t = enum {
+    SHOW,
+    HIDE,
+    QUIT,
+    CALLBACK,
+    NONE,
+}
+
 pub type accelerator_t = struct {
     bool valid
     bool primary
@@ -124,6 +140,26 @@ pub fn menu_bar([menu_item_t] items):menu_t {
 
 pub fn context_menu([menu_item_t] items):menu_t {
     return menu_t{kind: 1, items: items}
+}
+
+pub fn tray_menu([menu_item_t] items):menu_t {
+    return menu_t{kind: MENU_TRAY, items: items}
+}
+
+pub fn tray_action(int tag):tray_action_t {
+    if tag == TRAY_TAG_SHOW {
+        return tray_action_t.SHOW
+    }
+    if tag == TRAY_TAG_HIDE {
+        return tray_action_t.HIDE
+    }
+    if tag == TRAY_TAG_QUIT {
+        return tray_action_t.QUIT
+    }
+    if tag > 0 {
+        return tray_action_t.CALLBACK
+    }
+    return tray_action_t.NONE
 }
 
 fn trim(string value):string {
@@ -321,11 +357,14 @@ fn escape_field(string value):string {
 
 type callback_state_t = struct {
     [fn()] callbacks
+    [fn(string)] deep_link_callbacks
     [bool] active
     [int] kinds
     [int] bar_tokens
     [int] context_tokens
+    [int] tray_tokens
     [hotkey_registration_t] hotkeys
+    string last_deep_link
 }
 
 type token_list_t = struct {
@@ -342,11 +381,14 @@ fn state():callback_state_t {
         is null -> {
             var value = callback_state_t{
                 callbacks: [],
+                deep_link_callbacks: [],
                 active: [],
                 kinds: [],
                 bar_tokens: [],
                 context_tokens: [],
+                tray_tokens: [],
                 hotkeys: [],
+                last_deep_link: '',
             }
             g_state = value
             return value
@@ -379,15 +421,20 @@ fn deactivate_tokens([int] tokens) {
 
 fn clear_menu_tokens(int menu_kind) {
     var snapshot = state()
-    if menu_kind == 0 {
+    if menu_kind == MENU_BAR {
         deactivate_tokens(snapshot.bar_tokens)
         var current = state()
         current.bar_tokens = []
         save_state(current)
-    } else {
+    } else if menu_kind == MENU_CONTEXT {
         deactivate_tokens(snapshot.context_tokens)
         var current = state()
         current.context_tokens = []
+        save_state(current)
+    } else if menu_kind == MENU_TRAY {
+        deactivate_tokens(snapshot.tray_tokens)
+        var current = state()
+        current.tray_tokens = []
         save_state(current)
     }
 }
@@ -463,9 +510,13 @@ pub fn menu_model(menu_t menu, bool supported, string blocker):install_result_t 
         var current = state()
         current.bar_tokens = tokens.values
         save_state(current)
-    } else {
+    } else if menu.kind == MENU_CONTEXT {
         var current = state()
         current.context_tokens = tokens.values
+        save_state(current)
+    } else {
+        var current = state()
+        current.tray_tokens = tokens.values
         save_state(current)
     }
     return install_result_t{
@@ -487,6 +538,208 @@ pub fn dispatch_action(int token, int kind):bool {
     var callback = current.callbacks[idx]
     callback()
     return true
+}
+
+pub fn on_deep_link(fn(string) callback):bool {
+    var current = state()
+    current.deep_link_callbacks.push(callback)
+    save_state(current)
+    return true
+}
+
+pub fn deep_link_callback_count():int {
+    var current = state()
+    return current.deep_link_callbacks.len()
+}
+
+pub fn dispatch_deep_link(string url):int {
+    if url.len() == 0 {
+        return 0
+    }
+    var current = state()
+    var delivered = 0
+    for callback in current.deep_link_callbacks {
+        callback(url)
+        delivered += 1
+    }
+    if delivered == 0 {
+        current.last_deep_link = url
+        save_state(current)
+    }
+    return delivered
+}
+
+pub fn last_deep_link():string {
+    var current = state()
+    return current.last_deep_link
+}
+
+pub fn take_last_deep_link():string {
+    var current = state()
+    var value = current.last_deep_link
+    current.last_deep_link = ''
+    save_state(current)
+    return value
+}
+
+pub type deep_link_t = struct {
+    bool valid
+    string url
+}
+
+fn is_space(int ch):bool {
+    return ch == 32 || ch == 9 || ch == 10 || ch == 13
+}
+
+fn scheme_prefix(string value):bool {
+    if value.len() < 7 {
+        return false
+    }
+    var lower = lower_ascii(value.slice(0, 6))
+    return lower == 'naxui:'
+}
+
+pub fn normalize_deep_link(string value):deep_link_t {
+    var trimmed = trim(value)
+    if !scheme_prefix(trimmed) || trimmed.len() <= 6 {
+        return deep_link_t{valid: false, url: ''}
+    }
+    var at = 6
+    for at < trimmed.len() {
+        var ch = trimmed[at] as int
+        if is_space(ch) {
+            return deep_link_t{valid: false, url: ''}
+        }
+        at += 1
+    }
+    var lower = lower_ascii(trimmed.slice(0, 6))
+    return deep_link_t{valid: true, url: lower + trimmed.slice(6, trimmed.len())}
+}
+
+pub fn valid_deep_link(string value):bool {
+    return normalize_deep_link(value).valid
+}
+
+pub fn normalize_deep_link_arg(string arg):string {
+    var value = trim(arg)
+    if value.len() > 6 && value.slice(0, 6) == '--url=' {
+        value = trim(value.slice(6, value.len()))
+    }
+    return normalize_deep_link(value).url
+}
+
+pub fn deep_link_enqueue([string] links, string url, int limit):[string] {
+    var normalized = normalize_deep_link(url)
+    if !normalized.valid || limit <= 0 || links.len() >= limit {
+        return links
+    }
+    var next = vec<string>.cap_of(links.len() + 1)
+    for link in links {
+        next.push(link)
+    }
+    next.push(normalized.url)
+    return next
+}
+
+pub type deep_link_take_t = struct {
+    bool found
+    string value
+    [string] rest
+}
+
+pub fn deep_link_take([string] links):deep_link_take_t {
+    if links.len() == 0 {
+        return deep_link_take_t{found: false, value: '', rest: []}
+    }
+    var rest = vec<string>.cap_of(links.len() - 1)
+    var i = 1
+    for i < links.len() {
+        rest.push(links[i])
+        i += 1
+    }
+    return deep_link_take_t{found: true, value: links[0], rest: rest}
+}
+
+pub const RECENT_DOCUMENTS_LIMIT = 12
+
+pub fn normalize_recent_path(string path):string {
+    var value = trim(path)
+    for value.len() > 1 && value[value.len() - 1] as int == 47 {
+        value = value.slice(0, value.len() - 1)
+    }
+    return value
+}
+
+pub fn recent_with_path([string] documents, string path, int limit):[string] {
+    var normalized = normalize_recent_path(path)
+    if normalized.len() == 0 || limit <= 0 {
+        return []
+    }
+    var next = vec<string>.cap_of(limit)
+    next.push(normalized)
+    for document in documents {
+        if next.len() >= limit {
+            break
+        }
+        var existing = normalize_recent_path(document)
+        if existing.len() == 0 || existing == normalized {
+            continue
+        }
+        next.push(existing)
+    }
+    return next
+}
+
+pub fn dedupe_recent([string] documents, int limit):[string] {
+    if limit <= 0 {
+        return []
+    }
+    var next = vec<string>.cap_of(limit)
+    for document in documents {
+        if next.len() >= limit {
+            break
+        }
+        var normalized = normalize_recent_path(document)
+        if normalized.len() == 0 {
+            continue
+        }
+        var duplicate = false
+        for existing in next {
+            if existing == normalized {
+                duplicate = true
+                break
+            }
+        }
+        if !duplicate {
+            next.push(normalized)
+        }
+    }
+    return next
+}
+
+pub type start_at_login_plan_t = enum {
+    BLOCKED,
+    ENABLE,
+    DISABLE,
+    ALREADY_ENABLED,
+    ALREADY_DISABLED,
+}
+
+pub fn start_at_login_plan(bool supported, bool enabled,
+                          bool requested):start_at_login_plan_t {
+    if !supported {
+        return start_at_login_plan_t.BLOCKED
+    }
+    if requested && enabled {
+        return start_at_login_plan_t.ALREADY_ENABLED
+    }
+    if !requested && !enabled {
+        return start_at_login_plan_t.ALREADY_DISABLED
+    }
+    if requested {
+        return start_at_login_plan_t.ENABLE
+    }
+    return start_at_login_plan_t.DISABLE
 }
 
 pub fn hotkey_prepare(string accelerator, fn() callback, bool supported, string blocker):hotkey_registration_t {

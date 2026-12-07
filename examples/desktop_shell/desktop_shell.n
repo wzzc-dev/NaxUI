@@ -1,0 +1,188 @@
+mod desktop_shell
+
+import fmt
+import libc
+import naxui.core as ui
+import naxui.desktop as shell
+import naxui.desktop.model as model
+import naxui.native as native
+
+type shell_state_t = struct {
+    bool first_view
+    bool tray_installed
+    bool deep_link_registered
+    int tray_hits
+    string deep_link_last
+    string tray_status
+    string login_status
+}
+
+fn note_status(ref<shell_state_t> state,
+               ref<ui.signal_t<string>> status,
+               string text) {
+    status.set(text)
+}
+
+fn register_deep_link(ref<shell_state_t> state,
+                      ref<ui.signal_t<string>> status) {
+    if state.deep_link_registered {
+        return
+    }
+    state.deep_link_registered = true
+    shell.on_deep_link(fn(string url) {
+        state.deep_link_last = url
+        println(fmt.sprintf('[NaxUI] deep-link running url=%s', url))
+        note_status(state, status, fmt.sprintf('Deep link: %s', url))
+    })
+}
+
+fn tray_items(ref<shell_state_t> state,
+              ref<ui.signal_t<string>> status):[model.menu_item_t] {
+    return [
+        shell.menu_item('tray.status', 'Refresh shell status').action(fn() {
+            state.tray_hits += 1
+            note_status(state, status, fmt.sprintf(
+                'Tray action fired %d time(s)', state.tray_hits))
+        }),
+        shell.separator(),
+        shell.menu_item('tray.recent', 'Log recent documents').action(fn() {
+            state.tray_hits += 1
+            note_status(state, status, fmt.sprintf(
+                'Recent documents: %d', shell.recent_documents().len()))
+        }),
+    ]
+}
+
+fn install_shell(ref<shell_state_t> state,
+                 ref<ui.signal_t<string>> status) {
+    register_deep_link(state, status)
+    if !shell.tray_supported() {
+        state.tray_status = shell.tray_blocker()
+        return
+    }
+    var installed = shell.set_tray(tray_items(state, status))
+    if installed.ok {
+        state.tray_installed = true
+        state.tray_status = 'Native tray installed with Show/Hide/Quit'
+    } else {
+        state.tray_status = installed.blocker
+    }
+}
+
+fn recent_line():string {
+    var recent = shell.recent_documents()
+    if recent.len() == 0 {
+        return 'Recent documents: none'
+    }
+    var line = 'Recent documents:'
+    for path in recent {
+        line = line + ' ' + path
+    }
+    return line
+}
+
+fn make_view(ref<shell_state_t> state,
+             ref<ui.signal_t<string>> status):fn():ui.node_t {
+    return fn():ui.node_t {
+        if !state.first_view {
+            state.first_view = true
+            install_shell(state, status)
+            var cold = shell.take_deep_link()
+            if cold.len() > 0 {
+                state.deep_link_last = cold
+                println(fmt.sprintf('[NaxUI] deep-link first-view url=%s', cold))
+                status.set(fmt.sprintf('Cold-start deep link: %s', cold))
+            }
+        }
+        var last = state.deep_link_last
+        if last.len() == 0 {
+            last = 'none'
+        }
+        var tray_line = state.tray_status
+        if tray_line.len() == 0 {
+            tray_line = shell.tray_blocker()
+        }
+        var login_state = 'disabled'
+        if shell.start_at_login_enabled() {
+            login_state = 'enabled'
+        }
+        var login_line = state.login_status
+        if login_line.len() == 0 {
+            var login_blocker = shell.start_at_login_blocker()
+            if login_blocker.len() > 0 {
+                login_line = fmt.sprintf(
+                    'Start at login: %s (%s)', login_state, login_blocker)
+            } else {
+                login_line = fmt.sprintf('Start at login: %s', login_state)
+            }
+        }
+        return ui.column().pad(26).gap(12).fill().with_children([
+            ui.heading('NaxUI · Desktop Shell'),
+            ui.muted_text(
+                'Real tray menu, URL deep links, recent documents and start-at-login.',
+            ),
+            ui.card().pad(16).gap(8).with_children([
+                ui.text(fmt.sprintf('Status: %s', status.get())).font(15).bold(),
+                ui.text(fmt.sprintf('Tray: %s', tray_line)).font(13),
+                ui.text(fmt.sprintf('Tray callbacks: %d', state.tray_hits)).font(13),
+                ui.text(fmt.sprintf('Deep link last: %s', last)).font(13),
+                ui.text(recent_line()).font(12).fg(ui.muted()),
+                ui.text(login_line).font(12).fg(ui.muted()),
+            ]),
+            ui.row().gap(10).wrap().with_children([
+                ui.primary_button('Note README').on_click(fn() {
+                    var result = shell.note_recent_document('README.md')
+                    if result.ok {
+                        status.set('Recorded README.md in the real recent-documents store')
+                    } else {
+                        status.set(result.blocker)
+                    }
+                }),
+                ui.button('Clear recent').on_click(fn() {
+                    var result = shell.clear_recent_documents()
+                    if result.ok {
+                        status.set('Cleared the native recent-documents store')
+                    } else {
+                        status.set(result.blocker)
+                    }
+                }),
+                ui.button('Toggle login item').on_click(fn() {
+                    var enabling = !shell.start_at_login_enabled()
+                    var result = shell.set_start_at_login(enabling)
+                    if result.ok {
+                        var enabled = 'disabled'
+                        if enabling {
+                            enabled = 'enabled'
+                        }
+                        state.login_status = fmt.sprintf(
+                            'Start at login: %s',
+                            enabled,
+                        )
+                    } else {
+                        state.login_status = result.blocker
+                    }
+                    status.set(state.login_status)
+                }),
+            ]),
+            ui.text(
+                'Use the menu-bar NaxUI item for Show, Hide and Quit. A deep link can arrive before this first view builds.',
+            ).font(12).fg(ui.muted()),
+        ])
+    }
+}
+
+fn main() {
+    var status = ui.signal<string>('Ready')
+    var state = new shell_state_t()
+    state.first_view = false
+    state.tray_installed = false
+    state.deep_link_registered = false
+    state.tray_hits = 0
+    state.deep_link_last = ''
+    state.tray_status = ''
+    state.login_status = ''
+    if !native.run('NaxUI Desktop Shell', 760, 620, make_view(state, status)) {
+        println('[NaxUI] desktop shell backend unavailable on this host')
+        libc.exit(1)
+    }
+}
