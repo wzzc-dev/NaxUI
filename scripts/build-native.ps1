@@ -122,6 +122,10 @@ $nativeExit = $LASTEXITCODE
 $nativeOutput | Set-Content -LiteralPath $nativeLog
 if ($nativeExit -ne 0) {
     Get-Content -LiteralPath $nativeLog | Write-Host
+    $diagDir = Join-Path $Root 'build-win/smoke/web/diag'
+    New-Item -ItemType Directory -Force -Path $diagDir | Out-Null
+    Get-ChildItem -Path $env:TEMP -Directory -Filter 'nax-build.*' -ErrorAction SilentlyContinue |
+        Copy-Item -Destination $diagDir -Recurse -Force
 }
 if ($nativeExit -ne 0) { throw 'nax build failed for examples/native_counter/native_counter.n' }
 
