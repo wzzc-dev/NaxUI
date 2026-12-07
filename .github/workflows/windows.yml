@@ -155,6 +155,22 @@ jobs:
             }
           }
           Write-Host "desktop.exe PE $($desktopBytes.Length) bytes with Win32 menu/dialog/hotkey markers and fail-closed notification blocker"
+          $multiwindow = 'build-win/multiwindow.exe'
+          if (-not (Test-Path $multiwindow)) { throw "missing $multiwindow" }
+          $multiwindowBytes = [System.IO.File]::ReadAllBytes($multiwindow)
+          if ($multiwindowBytes.Length -lt 2 -or $multiwindowBytes[0] -ne 0x4d -or
+              $multiwindowBytes[1] -ne 0x5a) {
+            throw 'multiwindow.exe is not an MZ/PE image'
+          }
+          $multiwindowText = [System.Text.Encoding]::ASCII.GetString($multiwindowBytes)
+          foreach ($marker in @('windows-d3d11', 'windows-win32-gdi',
+                                'NaxUI Multi-Window A', 'NaxUI Multi-Window B',
+                                'run_windows supports at most 16 windows')) {
+            if (-not $multiwindowText.Contains($marker)) {
+              throw "multiwindow marker is missing: $marker"
+            }
+          }
+          Write-Host "multiwindow.exe PE $($multiwindowBytes.Length) bytes with per-window D3D11/GDI and lifecycle markers"
           Write-Host "NOTE: d3d11 presentation, IMM32 preedit, MSAA, and the real UI Automation"
           Write-Host "Text/Toggle/RangeValue patterns and events require an interactive Windows desktop"
           Write-Host "Desktop menus, dialogs, and hotkeys likewise are build/static-marker checked here;"

@@ -10,6 +10,22 @@ extern "C" {
 const char *nu_backend_name(void);
 int nu_backend_runtime_verified(void);
 
+// Multi-window lifecycle. Window ids are stable, caller-assigned indices in
+// [0, 15]. id 0 is the compatibility window used by nu_open(). Returning 1
+// means the real OS window now exists; a backend must not report success for a
+// window it did not create.
+int nu_window_open(int id, int width, int height, const char *title);
+int nu_window_close(int id);
+int nu_window_focus(int id);
+int nu_window_count(void);
+int nu_window_exists(int id);
+int nu_select_window(int id);
+const char *nu_window_title(int id);
+int nu_window_width(int id);
+int nu_window_height(int id);
+int nu_event_window(void);
+void nu_quit(void);
+
 // Desktop shell services.  Service ids are stable across backends.
 #define NU_DESKTOP_SERVICE_MENU 0
 #define NU_DESKTOP_SERVICE_DIALOG 1

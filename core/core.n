@@ -319,6 +319,7 @@ pub type color_anim_t = struct {
 pub type clock_fn_t = fn():int
 clock_fn_t? g_clock = null
 int g_frozen_ms = 0
+int g_motion_epoch_ms = -1
 
 pub fn set_clock(fn():int f) {
     g_clock = f as clock_fn_t
@@ -346,12 +347,30 @@ pub fn now_ms():int {
     return (g_clock as clock_fn_t)()
 }
 
+// Native multi-window runs rebuild a view every frame.  A motion epoch keeps
+// relative animations anchored to the last input event for that window instead
+// of restarting from zero on every rebuild.
+pub fn set_motion_epoch(int ms) {
+    g_motion_epoch_ms = ms
+}
+
+pub fn clear_motion_epoch() {
+    g_motion_epoch_ms = -1
+}
+
+fn motion_now():int {
+    if g_motion_epoch_ms >= 0 {
+        return g_motion_epoch_ms
+    }
+    return now_ms()
+}
+
 pub fn animate(int from, int to, int duration_ms, easing_t easing):anim_t {
     return anim_t{
         from: from,
         to: to,
         duration_ms: duration_ms,
-        start_ms: now_ms(),
+        start_ms: motion_now(),
         easing: easing,
     }
 }
@@ -371,7 +390,7 @@ pub fn animate_color(color_t from, color_t to, int duration_ms, easing_t easing)
         from: from,
         to: to,
         duration_ms: duration_ms,
-        start_ms: now_ms(),
+        start_ms: motion_now(),
         easing: easing,
     }
 }

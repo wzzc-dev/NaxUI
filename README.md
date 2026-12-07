@@ -30,7 +30,7 @@ NaxUI 的设计目标是让界面代码保持 Nax 的值语义：视图函数返
 
 - **Native**：Linux 使用 GTK3 + `GtkGLArea`（X11 与 Wayland 共用窗口路径），并保留 X11 + EGL/GLES2 和 X11 + Cairo 回退；Windows 使用 Win32 + D3D11/DXGI flip-model，带 GDI/DIB 回退；macOS arm64 使用 Cocoa + Metal present，文本走 CoreText 逐字形 R8 atlas + GPU textured quads，非文字图元仍由 CoreGraphics 软件帧缓冲生成，并保留 CoreGraphics/CoreText 强制或自动回退。
 - **Overlay 原语**：同一棵值语义树提供 layer、modal/dialog、anchored popover 和 toast stack；共享绘制顺序、视口裁剪、最上层命中、焦点约束与 Escape/outside dismissal 语义。
-- **桌面服务**：`naxui.desktop` 为单窗口 native 应用提供值语义菜单模型、右键菜单、文件/消息对话框、通知和全局快捷键；平台不支持或身份/权限不足时返回显式 blocker，不静默成功。
+- **桌面服务**：`naxui.desktop` 为 native 应用提供值语义菜单模型、右键菜单、文件/消息对话框、通知和全局快捷键；平台不支持或身份/权限不足时返回显式 blocker，不静默成功。
 - **Web**：同一棵节点树序列化为 HTML，由 Nax `std/http` 服务端渲染，浏览器事件 `POST` 回服务端后重新执行视图；支持会话、CSRF、认证、持久化和 TLS termination。
 - **WebView**：仓库内的原生 WebView 适配器分别使用 GTK3/WebKitGTK 4.1、Win32/WebView2 和 Cocoa/WKWebView，并共享双向消息 API。
 - **辅助目标**：`headless` 输出节点树和布局盒，`gpu` 提供 EGL/GLES2 离屏快照，`portable` 在缺少桌面运行时的情况下保留 `nu_*` ABI 脚手架。
@@ -281,6 +281,53 @@ var root = ui.card()
 - `naxui.portable`：保留全部 `nu_*` 符号的编译期脚手架；它不创建窗口，也不是可用的 native 后端。
 - `naxui.desktop` / `naxui.desktop.model`：`menu_item_t`、菜单栏/右键菜单、native 文件/消息对话框、通知和全局快捷键 facade；菜单回调经事件码 `11` 回到同一个 immediate-mode 视图函数。
 
+### 多窗口原生窗口
+
+`naxui.native` 提供真实的多窗口生命周期，不只是描述性配置。窗口规格是值语义的
+`window_spec_t { title, width, height, view: fn(): ui.node_t }`；`run_windows(specs)`
+按输入顺序创建真实 OS 窗口，窗口 id 就是数组下标，范围为 `[0, 15]`，本次运行内稳定。
+`run_all` 与 `run_windows` 等价；查询和生命周期 API 为
+`close_window(id)`、`focus_window(id)`、`window_count()`、`window_exists(id)`、
+`window_title(id)`、`window_width(id)`、`window_height(id)` 和显式 `quit()`。
+`native.run(title, w, h, view)` 保留为单窗口兼容包装，始终使用 id 0。
+
+```nax
+var specs = vec<native.window_spec_t>.cap_of(2)
+specs.push(native.window_spec_t{
+    title: 'NaxUI Multi-Window A',
+    width: 420,
+    height: 520,
+    view: view_a,
+})
+specs.push(native.window_spec_t{
+    title: 'NaxUI Multi-Window B',
+    width: 420,
+    height: 520,
+    view: view_b,
+})
+if !native.run_windows(specs) {
+    println('[NaxUI] multi-window backend unavailable')
+}
+```
+
+每个窗口独立持有 view closure、根树、焦点/可编辑焦点、anchor/caret、scroll_y、
+box/hits、select 弹层、slider drag、modal/overlay 所有权、return focus、尺寸和动画
+状态。视图闭包每个窗口每帧分别求值；一个窗口的 signal 或焦点修改不会写入另一个
+窗口的模型。事件循环只 poll 一次，事件携带 window id：键盘/text/paste 到 key
+window，click/scroll 到命中窗口且 click 更新 key window，close/resize/redraw/
+range/select/desktop/drag 到事件所属窗口。关闭一个窗口只销毁该窗口；最后一个窗口
+关闭时退出并返回成功。
+
+| 平台 | 多窗口实现与证据 |
+| --- | --- |
+| **macOS arm64** | 真实 `NSWindow`/`NSView`/delegate 表和每窗口 Cocoa/Metal 层；`tests/smoke/multiwindow_macos_smoke.sh` 在 Aqua 会话打开两个真实窗口，验证独立计数/输入/焦点/滚动/modal、截图、关闭一个后另一个仍响应、最后关闭退出 0 |
+| **Windows x86_64** | 每窗口 `HWND`、DIB/D3D11 swap chain 和显式事件 window id；构建与 PE/static marker 已验证，当前没有交互式 Windows 主机运行证据 |
+| **Linux x86_64** | 仅 id 0 保留真实 GTK/X11 单窗口路径；id > 0 因 `native/gl.c` 的全局 EGL surface/texture cache 明确 fail-closed，不创建伪窗口；CI 只覆盖构建和 blocker marker |
+| **portable/Web** | portable 的同名 ABI 全部 fail-closed 并打印精确原因；Web 不使用 native 窗口 API |
+
+托盘、深链接、最近文档和 start-at-login 仍不在本 PR 范围；它们不会被多窗口 API
+宣称为已实现。
+
 ### 桌面服务
 
 菜单是 Nax 值：`menu_item_t` 带稳定 `id`、`label`、`accelerator`、`normal/checkbox/radio/separator/submenu` 类型、`checked`、`disabled`、children 和 Nax callback；`menu_bar`、`context_menu`、`set_menu_bar`、`set_context_menu`、`popup_context_menu`、`menu_supported` 都由 `desktop/desktop.n` 暴露。选择菜单项只投递一个桌面事件码，不把回调指针塞进平台菜单；Nax 循环重建视图并更新 `signal`。
@@ -299,7 +346,7 @@ macOS 的 Aqua smoke 会验证真实菜单栏、右键 `NSMenu` popup 截图、�
 ### 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、布局、widgets、overlays、visuals、accessibility labels 和 desktop 测试；当前结果分别为 **42/42**、**9/9**、**21/21**、**8/8**、**9/9**、**1/1** 和 **4/4**。
+- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、布局、widgets、overlays、visuals、accessibility labels、desktop 和 multiwindow 测试；当前结果分别为 **42/42**、**9/9**、**21/21**、**8/8**、**9/9**、**1/1**、**4/4** 和 **7/7**。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 - `scripts/package-macos-app.sh` 生成可运行 `NaxUI.app` 和带 Applications symlink 的 DMG；`scripts/package-linux-packages.sh` 生成 deb/rpm；`scripts/package-windows-installer.ps1` 生成 per-user NSIS 安装器。
@@ -709,7 +756,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/alignment/alignment.n` **9/9**；`tests/widgets/widgets.n` **21/21**；`tests/overlays/overlays.n` **8/8**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4** |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/alignment/alignment.n` **9/9**；`tests/widgets/widgets.n` **21/21**；`tests/overlays/overlays.n` **8/8**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**（共 101/101） |
 | macOS desktop services smoke | `./tests/smoke/macos_desktop_smoke.sh` | Aqua 真实 NSMenu/右键 popup、NSOpenPanel/NSSavePanel/NSAlert、Carbon hotkey 注册/注销、callback/repaint、截图与关闭 |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
 | Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；**51/51**；安全、会话、移动视口、表单控件和 overlay 语义 |
@@ -721,6 +768,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | macOS native smoke | `./tests/smoke/macos_smoke.sh` | Aqua 会话中的 Metal first-frame、窗口、IME、输入、resize |
 | macOS form widgets smoke | `NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 或 `./tests/smoke/form_widgets_macos_smoke.sh` | Aqua 会话中的 radio/switch/slider drag+keys/select popup/tree 键盘、语义角色和 10 张截图 |
 | macOS overlays smoke | `NAXUI_SMOKE_BIN=build-macos/overlays_smoke ./tests/smoke/overlays_macos_smoke.sh` | Aqua/Metal 真实窗口中的 layer paint、modal focus trap/restoration、Escape/backdrop、popover 命中、toast action/dismiss/deterministic expiry 和 5 张截图 |
+| macOS multi-window smoke | `NAXUI_SMOKE_BIN="$PWD/build-macos/multiwindow_smoke" ./tests/smoke/multiwindow_macos_smoke.sh` | Aqua 两个真实 Cocoa/Metal 窗口：独立计数/输入/焦点/滚动/modal、两窗口截图、关闭一个后另一个仍响应、最后关闭退出 0 |
 | macOS WKWebView smoke | `./tests/smoke/webview_smoke_macos.sh -Require` | 真实 WKWebView 窗口、eval、双向消息、截图 |
 | macOS app/DMG packaging | `./scripts/test-macos-app-bundle.sh` | ad-hoc app/DMG 构建、挂载、Applications symlink、卷名、strict codesign、fail-closed |
 | Update manifest verifier | `./scripts/test-update-manifest.sh` | 临时 Ed25519 key、签名成功、size/SHA tamper、错误 platform/arch、unsigned-when-required |
@@ -733,16 +781,16 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 | Workflow | Runner | 覆盖内容 |
 | --- | --- | --- |
-| [`linux.yml`](.github/workflows/linux.yml) | `ubuntu-24.04` | C shim 语法检查、Nax 测试、native/portable/GPU/Web/WebView/headless 和 desktop example 构建、desktop ELF/blocker marker、headless 与 GPU 快照、Web HTTP、Xvfb native、WebView、GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Weston Wayland、tar.gz 打包、deb/rpm 内容校验与安装/Xvfb smoke |
-| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试、Objective-C 语法、macOS native/portable/headless/Web/WebView/desktop 构建、desktop Mach-O 与 NSMenu/NSOpenPanel/NSAlert/Carbon/UserNotifications 链接 marker、ad-hoc tar.gz 打包测试、app/DMG 构建与挂载/strict codesign/fail-closed 测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal 协议、headless 快照、Web HTTP |
-| [`windows.yml`](.github/workflows/windows.yml) | `windows-latest` | MSYS2 UCRT64 + Zig + Node、Nax 测试、native/desktop 构建、desktop PE/菜单/对话框/hotkey marker、signtool 自签测试、NSIS 安装器构建、静默安装/hash/版本/native smoke/卸载、无桌面快照、Web HTTP、已安装 Edge E2E、WebView2 构建与 unverified-runtime probe、PE/后端/静态 marker 校验 |
+| [`linux.yml`](.github/workflows/linux.yml) | `ubuntu-24.04` | C shim 语法检查、Nax 测试、native/portable/GPU/Web/WebView/headless 和 desktop/multiwindow example 构建、desktop ELF/blocker marker、multiwindow ELF/GTK fail-closed marker、headless 与 GPU 快照、Web HTTP、Xvfb native、WebView、GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Weston Wayland、tar.gz 打包、deb/rpm 内容校验与安装/Xvfb smoke |
+| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试、Objective-C 语法、macOS native/portable/headless/Web/WebView/desktop/multiwindow 构建、desktop Mach-O 与 NSMenu/NSOpenPanel/NSAlert/Carbon/UserNotifications 链接 marker、multiwindow Mach-O/test-control marker、ad-hoc tar.gz 打包测试、app/DMG 构建与挂载/strict codesign/fail-closed 测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal 协议、headless 快照、Web HTTP |
+| [`windows.yml`](.github/workflows/windows.yml) | `windows-latest` | MSYS2 UCRT64 + Zig + Node、Nax 测试、native/desktop/multiwindow 构建、desktop PE/菜单/对话框/hotkey marker、multiwindow PE/D3D11/GDI marker、signtool 自签测试、NSIS 安装器构建、静默安装/hash/版本/native smoke/卸载、无桌面快照、Web HTTP、已安装 Edge E2E、WebView2 构建与 unverified-runtime probe、PE/后端/静态 marker 校验 |
 | [`web.yml`](.github/workflows/web.yml) | `ubuntu-24.04` | Node 22、pinned Playwright、Web HTTP smoke、Chromium/Firefox/WebKit E2E（含 overlay 焦点/ARIA/dismissal）、HTTPS 终止与 curl/Chromium E2E、artifact 上传 |
 
 `.github/workflows/release.yml` 由 `workflow_dispatch` 或 `v*` tag 触发，在 Ubuntu/macOS/Windows 上构建原有 tar.gz/zip，并新增 DMG、deb/rpm 和 NSIS 安装器；汇总 job 重新下载全部 artifacts，校验 native 归档、deb/rpm 元数据、DMG trailer、app/PE 布局，生成并验证 unsigned 或可选 Ed25519 签名的更新清单。它不是普通 PR 的阻断项，也不会自动创建 GitHub Release。
 
 **CI 不等于 GUI 运行时证据。** macOS CI 不打开 Aqua 窗口、不执行 WKWebView JS、desktop smoke 或 VoiceOver；Windows CI 不运行交互式 D3D11/UIA/NVDA 或 Win32 菜单/对话框/hotkey；Linux CI 不打开 GTK desktop dialog，也没有硬件 Wayland/GPU，Weston 使用 X11 backend 和软件渲染；Web CI 的 WebKit 是 Playwright WebKit，不是 Safari。上述运行时证据来自对应 bring-up 文档记录的真实主机。
 
-**当前状态：** 截至 2026-12-07，`main` 为 `8a605a5`（`8a605a53ae901be4ef0cfc53d17e972eecebdeb7`）；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
+**当前状态：** 本分支基于 `main` 的 `f179a333`（`f179a33352b20fe53f2fa562b277218bd5544771`）；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
 
 ## 无障碍与已知限制
 
@@ -768,6 +816,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | **只有 macOS Metal 窗口文本是真实 glyph atlas** | macOS Cocoa + Metal 路径用 CoreText 逐字形光栅到 R8 atlas，再以 textured quads 绘制，文本不再上传整帧 RGBA 纹理；Linux GTK/GL 仍是 Pango per-string RGBA 纹理，Windows D3D11 仍是 GDI 整帧栅格上传，离屏 GPU 仍由 Cairo 合成文字，macOS CoreGraphics/headless 回退仍是 CoreText 软件绘制。颜色 emoji 尚未走 alpha-only atlas。 |
 | **表单控件的 native 交互不是 OS 原生控件** | radio/switch/slider/select/tree 都由 NaxUI 自己布局、绘制和命中；Native select 是紧凑按钮 + 绘制选项弹层，不是 macOS `NSPopUpButton`、Windows combo box 或 GTK `GtkComboBox`。macOS 和 Windows 支持 slider 连续拖动；Linux shim 只接点击和键盘 range 事件，不发送 drag 事件，因此不声称 Linux 连续拖动 parity。Tree 没有虚拟化、多选、typeahead 或拖放重排。 |
 | **Overlay 的交互式 native 证据只在 macOS arm64** | `tests/smoke/overlays_macos_smoke.sh` 在真实 Aqua/Metal 窗口验证 layer paint、modal focus trap/restoration、Escape/backdrop、popover 命中、toast action/dismiss/expiry 和截图；Linux/Windows CI 只运行共享核心测试和构建，不声称交互式 overlay GUI parity。 |
+| **多窗口运行时证据只在 macOS arm64** | macOS 的 `tests/smoke/multiwindow_macos_smoke.sh` 打开两个真实 Cocoa 窗口并验证独立状态、事件路由、截图和 close-one/last-close；Windows 已实现每窗口 HWND/D3D11/GDI 且 CI 编译/static marker 通过，但当前没有交互式 Windows 运行证据；Linux 只有 id 0 GTK/X11，id > 0 明确 fail-closed；portable 全部 fail-closed。 |
 
 ### 其他未完成或范围外
 
@@ -776,11 +825,11 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 - 动画/主题/图片是 v1：动画只支持数值和颜色补间，可做 opacity、offset、背景/前景/边框颜色，不能动画布局尺寸，也没有完整 CSS timeline/keyframes 作者 API；主题是进程全局 `theme_t`，不会按 Web 会话保存；图片 fixture/测试只验证 PNG，JPEG 解码和资源 MIME 路径已接通但没有独立 fixture，也没有富文本、SVG、远程认证图片、图标系统或纹理图集。Web 动画由浏览器 CSS keyframes 执行，Native 由现有 16 ms 事件/呈现循环重绘，两者不共享逐帧时钟。
 - glyph atlas 目前只在 macOS Metal 窗口文本路径落地，Linux/Windows 原生窗口、离屏 GPU、macOS CoreGraphics/headless 回退和浏览器文本仍走各自的软件/平台路径，颜色 emoji 不走该 atlas。
 - macOS Metal 的非文字图元（矩形、圆角、描边、线段）仍由 CoreGraphics 生成 RGBA 软件帧缓冲，Metal 只上传变化的背景纹理；文本本身已由 atlas glyph quads 绘制。Windows D3D11 路径是 GDI 栅格化整帧 → GPU 纹理上传 → flip-model present，尚无 GPU 文本。
-- 桌面服务只覆盖单窗口应用：macOS 的 `NSMenu`/右键菜单、`NSOpenPanel`/`NSSavePanel`/`NSAlert` 和 Carbon 全局快捷键，Windows 的 Win32 菜单/文件对话框/`RegisterHotKey`，以及 Linux GTK 文件/消息对话框和 X11 `XGrabKey` 已提供；托盘、多窗口、深链接、最近文档、start-at-login、热重载或运行时自动更新仍未实现。Linux GTK 菜单和通知明确 unsupported，Wayland 全局快捷键 blocked；Windows 通知 unsupported；macOS raw 非 bundle 二进制通知 fail-closed。已交付原生 tar.gz/zip、macOS `.app`/DMG、Linux deb/rpm 和 Windows per-user NSIS，未提供 MSI/MSIX/AppImage。更新清单只是签名/验证基础，不包含下载器、delta、版本回退或 key 轮换。
+- 桌面服务按 key/focused 窗口工作：macOS 的 `NSMenu`/右键菜单、`NSOpenPanel`/`NSSavePanel`/`NSAlert` 和 Carbon 全局快捷键，Windows 的 Win32 菜单/文件对话框/`RegisterHotKey`，以及 Linux GTK 文件/消息对话框和 X11 `XGrabKey` 已提供。多窗口基础已落地，但托盘、深链接、最近文档、start-at-login、热重载或运行时自动更新仍未实现。Linux GTK 菜单和通知明确 unsupported，Wayland 全局快捷键 blocked；Windows 通知 unsupported；macOS raw 非 bundle 二进制通知 fail-closed。已交付原生 tar.gz/zip、macOS `.app`/DMG、Linux deb/rpm 和 Windows per-user NSIS，未提供 MSI/MSIX/AppImage。更新清单只是签名/验证基础，不包含下载器、delta、版本回退或 key 轮换。
 - Overlay v1 是 NaxUI 自绘层，不是 OS modal/panel：Native modal 没有 `NSModalPanel`/GTK dialog 窗口级 modality，Web 也没有使用原生 `<dialog>.showModal()`；popover 只支持 trigger 下方和水平 alignment，没有 collision/flip/滚动跟随，toast 不支持 hover 暂停、分组或队列上限。当前事件模型没有真实 hover/mouse-move，因此 tooltip 与 hover 行为明确 deferred。
 - Web 没有外部 IdP/OIDC/SAML、MFA、密码重置、登录限速、审计日志或多租户；CSRF 不是认证。真实 Safari 只在当前 macOS Aqua 会话验证，Playwright WebKit 不能替代 Safari。390×844 只是 viewport 证据，不是真实触控、软键盘或 IME。
 - Linux/Windows 只支持 x86_64，macOS 只支持 arm64；`naxui-native` 不保证字节级可复现，校验应使用同目录的 `.sha256`。
-- Native 单窗口单线程；`signal_t` 订阅是同步调用，没有批处理/去重；保留树 diff 和按路径局部重绘仍未实现。
+- Native 多窗口事件循环仍为单线程；每窗口状态隔离，但没有跨窗口同步/批处理；`signal_t` 订阅是同步调用，保留树 diff 和按路径局部重绘仍未实现。
 
 ## 仓库结构
 

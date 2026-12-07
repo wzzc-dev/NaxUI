@@ -538,5 +538,50 @@ status, not Linux runtime proof.
 - Wayland global shortcuts remain blocked until an XDG Desktop Portal
   GlobalShortcuts client is implemented; X11 `XGrabKey` must not be presented
   as a Wayland solution.
-- The scope remains single-window; tray, multi-window, deep links, recent
-  documents and start-at-login are not implemented.
+- The GTK/X11 runtime remains single-window at id 0. The multi-window ABI is
+  present, but id > 0 fails closed because `native/gl.c` still owns one global
+  GLCanvas/EGL surface and texture cache; tray, deep links, recent documents
+  and start-at-login remain out of scope.
+
+## 8. Linux multi-window status (2026-12-08)
+
+This addendum records the Linux disposition for `naxui.native` multi-window.
+The branch is based on `main` at
+`f179a33352b20fe53f2fa562b277218bd5544771`. The public Nax API is
+`window_spec_t` + `run_windows`/`run_all`, `close_window(id)`,
+`focus_window(id)`, `window_count()`, `window_exists/title/width/height(id)` and
+`quit()`; ids are input indices in `[0,15]`, and `native.run` remains the id-0
+compatibility wrapper.
+
+### 8.1 Implementation boundary
+
+`native/shim.c` keeps the existing GTK3/X11 single-window implementation for
+id 0. `nu_window_open(0, ...)` delegates to the established `nu_open` path;
+`nu_window_count`, `nu_window_exists(0)`, title/size queries, focus, select,
+poll window id 0, and close/quit work through that path. This is a real GTK or
+X11 window, not a descriptor.
+
+For id > 0, `nu_window_open` returns 0 and prints the exact blocker:
+`native/gl.c owns one global GtkGLArea/EGL surface and one global texture
+cache; only window id 0 is created`. `native/gl.c` has not been refactored to
+allocate per-window EGL surfaces or texture caches, so creating extra OS
+windows would risk rendering both windows into the same target. The backend
+therefore fails closed instead of claiming a synthetic multi-window path.
+
+`native/portable.c` mirrors the same ABI and fails closed with a precise
+no-window-backend diagnostic. The Nax event loop still uses one `nu_poll` and
+the shared pure routing model; on Linux only id 0 can be present.
+
+### 8.2 Build, tests, and CI evidence
+
+`scripts/build-native.sh` now links
+`examples/multiwindow/multiwindow.n` into `build-linux/multiwindow` (override
+with `NAXUI_LINUX_MULTIWINDOW_OUTPUT`) in addition to the selected primary
+source. The Linux workflow requires that output to be an ELF 64-bit executable
+and checks the `Linux GTK multi-window is fail-closed` marker. The Nax suite
+`tests/multiwindow/multiwindow.n` is wired into `scripts/test-nax.sh` and
+`scripts/test-nax-macos.sh`; its pure model currently passes **7/7**.
+
+These checks prove the API model, compilation, and explicit fail-closed
+diagnostic. They do not open two GTK windows, and this PR makes no Linux
+multi-window GUI runtime claim.

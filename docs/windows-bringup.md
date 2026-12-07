@@ -818,5 +818,73 @@ zig cc -target x86_64-windows-gnu -O2 -Wall -Wextra -c native/win32.c -o /tmp/wi
   implementation/build status, not as GUI runtime proof.
 - Notifications remain unsupported without a packaged app identity and
   WinRT/AppUserModelID integration; a raw `desktop.exe` cannot deliver toasts.
-- There is no tray, multi-window, deep-link, recent-documents or start-at-login
-  support in this single-window desktop-services scope.
+- There is no tray, deep-link, recent-documents or start-at-login support in
+  this desktop-services scope. The separate multi-window foundation is
+  implemented and build-checked in section 14; it does not change the
+  desktop-services runtime claim above.
+
+## 14. Windows multi-window foundation (2026-12-08)
+
+This addendum records the Win32 disposition for `naxui.native` multi-window.
+The checkout is based on `main` at
+`f179a33352b20fe53f2fa562b277218bd5544771`. The Nax API is
+`window_spec_t` + `run_windows`/`run_all`, `close_window(id)`,
+`focus_window(id)`, `window_count()`, `window_exists/title/width/height(id)` and
+`quit()`; ids are input indices in `[0,15]`, and `native.run` remains the id-0
+single-window compatibility wrapper.
+
+### 14.1 Implementation
+
+`native/win32.c` now stores `nu_win32_window_t` contexts in `g_windows[16]`
+instead of a single `HWND`, DIB, and D3D11 swap chain. Each context owns its
+`HWND`, client size, DIB fallback, D3D11 device/swap chain/render target,
+title, and backend state. `WM_NCCREATE` records the context through
+`lpCreateParams`; subsequent messages map `HWND` back to the context and pass
+an explicit window id into the event queue. Resize, paint, focus, key/text,
+mouse, IME, scroll, close, and drag events therefore carry the originating
+window rather than relying on mutable global selection. Closing one
+`HWND` destroys only that context; the Nax loop exits after the last close.
+
+Menu, file/message dialog, and hotkey paths continue to use the focused
+window's `HWND` (`nui_focus_hwnd()`/`nui_focus_window_id()`). UI Automation is
+still a process-level bridge: its published tree follows the focused or
+last-rendered native context, so this PR does not claim independent UIA trees
+for every simultaneous window. Per-window rendering and input routing are
+implemented; cross-window UIA parity remains reduced behavior.
+
+### 14.2 Build and CI evidence
+
+The Windows build script now links both the existing examples and
+`examples/multiwindow/multiwindow.n`:
+
+```powershell
+pwsh -NoProfile -File scripts/test-nax.ps1
+pwsh -NoProfile -File scripts/build-native.ps1
+```
+
+This produces `build-win/multiwindow.exe` (and a run copy under
+`build-win/run/`). The Windows workflow requires the file to be an MZ/PE image
+and checks the ASCII markers `windows-d3d11`, `windows-win32-gdi`,
+`NaxUI Multi-Window A`, `NaxUI Multi-Window B`, and
+`run_windows supports at most 16 windows`. It does not run an interactive
+Windows desktop or claim a Win32 multi-window runtime PASS.
+
+The independent cross-compilation check used on the macOS host was:
+
+```bash
+zig cc -target x86_64-windows-gnu -O0 -Wall -Wextra -c native/win32.c \
+  -o /tmp/naxui-win32-multiwindow.o
+```
+
+It exited 0 and produced an Intel amd64 COFF object. This is compile/static
+evidence only.
+
+### 14.3 Honest limits
+
+- There is no interactive Windows multi-window runtime evidence in this PR;
+  D3D11 resize/present, IMM32, MSAA/UIA, menus, dialogs, and hotkeys remain
+  build/static or focused-window implementation claims until exercised on a
+  real desktop.
+- The process-level UIA tree does not prove two independent simultaneous
+  accessible window trees; that is explicitly deferred.
+- Tray, deep links, recent documents, and start-at-login remain out of scope.

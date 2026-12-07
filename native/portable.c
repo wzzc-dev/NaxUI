@@ -20,13 +20,38 @@ static char g_preedit[512] = "";
 static int g_preedit_caret = 0;
 
 int nu_open(int w, int h, const char *title) {
+    fprintf(stderr, "native: %s is a compile-time scaffold; no window backend on this host\n",
+            "portable");
     (void) w;
     (void) h;
     (void) title;
-    fprintf(stderr, "native: %s is a compile-time scaffold; no window backend on this host\n",
-            "portable");
     return 0;
 }
+
+int nu_window_open(int id, int width, int height, const char *title) {
+    if (id < 0 || id >= 16) {
+        fprintf(stderr,
+                "native: portable scaffold rejects window id %d; ids must be in [0,15]\n",
+                id);
+        return 0;
+    }
+    fprintf(stderr,
+            "native: portable scaffold cannot create window id %d (%dx%d, title=%s); "
+            "no Cocoa, Win32, or GTK window backend is linked on this host\n",
+            id, width, height, title ? title : "NaxUI");
+    return 0;
+}
+
+int nu_window_close(int id) { (void) id; return 0; }
+int nu_window_focus(int id) { (void) id; return 0; }
+int nu_window_count(void) { return 0; }
+int nu_window_exists(int id) { (void) id; return 0; }
+int nu_select_window(int id) { (void) id; return 0; }
+const char *nu_window_title(int id) { (void) id; return ""; }
+int nu_window_width(int id) { (void) id; return 0; }
+int nu_window_height(int id) { (void) id; return 0; }
+int nu_event_window(void) { return -1; }
+void nu_quit(void) {}
 
 int nu_snapshot_begin(int w, int h) {
     (void) w;

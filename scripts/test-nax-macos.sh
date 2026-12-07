@@ -20,6 +20,8 @@ echo "== tests/accessibility_labels/accessibility_labels.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/accessibility_labels/accessibility_labels.n
 echo "== tests/desktop/desktop.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/desktop/desktop.n
+echo "== tests/multiwindow/multiwindow.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/multiwindow/multiwindow.n
 
 if [[ "${NAXUI_MACOS_AQUA_SMOKE:-0}" == "1" ]]; then
     smoke_bin="${NAXUI_SMOKE_BIN:-$ROOT/build-macos/form_widgets_smoke}"
