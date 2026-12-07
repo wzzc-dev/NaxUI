@@ -384,6 +384,30 @@ fn node_t.measure(self, int avail):size_t {
             }
             ch = line_height(font) * lines.len()
         }
+        kind_t.RICH_TEXT -> {
+            var text_avail = inner_avail
+            if self.style.width >= 0 {
+                text_avail = self.style.width - pad_x * 2
+            }
+            var lines = wrap_rich_text(
+                self.runs,
+                font,
+                self.style.bold,
+                text_avail,
+                rgba(0, 0, 0, 255),
+            )
+            var natural_w = 0
+            var natural_h = 0
+            for line in lines {
+                natural_w = max_int(natural_w, line.width)
+                natural_h += line.height
+            }
+            cw = natural_w
+            if cw > text_avail && text_avail > 0 {
+                cw = text_avail
+            }
+            ch = natural_h
+        }
         kind_t.BUTTON -> {
             cw = text_width_weighted(self.text, font, self.style.bold) + self.style.border_width * 2
             ch = line_height(font) + self.style.border_width * 2
@@ -826,10 +850,31 @@ fn child_align(align_t parent_align, bool set, align_t value):align_t {
 }
 
 fn node_baseline_offset(node_t c, int box_h):int {
-    if c.text.len() == 0 && c.placeholder.len() == 0 {
+    var plain = node_plain_text(c)
+    if plain.len() == 0 && c.placeholder.len() == 0 {
         return -1
     }
-    var sample = c.text
+    if c.kind == kind_t.RICH_TEXT {
+        if !rich_text_metrics_available() {
+            return -1
+        }
+        var avail = c.style.width - c.style.padding_x * 2
+        if avail < 0 {
+            avail = 1000000
+        }
+        var lines = wrap_rich_text(
+            c.runs,
+            c.style.font_size,
+            c.style.bold,
+            avail,
+            rgba(0, 0, 0, 255),
+        )
+        if lines.len() == 0 {
+            return -1
+        }
+        return c.style.padding_y + lines[0].ascent
+    }
+    var sample = plain
     if sample.len() == 0 {
         sample = c.placeholder
     }

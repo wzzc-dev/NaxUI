@@ -79,6 +79,13 @@ void nu_text(int x, int y, const char *text, int size, int bold, int rgb, int al
     (void) x; (void) y; (void) text; (void) size; (void) bold; (void) rgb; (void) alpha;
 }
 
+int nu_text_styled(int x, int y, const char *text, int size, int bold,
+                   int italic, int rgb, int alpha) {
+    (void) x; (void) y; (void) text; (void) size; (void) bold;
+    (void) italic; (void) rgb; (void) alpha;
+    return 0;
+}
+
 void nu_flush_text(void) {}
 
 int nu_image(int x, int y, int w, int h, const char *path, int opacity) {
@@ -118,6 +125,13 @@ int nu_measure_text_metric(const char *text, int size, int bold, int selector) {
     if (selector == 0) return nu_measure_text(text, size, bold);
     // The portable shim has no font engine, so there are no real ascent or
     // descent values. Baseline alignment must fail closed here.
+    return -1;
+}
+
+int nu_measure_text_styled(const char *text, int size, int bold, int italic,
+                           int selector) {
+    (void) italic;
+    if (selector == 0) return nu_measure_text(text, size, bold);
     return -1;
 }
 

@@ -26,7 +26,7 @@ $env:NAX_ROOT = (Resolve-Path $NaxSrc).Path
 $nax = Join-Path $env:NAX_ROOT 'build-release\nax.exe'
 if (-not (Test-Path $nax)) { throw "missing $nax; run scripts/bootstrap-nax.ps1 first" }
 
-foreach ($suite in @('tests/tests.n', 'tests/alignment/alignment.n', 'tests/layout_primitives/layout_primitives.n', 'tests/widgets/widgets.n', 'tests/overlays/overlays.n', 'tests/tooltip/tooltip.n', 'tests/visuals/visuals.n', 'tests/accessibility_labels/accessibility_labels.n', 'tests/desktop/desktop.n', 'tests/multiwindow/multiwindow.n', 'tests/desktop_shell/desktop_shell.n', 'tests/svg/svg.n')) {
+foreach ($suite in @('tests/tests.n', 'tests/rich_text/rich_text.n', 'tests/alignment/alignment.n', 'tests/layout_primitives/layout_primitives.n', 'tests/widgets/widgets.n', 'tests/overlays/overlays.n', 'tests/tooltip/tooltip.n', 'tests/visuals/visuals.n', 'tests/accessibility_labels/accessibility_labels.n', 'tests/desktop/desktop.n', 'tests/multiwindow/multiwindow.n', 'tests/desktop_shell/desktop_shell.n', 'tests/svg/svg.n')) {
     Write-Host "== $suite =="
     & $nax test $suite
     if ($LASTEXITCODE -ne 0) { throw "nax test failed for $suite" }

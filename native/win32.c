@@ -107,6 +107,7 @@ typedef struct {
 typedef struct {
     int size;
     int bold;
+    int italic;
     int wide;
     HFONT font;
 } nu_font_t;
@@ -848,15 +849,16 @@ static char *utf8_slice_utf16(const char *text, int start_units, int end_units) 
     return out;
 }
 
-static HFONT font_for(int size, int bold, int wide) {
+static HFONT font_for(int size, int bold, int italic, int wide) {
     int i;
     if (size < 1) size = 14;
     if (size > 256) size = 256;
     bold = bold ? 1 : 0;
+    italic = italic ? 1 : 0;
     wide = wide ? 1 : 0;
     for (i = 0; i < g_font_count; i++) {
         if (g_fonts[i].size == size && g_fonts[i].bold == bold &&
-            g_fonts[i].wide == wide) {
+            g_fonts[i].italic == italic && g_fonts[i].wide == wide) {
             return g_fonts[i].font;
         }
     }
@@ -865,6 +867,7 @@ static HFONT font_for(int size, int bold, int wide) {
     memset(&lf, 0, sizeof(lf));
     lf.lfHeight = -size;
     lf.lfWeight = bold ? FW_BOLD : FW_NORMAL;
+    lf.lfItalic = italic ? TRUE : FALSE;
     lf.lfCharSet = DEFAULT_CHARSET;
     lf.lfOutPrecision = OUT_DEFAULT_PRECIS;
     lf.lfClipPrecision = CLIP_DEFAULT_PRECIS;
@@ -879,6 +882,7 @@ static HFONT font_for(int size, int bold, int wide) {
     if (!font) return NULL;
     g_fonts[g_font_count].size = size;
     g_fonts[g_font_count].bold = bold;
+    g_fonts[g_font_count].italic = italic;
     g_fonts[g_font_count].wide = wide;
     g_fonts[g_font_count].font = font;
     g_font_count++;
@@ -6299,8 +6303,8 @@ void nu_line(int x1, int y1, int x2, int y2, int rgb, int alpha,
     }
 }
 
-void nu_text(int x, int y, const char *text, int size, int bold, int rgb,
-             int alpha) {
+static int nui_draw_text(int x, int y, const char *text, int size, int bold,
+                         int italic, int rgb, int alpha) {
     wchar_t wide[8192];
     int length;
     HDC dc;
@@ -6309,11 +6313,11 @@ void nu_text(int x, int y, const char *text, int size, int bold, int rgb,
     int saved;
     nu_dib_t *dib = active_dib();
     (void) alpha; // GDI text is drawn opaque; UI text colors are opaque.
-    if (!dib || !dib->dc || !text || !*text) return;
+    if (!dib || !dib->dc || !text || !*text) return 0;
     length = utf8_to_utf16(text, wide, 8192);
-    if (length <= 0) return;
-    font = font_for(size, bold, utf8_has_wide(text));
-    if (!font) return;
+    if (length <= 0) return 0;
+    font = font_for(size, bold, italic, utf8_has_wide(text));
+    if (!font) return 0;
     dc = dib->dc;
     clip = current_clip();
     saved = SaveDC(dc);
@@ -6326,6 +6330,17 @@ void nu_text(int x, int y, const char *text, int size, int bold, int rgb,
     SetTextColor(dc, RGB(r, g, b));
     TextOutW(dc, x, y, wide, length);
     RestoreDC(dc, saved);
+    return 1;
+}
+
+void nu_text(int x, int y, const char *text, int size, int bold, int rgb,
+             int alpha) {
+    (void) nui_draw_text(x, y, text, size, bold, 0, rgb, alpha);
+}
+
+int nu_text_styled(int x, int y, const char *text, int size, int bold,
+                   int italic, int rgb, int alpha) {
+    return nui_draw_text(x, y, text, size, bold, italic, rgb, alpha);
 }
 
 void nu_flush_text(void) {
@@ -6383,7 +6398,7 @@ int nu_measure_text(const char *text, int size, int bold) {
     if (length <= 0) return 0;
     dc = metrics_dc();
     if (!dc) return 0;
-    font = font_for(size, bold, utf8_has_wide(text));
+    font = font_for(size, bold, 0, utf8_has_wide(text));
     if (!font) return 0;
     saved = SaveDC(dc);
     SelectObject(dc, font);
@@ -6406,10 +6421,43 @@ int nu_measure_text_metric(const char *text, int size, int bold, int selector) {
     if (length <= 0) return -1;
     dc = metrics_dc();
     if (!dc) return -1;
-    font = font_for(size, bold, utf8_has_wide(text));
+    font = font_for(size, bold, 0, utf8_has_wide(text));
     if (!font) return -1;
     saved = SaveDC(dc);
     SelectObject(dc, font);
+    if (!GetTextMetricsW(dc, &metrics)) {
+        RestoreDC(dc, saved);
+        return -1;
+    }
+    RestoreDC(dc, saved);
+    if (selector == 1) return (int) metrics.tmAscent;
+    return (int) metrics.tmDescent;
+}
+
+int nu_measure_text_styled(const char *text, int size, int bold, int italic,
+                           int selector) {
+    wchar_t wide[8192];
+    int length;
+    HDC dc;
+    HFONT font;
+    SIZE extent;
+    TEXTMETRICW metrics;
+    int saved;
+    if (selector < 0 || selector > 2) return -1;
+    if (!text || !*text || size <= 0) return selector == 0 ? 0 : -1;
+    length = utf8_to_utf16(text, wide, 8192);
+    if (length <= 0) return selector == 0 ? 0 : -1;
+    dc = metrics_dc();
+    if (!dc) return selector == 0 ? 0 : -1;
+    font = font_for(size, bold, italic, utf8_has_wide(text));
+    if (!font) return selector == 0 ? 0 : -1;
+    saved = SaveDC(dc);
+    SelectObject(dc, font);
+    if (selector == 0) {
+        if (!GetTextExtentPoint32W(dc, wide, length, &extent)) extent.cx = 0;
+        RestoreDC(dc, saved);
+        return extent.cx;
+    }
     if (!GetTextMetricsW(dc, &metrics)) {
         RestoreDC(dc, saved);
         return -1;

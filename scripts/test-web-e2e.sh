@@ -20,6 +20,7 @@ bash scripts/build-web.sh tests/web_auth/web_auth.n "${BIN_DIR}/web_auth"
 bash scripts/build-web.sh tests/web_widgets/web_widgets.n "${BIN_DIR}/web_widgets"
 bash scripts/build-web.sh tests/web_overlays/web_overlays.n "${BIN_DIR}/web_overlays"
 bash scripts/build-web.sh examples/tooltip/tooltip.n "${BIN_DIR}/tooltip"
+bash scripts/build-web.sh examples/rich_text/rich_text.n "${BIN_DIR}/rich_text"
 
 echo "== native iOS/Android target blocker =="
 bash tests/smoke/mobile_native_blocker.sh

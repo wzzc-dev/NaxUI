@@ -59,6 +59,8 @@ extern void cairo_surface_mark_dirty(cairo_surface_t *surface);
 int ntx_measure_text(const char *text, int size, int bold);
 void ntx_draw_text(cairo_t *cr, const char *text, int x, int y, int size, int bold,
                    int rgb, int alpha);
+void ntx_draw_text_styled(cairo_t *cr, const char *text, int x, int y, int size,
+                          int bold, int italic, int rgb, int alpha);
 
 #define CAIRO_FORMAT_ARGB32 0
 #define CAIRO_FONT_WEIGHT_NORMAL 0
@@ -75,6 +77,8 @@ void ng_rect(int x, int y, int w, int h, int rgb, int alpha, int radius);
 void ng_stroke(int x, int y, int w, int h, int rgb, int alpha, int radius, int width);
 void ng_line(int x1, int y1, int x2, int y2, int rgb, int alpha, int width);
 void ng_text(int x, int y, const char *text, int size, int bold, int rgb, int alpha);
+int ng_text_styled(int x, int y, const char *text, int size, int bold, int italic,
+                   int rgb, int alpha);
 void ng_flush_text(void);
 int ng_image(int x, int y, int w, int h, const char *path, int opacity);
 void ng_resize(int w, int h);
@@ -2008,6 +2012,16 @@ void nu_text(int x, int y, const char *text, int size, int bold, int rgb, int al
     }
     if (!g_cr || !text) return;
     ntx_draw_text(g_cr, text, x, y, size, bold, rgb, alpha);
+}
+
+int nu_text_styled(int x, int y, const char *text, int size, int bold,
+                   int italic, int rgb, int alpha) {
+    if (g_use_gl && !g_is_snapshot) {
+        return ng_text_styled(x, y, text, size, bold, italic, rgb, alpha);
+    }
+    if (!g_cr || !text || alpha <= 0) return 0;
+    ntx_draw_text_styled(g_cr, text, x, y, size, bold, italic, rgb, alpha);
+    return 1;
 }
 
 void nu_flush_text(void) {

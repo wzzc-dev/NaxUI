@@ -1,0 +1,56 @@
+import fmt
+import naxui.core as ui
+
+fn styles_card():ui.node_t {
+    return ui.card().named('rich-styles-card').with_children([
+        ui.text('Run styles').font(18).bold(),
+        ui.muted_text('Bold, italic, size, theme token, and literal color share one paragraph.'),
+        ui.rich_text([
+            ui.text_run('Regular '),
+            ui.text_run('bold').bold(),
+            ui.text_run(', '),
+            ui.text_run('italic').italic(),
+            ui.text_run(', '),
+            ui.text_run('big').size(28),
+            ui.text_run(', '),
+            ui.text_run('primary').token(ui.color_token_t.PRIMARY),
+            ui.text_run(', '),
+            ui.text_run('red').fg(ui.rgb(214, 40, 40)),
+        ]).font(18).named('rich-styles'),
+    ])
+}
+
+fn wrapping_card():ui.node_t {
+    return ui.card().named('rich-wrap-card').with_children([
+        ui.text('Metric wrapping').font(18).bold(),
+        ui.muted_text('A 220 px paragraph wraps measured runs, keeps spaces, and honors newlines.'),
+        ui.rich_text([
+            ui.text_run('Wrapping uses measured advances across '),
+            ui.text_run('mixed').size(26).bold(),
+            ui.text_run(' runs, explicit\nnewlines, and   preserved spaces.'),
+        ]).font(16).w(220).named('rich-wrap'),
+    ])
+}
+
+fn plain_card():ui.node_t {
+    return ui.card().named('rich-plain-card').with_children([
+        ui.text('Plain fallback stays intact').font(18).bold(),
+        ui.text('ui.text remains a single plain run; rich_text adds runs without changing it.').font(14).fg(ui.muted()),
+    ])
+}
+
+pub fn make_view():fn():ui.node_t {
+    return fn():ui.node_t {
+        return ui.column().pad(28).gap(16).fill().with_children([
+            ui.heading('NaxUI Rich Text'),
+            ui.muted_text(fmt.sprintf('Shared value-semantic runs render through native and Web backends.')),
+            styles_card(),
+            wrapping_card(),
+            plain_card(),
+        ])
+    }
+}
+
+pub fn make_session():fn():ui.node_t {
+    return make_view()
+}

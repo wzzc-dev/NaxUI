@@ -64,6 +64,9 @@ fn nu_line(int x1, int y1, int x2, int y2, int rgb, int alpha, int width)
 #linkid nu_text
 fn nu_text(int x, int y, libc.cstr text, int size, int bold, int rgb, int alpha)
 
+#linkid nu_text_styled
+fn nu_text_styled(int x, int y, libc.cstr text, int size, int bold, int italic, int rgb, int alpha):int
+
 #linkid nu_flush_text
 fn nu_flush_text()
 
@@ -78,6 +81,9 @@ fn nu_measure_text(libc.cstr text, int size, int bold):int
 
 #linkid nu_measure_text_metric
 fn nu_measure_text_metric(libc.cstr text, int size, int bold, int selector):int
+
+#linkid nu_measure_text_styled
+fn nu_measure_text_styled(libc.cstr text, int size, int bold, int italic, int selector):int
 
 #linkid nu_push_clip
 fn nu_push_clip(int x, int y, int w, int h)
@@ -529,6 +535,32 @@ fn native_measure_metric(string s, int size, bool bold, int selector):int {
     return nu_measure_text_metric(s.to_cstr(), size, weight, selector)
 }
 
+fn native_measure_rich(string s, int size, bool bold, bool italic, int selector):int {
+    var weight = 0
+    var slant = 0
+    if bold {
+        weight = 1
+    }
+    if italic {
+        slant = 1
+    }
+    return nu_measure_text_styled(s.to_cstr(), size, weight, slant, selector)
+}
+
+fn native_draw_rich(int x, int y, string s, int size, bool bold, bool italic,
+                    ui.color_t c, int alpha):int {
+    var weight = 0
+    var slant = 0
+    if bold {
+        weight = 1
+    }
+    if italic {
+        slant = 1
+    }
+    var color_alpha = (c.a as int) * alpha / 255
+    return nu_text_styled(x, y, s.to_cstr(), size, weight, slant, c.pack(), color_alpha)
+}
+
 fn native_now_ms():int {
     return (libc.uv_hrtime() / 1000000) as int
 }
@@ -536,6 +568,8 @@ fn native_now_ms():int {
 fn use_native_metrics() {
     ui.set_text_measure(native_measure)
     ui.set_text_metrics(native_measure_metric)
+    ui.set_rich_text_metrics(native_measure_rich)
+    ui.set_rich_text_draw(native_draw_rich)
 }
 
 fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int caret, int scroll_y, string open_select, int select_cursor, string tooltip_path) {
@@ -651,6 +685,7 @@ pub fn snapshot(ui.node_t node, int w, int h, string path):bool {
     var status = nu_snapshot_end(path.to_cstr())
     ui.clear_text_measure()
     ui.clear_text_metrics()
+    ui.clear_rich_text_hooks()
     return status == 0
 }
 
@@ -1216,6 +1251,7 @@ fn run_open_windows([window_spec_t] specs):bool {
     nu_close()
     ui.clear_text_measure()
     ui.clear_text_metrics()
+    ui.clear_rich_text_hooks()
     if installed_clock {
         ui.clear_clock()
     }

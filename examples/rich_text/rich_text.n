@@ -1,0 +1,15 @@
+mod rich_text
+
+import os
+import naxui.core as ui
+import naxui.web
+import 'rich_text_core.n'
+
+fn main() {
+    var port = 8098
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    web.serve_sessions(rich_text_core.make_session, port, 'NaxUI Rich Text')
+}

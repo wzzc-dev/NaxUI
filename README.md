@@ -155,6 +155,15 @@ Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
       <sub>同一受限子集的真实 inline <code>&lt;svg&gt;</code> Web fixture；Playwright Chromium/Firefox/WebKit 验证 intrinsic/aspect sizing、裁剪、active content 拒绝和 unsupported diagnostics。</sub>
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/readme/native-rich-text.png"><img src="docs/screenshots/readme/native-rich-text.png" alt="NaxUI 富文本 runs 原生窗口截图" width="100%"></a><br>
+      <sub>真实 macOS Aqua/Metal 窗口中的 bold、italic、mixed size、theme token 和 literal color runs；截图由 <code>tests/smoke/rich_text_macos_smoke.sh</code> 捕获。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <sub><a href="examples/rich_text/rich_text.n"><code>examples/rich_text/rich_text.n</code></a>：native 入口为 <a href="examples/rich_text/native.n"><code>native.n</code></a>，共享视图在 <code>rich_text_core.n</code>；Web 输出语义 <code>span</code> runs 并由 Playwright 三引擎检查样式与换行。</sub>
+    </td>
+  </tr>
 </table>
 
 ## 核心概念
@@ -249,6 +258,31 @@ var logo = ui.svg_file('assets/logo.svg').w(160).label('Company logo')
 - **真实后端**：macOS arm64 的 `nu_svg` 把 canonical 命令流解析成 CoreGraphics `CGPath`，在保存的 graphics state 内按布局盒裁剪、缩放居中，然后真实 fill/stroke；Web 生成由解析结果重写的 inline `<svg>`，用 `preserveAspectRatio="xMidYMid meet"` 和 wrapper `overflow:hidden` 保持相同 sizing/clipping 意图。两端的可访问性角色都是 `img`，label 走既有 `aria-label`/native a11y 路径。
 - **非 macOS native 边界**：Linux native、Windows native、GPU/Cairo 离屏和 portable 都返回显式 unsupported，不绘制伪造矩形，core 绘制 `SVG unsupported by backend` placeholder。当前没有 Linux/Windows 原生 SVG 光栅化证据，也没有跨平台 GUI parity 声明。
 - **剩余 gap**：不是完整 SVG DOM/XML/CSS 引擎；没有 text、rounded rect、gradients、filters、masks、clipPath、patterns、markers、images、`use`、animation、fonts、external assets、CSS selectors、nested svg 或 `preserveAspectRatio` 变体（该属性会被记录为 ignored，渲染器固定使用 meet）。group opacity 不是隔离透明组合成，重叠 fill/stroke 可能与浏览器不同。没有第三方 SVG 引擎或 rasterizer vendored；实现是本仓库的 Nax 解析器、canonical 命令流和 macOS CoreGraphics 桥接，CoreGraphics/AppKit 来自系统框架。
+
+### 富文本 runs（rich text）
+
+`ui.rich_text([text_run_t])` 把同一段落中的多个 run 保存为普通值，`text_run_t` 也是普通 struct；`.bold()`、`.italic()`、`.size()`、`.fg()` 和 `.token()` 都返回新的 run，不修改原值。`ui.text` 仍是原来的单字符串文本节点，`canvas_t` 仍保持八个方法，现有 plain text 调用和 C ABI 不改变。
+
+```nax
+ui.rich_text([
+    ui.text_run('Regular '),
+    ui.text_run('bold').bold(),
+    ui.text_run(' and '),
+    ui.text_run('italic').italic(),
+    ui.text_run(' / '),
+    ui.text_run('large').size(24).token(ui.color_token_t.PRIMARY),
+    ui.text_run(' / '),
+    ui.text_run('red').fg(ui.rgb(214, 40, 40)),
+]).font(16).fg(ui.ink()).w(280).align(ui.align_t.START)
+```
+
+- **样式与继承**：run 未设置 `.size()` 时继承段落 `.font()`；run 的 bold 与段落 bold 取并集；run 未设置颜色时继承段落解析后的 foreground，`.token(...)` 在绘制/序列化时解析当前主题，`.fg(...)` 使用 literal color。当前没有 unbold、per-run underline/background、font family 或个人段落 alignment。
+- **度量与换行**：Native 在布局前注入 style-aware 的真实 metric selector（width/ascent/descent）；`wrap_rich_text` 先按 run 收集 UTF-8 codepoint，再以累计真实 advance 做 greedy codepoint-boundary wrapping，不按字符数估算。`\n` 产生新行（包括空行和 trailing empty line），空格按 `pre-wrap` 保留并计入 advance。该 primitive 不会把 combining marks/emoji ZWJ 合并成 grapheme cluster，因此可能在这些序列内部断开。
+- **行高与对齐**：段落 `.font()` 的 `1.4` 倍行高保持不变；混合字号的一行按该行最大 run 字号计算 `14/10` 行高，Native 与 Web 的 unitless `line-height:1.4` 对应。段落 `.align(START/CENTER/END)` 对每条 rich line 生效；`BASELINE` 仍是 row/row wrap 的交叉轴语义，rich paragraph 单独使用它时按 START 绘制。
+- **Web 输出**：`.nax-rich-text` 是 `white-space:pre-wrap` 的段落 div，每个 run 输出一个转义后的 semantic `<span>`；bold 输出 `font-weight:700`，italic 输出 `font-style:italic`，size 输出 `font-size`，theme color 输出 `var(--nax-color-*)`，literal color 输出 `rgb(...)`。Playwright Chromium/Firefox/WebKit 验证 computed style、显式换行、visual line wrapping 和 plain-text label。
+- **Native 绘制**：macOS 通过 CoreText italic trait、Linux 通过 Pango italic/Cairo slant、Windows 通过 GDI `lfItalic` 接入 `nu_text_styled`/`nu_measure_text_styled`；legacy `nu_text`/`nu_measure_text` 保持原签名。macOS arm64 的真实 Aqua/Metal 截图验证实际 run 样式；Linux/Windows 的 styled 路径已实现并由 CI 编译/static 覆盖，但本轮没有单独的交互式 rich GUI 证据。
+- **Plain projection 与回退**：`ui.rich_plain_text(runs)`、`ui.node_plain_text(node)`、`node.text`、`default_label`、hit-test text、Native a11y 和 Web `aria-label` 使用同一 plain projection。后端未安装 styled draw hook 或 hook 返回 0 时，`paint_rich_text` 回退到 legacy `canvas_t.text`，保留 size/bold/foreground 但丢失 italic，并通过 `note_rich_text_style_loss`/`rich_text_style_loss_count()` 显式累计；`reset_rich_text_style_loss()` 可清零。portable 等无真实绘制后端不会假装 italic 成功。
+- **范围边界**：这是一段不可编辑的富文本 paragraph primitive，不包含富文本 editor、selection/caret model、Markdown/HTML parser、bidi overhaul、remote font loading、超链接、图文混排或 per-run baseline shift。
 
 ### 表单与交互控件（第二波）
 
@@ -486,7 +520,7 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 ### 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、alignment、layout primitives、widgets、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell 和 SVG 测试；当前结果分别为 **42/42**、**9/9**、**11/11**、**21/21**、**8/8**、**10/10**、**9/9**、**1/1**、**4/4**、**7/7**、**7/7** 和 **17/17**（共 **146/146**）。
+- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、rich text、alignment、layout primitives、widgets、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell 和 SVG 测试；当前结果分别为 **42/42**、**15/15**、**9/9**、**11/11**、**21/21**、**8/8**、**10/10**、**9/9**、**1/1**、**4/4**、**7/7**、**7/7** 和 **17/17**（共 **161/161**）。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 - `scripts/package-macos-app.sh` 生成可运行 `NaxUI.app` 和带 Applications symlink 的 DMG；`scripts/package-linux-packages.sh` 生成 deb/rpm；`scripts/package-windows-installer.ps1` 生成 per-user NSIS 安装器。
@@ -503,6 +537,7 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 - [`examples/form_widgets/form_widgets.n`](examples/form_widgets/form_widgets.n)：radio/switch/slider/select/tree 的值语义 native 示例，包含快照和真实窗口入口；[真实 macOS 窗口截图](docs/screenshots/readme/native-form-widgets.png)。
 - [`examples/layout_primitives/layout_primitives.n`](examples/layout_primitives/layout_primitives.n)：aspect、absolute、sticky、嵌套滚动和 CoreText baseline 的 native 示例；[真实 macOS 窗口截图](docs/screenshots/readme/native-layout-primitives.png)，几何日志在 [`docs/evidence/layout-primitives/native-layout-primitives-geometry.log`](docs/evidence/layout-primitives/native-layout-primitives-geometry.log)。
 - [`examples/svg/svg.n`](examples/svg/svg.n)：受限 SVG 子集、viewBox meet、uniform transform、opacity 和真实 CoreGraphics 光栅；`--dump` 输出 canonical geometry，`--snapshot` 输出 PNG，真实 Aqua 截图由 [`tests/smoke/svg_macos_smoke.sh`](tests/smoke/svg_macos_smoke.sh) 生成。
+- [`examples/rich_text/rich_text.n`](examples/rich_text/rich_text.n)：bold/italic/size/theme token/literal color 的值语义 runs；共享视图在 [`rich_text_core.n`](examples/rich_text/rich_text_core.n)，native 入口为 [`native.n`](examples/rich_text/native.n)，[真实 macOS 窗口截图](docs/screenshots/readme/native-rich-text.png)。
 - [`examples/overlays/overlays.n`](examples/overlays/overlays.n)：pinned layer、modal focus trap、anchored popover 和 deterministic-clock toast stack；真实窗口截图由 [`tests/smoke/overlays_macos_smoke.sh`](tests/smoke/overlays_macos_smoke.sh) 生成。
 - [`examples/tooltip/tooltip.n`](examples/tooltip/tooltip.n)：button/input tooltip、fully clipped row、viewport-edge flip/clamp 和键盘焦点；native 入口为 [`native.n`](examples/tooltip/native.n)，真实窗口截图由 [`tests/smoke/tooltip_macos_smoke.sh`](tests/smoke/tooltip_macos_smoke.sh) 生成。
 - [`examples/visuals/visuals.n`](examples/visuals/visuals.n)：native 主题切换、动画和 PNG fixture；共享视图在 [`examples/visuals/view/view.n`](examples/visuals/view/view.n)，Web 入口为 [`examples/visuals/web/web.n`](examples/visuals/web/web.n)。
@@ -516,8 +551,8 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 | --- | --- | --- | --- | --- |
 | **Linux x86_64** | 默认 GTK3 + `GtkGLArea`（X11/Wayland）；X11 + EGL/GLES2 回退；X11 + Cairo 回退；SVG native/GPU fail-closed placeholder | GTK `GtkIMContext` / XIM；真实 IBus/libpinyin；AT-SPI/ATK 语义树和 action | GTK3 + WebKitGTK 4.1；同一 Nax `std/http` Web 目标 | Ubuntu 24.04 CI：Xvfb/X11、Weston 嵌套 Wayland、真实 IBus、AT-SPI；**没有硬件 Wayland/GPU 证据，也没有 Linux native SVG 光栅证据** |
 | **Windows x86_64** | Win32 + D3D11/DXGI flip-model；GDI/DIB 回退；SVG native fail-closed placeholder | IMM32 preedit/commit；MSAA `IAccessible` 回退/兼容路径，以及真实 UIAutomationCore fragment provider | Win32 + WebView2；Windows Edge Web E2E | Windows 11 主机 Console Session 1 真实窗口、UIA probe/event 客户端、WebView2；CI 只覆盖构建、无桌面渲染和静态 marker，不声称 Windows native SVG 光栅 |
-| **macOS arm64** | Cocoa + Metal present；CoreText 逐字形 R8 glyph atlas + textured quads 绘制文本；CoreGraphics 非文字图元和 SVG `CGPath` 光栅与强制回退 | `NSTextInputClient` IME；最小 `NSAccessibilityElement` 桥接；radio/switch/slider/combobox/outline 角色与状态；`NSTrackingArea` hover/tooltip | Cocoa + WKWebView；同一 Web 目标 | macOS 26.3 arm64 真实 Aqua 窗口、Metal atlas 文本、SVG CoreGraphics 光栅/裁剪/几何、表单控件拖动/弹层/树键盘、overlay focus/popover/toast、tooltip hover/focus/clamp/dismissal、WKWebView、截图和输入；CI 覆盖构建、SVG Mach-O/CoreGraphics 符号、atlas 像素/装箱自测、上传字节基准、确定性协议、headless 快照和 WebKit 链接 |
-| **Web（浏览器 / mobile PWA）** | 不适用，使用服务端 HTML + 受限解析结果生成的 inline `<svg>`；mobile PWA 使用 DOM/HTML 序列化 | 真实 `<input type=radio>`、`role=switch`、`<input type=range>`、`<select>`、`role=tree`、modal dialog、toast live-role、tooltip `role`/`aria-describedby` 与 SVG `role=img`；没有读屏器端到端审计 | Nax `std/http`；独立会话、CSRF、Secure Cookie、PBKDF2 认证、磁盘持久化；manifest + cache-free worker | Linux CI Playwright Chromium/Firefox/WebKit + HTTPS；SVG aspect/intrinsic/clipping/rejection、表单控件语义/键盘、overlay 焦点/ARIA/dismissal、tooltip hover/focus/clamp/dismissal、390×844 三引擎真实触控 tap、Chromium 触控拖动/safe-area 注入、PWA 路由和认证后 CSRF E2E；本机真实 Chrome/Edge/Firefox/Safari 证据 |
+| **macOS arm64** | Cocoa + Metal present；CoreText 逐字形 R8 glyph atlas + textured quads 绘制文本；CoreGraphics 非文字图元和 SVG `CGPath` 光栅与强制回退 | `NSTextInputClient` IME；最小 `NSAccessibilityElement` 桥接；radio/switch/slider/combobox/outline 角色与状态；`NSTrackingArea` hover/tooltip | Cocoa + WKWebView；同一 Web 目标 | macOS 26.3 arm64 真实 Aqua 窗口、Metal atlas 文本、CoreText styled rich-text runs 与 mixed-size wrapping、SVG CoreGraphics 光栅/裁剪/几何、表单控件拖动/弹层/树键盘、overlay focus/popover/toast、tooltip hover/focus/clamp/dismissal、WKWebView、截图和输入；CI 覆盖构建、SVG Mach-O/CoreGraphics 符号、atlas 像素/装箱自测、上传字节基准、确定性协议、headless 快照和 WebKit 链接 |
+| **Web（浏览器 / mobile PWA）** | 不适用，使用服务端 HTML、受限解析结果生成的 inline `<svg>` 和语义 rich-text spans；mobile PWA 使用 DOM/HTML 序列化 | 真实 `<input type=radio>`、`role=switch`、`<input type=range>`、`<select>`、`role=tree`、rich-text semantic spans、modal dialog、toast live-role、tooltip `role`/`aria-describedby` 与 SVG `role=img`；没有读屏器端到端审计 | Nax `std/http`；独立会话、CSRF、Secure Cookie、PBKDF2 认证、磁盘持久化；manifest + cache-free worker | Linux CI Playwright Chromium/Firefox/WebKit + HTTPS；SVG aspect/intrinsic/clipping/rejection、rich-text spans/visual wrapping、表单控件语义/键盘、overlay 焦点/ARIA/dismissal、tooltip hover/focus/clamp/dismissal、390×844 三引擎真实触控 tap、Chromium 触控拖动/safe-area 注入、PWA 路由和认证后 CSRF E2E；本机真实 Chrome/Edge/Firefox/Safari 证据 |
 | **iOS / Android 原生** | **blocked**：pinned Nax 无 iOS/Android target、runtime、linker 或平台 UI/输入后端 | 不适用 | 不适用；只有浏览器 Web/PWA | `tests/smoke/mobile_native_blocker.sh` 真实验证 `Invalid target`、OS allowlist 和缺失 sysroot；没有原生 App、商店包或 mobile GPU 声明 |
 
 **证据说明**
@@ -712,6 +747,22 @@ NAXUI_SMOKE_BIN="$PWD/build-macos/form_widgets_smoke" \
 ```
 
 截图、BMP 统计、窗口控制和 app log 写入 `build-macos/smoke/form_widgets/`（`initial.png`、`after-radio.png`、`after-switch.png`、`after-slider-drag.png`、`after-slider-keys.png`、`after-select-open.png`、`after-select.png`、`after-tree-select.png`、`after-tree-collapse.png`、`after-tree-expanded.png`）。`NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 会在跑完 Nax 测试后自动构建并执行这条 smoke；默认关闭，避免 hosted CI 在没有 Aqua 权限时失败。
+
+富文本 runs 的 native 证据使用同一个真实 Cocoa/Metal 路径：
+
+```bash
+NAXUI_MACOS_SMOKE_OUTPUT="$PWD/build-macos/rich_text_smoke" \
+  ./scripts/build-native-macos.sh \
+  examples/rich_text/native.n build-macos/rich_text
+
+NAXUI_SMOKE_BIN="$PWD/build-macos/rich_text_smoke" \
+  ./tests/smoke/rich_text_macos_smoke.sh
+
+./scripts/build-web.sh examples/rich_text/rich_text.n build-web/rich_text
+./build-web/rich_text 8098
+```
+
+真实窗口截图保存为 [`docs/screenshots/readme/native-rich-text.png`](docs/screenshots/readme/native-rich-text.png)，PNG/BMP stats、controls 和 app log 写入 `build-macos/smoke/rich_text/`。Web 入口在 `http://127.0.0.1:8098/`，对应 fixture 由 `tests/web/e2e/rich-text.spec.js` 在 Chromium/Firefox/WebKit 中检查。
 
 ### Windows x86_64
 
@@ -978,10 +1029,10 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **11/11**；`tests/widgets/widgets.n` **21/21**；`tests/overlays/overlays.n` **8/8**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/svg/svg.n` **17/17**（共 146/146） |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **11/11**；`tests/widgets/widgets.n` **21/21**；`tests/overlays/overlays.n` **8/8**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/svg/svg.n` **17/17**（共 161/161） |
 | macOS desktop services smoke | `./tests/smoke/macos_desktop_smoke.sh` | Aqua 真实 NSMenu/右键 popup、NSOpenPanel/NSSavePanel/NSAlert、Carbon hotkey 注册/注销、callback/repaint、截图与关闭 |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
-| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；**99 个用例中 97 通过、2 个 Chromium-only 用例按引擎跳过**，其中 `tests/web/e2e/layout-primitives.spec.js` **15/15**、`tests/web/e2e/svg.spec.js` **6/6**；安全、会话、移动视口、表单控件、overlay、layout primitives、SVG 和 tooltip hover/focus/clamp/dismissal |
+| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；**99 个用例中 97 通过、2 个 Chromium-only 用例按引擎跳过**，其中 `tests/web/e2e/layout-primitives.spec.js` **15/15**、`tests/web/e2e/svg.spec.js` **6/6**、`tests/web/e2e/rich-text.spec.js` **6/6**；安全、会话、移动视口、表单控件、overlay、layout primitives、SVG、rich-text semantic spans/visual wrapping 和 tooltip hover/focus/clamp/dismissal |
 | HTTPS E2E | `./scripts/test-web-https.sh` | 自签名证书 + curl + Chromium |
 | Native Linux smoke | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe；resize/expose 非空 framebuffer |
 | Native Linux IME/a11y | `./tests/smoke/real_ime_smoke.sh`、`./tests/smoke/atspi_smoke.sh` | 真实 IBus/libpinyin；AT-SPI tree/value/action |
@@ -990,6 +1041,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | macOS native smoke | `./tests/smoke/macos_smoke.sh` | Aqua 会话中的 Metal first-frame、窗口、IME、输入、resize |
 | macOS form widgets smoke | `NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 或 `./tests/smoke/form_widgets_macos_smoke.sh` | Aqua 会话中的 radio/switch/slider drag+keys/select popup/tree 键盘、语义角色和 10 张截图 |
 | macOS SVG smoke | `NAXUI_SMOKE_BIN=build-macos/svg_smoke ./tests/smoke/svg_macos_smoke.sh` | Aqua/Metal 真实窗口中的 CoreGraphics SVG 光栅、`viewBox` meet、裁剪、三个 `role=img` 正尺寸、geometry/raster log 和非平坦截图 |
+| macOS rich-text smoke | `NAXUI_SMOKE_BIN="$PWD/build-macos/rich_text_smoke" ./tests/smoke/rich_text_macos_smoke.sh` | Aqua/Metal 真实窗口中的 styled runs、mixed-size wrapping、plain projection 和 PNG/BMP evidence；输出 `initial.png`、stats、controls 与 app log |
 | macOS overlays smoke | `NAXUI_SMOKE_BIN=build-macos/overlays_smoke ./tests/smoke/overlays_macos_smoke.sh` | Aqua/Metal 真实窗口中的 layer paint、modal focus trap/restoration、Escape/backdrop、popover 命中、toast action/dismiss/deterministic expiry 和 5 张截图 |
 | macOS tooltip smoke | `NAXUI_SMOKE_BIN=build-macos/tooltip_smoke ./tests/smoke/tooltip_macos_smoke.sh` | Aqua/Metal 真实窗口：hover 延时显示、leave/scroll/blur/pointer-down 隐藏、clipped trigger 不显示、edge flip/clamp、键盘焦点显示和真实截图 |
 | macOS multi-window smoke | `NAXUI_SMOKE_BIN="$PWD/build-macos/multiwindow_smoke" ./tests/smoke/multiwindow_macos_smoke.sh` | Aqua 两个真实 Cocoa/Metal 窗口：独立计数/输入/焦点/滚动/modal、两窗口截图、关闭一个后另一个仍响应、最后关闭退出 0 |
@@ -1006,16 +1058,16 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 | Workflow | Runner | 覆盖内容 |
 | --- | --- | --- |
-| [`linux.yml`](.github/workflows/linux.yml) | `ubuntu-24.04` | C shim 语法检查、Nax 测试（含 SVG 17/17）、native/portable/GPU/Web/WebView/headless 和 desktop/desktop_shell/multiwindow example 构建、SVG unsupported placeholder marker、desktop ELF/blocker marker、desktop_shell 精确 fail-closed marker、multiwindow ELF/GTK fail-closed marker、headless 与 GPU 快照、Web HTTP、Xvfb native、WebView、GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Weston Wayland、tar.gz 打包、deb/rpm 内容校验与安装/Xvfb smoke |
-| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试（含 SVG 17/17）、Objective-C 语法、macOS native/portable/headless/Web/WebView/desktop/desktop_shell/multiwindow/SVG example 构建、SVG Mach-O/`NAXSVG`/CoreGraphics `CGPath`/clip/fill/stroke 符号、desktop 与 desktop_shell Mach-O 和 NSMenu/NSOpenPanel/NSAlert/Carbon/UserNotifications/NSStatusItem/`application:openURLs:`/NSDocumentController/SMAppService/ServiceManagement marker、multiwindow Mach-O/test-control marker、ad-hoc tar.gz 打包测试、app/DMG 构建与挂载/URL scheme/strict codesign/fail-closed 测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal 协议、headless 快照、Web HTTP；不运行 Aqua SVG/desktop-shell smoke |
-| [`windows.yml`](.github/workflows/windows.yml) | `windows-latest` | MSYS2 UCRT64 + Zig + Node、Nax 测试（含 SVG 17/17）、native/desktop/desktop_shell/multiwindow 构建、SVG unsupported placeholder marker、desktop PE/菜单/对话框/hotkey marker、desktop_shell `Shell_NotifyIconW` 与精确 deep-link/recent/login blocker marker、multiwindow PE/D3D11/GDI marker、signtool 自签测试、NSIS 安装器构建、静默安装/hash/版本/native smoke/卸载、无桌面快照、Web HTTP、已安装 Edge E2E（含 `web_svg.exe` SVG spec）、WebView2 构建与 unverified-runtime probe、PE/后端/静态 marker 校验 |
-| [`web.yml`](.github/workflows/web.yml) | `ubuntu-24.04` | Node 22、pinned Playwright、Web HTTP smoke、Chromium/Firefox/WebKit E2E（含 SVG 6/6、overlay 焦点/ARIA/dismissal 和 tooltip hover/focus/clamp/dismissal）、HTTPS 终止与 curl/Chromium E2E、artifact 上传 |
+| [`linux.yml`](.github/workflows/linux.yml) | `ubuntu-24.04` | C shim 语法检查、Nax 测试（含 SVG 17/17、rich text 15/15）、native/portable/GPU/Web/WebView/headless 和 desktop/desktop_shell/multiwindow example 构建、SVG unsupported placeholder marker、desktop ELF/blocker marker、desktop_shell 精确 fail-closed marker、multiwindow ELF/GTK fail-closed marker、headless 与 GPU 快照、Web HTTP、Xvfb native、WebView、GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Weston Wayland、tar.gz 打包、deb/rpm 内容校验与安装/Xvfb smoke |
+| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试（含 SVG 17/17、rich text 15/15）、Objective-C 语法、macOS native/portable/headless/Web/WebView/desktop/desktop_shell/multiwindow/SVG example 构建、SVG Mach-O/`NAXSVG`/CoreGraphics `CGPath`/clip/fill/stroke 符号、desktop 与 desktop_shell Mach-O 和 NSMenu/NSOpenPanel/NSAlert/Carbon/UserNotifications/NSStatusItem/`application:openURLs:`/NSDocumentController/SMAppService/ServiceManagement marker、multiwindow Mach-O/test-control marker、ad-hoc tar.gz 打包测试、app/DMG 构建与挂载/URL scheme/strict codesign/fail-closed 测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal 协议、headless 快照、Web HTTP；不运行 Aqua SVG/rich-text/desktop-shell smoke |
+| [`windows.yml`](.github/workflows/windows.yml) | `windows-latest` | MSYS2 UCRT64 + Zig + Node、Nax 测试（含 SVG 17/17、rich text 15/15）、native/desktop/desktop_shell/multiwindow 构建、SVG unsupported placeholder marker、desktop PE/菜单/对话框/hotkey marker、desktop_shell `Shell_NotifyIconW` 与精确 deep-link/recent/login blocker marker、multiwindow PE/D3D11/GDI marker、signtool 自签测试、NSIS 安装器构建、静默安装/hash/版本/native smoke/卸载、无桌面快照、Web HTTP、已安装 Edge E2E（含 `web_svg.exe` SVG spec 与 `rich_text.exe` rich-text spec）、WebView2 构建与 unverified-runtime probe、PE/后端/静态 marker 校验 |
+| [`web.yml`](.github/workflows/web.yml) | `ubuntu-24.04` | Node 22、pinned Playwright、Web HTTP smoke、Chromium/Firefox/WebKit E2E（含 SVG 6/6、rich-text 6/6、overlay 焦点/ARIA/dismissal 和 tooltip hover/focus/clamp/dismissal）、HTTPS 终止与 curl/Chromium E2E、artifact 上传 |
 
 `.github/workflows/release.yml` 由 `workflow_dispatch` 或 `v*` tag 触发，在 Ubuntu/macOS/Windows 上构建原有 tar.gz/zip，并新增 DMG、deb/rpm 和 NSIS 安装器；汇总 job 重新下载全部 artifacts，校验 native 归档、deb/rpm 元数据、DMG trailer、app/PE 布局，生成并验证 unsigned 或可选 Ed25519 签名的更新清单。它不是普通 PR 的阻断项，也不会自动创建 GitHub Release。
 
 **CI 不等于 GUI 运行时证据。** macOS CI 不打开 Aqua 窗口、不执行 LaunchServices URL delivery、tray 菜单选择、recent-document store 或 start-at-login toggle，也不执行 WKWebView JS 或 VoiceOver；Windows CI 不运行交互式 D3D11/UIA/NVDA、Win32 菜单/对话框/hotkey 或 `Shell_NotifyIconW` 托盘；Linux CI 不打开 GTK desktop dialog/tray，也不写 XDG autostart/recent store，且没有硬件 Wayland/GPU；Web CI 的 WebKit 是 Playwright WebKit，不是 Safari。上述运行时证据来自对应 bring-up 文档记录的真实主机。
 
-**当前状态：** 本分支基于 `origin/main` 的 `2f0b9c7183f083694b51a2ce570c2ef36d9cf757`（PR #34 合并提交）；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
+**当前状态：** 本分支基于 `origin/main` 的 `70aa3332`（`70aa33321a4d5ceed20d1b2573ecacd6a840adcb`，PR #38 之后）；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
 
 ## 无障碍与已知限制
 
@@ -1040,6 +1092,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | **Fcitx 路径未验证** | Linux 的真实输入法证据只覆盖 IBus/libpinyin；Fcitx/Fcitx5 未验证，物理 seat、桌面 Wayland session 和无人值守 IME 矩阵也未验证。 |
 | **只有 macOS Metal 窗口文本是真实 glyph atlas** | macOS Cocoa + Metal 路径用 CoreText 逐字形光栅到 R8 atlas，再以 textured quads 绘制，文本不再上传整帧 RGBA 纹理；Linux GTK/GL 仍是 Pango per-string RGBA 纹理，Windows D3D11 仍是 GDI 整帧栅格上传，离屏 GPU 仍由 Cairo 合成文字，macOS CoreGraphics/headless 回退仍是 CoreText 软件绘制。颜色 emoji 尚未走 alpha-only atlas。 |
 | **表单控件的 native 交互不是 OS 原生控件** | radio/switch/slider/select/tree 都由 NaxUI 自己布局、绘制和命中；Native select 是紧凑按钮 + 绘制选项弹层，不是 macOS `NSPopUpButton`、Windows combo box 或 GTK `GtkComboBox`。macOS 和 Windows 支持 slider 连续拖动；Linux shim 只接点击和键盘 range 事件，不发送 drag 事件，因此不声称 Linux 连续拖动 parity。Tree 没有虚拟化、多选、typeahead 或拖放重排。 |
+| **富文本 runs 是 paragraph primitive，不是 editor** | 仅支持 bold、italic、foreground color、theme token 和 size 的 flat runs；没有 selection/caret、编辑、Markdown/HTML parser、bidi overhaul、remote fonts、underline/link/background、per-run alignment 或 grapheme-cluster shaping。换行按 UTF-8 codepoint 贪心切分，combining mark/emoji ZWJ 可能被拆开。macOS arm64 有真实 Aqua/Metal 截图；Linux/Windows styled backend 代码已接通并由 CI 编译覆盖，但没有独立 rich GUI 截图；portable/无 styled hook 回退保留 bold/size/fg 但丢失 italic，并累计 `rich_text_style_loss_count()`。 |
 | **Overlay 的交互式 native 证据只在 macOS arm64** | `tests/smoke/overlays_macos_smoke.sh` 在真实 Aqua/Metal 窗口验证 layer paint、modal focus trap/restoration、Escape/backdrop、popover 命中、toast action/dismiss/expiry 和截图；Linux/Windows CI 只运行共享核心测试和构建，不声称交互式 overlay GUI parity。 |
 | **Tooltip 的交互式 native 证据只在 macOS arm64** | `tests/smoke/tooltip_macos_smoke.sh` 在真实 Aqua/Metal 窗口验证 hover 延时、leave/scroll/blur/pointer-down dismissal、clipped trigger、edge flip/clamp、键盘焦点和截图；Web 由 Playwright 三引擎验证；Windows/Linux 实现真实 mouse-move 事件路径但当前只提供编译/static 和共享 core 证据，不声称交互式 GUI parity。 |
 | **SVG 是受限子集，native 光栅只在 macOS arm64** | 仅支持 `svg/g/rect/circle/line/polyline/polygon/path M/L/C/Q/Z`、viewBox、translate/positive-uniform-scale、fill/stroke/stroke-width/opacity；group opacity 是逐 shape alpha 近似，不是隔离组合成。Linux/Windows native、GPU 和 portable 明确返回 unsupported 并绘制 placeholder。没有 text、rounded rect、CSS、gradients/filters/masks/clipPath/patterns、images/`use`、animation、fonts、external fetch、nested svg 或 `preserveAspectRatio` 变体，也不能声称与浏览器 SVG 视觉等价。Web 由 Playwright 三引擎验证受限子集；native Aqua 证据是 `tests/smoke/svg_macos_smoke.sh` 和 `docs/screenshots/readme/native-svg.png`。 |
@@ -1050,7 +1103,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 - 布局已支持 aspect、absolute、top-sticky、指针 wheel 的嵌套滚动链和 row baseline，但还不是完整 CSS flex/grid：sticky 只有 top 且只作用于 `.scroll()` column-like 容器的直接子节点；absolute 没有 z-index/stacking context，只有子节点顺序；baseline 只覆盖 row/row wrap，column/grid 不高仿 CSS baseline；Native 不绘制自定义 scrollbar；嵌套滚动只覆盖 wheel 指针路由，键盘仍走根滚动；虚拟列表按可见窗口物化，不是惰性节点树。
 - 表单控件只实现单值/单选的常用语义：NaxUI 自绘 radio group 没有方向键 roving focus，select 没有可编辑搜索或多选，slider 只有整数步长，tree 只展开可见项且没有虚拟化/多选/拖放；这些控件也不提供平台原生主题渲染。
-- 动画/主题/图片是 v1：动画只支持数值和颜色补间，可做 opacity、offset、背景/前景/边框颜色，不能动画布局尺寸，也没有完整 CSS timeline/keyframes 作者 API；主题是进程全局 `theme_t`，不会按 Web 会话保存；图片 fixture/测试只验证 PNG，JPEG 解码和资源 MIME 路径已接通但没有独立 fixture，也没有富文本、远程认证图片、图标系统或纹理图集。SVG 是独立受限渲染节点，不能当作通用 SVG DOM/CSS 或跨平台光栅。Web 动画由浏览器 CSS keyframes 执行，Native 由现有 16 ms 事件/呈现循环重绘，两者不共享逐帧时钟。
+- 动画/主题/图片是 v1：动画只支持数值和颜色补间，可做 opacity、offset、背景/前景/边框颜色，不能动画布局尺寸，也没有完整 CSS timeline/keyframes 作者 API；主题是进程全局 `theme_t`，不会按 Web 会话保存；图片 fixture/测试只验证 PNG，JPEG 解码和资源 MIME 路径已接通但没有独立 fixture，也没有远程认证图片、图标系统或纹理图集。SVG 是独立受限渲染节点，不能当作通用 SVG DOM/CSS 或跨平台光栅；富文本是 paragraph runs，不是通用文本布局。Web 动画由浏览器 CSS keyframes 执行，Native 由现有 16 ms 事件/呈现循环重绘，两者不共享逐帧时钟。
 - glyph atlas 目前只在 macOS Metal 窗口文本路径落地，Linux/Windows 原生窗口、离屏 GPU、macOS CoreGraphics/headless 回退和浏览器文本仍走各自的软件/平台路径，颜色 emoji 不走该 atlas。
 - macOS Metal 的非文字图元（矩形、圆角、描边、线段）仍由 CoreGraphics 生成 RGBA 软件帧缓冲，Metal 只上传变化的背景纹理；文本本身已由 atlas glyph quads 绘制。Windows D3D11 路径是 GDI 栅格化整帧 → GPU 纹理上传 → flip-model present，尚无 GPU 文本。
 - 桌面服务按 key/focused 窗口工作：macOS 的 `NSMenu`/右键菜单、`NSOpenPanel`/`NSSavePanel`/`NSAlert`、Carbon 全局快捷键和上述桌面 shell 服务，Windows 的 Win32 菜单/文件对话框/`RegisterHotKey` 与 `Shell_NotifyIconW` 托盘，以及 Linux GTK 文件/消息对话框和 X11 `XGrabKey` 已提供。macOS desktop shell 有真实 Aqua 运行时证据；Windows 托盘只有编译/PE/marker 证据；Windows 的 deep-link/recent/start-at-login 与 Linux 的四个 shell 服务明确 blocked，Linux GTK 菜单/通知 unsupported，Wayland 全局快捷键 blocked；Windows 通知 unsupported；macOS raw 非 bundle 二进制通知与 deep-link/recent/start-at-login fail-closed。热重载或运行时自动更新仍未实现。已交付原生 tar.gz/zip、macOS `.app`/DMG、Linux deb/rpm 和 Windows per-user NSIS，未提供 MSI/MSIX/AppImage。更新清单只是签名/验证基础，不包含下载器、delta、版本回退或 key 轮换。
@@ -1070,7 +1123,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | `headless/` | 无窗口节点树/布局盒输出 |
 | `web/` | Nax `std/http` 服务端 HTML、会话、认证、持久化和事件协议 |
 | `webview/` | GTK3/WebKitGTK、Win32/WebView2、Cocoa/WKWebView 适配器 |
-| `examples/` | counter、todo、showcase、widgets、widgets_web、form_widgets、WebView 和 bridge 示例 |
+| `examples/` | counter、todo、showcase、widgets、widgets_web、form_widgets、rich_text、WebView 和 bridge 示例 |
 | `tests/` | Nax 测试文件、Web/HTTP/HTTPS 测试和运行时 smoke |
 | `scripts/` | Nax bootstrap、构建、测试、打包、TLS termination 和浏览器测试脚本 |
 | `packaging/` | 项目自有图标、Linux desktop entry 和 Windows NSIS 模板 |

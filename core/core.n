@@ -263,6 +263,63 @@ pub fn token_color(color_token_t token):color_t {
     }
 }
 
+// A rich-text run is a plain value. Unspecified size and color inherit from
+// the paragraph node, so constructing a run never reads backend state.
+pub type text_run_t = struct {
+    string text
+    bool is_bold
+    bool is_italic
+    int font_size
+    color_t color_value
+    color_token_t token_value
+    bool color_set
+}
+
+pub fn text_run(string content):text_run_t {
+    return text_run_t{
+        text: content,
+        is_bold: false,
+        is_italic: false,
+        font_size: 0,
+        color_value: rgba(0, 0, 0, 0),
+        token_value: color_token_t.NONE,
+        color_set: false,
+    }
+}
+
+pub fn text_run_t.bold(self):text_run_t {
+    self.is_bold = true
+    return self
+}
+
+pub fn text_run_t.italic(self):text_run_t {
+    self.is_italic = true
+    return self
+}
+
+pub fn text_run_t.size(self, int size):text_run_t {
+    if size > 0 {
+        self.font_size = size
+    }
+    return self
+}
+
+pub fn text_run_t.fg(self, color_t color):text_run_t {
+    self.color_value = color
+    self.token_value = color_token_t.NONE
+    self.color_set = true
+    return self
+}
+
+pub fn text_run_t.token(self, color_token_t token):text_run_t {
+    self.token_value = token
+    self.color_set = token != color_token_t.NONE
+    if !self.color_set {
+        self.color_value = rgba(0, 0, 0, 0)
+    }
+    return self
+}
+
 // ---------------------------------------------------------------------------
 // Styles
 // ---------------------------------------------------------------------------
@@ -631,6 +688,7 @@ pub type kind_t = enum {
     POPOVER_PANEL,
     TOAST_STACK,
     TOAST,
+    RICH_TEXT,
 }
 
 pub type node_t = struct {
@@ -684,6 +742,7 @@ pub type node_t = struct {
     vec<fn(int, int)> pointer_moves
     string tooltip_text
     int tooltip_delay_ms
+    [text_run_t] runs
 }
 
 fn new_node(kind_t kind):node_t {
@@ -738,6 +797,7 @@ fn new_node(kind_t kind):node_t {
         pointer_moves: vec<fn(int, int)>.cap_of(0),
         tooltip_text: '',
         tooltip_delay_ms: 500,
+        runs: [],
     }
 }
 
@@ -778,6 +838,30 @@ pub fn text(string content):node_t {
     var n = new_node(kind_t.TEXT)
     n.text = content
     return n
+}
+
+pub fn rich_plain_text([text_run_t] runs):string {
+    var out = ''
+    for run in runs {
+        out += run.text
+    }
+    return out
+}
+
+// RICH_TEXT stores the same plain projection in node_t.text so existing
+// accessibility, hit-testing and value consumers keep one stable answer.
+pub fn rich_text([text_run_t] runs):node_t {
+    var n = new_node(kind_t.RICH_TEXT)
+    n.runs = runs
+    n.text = rich_plain_text(runs)
+    return n
+}
+
+pub fn node_plain_text(node_t n):string {
+    if n.kind == kind_t.RICH_TEXT {
+        return rich_plain_text(n.runs)
+    }
+    return n.text
 }
 
 pub fn heading(string content):node_t {
@@ -2282,7 +2366,7 @@ pub fn int_value(string s):int {
 
 fn node_t.text_at(self, [int] path, int depth):string {
     if depth >= path.len() {
-        return self.text
+        return node_plain_text(self)
     }
     var idx = path[depth]
     if idx >= 0 && idx < self.children.len() {
@@ -3161,6 +3245,7 @@ fn kind_role(kind_t kind):string {
         kind_t.POPOVER_PANEL -> 'dialog'
         kind_t.TOAST_STACK -> 'group'
         kind_t.TOAST -> 'status'
+        kind_t.RICH_TEXT -> 'text'
     }
 }
 
@@ -3194,8 +3279,9 @@ pub fn default_label(node_t n):string {
         }
         return default_role(n)
     }
-    if n.text.len() > 0 {
-        return n.text
+    var plain = node_plain_text(n)
+    if plain.len() > 0 {
+        return plain
     }
     if n.placeholder.len() > 0 {
         return n.placeholder
@@ -3505,6 +3591,303 @@ pub fn text_width_weighted(string s, int font_size, bool bold):int {
     return (g_text_measure as text_measure_fn_t)(s, font_size, bold)
 }
 
+// Rich text uses a separate injection point because italic advances are not
+// representable by the legacy bold-only metric ABI.
+pub type rich_text_metrics_fn_t = fn(string, int, bool, bool, int):int
+rich_text_metrics_fn_t? g_rich_text_metrics = null
+
+// A styled draw hook keeps canvas_t's eight-method ABI unchanged. The callback
+// returns 1 when it drew the run and 0 when the caller must fall back.
+pub type rich_text_draw_fn_t = fn(int, int, string, int, bool, bool, color_t, int):int
+rich_text_draw_fn_t? g_rich_text_draw = null
+int g_rich_text_style_loss_count = 0
+
+pub fn set_rich_text_metrics(fn(string, int, bool, bool, int):int metrics) {
+    g_rich_text_metrics = metrics as rich_text_metrics_fn_t
+}
+
+pub fn clear_rich_text_metrics() {
+    g_rich_text_metrics = null
+}
+
+pub fn rich_text_metrics_available():bool {
+    return g_rich_text_metrics is rich_text_metrics_fn_t
+}
+
+pub fn set_rich_text_draw(fn(int, int, string, int, bool, bool, color_t, int):int draw) {
+    g_rich_text_draw = draw as rich_text_draw_fn_t
+}
+
+pub fn clear_rich_text_draw() {
+    g_rich_text_draw = null
+}
+
+pub fn clear_rich_text_hooks() {
+    clear_rich_text_metrics()
+    clear_rich_text_draw()
+}
+
+pub fn rich_text_draw_available():bool {
+    return g_rich_text_draw is rich_text_draw_fn_t
+}
+
+// The eight-method canvas_t ABI has no italic slot.  When a backend owns no
+// styled draw hook, paint_rich_text falls back to the legacy text primitive and
+// records every italic run whose style could not be represented.  Backends and
+// tests can read this instead of assuming parity.
+pub fn note_rich_text_style_loss() {
+    g_rich_text_style_loss_count += 1
+}
+
+pub fn rich_text_style_loss_count():int {
+    return g_rich_text_style_loss_count
+}
+
+pub fn reset_rich_text_style_loss() {
+    g_rich_text_style_loss_count = 0
+}
+
+fn rich_text_metric(string s, int font_size, bool bold, bool italic, int selector):int {
+    if g_rich_text_metrics is rich_text_metrics_fn_t {
+        return (g_rich_text_metrics as rich_text_metrics_fn_t)(s, font_size, bold, italic, selector)
+    }
+    if selector == 0 {
+        var width = estimated_text_width(s, font_size)
+        if bold {
+            width += text_weight_bonus(s, font_size)
+        }
+        return width
+    }
+    return -1
+}
+
+pub fn rich_text_width(string s, int font_size, bool bold, bool italic):int {
+    return rich_text_metric(s, font_size, bold, italic, 0)
+}
+
+fn rich_text_ascent(string s, int font_size, bool bold, bool italic):int {
+    var measured = rich_text_metric(s, font_size, bold, italic, 1)
+    if measured >= 0 {
+        return measured
+    }
+    return line_height(font_size) * 3 / 4
+}
+
+fn rich_text_descent(string s, int font_size, bool bold, bool italic):int {
+    var measured = rich_text_metric(s, font_size, bold, italic, 2)
+    if measured >= 0 {
+        return measured
+    }
+    return line_height(font_size) / 4
+}
+
+pub type rich_segment_t = struct {
+    string text
+    int font_size
+    bool is_bold
+    bool is_italic
+    color_t color
+    int width
+    int ascent
+    int descent
+}
+
+pub type rich_line_t = struct {
+    [rich_segment_t] segments
+    int width
+    int height
+    int ascent
+    int descent
+}
+
+type rich_glyph_t = struct {
+    string text
+    int font_size
+    bool is_bold
+    bool is_italic
+    color_t color
+    int width
+    int ascent
+    int descent
+}
+
+fn rich_glyph(string text, int font_size, bool bold, bool italic, color_t color):rich_glyph_t {
+    if text == '\n' {
+        return rich_glyph_t{
+            text: text,
+            font_size: font_size,
+            is_bold: bold,
+            is_italic: italic,
+            color: color,
+            width: 0,
+            ascent: 0,
+            descent: 0,
+        }
+    }
+    return rich_glyph_t{
+        text: text,
+        font_size: font_size,
+        is_bold: bold,
+        is_italic: italic,
+        color: color,
+        width: rich_text_width(text, font_size, bold, italic),
+        ascent: rich_text_ascent(text, font_size, bold, italic),
+        descent: rich_text_descent(text, font_size, bold, italic),
+    }
+}
+
+fn rich_resolve_color(text_run_t run, color_t inherited):color_t {
+    if !run.color_set {
+        return inherited
+    }
+    if run.token_value != color_token_t.NONE {
+        return token_color(run.token_value)
+    }
+    return run.color_value
+}
+
+fn rich_collect_glyphs([text_run_t] runs, int paragraph_size, bool paragraph_bold,
+                       color_t inherited):[rich_glyph_t] {
+    var out = vec<rich_glyph_t>.cap_of(16)
+    for run in runs {
+        var size = paragraph_size
+        if run.font_size > 0 {
+            size = run.font_size
+        }
+        var bold = paragraph_bold || run.is_bold
+        var color = rich_resolve_color(run, inherited)
+        var i = 0
+        for i < run.text.len() {
+            var width = char_bytes(run.text[i] as int)
+            var ch = run.text.slice(i, i + width)
+            out.push(rich_glyph(ch, size, bold, run.is_italic, color))
+            i += width
+        }
+    }
+    return out
+}
+
+fn rich_line_empty(int paragraph_size):rich_line_t {
+    return rich_line_t{
+        segments: [],
+        width: 0,
+        height: line_height(paragraph_size),
+        ascent: rich_text_ascent('', paragraph_size, false, false),
+        descent: rich_text_descent('', paragraph_size, false, false),
+    }
+}
+
+fn rich_same_style(rich_segment_t segment, rich_glyph_t glyph):bool {
+    return segment.font_size == glyph.font_size &&
+           segment.is_bold == glyph.is_bold &&
+           segment.is_italic == glyph.is_italic &&
+           segment.color.r == glyph.color.r &&
+           segment.color.g == glyph.color.g &&
+           segment.color.b == glyph.color.b &&
+           segment.color.a == glyph.color.a
+}
+
+fn rich_line_from_glyphs([rich_glyph_t] glyphs, int paragraph_size):rich_line_t {
+    if glyphs.len() == 0 {
+        return rich_line_empty(paragraph_size)
+    }
+    var first = glyphs[0]
+    var current = rich_segment_t{
+        text: first.text,
+        font_size: first.font_size,
+        is_bold: first.is_bold,
+        is_italic: first.is_italic,
+        color: first.color,
+        width: first.width,
+        ascent: first.ascent,
+        descent: first.descent,
+    }
+    var segments = vec<rich_segment_t>.cap_of(4)
+    var total_width = first.width
+    var max_size = first.font_size
+    var line_ascent = first.ascent
+    var line_descent = first.descent
+    var i = 1
+    for i < glyphs.len() {
+        var glyph = glyphs[i]
+        total_width += glyph.width
+        if glyph.font_size > max_size {
+            max_size = glyph.font_size
+        }
+        if glyph.ascent > line_ascent {
+            line_ascent = glyph.ascent
+        }
+        if glyph.descent > line_descent {
+            line_descent = glyph.descent
+        }
+        if rich_same_style(current, glyph) {
+            current.text += glyph.text
+            current.width += glyph.width
+            if glyph.ascent > current.ascent {
+                current.ascent = glyph.ascent
+            }
+            if glyph.descent > current.descent {
+                current.descent = glyph.descent
+            }
+        } else {
+            segments.push(current)
+            current = rich_segment_t{
+                text: glyph.text,
+                font_size: glyph.font_size,
+                is_bold: glyph.is_bold,
+                is_italic: glyph.is_italic,
+                color: glyph.color,
+                width: glyph.width,
+                ascent: glyph.ascent,
+                descent: glyph.descent,
+            }
+        }
+        i += 1
+    }
+    segments.push(current)
+    return rich_line_t{
+        segments: segments,
+        width: total_width,
+        height: line_height(max_size),
+        ascent: line_ascent,
+        descent: line_descent,
+    }
+}
+
+// Greedy UTF-8 codepoint-boundary wrapping with explicit newlines. Spaces remain
+// in the stream and count toward the measured advance (pre-wrap semantics); an
+// overflowing codepoint starts a new line. Combining marks and emoji ZWJ
+// sequences are not merged into grapheme clusters in this primitive.
+pub fn wrap_rich_text([text_run_t] runs, int paragraph_size, bool paragraph_bold,
+                      int avail, color_t inherited):[rich_line_t] {
+    var glyphs = rich_collect_glyphs(runs, paragraph_size, paragraph_bold, inherited)
+    var lines = vec<rich_line_t>.cap_of(4)
+    var current = vec<rich_glyph_t>.cap_of(16)
+    var width = 0
+    var ended_with_newline = false
+    for glyph in glyphs {
+        if glyph.text == '\n' {
+            lines.push(rich_line_from_glyphs(current, paragraph_size))
+            current = vec<rich_glyph_t>.cap_of(16)
+            width = 0
+            ended_with_newline = true
+            continue
+        }
+        if avail > 0 && current.len() > 0 && width + glyph.width > avail {
+            lines.push(rich_line_from_glyphs(current, paragraph_size))
+            current = vec<rich_glyph_t>.cap_of(16)
+            width = 0
+        }
+        current.push(glyph)
+        width += glyph.width
+        ended_with_newline = false
+    }
+    if ended_with_newline || current.len() > 0 || lines.len() == 0 {
+        lines.push(rich_line_from_glyphs(current, paragraph_size))
+    }
+    return lines
+}
+
 // Deterministic fallback for bold text when no backend metrics are installed.
 // Real backends replace this with measured advances.
 fn text_weight_bonus(string s, int font_size):int {
@@ -3812,6 +4195,7 @@ fn kind_name(kind_t k):string {
         kind_t.POPOVER_PANEL -> 'popover-panel'
         kind_t.TOAST_STACK -> 'toast-stack'
         kind_t.TOAST -> 'toast'
+        kind_t.RICH_TEXT -> 'rich-text'
     }
 }
 

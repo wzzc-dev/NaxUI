@@ -208,6 +208,18 @@ Web 端把同一组约束翻译成内联 `flex-grow`/`flex-shrink`/`flex-basis`/
 | nested scroll | inner→outer→root 的 wheel delta chaining | Native/Web 最深层路由和边界残余测试；键盘仍走根滚动 |
 | scrollbar | 仅 thumb geometry helper | Native 未绘制/命中；Web 依赖原生 overflow scrollbar |
 
+### 5.2 富文本 runs：值语义、真实 advance 与显式回退
+
+富文本没有引入 retained editor，也没有改变 `canvas_t` 的八个方法。`text_run_t` 是普通 `struct`，保存 `text`、`is_bold`、`is_italic`、可选 `font_size`、literal color 或 theme token；`ui.text_run` 和链式 builder 都返回值。`ui.rich_text(runs)` 把 run 数组复制进新的 `node_t`，并把 `rich_plain_text(runs)` 同时写入 `node_t.text`。因此 `ui.text` 仍是原来的 `TEXT` 节点，现有 plain text ABI/行为不变；`RICH_TEXT` 只复用已有 plain projection 供 accessibility、默认 label 和 hit-test 使用。
+
+布局不能使用旧的 bold-only 文本度量，因为旧签名无法表达 italic。`core` 因此增加一个独立的 `rich_text_metrics_fn_t`（selector `0=width`、`1=ascent`、`2=descent`）；Native 在布局前安装 `nu_measure_text_styled`，macOS 走 CoreText 的 italic font descriptor，Linux 走 Pango style，Windows 走 GDI italic font。`wrap_rich_text` 按 run 收集 UTF-8 codepoint，每个 codepoint 用带 run 样式的真实 advance 累计；显式 `\n` 结束一行（包括空行），空格作为 `pre-wrap` 内容保留并计入 advance。换行是 greedy codepoint-boundary，不按字符数、字节数或固定列宽切分。每行高度是行内最大字号乘 `14/10`，因此段落仍保持既有 `1.4` line-height；start/center/end 使用同一行宽计算 x，`BASELINE` 仍只作为 row/row wrap 的交叉轴对齐。
+
+绘制时 `paint_alpha` 逐段累加 x，并通过额外的 `rich_text_draw_fn_t` 传入 `(x, y, text, size, bold, italic, color, alpha)`。这个 hook 不扩展现有 `canvas_t`；Native 的 `nu_text_styled` 把 italic 传给 CoreText/Pango/Cairo/GDI 的字体选择。某个后端没有安装 hook，或 hook 返回 0 时，paint 明确回退到 legacy `canvas_t.text`：size、bold 和 foreground 仍可保留，但 italic 无法表达，因此调用 `note_rich_text_style_loss()`，由 `rich_text_style_loss_count()` 暴露累计次数，`reset_rich_text_style_loss()` 清零。portable 和未接 hook 的 headless/自定义 canvas 不会被描述为真实 italic 渲染。
+
+Web 不经过 core 的贪婪换行，而是把同一棵 run 树序列化为 `.nax-rich-text` div + 每 run 一个转义后的 semantic `<span>`；容器 `white-space:pre-wrap`、`line-height:1.4` 和 `text-align` 保持段落语义，span 分别输出 bold、italic、`font-size`、`var(--nax-color-*)` 或 `rgb(...)`。浏览器使用自身真实字体度量换行，因此 Web 与 Native 的断行位置不承诺逐像素一致，但样式和 plain projection 同源。
+
+证据边界：单元测试覆盖 value semantics、token/literal color、style boundary wrapping、explicit/empty lines、pre-wrap spaces、mixed-size metrics、line-height、alignment、styled hook 参数、fallback/style-loss、a11y/plain projection、Web spans 和 legacy `ui.text`；Playwright 三引擎验证 Web semantic spans、computed styles、explicit newlines 和 visual wrapping；`tests/smoke/rich_text_macos_smoke.sh` 用真实 Aqua/Metal 窗口与截图验证 macOS 运行时。Linux/Windows 的 styled 路径由 CI 编译/static 覆盖，当前没有独立交互式 rich GUI 证据。该 primitive 不包含 editor、selection/caret、Markdown/HTML parser、bidi overhaul、remote font、underline/link/background、per-run paragraph alignment，也不做 combining mark/emoji ZWJ grapheme-cluster shaping。
+
 ## 6. Native 为什么从 X11 + Cairo 走到 GTK3 + GtkGLArea
 
 - 0.1 先选 X11 + Cairo，是因为目标环境已有运行库、Cairo 能直接输出 PNG、X11 事件循环足够验证点击/复选框/IME/重绘链路；
@@ -521,6 +533,7 @@ modal 是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog/`<dialog>.showModal
 ## 9. 已知取舍
 
 - Native 文本宽度和 baseline ascent/descent 来自 CoreText/Pango/GDI 真实后端 API，Web/headless 的文本宽度仍是估算值；Web baseline 由浏览器字体度量决定。跨后端比较文本布局时要预期几像素差异；portable 没有真实 metrics，baseline 回退 START；
+- 富文本 runs 只覆盖 bold、italic、foreground color、theme token 和 size 的 flat paragraph；Native rich metrics 不合并 grapheme cluster，换行是 UTF-8 codepoint-boundary 的 greedy 结果，不承诺 Web 的 word-boundary 断行位置。没有 rich editor、selection/caret、Markdown/HTML parser、bidi overhaul、remote font、underline/link/background 或 per-run paragraph alignment。macOS arm64 有真实 Aqua 截图；Linux/Windows styled backend 已接通但本轮没有独立 rich GUI 截图；无 styled hook 的路径会记录 italic style loss，portable 不声称真实绘制；
 - Native 已支持 IME 提交/preedit、剪贴板、多行输入、选区、Home/End/Delete、鼠标定位和滚轮；Web 输入逐键提交并在重渲染后恢复焦点、光标和选区；
 - 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表、滚动容器、aspect、absolute、top-sticky、嵌套 wheel 滚动链和 row baseline；剩余 gap 是 top-only/direct-child sticky、无 z-index stacking context、column/grid 无 baseline、Native 无自定义 scrollbar、嵌套滚动不含键盘，以及仍非完整 CSS flex/grid 语义；
 - SVG 只支持 `svg/g/rect/circle/line/polyline/polygon/path M/L/C/Q/Z`、viewBox、translate/positive-uniform-scale、fill/stroke/stroke-width 和 basic opacity；Web 输出真实 inline SVG，macOS arm64 用 CoreGraphics `CGPath` 真实光栅，Linux/Windows native、GPU/Cairo 和 portable 明确 fail-closed。没有 text、rounded rect、CSS、gradients/filters/masks/clipPath/patterns、images/use、animation、fonts、external fetch、nested svg 或 `preserveAspectRatio` 变体；group opacity 是逐 shape alpha 近似而不是隔离组合成，不能声称与浏览器 SVG 视觉等价。Aqua 运行证据只在 macOS，Web 由 Playwright 三引擎验证受限子集；

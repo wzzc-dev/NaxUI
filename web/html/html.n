@@ -574,6 +574,7 @@ fn a11y_role(ui.node_t n):string {
         ui.kind_t.POPOVER_PANEL -> 'dialog'
         ui.kind_t.TOAST_STACK -> 'group'
         ui.kind_t.TOAST -> 'status'
+        ui.kind_t.RICH_TEXT -> ''
     }
     if kind_role.len() > 0 {
         return kind_role
@@ -1502,6 +1503,31 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     }
     if n.kind == ui.kind_t.TEXT {
         return '<div class="nax-text"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + text_css(n) + motion_css(n, path, styles) + '">' + escape(n.text) + '</div>'
+    }
+    if n.kind == ui.kind_t.RICH_TEXT {
+        var rich_out = '<div class="nax-rich-text"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + text_css(n) + motion_css(n, path, styles) + '">'
+        for run in n.runs {
+            var span_style = ''
+            if n.style.bold || run.is_bold {
+                span_style += 'font-weight:700;'
+            }
+            if run.is_italic {
+                span_style += 'font-style:italic;'
+            }
+            if run.font_size > 0 {
+                span_style += 'font-size:' + px(run.font_size) + ';'
+            }
+            if run.color_set {
+                if run.token_value != ui.color_token_t.NONE {
+                    span_style += 'color:' + token_var(run.token_value) + ';'
+                } else {
+                    span_style += 'color:' + color_css(run.color_value) + ';'
+                }
+            }
+            rich_out += '<span style="' + span_style + '">' + escape(run.text) + '</span>'
+        }
+        rich_out += '</div>'
+        return rich_out
     }
     if n.kind == ui.kind_t.BUTTON || n.kind == ui.kind_t.PRIMARY_BUTTON {
         var attrs = data_attrs(n, path) + a11y_attrs(n)

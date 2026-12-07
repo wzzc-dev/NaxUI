@@ -1,0 +1,369 @@
+mod rich_text
+
+import naxui.core as ui
+import naxui.web.html
+import testing
+
+fn fake_rich_metrics(string s, int size, bool bold, bool italic, int selector):int {
+    if selector == 0 {
+        var width = ui.char_count(s) * size
+        if bold {
+            width += size / 2
+        }
+        if italic {
+            width += size / 4
+        }
+        return width
+    }
+    if selector == 1 {
+        return size * 3 / 4
+    }
+    if selector == 2 {
+        return size / 4
+    }
+    return -1
+}
+
+fn fake_legacy_metrics(string s, int size, bool bold, int selector):int {
+    if selector == 1 {
+        return size * 3 / 4
+    }
+    if selector == 2 {
+        return size / 4
+    }
+    return ui.text_width_weighted(s, size, bold)
+}
+
+type rich_canvas_t:ui.canvas_t = struct {
+    int texts
+    int rects
+    string last_text
+    bool last_bold
+    int last_x
+    int last_y
+    ui.color_t last_color
+}
+
+fn rich_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
+}
+
+fn rich_canvas_t.rect(&self, int x, int y, int w, int h, int radius, ui.color_t c) {
+    self.rects += 1
+}
+
+fn rich_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int width, ui.color_t c) {
+}
+
+fn rich_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c) {
+}
+
+fn rich_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+    self.texts += 1
+    self.last_text = s
+    self.last_bold = bold
+    self.last_x = x
+    self.last_y = y
+    self.last_color = c
+}
+
+fn rich_canvas_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
+    return false
+}
+
+fn rich_canvas_t.push_clip(&self, int x, int y, int w, int h) {
+}
+
+fn rich_canvas_t.pop_clip(&self) {
+}
+
+int g_capture_calls = 0
+int g_capture_x = 0
+int g_capture_y = 0
+string g_capture_text = ''
+int g_capture_size = 0
+bool g_capture_bold = false
+bool g_capture_italic = false
+ui.color_t g_capture_color = ui.color_t{r: 0, g: 0, b: 0, a: 0}
+int g_capture_alpha = 0
+
+fn reset_capture() {
+    g_capture_calls = 0
+    g_capture_x = 0
+    g_capture_y = 0
+    g_capture_text = ''
+    g_capture_size = 0
+    g_capture_bold = false
+    g_capture_italic = false
+    g_capture_color = ui.color_t{r: 0, g: 0, b: 0, a: 0}
+    g_capture_alpha = 0
+}
+
+fn capture_draw(int x, int y, string s, int size, bool bold, bool italic,
+                ui.color_t color, int alpha):int {
+    g_capture_calls += 1
+    g_capture_x = x
+    g_capture_y = y
+    g_capture_text = s
+    g_capture_size = size
+    g_capture_bold = bold
+    g_capture_italic = italic
+    g_capture_color = color
+    g_capture_alpha = alpha
+    return 1
+}
+
+fn paint_rich_x(ui.node_t n):int {
+    var b = ui.layout(n, 0, 0, 200)
+    var canvas_impl = new rich_canvas_t()
+    ui.canvas_t canvas = canvas_impl
+    reset_capture()
+    ui.set_rich_text_draw(capture_draw)
+    ui.paint_root(n, b, canvas, 200, 80)
+    return g_capture_x
+}
+
+test 'rich text construction and plain projection are value semantic' {
+    var base = ui.text_run('Hello')
+    var bold = base.bold()
+    testing.assert(base.is_bold == false)
+    testing.assert(bold.is_bold == true)
+    testing.assert(bold.text == 'Hello')
+    testing.assert(base.italic().is_italic == true)
+    testing.assert(base.is_italic == false)
+    var runs = [ui.text_run('Hello '), ui.text_run('rich').bold(), ui.text_run('!')]
+    var node = ui.rich_text(runs)
+    testing.assert(node.kind == ui.kind_t.RICH_TEXT)
+    testing.assert(node.runs.len() == 3)
+    testing.assert(node.text == 'Hello rich!')
+    testing.assert(ui.rich_plain_text(runs) == 'Hello rich!')
+    testing.assert(ui.node_plain_text(node) == 'Hello rich!')
+    testing.assert(ui.node_text_at(node, '0') == 'Hello rich!')
+    testing.assert(ui.default_label(node) == 'Hello rich!')
+}
+
+test 'run builders carry style, size, token, and literal color' {
+    var primary = ui.text_run('x').token(ui.color_token_t.PRIMARY)
+    testing.assert(primary.color_set == true)
+    testing.assert(primary.token_value == ui.color_token_t.PRIMARY)
+    var literal = ui.text_run('y').fg(ui.rgb(12, 34, 56))
+    testing.assert(literal.color_set == true)
+    testing.assert(literal.color_value.pack() == 0x0c2238)
+    testing.assert(literal.token_value == ui.color_token_t.NONE)
+    var reset = literal.token(ui.color_token_t.NONE)
+    testing.assert(reset.color_set == false)
+    var styled = ui.text_run('z').size(24).italic()
+    testing.assert(styled.font_size == 24)
+    testing.assert(styled.is_italic == true)
+    testing.assert(ui.text_run('z').size(0).font_size == 0)
+    testing.assert(ui.text_run('z').size(-2).font_size == 0)
+}
+
+test 'run style inheritance resolves against the paragraph' {
+    var runs = [
+        ui.text_run('one'),
+        ui.text_run('two').bold().size(20).token(ui.color_token_t.PRIMARY),
+        ui.text_run('three').italic(),
+    ]
+    var inherited = ui.rgb(9, 8, 7)
+    var lines = ui.wrap_rich_text(runs, 16, true, 10000, inherited)
+    testing.assert(lines.len() == 1)
+    testing.assert(lines[0].segments.len() == 3)
+    testing.assert(lines[0].segments[0].font_size == 16)
+    testing.assert(lines[0].segments[0].is_bold == true)
+    testing.assert(lines[0].segments[0].color.pack() == inherited.pack())
+    testing.assert(lines[0].segments[1].font_size == 20)
+    testing.assert(lines[0].segments[1].is_bold == true)
+    testing.assert(lines[0].segments[1].color.pack() == ui.primary_color().pack())
+    testing.assert(lines[0].segments[2].is_italic == true)
+    testing.assert(lines[0].segments[2].is_bold == true)
+}
+
+test 'style boundaries survive wrapping without merging runs' {
+    ui.set_rich_text_metrics(fake_rich_metrics)
+    var runs = [ui.text_run('ab'), ui.text_run('cd').bold()]
+    var wide = ui.wrap_rich_text(runs, 10, false, 1000, ui.ink())
+    testing.assert(wide.len() == 1)
+    testing.assert(wide[0].segments.len() == 2)
+    testing.assert(wide[0].segments[0].text == 'ab')
+    testing.assert(wide[0].segments[0].is_bold == false)
+    testing.assert(wide[0].segments[1].text == 'cd')
+    testing.assert(wide[0].segments[1].is_bold == true)
+    var wrapped = ui.wrap_rich_text(runs, 10, false, 40, ui.ink())
+    testing.assert(wrapped.len() == 2)
+    testing.assert(wrapped[0].width == 35)
+    testing.assert(wrapped[0].segments.len() == 2)
+    testing.assert(wrapped[0].segments[0].text == 'ab')
+    testing.assert(wrapped[0].segments[1].text == 'c')
+    testing.assert(wrapped[0].segments[1].is_bold == true)
+    testing.assert(wrapped[1].segments[0].text == 'd')
+    testing.assert(wrapped[1].segments[0].is_bold == true)
+    ui.clear_rich_text_hooks()
+}
+
+test 'explicit newlines create measured lines including empty lines' {
+    var runs = [ui.text_run('a\n\nb')]
+    var lines = ui.wrap_rich_text(runs, 16, false, 1000, ui.ink())
+    testing.assert(lines.len() == 3)
+    testing.assert(lines[0].segments[0].text == 'a')
+    testing.assert(lines[1].segments.len() == 0)
+    testing.assert(lines[2].segments[0].text == 'b')
+    testing.assert(lines[0].height == ui.line_height(16))
+    testing.assert(lines[1].height == ui.line_height(16))
+    testing.assert(lines[2].height == ui.line_height(16))
+    var trailing = ui.wrap_rich_text([ui.text_run('a\n')], 16, false, 1000, ui.ink())
+    testing.assert(trailing.len() == 2)
+    testing.assert(trailing[1].segments.len() == 0)
+}
+
+test 'pre-wrap whitespace is preserved and measured' {
+    ui.set_rich_text_metrics(fake_rich_metrics)
+    var lines = ui.wrap_rich_text([ui.text_run('a  b')], 10, false, 20, ui.ink())
+    testing.assert(lines.len() == 2)
+    testing.assert(lines[0].segments[0].text == 'a ')
+    testing.assert(lines[0].width == 20)
+    testing.assert(lines[1].segments[0].text == ' b')
+    testing.assert(lines[1].width == 20)
+    var wide = ui.wrap_rich_text([ui.text_run('  keep  ') ], 10, false, 1000, ui.ink())
+    testing.assert(wide[0].segments[0].text == '  keep  ')
+    ui.clear_rich_text_hooks()
+}
+
+test 'mixed sizes derive line height and layout from real metrics' {
+    ui.set_rich_text_metrics(fake_rich_metrics)
+    var node = ui.rich_text([
+        ui.text_run('ab').size(10),
+        ui.text_run('C').size(24),
+    ])
+    var lines = ui.wrap_rich_text(node.runs, 16, false, 1000, ui.ink())
+    testing.assert(lines.len() == 1)
+    testing.assert(lines[0].height == ui.line_height(24))
+    testing.assert(lines[0].ascent == 18)
+    var b = ui.layout(node, 0, 0, 100)
+    testing.assert(b.w == 44)
+    testing.assert(b.h == ui.line_height(24))
+    testing.assert(b.h == 33)
+    ui.clear_rich_text_hooks()
+}
+
+test 'paragraph font size preserves one-point-four line height' {
+    ui.set_rich_text_metrics(fake_rich_metrics)
+    var one = ui.rich_text([ui.text_run('ab')]).font(10)
+    var one_box = ui.layout(one, 0, 0, 20)
+    testing.assert(one_box.h == ui.line_height(10))
+    var two = ui.rich_text([ui.text_run('abcd')]).font(10).w(20)
+    var two_box = ui.layout(two, 0, 0, 100)
+    testing.assert(two_box.h == ui.line_height(10) * 2)
+    ui.clear_rich_text_hooks()
+}
+
+test 'paragraph alignment applies to every rich line' {
+    ui.set_rich_text_metrics(fake_rich_metrics)
+    var start = ui.rich_text([ui.text_run('ab')]).font(10).w(100).align(ui.align_t.START)
+    var center = ui.rich_text([ui.text_run('ab')]).font(10).w(100).align(ui.align_t.CENTER)
+    var end = ui.rich_text([ui.text_run('ab')]).font(10).w(100).align(ui.align_t.END)
+    var baseline = ui.rich_text([ui.text_run('ab')]).font(10).w(100).align(ui.align_t.BASELINE)
+    testing.assert(paint_rich_x(start) == 0)
+    testing.assert(paint_rich_x(center) == 40)
+    testing.assert(paint_rich_x(end) == 80)
+    testing.assert(paint_rich_x(baseline) == 0)
+    ui.clear_rich_text_hooks()
+}
+
+test 'rich baseline alignment uses measured ascent' {
+    ui.set_rich_text_metrics(fake_rich_metrics)
+    ui.set_text_metrics(fake_legacy_metrics)
+    var row = ui.row().align(ui.align_t.BASELINE).with_children([
+        ui.rich_text([ui.text_run('rich').size(10)]),
+        ui.text('plain').font(20),
+    ])
+    var b = ui.layout(row, 0, 0, 300)
+    testing.assert(b.children[0].y + 7 == b.children[1].y + 15)
+    ui.clear_rich_text_hooks()
+    ui.clear_text_metrics()
+}
+
+test 'styled draw hook receives exact run styles and paragraph alpha' {
+    ui.set_rich_text_metrics(fake_rich_metrics)
+    var node = ui.rich_text([
+        ui.text_run('Styled').bold().italic().size(22).token(ui.color_token_t.PRIMARY),
+    ]).font(16).pad(4).w(400).opacity(128)
+    var b = ui.layout(node, 0, 0, 200)
+    var canvas_impl = new rich_canvas_t()
+    ui.canvas_t canvas = canvas_impl
+    reset_capture()
+    ui.set_rich_text_draw(capture_draw)
+    ui.paint_root(node, b, canvas, 200, 80)
+    testing.assert(g_capture_calls == 1)
+    testing.assert(g_capture_x == 4)
+    testing.assert(g_capture_y == 4)
+    testing.assert(g_capture_text == 'Styled')
+    testing.assert(g_capture_size == 22)
+    testing.assert(g_capture_bold == true)
+    testing.assert(g_capture_italic == true)
+    testing.assert(g_capture_color.pack() == ui.primary_color().pack())
+    testing.assert(g_capture_alpha == 128)
+    ui.clear_rich_text_hooks()
+}
+
+test 'missing styled draw hook falls back explicitly and records italic loss' {
+    ui.clear_rich_text_draw()
+    ui.reset_rich_text_style_loss()
+    var node = ui.rich_text([ui.text_run('it').bold().italic()]).font(16)
+    var b = ui.layout(node, 0, 0, 200)
+    var canvas_impl = new rich_canvas_t()
+    ui.canvas_t canvas = canvas_impl
+    ui.paint_root(node, b, canvas, 200, 80)
+    testing.assert(canvas_impl.texts == 1)
+    testing.assert(canvas_impl.last_text == 'it')
+    testing.assert(canvas_impl.last_bold == true)
+    testing.assert(ui.rich_text_style_loss_count() == 1)
+}
+
+test 'web markup emits semantic spans with equivalent styles' {
+    var node = ui.rich_text([
+        ui.text_run('<b>'),
+        ui.text_run('italic').italic(),
+        ui.text_run('large').size(24).token(ui.color_token_t.PRIMARY),
+        ui.text_run('red').fg(ui.rgb(255, 0, 0)),
+    ]).font(18).bold()
+    var out = html.render_root(node)
+    testing.assert(out.contains('class="nax-rich-text"'))
+    testing.assert(out.contains('white-space:pre-wrap'))
+    testing.assert(out.contains('font-weight:700'))
+    testing.assert(out.contains('&lt;b&gt;'))
+    testing.assert(out.contains('<span style="'))
+    testing.assert(out.contains('font-style:italic'))
+    testing.assert(out.contains('font-size:24px'))
+    testing.assert(out.contains('color:var(--nax-color-primary)'))
+    testing.assert(out.contains('color:rgb(255,0,0)'))
+    testing.assert(out.contains('</span></div>'))
+}
+
+test 'rich accessibility names and hit-test text use the plain projection' {
+    var node = ui.rich_text([
+        ui.text_run('Hello '),
+        ui.text_run('bold').bold(),
+        ui.text_run(' world'),
+    ]).hint('rich sample')
+    var tree = ui.a11y_tree(node)
+    testing.assert(tree.role == 'text')
+    testing.assert(tree.label == 'Hello bold world')
+    testing.assert(tree.hint == 'rich sample')
+    testing.assert(ui.default_label(node) == 'Hello bold world')
+    testing.assert(ui.node_text_at(node, '0') == 'Hello bold world')
+    var json = ui.a11y_json(node)
+    testing.assert(json.contains('"label":"Hello bold world"'))
+    testing.assert(json.contains('"hint":"rich sample"'))
+}
+
+test 'plain ui.text remains a plain text node and Web div' {
+    var node = ui.text('plain').bold().font(20)
+    testing.assert(node.kind == ui.kind_t.TEXT)
+    testing.assert(node.runs.len() == 0)
+    testing.assert(node.text == 'plain')
+    testing.assert(ui.node_plain_text(node) == 'plain')
+    var out = html.render_root(node)
+    testing.assert(out.contains('class="nax-text"'))
+    testing.assert(!out.contains('nax-rich-text'))
+    testing.assert(out.contains('font-weight:700'))
+}

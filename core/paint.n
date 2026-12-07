@@ -258,6 +258,53 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                 ty += line_height(n.style.font_size)
             }
         }
+        kind_t.RICH_TEXT -> {
+            var inner_w = b.w - pad_x * 2
+            if inner_w < 0 { inner_w = 0 }
+            var paragraph_fg = style_fg_at(n.style, at_ms)
+            var lines = wrap_rich_text(
+                n.runs,
+                n.style.font_size,
+                n.style.bold,
+                inner_w,
+                paragraph_fg,
+            )
+            var ty = y + pad_y
+            for line in lines {
+                var tx = align_x(n.style.align, x + pad_x, inner_w, line.width)
+                var lx = tx
+                for segment in line.segments {
+                    var drew = 0
+                    if rich_text_draw_available() {
+                        drew = (g_rich_text_draw as rich_text_draw_fn_t)(
+                            lx,
+                            ty,
+                            segment.text,
+                            segment.font_size,
+                            segment.is_bold,
+                            segment.is_italic,
+                            segment.color,
+                            alpha,
+                        )
+                    }
+                    if drew == 0 {
+                        if segment.is_italic {
+                            note_rich_text_style_loss()
+                        }
+                        c.text(
+                            lx,
+                            ty,
+                            segment.text,
+                            segment.font_size,
+                            segment.is_bold,
+                            scaled(segment.color, alpha),
+                        )
+                    }
+                    lx += segment.width
+                }
+                ty += line.height
+            }
+        }
         kind_t.BUTTON -> {
             var tx = center_text_x(n.text, n.style.font_size, x, b.w, n.style.bold)
             var ty = center_text_y(n.style.font_size, y, b.h)

@@ -127,6 +127,9 @@ typedef const unsigned char *(*PFN_glGetString)(GLenum);
 
 int ntx_render_text(const char *text, int size, int bold, int rgb, int alpha,
                     unsigned char **pixels, int *out_w, int *out_h);
+int ntx_render_text_styled(const char *text, int size, int bold, int italic,
+                           int rgb, int alpha, unsigned char **pixels,
+                           int *out_w, int *out_h);
 
 #define MAX_SHAPES 8192
 #define MAX_TEXTS 4096
@@ -145,7 +148,7 @@ typedef struct {
 } shape_t;
 
 typedef struct {
-    int x, y, size, bold, rgb, alpha;
+    int x, y, size, bold, italic, rgb, alpha;
     int clip_x, clip_y, clip_w, clip_h;
     char *text;
 } text_cmd_t;
@@ -165,6 +168,7 @@ typedef struct {
     char *text;
     int size;
     int bold;
+    int italic;
     int rgb;
     int alpha;
     int w;
@@ -927,7 +931,8 @@ static image_cache_t *find_image_texture(const char *path) {
 static text_cache_t *find_text_texture(text_cmd_t *cmd) {
     for (int i = 0; i < g_text_cache_count; ++i) {
         text_cache_t *c = &g_text_cache[i];
-        if (c->size == cmd->size && c->bold == cmd->bold && c->rgb == cmd->rgb &&
+        if (c->size == cmd->size && c->bold == cmd->bold &&
+            c->italic == cmd->italic && c->rgb == cmd->rgb &&
             c->alpha == cmd->alpha && c->text && strcmp(c->text, cmd->text) == 0) {
             return c;
         }
@@ -945,8 +950,8 @@ static text_cache_t *find_text_texture(text_cmd_t *cmd) {
     unsigned char *pixels = NULL;
     int width = 0;
     int height = 0;
-    if (!ntx_render_text(cmd->text, cmd->size, cmd->bold, cmd->rgb, cmd->alpha,
-                         &pixels, &width, &height)) {
+    if (!ntx_render_text_styled(cmd->text, cmd->size, cmd->bold, cmd->italic,
+                                cmd->rgb, cmd->alpha, &pixels, &width, &height)) {
         if (added) g_text_cache_count -= 1;
         return NULL;
     }
@@ -969,6 +974,7 @@ static text_cache_t *find_text_texture(text_cmd_t *cmd) {
     entry->text = strdup(cmd->text);
     entry->size = cmd->size;
     entry->bold = cmd->bold;
+    entry->italic = cmd->italic;
     entry->rgb = cmd->rgb;
     entry->alpha = cmd->alpha;
     entry->w = width;
@@ -1189,13 +1195,15 @@ void ng_stroke(int x, int y, int w, int h, int rgb, int alpha, int radius, int w
     }
 }
 
-void ng_text(int x, int y, const char *text, int size, int bold, int rgb, int alpha) {
-    if (!g_active || !text || g_text_count >= MAX_TEXTS) return;
+int ng_text_styled(int x, int y, const char *text, int size, int bold,
+                   int italic, int rgb, int alpha) {
+    if (!g_active || !text || g_text_count >= MAX_TEXTS) return 0;
     rect_t clip = current_clip();
     text_cmd_t *t = &g_texts[g_text_count++];
     t->x = x; t->y = y;
     t->size = size;
     t->bold = bold;
+    t->italic = italic;
     t->rgb = rgb;
     t->alpha = alpha;
     t->clip_x = clip.x;
@@ -1203,6 +1211,11 @@ void ng_text(int x, int y, const char *text, int size, int bold, int rgb, int al
     t->clip_w = clip.w;
     t->clip_h = clip.h;
     t->text = strdup(text);
+    return 1;
+}
+
+void ng_text(int x, int y, const char *text, int size, int bold, int rgb, int alpha) {
+    (void) ng_text_styled(x, y, text, size, bold, 0, rgb, alpha);
 }
 
 int ng_image(int x, int y, int w, int h, const char *path, int opacity) {

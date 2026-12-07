@@ -62,6 +62,7 @@ typedef struct {
     int y;
     int size;
     int bold;
+    int italic;
     int rgb;
     int alpha;
     int clip_x;
@@ -213,6 +214,7 @@ static int g_snapshot;
 static CTFontRef g_fonts[NU_FONT_CACHE];
 static int g_font_sizes[NU_FONT_CACHE];
 static int g_font_bolds[NU_FONT_CACHE];
+static int g_font_italics[NU_FONT_CACHE];
 static int g_font_count;
 
 static nu_text_command_t g_text_commands[NU_TEXT_COMMAND_MAX];
@@ -485,14 +487,18 @@ static void nui_set_fill(CGContextRef ctx, int rgb, int alpha) {
     CGContextSetRGBFillColor(ctx, r, g, b, alpha / 255.0);
 }
 
-static CTFontRef nui_font_for(int size, int bold) {
+static CTFontRef nui_font_for(int size, int bold, int italic) {
     int i;
     CTFontRef font;
+    CTFontRef styled;
+    CTFontSymbolicTraits traits;
     if (size < 1) size = 14;
     if (size > 256) size = 256;
     bold = bold ? 1 : 0;
+    italic = italic ? 1 : 0;
     for (i = 0; i < g_font_count; i++) {
-        if (g_font_sizes[i] == size && g_font_bolds[i] == bold)
+        if (g_font_sizes[i] == size && g_font_bolds[i] == bold &&
+            g_font_italics[i] == italic)
             return g_fonts[i];
     }
     if (g_font_count >= NU_FONT_CACHE) return NULL;
@@ -502,14 +508,24 @@ static CTFontRef nui_font_for(int size, int bold) {
     if (!font) font = CTFontCreateWithName(CFSTR("Helvetica"), (CGFloat) size,
                                            NULL);
     if (!font) return NULL;
+    if (italic) {
+        traits = kCTFontItalicTrait | (bold ? kCTFontBoldTrait : 0);
+        styled = CTFontCreateCopyWithSymbolicTraits(font, (CGFloat) size, NULL,
+                                                    traits, traits);
+        if (styled) {
+            CFRelease(font);
+            font = styled;
+        }
+    }
     g_fonts[g_font_count] = font;
     g_font_sizes[g_font_count] = size;
     g_font_bolds[g_font_count] = bold;
+    g_font_italics[g_font_count] = italic;
     g_font_count++;
     return font;
 }
 
-static CTLineRef nui_make_line(const char *text, int size, int bold,
+static CTLineRef nui_make_line(const char *text, int size, int bold, int italic,
                                CGFloat *ascent) {
     CFStringRef string;
     CTFontRef font;
@@ -522,7 +538,7 @@ static CTLineRef nui_make_line(const char *text, int size, int bold,
 
     if (ascent) *ascent = 0;
     if (!text || !text[0] || size <= 0) return NULL;
-    font = nui_font_for(size, bold);
+    font = nui_font_for(size, bold, italic);
     if (!font) return NULL;
     string = CFStringCreateWithCString(kCFAllocatorDefault, text,
                                        kCFStringEncodingUTF8);
@@ -689,6 +705,7 @@ static uint64_t nui_text_command_signature(void) {
         hash = nui_hash_mix(hash, &command->y, sizeof(command->y));
         hash = nui_hash_mix(hash, &command->size, sizeof(command->size));
         hash = nui_hash_mix(hash, &command->bold, sizeof(command->bold));
+        hash = nui_hash_mix(hash, &command->italic, sizeof(command->italic));
         hash = nui_hash_mix(hash, &command->rgb, sizeof(command->rgb));
         hash = nui_hash_mix(hash, &command->alpha, sizeof(command->alpha));
         hash = nui_hash_mix(hash, &command->clip_x, sizeof(command->clip_x));
@@ -701,11 +718,12 @@ static uint64_t nui_text_command_signature(void) {
 
 static void nui_draw_text_on_surface(nu_surface_t *surface, int x, int y,
                                      const char *text, int size, int bold,
+                                     int italic,
                                      int rgb, int alpha, CGRect clip) {
     CTLineRef line;
     CGFloat ascent;
     if (!surface || !surface->ctx || !text || !text[0] || alpha <= 0) return;
-    line = nui_make_line(text, size, bold, &ascent);
+    line = nui_make_line(text, size, bold, italic, &ascent);
     if (!line) return;
     CGContextSaveGState(surface->ctx);
     CGContextClipToRect(surface->ctx, clip);
@@ -723,7 +741,7 @@ static void nui_draw_text_software(const nu_text_command_t *command) {
     clip = CGRectMake(command->clip_x, command->clip_y, command->clip_w,
                       command->clip_h);
     nui_draw_text_on_surface(&g_back, command->x, command->y, command->text,
-                             command->size, command->bold, command->rgb,
+                             command->size, command->bold, command->italic, command->rgb,
                              command->alpha, clip);
 }
 
@@ -802,6 +820,7 @@ static int nui_build_glyph_quads(void) {
             continue;
         }
         line = nui_make_line(command->text, command->size, command->bold,
+                             command->italic,
                              &ascent);
         if (!line) return 0;
         runs = CTLineGetGlyphRuns(line);
@@ -2113,7 +2132,7 @@ static int nui_atlas_test_collect(nu_glyph_atlas_t *atlas, const char *text,
     CGFloat ascent = 0;
     CFIndex run_index;
     if (!atlas || !text || !quad_count || !raster_count) return 0;
-    line = nui_make_line(text, size, bold, &ascent);
+    line = nui_make_line(text, size, bold, 0, &ascent);
     if (!line) return 0;
     runs = CTLineGetGlyphRuns(line);
     for (run_index = 0; run_index < CFArrayGetCount(runs); run_index++) {
@@ -2236,7 +2255,7 @@ static int nui_atlas_test_render_old(const char *text, int size, int bold,
         return 0;
     }
     memset(bytes, 0, length);
-    nui_draw_text_on_surface(&surface, (int) x, (int) y, text, size, bold,
+    nui_draw_text_on_surface(&surface, (int) x, (int) y, text, size, bold, 0,
                              0xFFFFFF, 255,
                              nui_full_clip(&surface));
     memset(alpha, 0, (size_t) width * (size_t) height);
@@ -5348,43 +5367,44 @@ void nu_line(int x1, int y1, int x2, int y2, int rgb, int alpha,
     CGContextRestoreGState(surface->ctx);
 }
 
-void nu_text(int x, int y, const char *text, int size, int bold, int rgb,
-             int alpha) {
+static int nui_queue_text(int x, int y, const char *text, int size, int bold,
+                          int italic, int rgb, int alpha) {
     nu_surface_t *surface = nui_active_surface();
     nu_text_command_t *command;
     CGRect clip;
     size_t length;
-    if (!surface || !surface->ctx || !text || !text[0] || alpha <= 0) return;
+    if (!surface || !surface->ctx || !text || !text[0] || alpha <= 0) return 0;
     clip = nui_current_clip();
     if (g_snapshot || !g_glyph_atlas || !g_mtl_ready || g_mtl_failed ||
         g_text_frame_software) {
-        nui_draw_text_on_surface(surface, x, y, text, size, bold, rgb, alpha,
-                                 clip);
-        return;
+        nui_draw_text_on_surface(surface, x, y, text, size, bold, italic,
+                                 rgb, alpha, clip);
+        return 1;
     }
     length = strlen(text);
     if (g_text_command_count >= NU_TEXT_COMMAND_MAX ||
         length >= NU_TEXT_BYTES_MAX) {
         nui_flush_text_commands_software();
         g_text_frame_software = 1;
-        nui_draw_text_on_surface(&g_back, x, y, text, size, bold, rgb, alpha,
-                                 clip);
-        return;
+        nui_draw_text_on_surface(&g_back, x, y, text, size, bold, italic,
+                                 rgb, alpha, clip);
+        return 1;
     }
     command = &g_text_commands[g_text_command_count];
     command->text = (char *) malloc(length + 1);
     if (!command->text) {
         nui_flush_text_commands_software();
         g_text_frame_software = 1;
-        nui_draw_text_on_surface(&g_back, x, y, text, size, bold, rgb, alpha,
-                                 clip);
-        return;
+        nui_draw_text_on_surface(&g_back, x, y, text, size, bold, italic,
+                                 rgb, alpha, clip);
+        return 1;
     }
     memcpy(command->text, text, length + 1);
     command->x = x;
     command->y = y;
     command->size = size;
     command->bold = bold ? 1 : 0;
+    command->italic = italic ? 1 : 0;
     command->rgb = rgb;
     command->alpha = alpha;
     command->clip_x = (int) floor(clip.origin.x);
@@ -5392,6 +5412,17 @@ void nu_text(int x, int y, const char *text, int size, int bold, int rgb,
     command->clip_w = (int) ceil(clip.size.width);
     command->clip_h = (int) ceil(clip.size.height);
     g_text_command_count++;
+    return 1;
+}
+
+void nu_text(int x, int y, const char *text, int size, int bold, int rgb,
+             int alpha) {
+    nui_queue_text(x, y, text, size, bold, 0, rgb, alpha);
+}
+
+int nu_text_styled(int x, int y, const char *text, int size, int bold,
+                   int italic, int rgb, int alpha) {
+    return nui_queue_text(x, y, text, size, bold, italic, rgb, alpha);
 }
 
 void nu_flush_text(void) {
@@ -5622,7 +5653,7 @@ int nu_measure_text(const char *text, int size, int bold) {
     CGFloat leading;
     double width;
     if (!text || !text[0] || size <= 0) return 0;
-    line = nui_make_line(text, size, bold, &ascent);
+    line = nui_make_line(text, size, bold, 0, &ascent);
     if (!line) return 0;
     width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
     CFRelease(line);
@@ -5639,7 +5670,34 @@ int nu_measure_text_metric(const char *text, int size, int bold, int selector) {
     if (selector == 0) return nu_measure_text(text, size, bold);
     if (selector != 1 && selector != 2) return -1;
     if (!text || !text[0] || size <= 0) return -1;
-    line = nui_make_line(text, size, bold, &ascent);
+    line = nui_make_line(text, size, bold, 0, &ascent);
+    if (!line) return -1;
+    width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+    CFRelease(line);
+    if (width < 0) return -1;
+    if (selector == 1) return (int) ceil(ascent);
+    return (int) ceil(descent);
+}
+
+int nu_measure_text_styled(const char *text, int size, int bold, int italic,
+                           int selector) {
+    CTLineRef line;
+    CGFloat ascent;
+    CGFloat descent;
+    CGFloat leading;
+    double width;
+    if (selector == 0) {
+        if (!text || !text[0] || size <= 0) return 0;
+        line = nui_make_line(text, size, bold, italic, &ascent);
+        if (!line) return 0;
+        width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+        CFRelease(line);
+        if (width < 0) return 0;
+        return (int) ceil(width);
+    }
+    if (selector != 1 && selector != 2) return -1;
+    if (!text || !text[0] || size <= 0) return -1;
+    line = nui_make_line(text, size, bold, italic, &ascent);
     if (!line) return -1;
     width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
     CFRelease(line);
