@@ -210,7 +210,7 @@ Web 端把同一组约束翻译成内联 `flex-grow`/`flex-shrink`/`flex-basis`/
 
 ### 5.2 富文本 runs：值语义、真实 advance 与显式回退
 
-富文本没有引入 retained editor，也没有改变 `canvas_t` 的八个方法。`text_run_t` 是普通 `struct`，保存 `text`、`is_bold`、`is_italic`、可选 `font_size`、literal color 或 theme token；`ui.text_run` 和链式 builder 都返回值。`ui.rich_text(runs)` 把 run 数组复制进新的 `node_t`，并把 `rich_plain_text(runs)` 同时写入 `node_t.text`。因此 `ui.text` 仍是原来的 `TEXT` 节点，现有 plain text ABI/行为不变；`RICH_TEXT` 只复用已有 plain projection 供 accessibility、默认 label 和 hit-test 使用。
+富文本没有引入 retained editor，也没有新增 `canvas_t` 方法；该接口在 SVG 之后仍保持既有的九个原语。`text_run_t` 是普通 `struct`，保存 `text`、`is_bold`、`is_italic`、可选 `font_size`、literal color 或 theme token；`ui.text_run` 和链式 builder 都返回值。`ui.rich_text(runs)` 把 run 数组复制进新的 `node_t`，并把 `rich_plain_text(runs)` 同时写入 `node_t.text`。因此 `ui.text` 仍是原来的 `TEXT` 节点，现有 plain text ABI/行为不变；`RICH_TEXT` 只复用已有 plain projection 供 accessibility、默认 label 和 hit-test 使用。
 
 布局不能使用旧的 bold-only 文本度量，因为旧签名无法表达 italic。`core` 因此增加一个独立的 `rich_text_metrics_fn_t`（selector `0=width`、`1=ascent`、`2=descent`）；Native 在布局前安装 `nu_measure_text_styled`，macOS 走 CoreText 的 italic font descriptor，Linux 走 Pango style，Windows 走 GDI italic font。`wrap_rich_text` 按 run 收集 UTF-8 codepoint，每个 codepoint 用带 run 样式的真实 advance 累计；显式 `\n` 结束一行（包括空行），空格作为 `pre-wrap` 内容保留并计入 advance。换行是 greedy codepoint-boundary，不按字符数、字节数或固定列宽切分。每行高度是行内最大字号乘 `14/10`，因此段落仍保持既有 `1.4` line-height；start/center/end 使用同一行宽计算 x，`BASELINE` 仍只作为 row/row wrap 的交叉轴对齐。
 

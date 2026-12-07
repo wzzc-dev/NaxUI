@@ -3596,7 +3596,7 @@ pub fn text_width_weighted(string s, int font_size, bool bold):int {
 pub type rich_text_metrics_fn_t = fn(string, int, bool, bool, int):int
 rich_text_metrics_fn_t? g_rich_text_metrics = null
 
-// A styled draw hook keeps canvas_t's eight-method ABI unchanged. The callback
+// A styled draw hook keeps canvas_t's public method set unchanged. The callback
 // returns 1 when it drew the run and 0 when the caller must fall back.
 pub type rich_text_draw_fn_t = fn(int, int, string, int, bool, bool, color_t, int):int
 rich_text_draw_fn_t? g_rich_text_draw = null
@@ -3631,7 +3631,7 @@ pub fn rich_text_draw_available():bool {
     return g_rich_text_draw is rich_text_draw_fn_t
 }
 
-// The eight-method canvas_t ABI has no italic slot.  When a backend owns no
+// The canvas_t ABI has no italic slot.  When a backend owns no
 // styled draw hook, paint_rich_text falls back to the legacy text primitive and
 // records every italic run whose style could not be represented.  Backends and
 // tests can read this instead of assuming parity.
