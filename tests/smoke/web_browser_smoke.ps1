@@ -3,7 +3,7 @@
     Real-browser interaction and a11y smoke for the Windows Web target.
 
 .DESCRIPTION
-    Builds web_counter, todo, web_scroll, web_e2e, web_widgets, web_auth and web_overlays for Windows,
+    Builds web_counter, todo, web_scroll, web_e2e, web_layout_primitives, web_widgets, web_auth and web_overlays for Windows,
     starts each real Nax HTTP server through the shared Playwright fixture, and
     drives the installed Microsoft Edge through Playwright's msedge channel in
     headless mode.  The specs verify page load, counter/todo interaction,
@@ -58,6 +58,7 @@ $builds = @(
     @('examples/todo/todo.n', 'todo.exe'),
     @('tests/web_scroll/web_scroll.n', 'web_scroll.exe'),
     @('tests/web_e2e/web_e2e.n', 'web_e2e.exe'),
+    @('tests/web_layout_primitives/web_layout_primitives.n', 'web_layout_primitives.exe'),
     @('tests/web_widgets/web_widgets.n', 'web_widgets.exe'),
     @('tests/web_auth/web_auth.n', 'web_auth.exe'),
     @('tests/web_overlays/web_overlays.n', 'web_overlays.exe')

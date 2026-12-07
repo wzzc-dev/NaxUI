@@ -170,13 +170,14 @@ jobs:
             'build-win/web/todo.exe',
             'build-win/web/web_scroll.exe',
             'build-win/web/web_e2e.exe',
+            'build-win/web/web_layout_primitives.exe',
             'build-win/webview_smoke.exe',
             'build-win/WebView2Loader.dll'
           )
           foreach ($path in $required) {
             if (-not (Test-Path $path)) { throw "missing $path" }
           }
-          foreach ($exe in @('build-win/web/web_counter.exe', 'build-win/web/web_scroll.exe', 'build-win/webview_smoke.exe')) {
+          foreach ($exe in @('build-win/web/web_counter.exe', 'build-win/web/web_scroll.exe', 'build-win/web/web_layout_primitives.exe', 'build-win/webview_smoke.exe')) {
             $bytes = [System.IO.File]::ReadAllBytes($exe)
             if ($bytes.Length -lt 2 -or $bytes[0] -ne 0x4d -or $bytes[1] -ne 0x5a) {
               throw "$exe is not an MZ/PE image"
