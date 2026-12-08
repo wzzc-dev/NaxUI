@@ -10,16 +10,19 @@
 param(
     [string]$Source,
     [string]$Output,
-    [string]$NaxSrc
+    [string]$NaxSrc,
+    [string]$ProjectDir
 )
 
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-Set-Location $Root
 
 if (-not $NaxSrc) {
     $NaxSrc = if ($env:NAX_SRC) { $env:NAX_SRC } else { Join-Path $Root '.toolchain\nax-src' }
 }
+$NaxSrc = (Resolve-Path -LiteralPath $NaxSrc).Path
+$ProjectRoot = if ($ProjectDir) { (Resolve-Path -LiteralPath $ProjectDir).Path } else { $Root }
+Set-Location $ProjectRoot
 $nax = Join-Path $NaxSrc 'build-release\nax.exe'
 if (-not (Test-Path -LiteralPath $nax)) {
     throw "Nax compiler not found at $nax. Run scripts/bootstrap-nax.ps1 first."
@@ -52,24 +55,30 @@ $zig = Resolve-Zig
 $env:PATH = "$(Split-Path $zig);$env:PATH"
 
 if (-not $Source) { $Source = 'examples/web_counter/web_counter.n' }
+if (-not [System.IO.Path]::IsPathRooted($Source)) {
+    $Source = Join-Path $ProjectRoot $Source
+}
 if (-not (Test-Path -LiteralPath $Source)) { throw "missing Web source: $Source" }
 if (-not $Output) {
     $stem = [System.IO.Path]::GetFileNameWithoutExtension($Source)
-    $Output = Join-Path $Root "build-win\web\$stem.exe"
+    $Output = Join-Path $ProjectRoot ".naxui\build\web\$stem.exe"
+}
+if (-not [System.IO.Path]::IsPathRooted($Output)) {
+    $Output = Join-Path $ProjectRoot $Output
 }
 if (-not $Output.EndsWith('.exe')) { $Output += '.exe' }
 $outDir = Split-Path -Parent $Output
 if ($outDir) { New-Item -ItemType Directory -Force -Path $outDir | Out-Null }
 
-$entropyDir = Join-Path $Root 'build-win\web\lib'
+$entropyDir = Join-Path $ProjectRoot '.naxui\build\native\win32\gnu'
 New-Item -ItemType Directory -Force -Path $entropyDir | Out-Null
 $entropyObj = Join-Path $entropyDir 'win32_entropy.obj'
 Write-Host '== zig cc web/win32_entropy.c =='
-& $zig cc -target x86_64-windows-gnu -O2 -c web/win32_entropy.c -o $entropyObj
+& $zig cc -target x86_64-windows-gnu -O2 -c (Join-Path $Root 'web/win32_entropy.c') -o $entropyObj
 if ($LASTEXITCODE -ne 0) { throw 'zig failed to compile web/win32_entropy.c' }
 
 Write-Host "== nax build $Source =="
-& $nax build --target windows_amd64 -o $Output --ldflags 'build-win/web/lib/win32_entropy.obj' $Source
+& $nax build --target windows_amd64 -o $Output --ldflags $entropyObj $Source
 if ($LASTEXITCODE -ne 0) { throw "nax build failed for $Source" }
 if (-not (Test-Path -LiteralPath $Output)) { throw "nax build did not produce $Output" }
 Write-Host "built $Output ($((Get-Item -LiteralPath $Output).Length) bytes)"

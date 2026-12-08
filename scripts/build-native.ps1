@@ -14,15 +14,25 @@
 param(
     [string]$NaxSrc,
     [string]$OutDir = 'build-win',
-    [string]$Configuration = 'Release'
+    [string]$Configuration = 'Release',
+    [string]$ProjectDir,
+    [string]$Source,
+    [string]$Output,
+    [switch]$SingleTarget
 )
 
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-Set-Location $Root
 if (-not $NaxSrc) {
     $NaxSrc = if ($env:NAX_SRC) { $env:NAX_SRC } else { Join-Path $Root '.toolchain\nax-src' }
 }
+$NaxSrc = (Resolve-Path -LiteralPath $NaxSrc).Path
+if ($ProjectDir) {
+    $ProjectRoot = (Resolve-Path -LiteralPath $ProjectDir).Path
+} else {
+    $ProjectRoot = $Root
+}
+Set-Location $ProjectRoot
 
 function Resolve-Zig {
     if ($env:ZIG -and (Test-Path $env:ZIG)) { return (Resolve-Path $env:ZIG).Path }
@@ -91,7 +101,11 @@ if (Test-Path $msys) {
 }
 $env:PATH = "$(Split-Path $zig);$env:PATH"
 
-$objDir = Join-Path $Root 'native\lib\win32\gnu'
+if ($SingleTarget -or $ProjectDir) {
+    $objDir = Join-Path $ProjectRoot '.naxui\build\native\win32\gnu'
+} else {
+    $objDir = Join-Path $Root 'native\lib\win32\gnu'
+}
 New-Item -ItemType Directory -Force -Path $objDir | Out-Null
 $sdkDir = Join-Path $Root '.toolchain\sdk'
 New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
@@ -121,20 +135,60 @@ foreach ($source in @('native\win32.c', 'native\image.c', 'native\platform.c')) 
     $name = [System.IO.Path]::GetFileNameWithoutExtension($source)
     $obj = Join-Path $objDir "$name.obj"
     Write-Host "== compile $source =="
-    & $zig cc @flags $source -o $obj
+    & $zig cc @flags (Join-Path $Root $source) -o $obj
     if ($LASTEXITCODE -ne 0) { throw "zig failed to compile $source" }
 }
 Write-Host "== compile native/windows_text.cpp =="
 $windowsTextObj = Join-Path $objDir 'windows_text.obj'
-& $zig c++ @cxxFlags 'native\windows_text.cpp' -o $windowsTextObj
+& $zig c++ @cxxFlags (Join-Path $Root 'native\windows_text.cpp') -o $windowsTextObj
 if ($LASTEXITCODE -ne 0) { throw 'zig failed to compile native/windows_text.cpp' }
 
-New-Item -ItemType Directory -Force -Path (Join-Path $Root $OutDir) | Out-Null
-$runDir = Join-Path $Root (Join-Path $OutDir 'run')
-New-Item -ItemType Directory -Force -Path $runDir | Out-Null
-$exe = Join-Path (Join-Path $Root $OutDir) 'native_counter.exe'
+if (-not $SingleTarget) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $Root $OutDir) | Out-Null
+    $runDir = Join-Path $Root (Join-Path $OutDir 'run')
+    New-Item -ItemType Directory -Force -Path $runDir | Out-Null
+    $exe = Join-Path (Join-Path $Root $OutDir) 'native_counter.exe'
+}
 
-$ldflags = 'native/lib/win32/gnu/win32.obj native/lib/win32/gnu/image.obj native/lib/win32/gnu/platform.obj native/lib/win32/gnu/windows_text.obj .toolchain/sdk/gdi32.lib .toolchain/sdk/comdlg32.lib .toolchain/sdk/shell32.lib'
+$ldflags = @(
+    (Join-Path $objDir 'win32.obj'),
+    (Join-Path $objDir 'image.obj'),
+    (Join-Path $objDir 'platform.obj'),
+    (Join-Path $objDir 'windows_text.obj'),
+    (Join-Path $sdkDir 'gdi32.lib'),
+    (Join-Path $sdkDir 'comdlg32.lib'),
+    (Join-Path $sdkDir 'shell32.lib')
+) -join ' '
+
+if ($SingleTarget) {
+    if (-not $Source) { throw '-SingleTarget requires -Source.' }
+    if (-not $Output) {
+        $stem = [System.IO.Path]::GetFileNameWithoutExtension($Source)
+        $Output = Join-Path $ProjectRoot (Join-Path '.naxui\build' "$stem.exe")
+    }
+    if (-not [System.IO.Path]::IsPathRooted($Source)) {
+        $Source = Join-Path $ProjectRoot $Source
+    }
+    if (-not [System.IO.Path]::IsPathRooted($Output)) {
+        $Output = Join-Path $ProjectRoot $Output
+    }
+    if (-not $Output.EndsWith('.exe')) { $Output += '.exe' }
+    $outDir = Split-Path -Parent $Output
+    if ($outDir) { New-Item -ItemType Directory -Force -Path $outDir | Out-Null }
+    Write-Host "== link $([System.IO.Path]::GetFileName($Output)) =="
+    $singleResult = Invoke-NaxBuild @(
+        'build', '--target', 'windows_amd64', '-o', $Output, '--verbose',
+        '--ldflags', $ldflags, $Source
+    )
+    if ($singleResult.ExitCode -ne 0) {
+        $singleResult.Output | Write-Host
+        throw "nax build failed for $Source"
+    }
+    if (-not (Test-Path -LiteralPath $Output)) { throw "nax build did not produce $Output" }
+    Write-Host ("built {0} ({1} bytes)" -f $Output, (Get-Item -LiteralPath $Output).Length)
+    return
+}
+
 Write-Host "== link native_counter =="
 $nativeLog = Join-Path $runDir 'native_counter-build.log'
 $nativeResult = Invoke-NaxBuild @(

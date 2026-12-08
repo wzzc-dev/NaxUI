@@ -31,6 +31,9 @@ jobs:
       - name: Bootstrap pinned Nax
         run: ./scripts/bootstrap-nax.sh
 
+      - name: Developer CLI smoke (quick)
+        run: ./tests/cli/naxui_cli_smoke.sh --quick
+
       - name: Nax test suites
         run: ./scripts/test-nax-macos.sh
 
@@ -273,6 +276,15 @@ jobs:
         with:
           name: macos-updater-evidence
           path: test-results/updater/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload developer CLI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-cli-evidence
+          path: test-results/cli/
           if-no-files-found: warn
           retention-days: 14
 

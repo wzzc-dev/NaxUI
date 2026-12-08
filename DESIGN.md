@@ -635,3 +635,50 @@ native modal 仍是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog，Web 也
 ## 10. 版本策略
 
 当前版本线停留在 **0.2.x**。日常修复和兼容性增强只递增 patch 版本；原计划的 0.3.0 已按维护者要求拆入 0.2.5 / 0.2.6，不再发布 0.3.0。
+
+## 11. 开发者 CLI：项目根的一层薄约定
+
+新增的 `naxui-cli` 不是第二个 UI 框架，也不是 `/usr/bin/naxui` 应用二进制的
+别名。它只把“新用户需要先读一整套仓库脚本”这件事收敛成项目根的几个稳定
+命令；底层仍然调用同一个 pinned Nax、同一个 `scripts/build-native-*` 和
+同一套测试 runner。
+
+入口分成两个薄层：
+
+- POSIX `bin/naxui-cli` 只负责定位 checkout、source
+  `scripts/naxui_cli/*.sh` 并分派子命令；错误、TOML 读取、local dependency
+  缓存、JSON 转义和进程树清理都在共享 shell helper 里；
+- Windows `scripts/naxui-cli.ps1` 使用 PowerShell 原生路径、junction 和
+  `taskkill /T`，不依赖 WSL/MSYS；它复用 `build-native.ps1` /
+  `build-web.ps1`，并明确把交互式 GUI、snapshot 和 watch 留给真实桌面
+  session 验证。
+
+`init` 的模板放在 `templates/naxui-cli/`，由 CLI 复制并替换
+`__PACKAGE_NAME__`、`__NAXUI_ROOT__`、`__NAXUI_VERSION__` 等占位符。这样
+模板本身可以像普通源码一样被 review、构建和测试，而不是藏在超长 heredoc
+里；`--force` 通过生成标记区分 CLI 文件和用户文件，未知文件永不删除。
+
+pinned Nax 当前仍把 local dependency 解析到
+`$HOME/.nax/package/sources/naxui@<version>`。CLI 在项目自己的
+`.naxui/home` 下建立 symlink（Windows junction），只在构建/测试子进程中
+覆盖 `HOME`/`USERPROFILE`。这是对当前 compiler 行为的封装，不是新的依赖
+协议；全局缓存不会被改写。
+
+`dev` 的默认值刻意是“构建并运行一次”，避免用户只敲 `naxui-cli dev` 就
+意外进入无限监听。`--watch` 是轮询重建：每次变化先终止旧子进程、完整
+重建、再重启；退出时清理进程树。文档和输出都使用“polling rebuild”，不把
+它描述成 hot reload、增量编译或状态保持。`--snapshot` 只属于 native，
+`--web` 复用现有 Web 构建脚本，不伪造 WebView 原生能力。
+
+`doctor` 和 `test` 都采用 fail-closed：缺少 `nax`、坏 `package.toml`、
+不可达 local dependency、无测试文件、失败的 Nax 测试或不支持的宿主都返回
+非零；JSON 的 `ok`/`checks[]`/`blockers[]` 是 CI 可读契约。在 NaxUI
+checkout 根，`test` 默认转发现有平台全套测试脚本，避免开发者 CLI 另起一套
+漏测的 runner。
+
+真实证据分平台记录：macOS arm64 在 Aqua/Metal 下构建并运行三个模板、
+生成非空 PNG snapshot，并验证源码变化触发一次重建和清理；Linux 用 Xvfb
+运行同一 full smoke；Windows hosted CI 只证明 init、doctor、test 和 native
+PE 编译，不能证明交互式窗口、snapshot 或 watch。后三者必须由真实 Windows
+桌面 session 或 Win Bot 主机验证，README 不会把 CI 编译和 shell 静态检查
+写成 Windows GUI 已通过。

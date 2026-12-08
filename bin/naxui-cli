@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [[ -L "$SOURCE" ]]; do
+    SOURCE_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+    SOURCE="$(readlink "$SOURCE")"
+    [[ "$SOURCE" == /* ]] || SOURCE="$SOURCE_DIR/$SOURCE"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+NAXUI_CLI_ROOT="$(cd -P "$SCRIPT_DIR/.." && pwd)"
+export NAXUI_CLI_ROOT
+
+# shellcheck source=../scripts/naxui_cli/common.sh
+source "$NAXUI_CLI_ROOT/scripts/naxui_cli/common.sh"
+# shellcheck source=../scripts/naxui_cli/init.sh
+source "$NAXUI_CLI_ROOT/scripts/naxui_cli/init.sh"
+# shellcheck source=../scripts/naxui_cli/dev.sh
+source "$NAXUI_CLI_ROOT/scripts/naxui_cli/dev.sh"
+# shellcheck source=../scripts/naxui_cli/doctor.sh
+source "$NAXUI_CLI_ROOT/scripts/naxui_cli/doctor.sh"
+# shellcheck source=../scripts/naxui_cli/test.sh
+source "$NAXUI_CLI_ROOT/scripts/naxui_cli/test.sh"
+
+naxui_cli_main "$@"

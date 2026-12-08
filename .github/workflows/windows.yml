@@ -57,6 +57,10 @@ jobs:
       - name: Bootstrap pinned Nax
         run: pwsh -NoProfile -File scripts/bootstrap-nax.ps1
 
+      - name: Developer CLI smoke (PowerShell)
+        shell: pwsh
+        run: ./tests/cli/naxui_cli_smoke.ps1
+
       - name: Nax test suites
         run: pwsh -NoProfile -File scripts/test-nax.ps1
 
@@ -275,3 +279,12 @@ jobs:
             build-win/smoke/webview
             test-results/screenshots
           if-no-files-found: warn
+
+      - name: Upload developer CLI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-cli-evidence
+          path: test-results/cli/
+          if-no-files-found: warn
+          retention-days: 14

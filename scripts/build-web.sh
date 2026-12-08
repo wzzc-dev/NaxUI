@@ -22,6 +22,22 @@ esac
 
 SOURCE="${1:-$ROOT/examples/web_counter/web_counter.n}"
 OUTPUT="${2:-$ROOT/web_counter}"
+WORKDIR="${NAXUI_PROJECT_DIR:-$ROOT}"
+if [[ ! -d "$WORKDIR" ]]; then
+    echo "error: NAXUI_PROJECT_DIR does not exist: $WORKDIR" >&2
+    exit 2
+fi
+WORKDIR="$(cd "$WORKDIR" && pwd -P)"
+case "$SOURCE" in
+    /*) ;;
+    *) SOURCE="$WORKDIR/$SOURCE" ;;
+esac
+case "$OUTPUT" in
+    /*) ;;
+    *) OUTPUT="$WORKDIR/$OUTPUT" ;;
+esac
+mkdir -p "$(dirname "$OUTPUT")"
 
-cd "$ROOT"
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" build "${NAX_TARGET_ARGS[@]}" "$SOURCE" -o "$OUTPUT"
+cd "$WORKDIR"
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" build ${NAX_TARGET_ARGS[@]+"${NAX_TARGET_ARGS[@]}"} \
+    "$SOURCE" -o "$OUTPUT"

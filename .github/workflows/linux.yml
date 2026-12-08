@@ -37,6 +37,9 @@ jobs:
       - name: Bootstrap pinned Nax
         run: ./scripts/bootstrap-nax.sh
 
+      - name: Developer CLI smoke (Xvfb full)
+        run: ./tests/cli/naxui_cli_smoke.sh --full
+
       - name: C shim syntax checks
         run: |
           bash -n tests/smoke/macos_desktop_smoke.sh
@@ -212,3 +215,12 @@ jobs:
             test-results/updater/
             naxui-native.png
           if-no-files-found: warn
+
+      - name: Upload developer CLI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-cli-evidence
+          path: test-results/cli/
+          if-no-files-found: warn
+          retention-days: 14
