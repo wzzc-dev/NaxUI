@@ -192,6 +192,140 @@ fn paint_tree_item(node_t n, box_t b, canvas_t c, int alpha, int at_ms) {
     c.text(tx, ty, n.text, n.style.font_size, n.tree_selected || n.style.bold, scaled(color, row_alpha))
 }
 
+fn paint_accordion_header(node_t n, box_t b, canvas_t c, int alpha) {
+    var fg = ink()
+    if n.disabled { fg = muted() }
+    c.rect(b.x, b.y, b.w, b.h, 0, scaled(card_color(), alpha))
+    c.text(
+        b.x + 14,
+        center_text_y(n.style.font_size, b.y, b.h),
+        n.text,
+        n.style.font_size,
+        true,
+        scaled(fg, alpha),
+    )
+    var cx = b.x + b.w - 20
+    var cy = b.y + b.h / 2
+    if n.expanded {
+        c.line(cx - 4, cy + 2, cx, cy - 2, 2, scaled(muted(), alpha))
+        c.line(cx, cy - 2, cx + 4, cy + 2, 2, scaled(muted(), alpha))
+    } else {
+        c.line(cx - 2, cy - 4, cx + 2, cy, 2, scaled(muted(), alpha))
+        c.line(cx + 2, cy, cx - 2, cy + 4, 2, scaled(muted(), alpha))
+    }
+}
+
+fn paint_avatar(node_t n, box_t b, canvas_t c, int alpha) {
+    var x = b.x
+    var y = b.y
+    var s = b.w
+    if b.h < s { s = b.h }
+    x = b.x + (b.w - s) / 2
+    y = b.y + (b.h - s) / 2
+    var radius = s / 2
+    c.push_clip(x, y, s, s)
+    c.rect(x, y, s, s, radius, scaled(accent_soft(), alpha))
+    c.stroke(x, y, s, s, radius, 1, scaled(primary_color(), alpha * 150 / 255))
+    var label = n.text
+    if label.len() > 0 {
+        var tx = x + (s - text_width_weighted(label, n.style.font_size, true)) / 2
+        var ty = y + (s - line_height(n.style.font_size)) / 2
+        c.text(tx, ty, label, n.style.font_size, true, scaled(primary_color(), alpha))
+    }
+    c.pop_clip()
+    var dot = max_int(6, s / 4)
+    var dx = x + s - dot - 1
+    var dy = y + s - dot - 1
+    var dot_color = success_color()
+    if n.avatar_status == avatar_status_t.BUSY { dot_color = danger_color() }
+    if n.avatar_status == avatar_status_t.OFFLINE { dot_color = muted() }
+    if n.avatar_status != avatar_status_t.NONE {
+        c.rect(dx, dy, dot, dot, dot / 2, scaled(card_color(), alpha))
+        c.rect(dx + 1, dy + 1, dot - 2, dot - 2, (dot - 2) / 2, scaled(dot_color, alpha))
+    }
+}
+
+fn paint_badge(node_t n, box_t b, canvas_t c, int alpha) {
+    var fg = white()
+    if theme().dark || n.badge_tone == badge_tone_t.WARNING { fg = black() }
+    if n.badge_tone == badge_tone_t.NEUTRAL { fg = ink() }
+    var tx = b.x + (b.w - text_width_weighted(n.text, n.style.font_size, true)) / 2
+    var ty = center_text_y(n.style.font_size, b.y, b.h)
+    c.text(tx, ty, n.text, n.style.font_size, true, scaled(fg, alpha))
+}
+
+fn paint_breadcrumb_item(node_t n, box_t b, canvas_t c, int alpha) {
+    var fg = primary_color()
+    if n.checked { fg = ink() }
+    if n.disabled { fg = muted() }
+    var tx = b.x
+    var ty = center_text_y(n.style.font_size, b.y, b.h)
+    c.push_clip(b.x, b.y, b.w, b.h)
+    c.text(tx, ty, n.text, n.style.font_size, n.checked || n.style.bold, scaled(fg, alpha))
+    if n.checked {
+        var w = text_width_weighted(n.text, n.style.font_size, true)
+        c.line(b.x, b.y + b.h - 2, b.x + w, b.y + b.h - 2, 1, scaled(primary_color(), alpha))
+    }
+    c.pop_clip()
+}
+
+fn paint_segmented_item(node_t n, box_t b, canvas_t c, int alpha) {
+    var fg = muted()
+    if n.disabled {
+        fg = muted()
+    } else if n.checked {
+        fg = primary_color()
+        c.rect(b.x, b.y, b.w, b.h, n.style.radius, scaled(card_color(), alpha))
+        c.stroke(b.x, b.y, b.w, b.h, n.style.radius, 1, scaled(line_color(), alpha))
+    }
+    var tx = b.x + (b.w - text_width_weighted(n.text, n.style.font_size, n.checked)) / 2
+    var ty = center_text_y(n.style.font_size, b.y, b.h)
+    var text_alpha = alpha
+    if n.disabled { text_alpha = alpha * 120 / 255 }
+    c.text(tx, ty, n.text, n.style.font_size, n.checked, scaled(fg, text_alpha))
+}
+
+fn paint_stepper_button(node_t n, box_t b, canvas_t c, int alpha) {
+    var bg = track_color()
+    var fg = ink()
+    if n.disabled {
+        bg = track_color()
+        fg = muted()
+    }
+    c.rect(b.x, b.y, b.w, b.h, n.style.radius, scaled(bg, alpha))
+    if !n.disabled {
+        c.stroke(b.x, b.y, b.w, b.h, n.style.radius, 1, scaled(line_color(), alpha))
+    }
+    var tx = b.x + (b.w - text_width_weighted(n.text, n.style.font_size, true)) / 2
+    var ty = center_text_y(n.style.font_size, b.y, b.h)
+    c.text(tx, ty, n.text, n.style.font_size, true, scaled(fg, alpha))
+}
+
+fn paint_rating_star(node_t n, box_t b, canvas_t c, int alpha, int preview) {
+    var filled = n.checked
+    if preview > 0 { filled = n.value <= preview }
+    var glyph = '☆'
+    if filled { glyph = '★' }
+    var color = muted()
+    if filled { color = warning_color() }
+    var font = max_int(16, min_int(b.w, b.h) - 2)
+    var tx = b.x + (b.w - text_width_weighted(glyph, font, true)) / 2
+    var ty = b.y + (b.h - line_height(font)) / 2
+    c.text(tx, ty, glyph, font, true, scaled(color, alpha))
+}
+
+fn paint_skeleton(node_t n, box_t b, canvas_t c, int alpha, int at_ms) {
+    var pulse = alpha
+    if !motion_reduced() {
+        var phase = at_ms % 1600
+        var wave = phase
+        if wave > 800 { wave = 1600 - phase }
+        pulse = alpha * (120 + wave * 110 / 800) / 255
+    }
+    var base = track_color()
+    c.rect(b.x, b.y, b.w, b.h, n.style.radius, scaled(base, pulse))
+}
+
 fn paint_missing_image(node_t n, int x, int y, int w, int h, canvas_t c, int at_ms, int alpha) {
     var box = scaled(rgba(0, 0, 0, 0), alpha)
     if n.style.bg.a > 0 || n.style.bg_token != color_token_t.NONE {
@@ -247,7 +381,8 @@ fn paint_scrollbar(node_t n, box_t b, canvas_t c, int alpha, int offset_x, int o
 }
 
 fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int offset_x, int offset_y,
-               string scrollbar_hover, string scrollbar_drag) {
+               string scrollbar_hover, string scrollbar_drag,
+               string rating_hover, int rating_preview) {
     if n.kind == kind_t.TOAST && (b.w <= 0 || b.h <= 0) {
         return
     }
@@ -596,6 +731,92 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                 c.rect(x, y + 10, 3, b.h - 20, 2, scaled(accent, alpha))
             }
         }
+        kind_t.ACCORDION_HEADER -> {
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_accordion_header(n, shifted, c, alpha)
+        }
+        kind_t.ACCORDION_ITEM -> {
+            if b.children.len() > 0 && n.expanded {
+                c.line(x, y + b.children[0].h, x + b.w, y + b.children[0].h, 1, scaled(line_color(), alpha))
+            }
+        }
+        kind_t.ACCORDION -> {
+        }
+        kind_t.AVATAR -> {
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_avatar(n, shifted, c, alpha)
+        }
+        kind_t.BADGE -> {
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_badge(n, shifted, c, alpha)
+        }
+        kind_t.BREADCRUMBS -> {
+            var labels = vec<string>.cap_of(n.children.len())
+            for child in n.children {
+                labels.push(child.text)
+            }
+            var inner_w = b.w - pad_x * 2
+            if inner_w < 0 { inner_w = 0 }
+            var visible = breadcrumb_visible_count(labels, inner_w, n.style.font_size)
+            var start = n.children.len() - visible
+            var sep = ' / '
+            var sep_w = text_width_weighted(sep, n.style.font_size, false)
+            var item_y = y + pad_y
+            if start > 0 {
+                c.text(x + pad_x, item_y, '...', n.style.font_size, false, scaled(muted(), alpha))
+                c.text(
+                    x + pad_x + text_width_weighted('...', n.style.font_size, false),
+                    item_y,
+                    sep,
+                    n.style.font_size,
+                    false,
+                    scaled(muted(), alpha),
+                )
+            }
+            var i = 0
+            var cursor = x + pad_x
+            if start > 0 {
+                cursor += text_width_weighted('...', n.style.font_size, false) + sep_w
+            }
+            for child in n.children {
+                if i < start {
+                    i += 1
+                    continue
+                }
+                var child_w = text_width_weighted(child.text, n.style.font_size, child.checked || child.style.bold)
+                if i > start {
+                    c.text(cursor, item_y, sep, n.style.font_size, false, scaled(muted(), alpha))
+                    cursor += sep_w
+                }
+                i += 1
+            }
+        }
+        kind_t.BREADCRUMB_ITEM -> {
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_breadcrumb_item(n, shifted, c, alpha)
+        }
+        kind_t.SEGMENTED -> {
+        }
+        kind_t.SEGMENTED_ITEM -> {
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_segmented_item(n, shifted, c, alpha)
+        }
+        kind_t.STEPPER -> {
+        }
+        kind_t.STEPPER_BUTTON -> {
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_stepper_button(n, shifted, c, alpha)
+        }
+        kind_t.RATING -> {
+        }
+        kind_t.RATING_STAR -> {
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_rating_star(n, shifted, c, alpha, rating_preview)
+        }
+        kind_t.SKELETON -> {
+            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            paint_skeleton(n, shifted, c, alpha, at_ms)
+        }
     }
 
     var scroll_clip_w = b.w
@@ -616,8 +837,14 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
         }
         for idx in n.sibling_indices(false) {
             if idx < b.children.len() {
-                paint_alpha(n.children[idx], b.children[idx], c, at_ms, alpha, own_x, own_y,
-                            scrollbar_hover, scrollbar_drag)
+                var child = n.children[idx]
+                var child_preview = rating_preview
+                if n.kind == kind_t.RATING && b.path != rating_hover {
+                    child_preview = -1
+                }
+                paint_alpha(child, b.children[idx], c, at_ms, alpha, own_x, own_y,
+                            scrollbar_hover, scrollbar_drag, rating_hover,
+                            child_preview)
             }
         }
         if clipped {
@@ -631,8 +858,14 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
         }
         for idx in n.sibling_indices(true) {
             if idx < b.children.len() {
-                paint_alpha(n.children[idx], b.children[idx], c, at_ms, alpha, own_x, own_y,
-                            scrollbar_hover, scrollbar_drag)
+                var child = n.children[idx]
+                var child_preview = rating_preview
+                if n.kind == kind_t.RATING && b.path != rating_hover {
+                    child_preview = -1
+                }
+                paint_alpha(child, b.children[idx], c, at_ms, alpha, own_x, own_y,
+                            scrollbar_hover, scrollbar_drag, rating_hover,
+                            child_preview)
             }
         }
         if clipped {
@@ -642,24 +875,26 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
 }
 
 pub fn paint(node_t n, box_t b, canvas_t c) {
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0, '', '')
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0, '', '', '', -1)
 }
 
 pub fn paint_root(node_t n, box_t b, canvas_t c, int w, int h) {
     c.clear(w, h, paper())
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0, '', '')
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0, '', '', '', -1)
 }
 
 pub fn paint_root_viewport(node_t n, box_t b, canvas_t c, int w, int h, int x, int y, int vw, int vh) {
     c.clear(w, h, paper())
     c.push_clip(x, y, vw, vh)
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0, '', '')
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0, '', '', '', -1)
     c.pop_clip()
 }
 
 pub type scrollbar_paint_state_t = struct {
     string hover
     string drag
+    string rating_hover
+    int rating_preview
 }
 
 pub fn paint_root_viewport_state(node_t n, box_t b, canvas_t c, int w, int h,
@@ -667,7 +902,8 @@ pub fn paint_root_viewport_state(node_t n, box_t b, canvas_t c, int w, int h,
                                  scrollbar_paint_state_t scrollbar) {
     c.clear(w, h, paper())
     c.push_clip(x, y, vw, vh)
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0, scrollbar.hover, scrollbar.drag)
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0, scrollbar.hover, scrollbar.drag,
+                scrollbar.rating_hover, scrollbar.rating_preview)
     c.pop_clip()
 }
 
@@ -676,7 +912,7 @@ pub fn paint_tooltip(string text, box_t trigger, canvas_t c, int w, int h, int v
     c.push_clip(vx, vy, vw, vh)
     c.rect(layout.box.x + 1, layout.box.y + 3, layout.box.w, layout.box.h,
            layout.node.style.radius, rgba(0, 0, 0, 55))
-    paint_alpha(layout.node, layout.box, c, now_ms(), 255, 0, 0, '', '')
+    paint_alpha(layout.node, layout.box, c, now_ms(), 255, 0, 0, '', '', '', -1)
     c.pop_clip()
 }
 

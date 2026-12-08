@@ -190,6 +190,9 @@ fn nu_color_emoji_font_path():libc.cstr
 #linkid nu_metal_available
 fn nu_metal_available():int
 
+#linkid nu_reduce_motion
+fn nu_reduce_motion():int
+
 // Nax interface implementation: core.paint() drives these calls, so all
 // drawing logic stays in Nax and the shim only knows primitives.
 type surface_t:ui.canvas_t = struct {}
@@ -719,19 +722,67 @@ type select_ui_state_t = struct {
     string query
 }
 
+type rating_preview_t = struct {
+    string path
+    int value
+}
+
+fn rating_preview_for(ui.node_t root, ui.box_t box, [string] chain, int px, int py):rating_preview_t {
+    for path in chain {
+        match ui.node_at_path(root, path) {
+            is ui.node_t node -> {
+                if node.kind == ui.kind_t.RATING && !node.disabled {
+                    match ui.box_at_path(box, path) {
+                        is ui.box_t rb -> {
+                            var star_gap = node.style.gap
+                            var star_w = 24
+                            if node.children.len() > 0 {
+                                star_w = node.children[0].style.width
+                                if star_w < 1 { star_w = 24 }
+                            }
+                            var local_x = px - rb.x
+                            var star_at = (local_x + star_gap) / (star_w + star_gap) + 1
+                            return rating_preview_t{
+                                path: path,
+                                value: ui.rating_clamp_value(star_at, node.max_value),
+                            }
+                        }
+                        is null -> {
+                        }
+                    }
+                }
+            }
+            is null -> {
+            }
+        }
+    }
+    return rating_preview_t{path: '', value: -1}
+}
+
 fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int caret,
                  int scroll_y, string open_select, select_ui_state_t popup,
-                 string tooltip_path, string scrollbar_hover, string scrollbar_drag) {
+                 string tooltip_path, string scrollbar_hover, string scrollbar_drag,
+                 string rating_hover, int rating_preview) {
     var box = layout_root_scrolled(node, w, h, scroll_y)
     var surface = new surface_t()
     ui.canvas_t canvas = surface
     if node.kind == ui.kind_t.OVERLAY || node.kind == ui.kind_t.LAYER {
         ui.paint_root_viewport_state(node, box, canvas, w, h, 0, 0, w, h,
-                                     ui.scrollbar_paint_state_t{hover: scrollbar_hover, drag: scrollbar_drag})
+                                     ui.scrollbar_paint_state_t{
+                                         hover: scrollbar_hover,
+                                         drag: scrollbar_drag,
+                                         rating_hover: rating_hover,
+                                         rating_preview: rating_preview,
+                                     })
     } else {
         ui.paint_root_viewport_state(node, box, canvas, w, h, 24, 24,
                                      viewport_width(w), viewport_height(h),
-                                     ui.scrollbar_paint_state_t{hover: scrollbar_hover, drag: scrollbar_drag})
+                                     ui.scrollbar_paint_state_t{
+                                         hover: scrollbar_hover,
+                                         drag: scrollbar_drag,
+                                         rating_hover: rating_hover,
+                                         rating_preview: rating_preview,
+                                     })
     }
     if focus.len() > 0 {
         if node.kind == ui.kind_t.OVERLAY || node.kind == ui.kind_t.LAYER {
@@ -877,7 +928,7 @@ fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int car
 }
 
 fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret, int scroll_y) {
-    draw_state_ui(node, w, h, focus, anchor, caret, scroll_y, '', select_ui_state_t{cursor: 0, query: ''}, '', '', '')
+    draw_state_ui(node, w, h, focus, anchor, caret, scroll_y, '', select_ui_state_t{cursor: 0, query: ''}, '', '', '', '', -1)
 }
 
 fn draw_plain(ui.node_t node, int w, int h, string focus) {
@@ -1164,6 +1215,8 @@ type run_window_t = struct {
     int scrollbar_drag_thumb_x
     int scrollbar_drag_pointer_y
     int scrollbar_drag_thumb_y
+    string rating_hover
+    int rating_preview
     ui.tooltip_session_t pointer_tip
     ui.tooltip_session_t focus_tip
     bool focus_from_keyboard
@@ -1484,6 +1537,8 @@ fn make_run_window(int id, window_spec_t spec):ref<run_window_t> {
     w.view = spec.view as window_view_fn_t
     w.view_epoch_ms = ui.now_ms()
     w.hover = vec<string>.cap_of(0)
+    w.rating_hover = ''
+    w.rating_preview = -1
     w.pointer_tip = ui.tooltip_session()
     w.focus_tip = ui.tooltip_session()
     nu_select_window(id)
@@ -1582,6 +1637,7 @@ pub fn run(string title, int w, int h, fn():ui.node_t view):bool {
 
 fn run_open_windows([window_spec_t] specs):bool {
     use_native_metrics()
+    ui.set_motion_reduced(nu_reduce_motion() == 1)
     var installed_clock = false
     if !ui.clock_installed() {
         ui.set_clock(native_now_ms)
@@ -1598,6 +1654,7 @@ fn run_open_windows([window_spec_t] specs):bool {
         key_id = windows[windows.len() - 1].state.id
     }
     for windows.len() > 0 {
+        ui.set_motion_reduced(nu_reduce_motion() == 1)
         var next = vec<ref<run_window_t>>.cap_of(windows.len())
         for w in windows {
             if w.state.open && nu_window_exists(w.state.id) == 1 {
@@ -1721,6 +1778,8 @@ fn run_open_windows([window_spec_t] specs):bool {
                     active_tooltip,
                     w.scrollbar_hover,
                     w.scrollbar_drag,
+                    w.rating_hover,
+                    w.rating_preview,
                 )
                 nu_present()
                 w.state.dirty = false
@@ -1990,6 +2049,14 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
             w.pointer_tip = ui.tooltip_session_arm(next_tooltip, next_delay)
         }
         rebuild_window(w)
+        var preview = rating_preview_for(
+            w.root, w.box, w.hover, w.pointer_x, w.pointer_y,
+        )
+        if preview.path != w.rating_hover || preview.value != w.rating_preview {
+            w.rating_hover = preview.path
+            w.rating_preview = preview.value
+            w.state.dirty = true
+        }
         return
     }
     if ev == 17 {
@@ -1997,6 +2064,8 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         dispatch_hover_transition(w.root, w.hover, [], w.pointer_x, w.pointer_y)
         w.hover = []
         w.pointer_inside = false
+        w.rating_hover = ''
+        w.rating_preview = -1
         if w.scrollbar_drag.len() == 0 {
             w.scrollbar_hover = ''
         }
@@ -2009,6 +2078,8 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         dispatch_hover_transition(w.root, w.hover, [], w.pointer_x, w.pointer_y)
         w.hover = []
         w.pointer_inside = false
+        w.rating_hover = ''
+        w.rating_preview = -1
         if w.scrollbar_drag.len() == 0 {
             w.scrollbar_hover = ''
         }
@@ -2233,8 +2304,67 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                         }
                                     }
                                 }
+                            } else if node.kind == ui.kind_t.STEPPER_BUTTON {
+                                if !node.disabled {
+                                    var stepper_path = ui.tree_parent_path(hit.path)
+                                    w.state.focus = stepper_path
+                                    w.state.focus_editable = false
+                                    w.state.caret = -1
+                                    match ui.node_at_path(w.root, stepper_path) {
+                                        is ui.node_t stepper -> {
+                                            var next = ui.stepper_step_value(
+                                                stepper.value,
+                                                stepper.min_value,
+                                                stepper.max_value,
+                                                stepper.step,
+                                                node.value,
+                                            )
+                                            if next != stepper.value {
+                                                ui.dispatch(w.root, ui.range_value(stepper_path, next))
+                                                rebuild_window(w)
+                                            }
+                                        }
+                                        is null -> {
+                                        }
+                                    }
+                                }
+                            } else if node.kind == ui.kind_t.RATING ||
+                                      node.kind == ui.kind_t.RATING_STAR {
+                                if !node.disabled {
+                                    var rating_path = hit.path
+                                    var rating_value = node.value
+                                    if node.kind == ui.kind_t.RATING_STAR {
+                                        rating_path = ui.tree_parent_path(hit.path)
+                                    } else {
+                                        match ui.box_at_path(w.box, hit.path) {
+                                            is ui.box_t rb -> {
+                                                var star_gap = node.style.gap
+                                                var star_w = 24
+                                                if node.children.len() > 0 {
+                                                    star_w = node.children[0].style.width
+                                                    if star_w < 1 { star_w = 24 }
+                                                }
+                                                var local_x = px - rb.x
+                                                var star_at = (local_x + star_gap) / (star_w + star_gap) + 1
+                                                rating_value = ui.rating_clamp_value(star_at, node.max_value)
+                                            }
+                                            is null -> {
+                                            }
+                                        }
+                                    }
+                                    w.state.focus = rating_path
+                                    w.state.focus_editable = false
+                                    w.state.caret = -1
+                                    ui.dispatch(w.root, ui.range_value(rating_path, rating_value))
+                                    rebuild_window(w)
+                                }
                             } else {
                                 if node.kind == ui.kind_t.RADIO && !node.disabled {
+                                    w.state.focus = hit.path
+                                    w.state.focus_editable = false
+                                    w.state.caret = -1
+                                }
+                                if node.kind == ui.kind_t.SEGMENTED_ITEM && !node.disabled {
                                     w.state.focus = hit.path
                                     w.state.focus_editable = false
                                     w.state.caret = -1
@@ -2487,11 +2617,118 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         if !w.state.focus_editable {
             match ui.node_at_path(w.root, w.state.focus) {
                 is ui.node_t node -> {
+                    if node.kind == ui.kind_t.ACCORDION_HEADER {
+                        if key == 13 || key == 32 {
+                            ui.tap(w.root, w.state.focus)
+                            rebuild_window(w)
+                            return
+                        }
+                        if key == 1005 || key == 1006 || key == 1003 || key == 1004 {
+                            var item_path = ui.tree_parent_path(w.state.focus)
+                            var acc_path = ui.tree_parent_path(item_path)
+                            match ui.node_at_path(w.root, acc_path) {
+                                is ui.node_t acc -> {
+                                    var accordion_delta = 0
+                                    if key == 1005 { accordion_delta = -1 }
+                                    if key == 1006 { accordion_delta = 1 }
+                                    var next_index = -1
+                                    if key == 1003 {
+                                        next_index = ui.accordion_edge_index(acc.children.len(), true)
+                                    } else if key == 1004 {
+                                        next_index = ui.accordion_edge_index(acc.children.len(), false)
+                                    } else {
+                                        next_index = ui.accordion_focus_index(
+                                            node.value, accordion_delta, acc.children.len(),
+                                        )
+                                    }
+                                    if next_index >= 0 {
+                                        w.state.focus = acc_path + '.' +
+                                            fmt.sprintf('%d', next_index) + '.0'
+                                        w.state.focus_editable = false
+                                        w.state.caret = -1
+                                        w.state.dirty = true
+                                    }
+                                }
+                                is null -> {
+                                }
+                            }
+                            return
+                        }
+                        return
+                    }
+                    if node.kind == ui.kind_t.SEGMENTED_ITEM {
+                        if key == 13 || key == 32 {
+                            ui.tap(w.root, w.state.focus)
+                            rebuild_window(w)
+                            return
+                        }
+                        if key == 1001 || key == 1002 || key == 1003 ||
+                           key == 1004 || key == 1005 || key == 1006 {
+                            var group_path = ui.tree_parent_path(w.state.focus)
+                            match ui.node_at_path(w.root, group_path) {
+                                is ui.node_t group -> {
+                                    var target = -1
+                                    if key == 1003 {
+                                        target = ui.segmented_edge_index(group, true)
+                                    } else if key == 1004 {
+                                        target = ui.segmented_edge_index(group, false)
+                                    } else {
+                                        var segment_delta = 1
+                                        if key == 1001 || key == 1005 { segment_delta = -1 }
+                                        target = ui.segmented_step_index(group, node.value, segment_delta)
+                                    }
+                                    if target >= 0 {
+                                        var target_path = group_path + '.' + fmt.sprintf('%d', target)
+                                        w.state.focus = target_path
+                                        w.state.focus_editable = false
+                                        w.state.caret = -1
+                                        ui.dispatch(w.root, ui.select_value(target_path, target))
+                                        rebuild_window(w)
+                                    }
+                                }
+                                is null -> {
+                                }
+                            }
+                            return
+                        }
+                        return
+                    }
+                    if node.kind == ui.kind_t.STEPPER {
+                        if !node.disabled {
+                            var stepper_next = ui.stepper_key_value(
+                                node.value, node.min_value, node.max_value, node.step, key,
+                            )
+                            if stepper_next != node.value {
+                                ui.dispatch(w.root, ui.range_value(w.state.focus, stepper_next))
+                                rebuild_window(w)
+                            }
+                        }
+                        return
+                    }
+                    if node.kind == ui.kind_t.RATING {
+                        if !node.disabled {
+                            var next_rating = ui.rating_key_value(
+                                node.value, node.max_value, key,
+                            )
+                            if next_rating != node.value {
+                                ui.dispatch(w.root, ui.range_value(w.state.focus, next_rating))
+                                rebuild_window(w)
+                            }
+                        }
+                        return
+                    }
+                    if node.kind == ui.kind_t.BREADCRUMB_ITEM {
+                        if key == 13 || key == 32 {
+                            ui.tap(w.root, w.state.focus)
+                            rebuild_window(w)
+                        }
+                        return
+                    }
                     if node.kind == ui.kind_t.SLIDER {
                         if !node.disabled {
-                            var next_value = ui.slider_key_value(node, key)
-                            if next_value != node.value {
-                                ui.dispatch(w.root, ui.range_value(w.state.focus, next_value))
+                            var slider_next = ui.slider_key_value(node, key)
+                            if slider_next != node.value {
+                                ui.dispatch(w.root, ui.range_value(w.state.focus, slider_next))
                                 rebuild_window(w)
                             }
                         }

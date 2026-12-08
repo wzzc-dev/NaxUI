@@ -95,6 +95,7 @@ pub type theme_t = struct {
     color_t primary
     color_t primary_hover
     color_t success
+    color_t warning
     color_t danger
     color_t accent_soft
     color_t track
@@ -122,6 +123,7 @@ pub fn light_theme():theme_t {
         primary: rgb(53, 99, 233),
         primary_hover: rgb(41, 80, 196),
         success: rgb(31, 157, 99),
+        warning: rgb(178, 122, 12),
         danger: rgb(214, 69, 69),
         accent_soft: rgb(231, 237, 254),
         track: rgb(229, 233, 241),
@@ -150,6 +152,7 @@ pub fn dark_theme():theme_t {
         primary: rgb(109, 150, 255),
         primary_hover: rgb(138, 172, 255),
         success: rgb(71, 207, 139),
+        warning: rgb(239, 185, 74),
         danger: rgb(255, 119, 119),
         accent_soft: rgb(37, 47, 71),
         track: rgb(41, 49, 63),
@@ -219,6 +222,7 @@ pub fn card_color():color_t { return theme().card }
 pub fn primary_color():color_t { return theme().primary }
 pub fn primary_hover():color_t { return theme().primary_hover }
 pub fn success_color():color_t { return theme().success }
+pub fn warning_color():color_t { return theme().warning }
 pub fn danger_color():color_t { return theme().danger }
 pub fn accent_soft():color_t { return theme().accent_soft }
 pub fn track_color():color_t { return theme().track }
@@ -237,6 +241,7 @@ pub type color_token_t = enum {
     PRIMARY,
     PRIMARY_HOVER,
     SUCCESS,
+    WARNING,
     DANGER,
     ACCENT_SOFT,
     TRACK,
@@ -256,6 +261,7 @@ pub fn token_color(color_token_t token):color_t {
         color_token_t.PRIMARY -> primary_color()
         color_token_t.PRIMARY_HOVER -> primary_hover()
         color_token_t.SUCCESS -> success_color()
+        color_token_t.WARNING -> warning_color()
         color_token_t.DANGER -> danger_color()
         color_token_t.ACCENT_SOFT -> accent_soft()
         color_token_t.TRACK -> track_color()
@@ -1027,6 +1033,7 @@ pub fn color_token_code(color_token_t token):int {
         color_token_t.ACCENT_SOFT -> 12
         color_token_t.TRACK -> 13
         color_token_t.TRANSPARENT -> 14
+        color_token_t.WARNING -> 15
     }
 }
 
@@ -1046,6 +1053,7 @@ pub fn color_token_from_code(int code):color_token_t {
         12 -> color_token_t.ACCENT_SOFT
         13 -> color_token_t.TRACK
         14 -> color_token_t.TRANSPARENT
+        15 -> color_token_t.WARNING
         _ -> color_token_t.NONE
     }
 }
@@ -1425,6 +1433,7 @@ pub type clock_fn_t = fn():int
 clock_fn_t? g_clock = null
 int g_frozen_ms = 0
 int g_motion_epoch_ms = -1
+bool g_motion_reduced = false
 
 pub fn set_clock(fn():int f) {
     g_clock = f as clock_fn_t
@@ -1461,6 +1470,16 @@ pub fn set_motion_epoch(int ms) {
 
 pub fn clear_motion_epoch() {
     g_motion_epoch_ms = -1
+}
+
+// Native hosts publish the platform motion preference here. Web uses
+// prefers-reduced-motion in CSS, while shared paint uses this flag.
+pub fn set_motion_reduced(bool reduced) {
+    g_motion_reduced = reduced
+}
+
+pub fn motion_reduced():bool {
+    return g_motion_reduced
 }
 
 fn motion_now():int {
@@ -1751,6 +1770,41 @@ pub type kind_t = enum {
     TOAST,
     RICH_TEXT,
     RICH_EDITOR,
+    ACCORDION,
+    ACCORDION_ITEM,
+    ACCORDION_HEADER,
+    AVATAR,
+    BADGE,
+    BREADCRUMBS,
+    BREADCRUMB_ITEM,
+    SEGMENTED,
+    SEGMENTED_ITEM,
+    STEPPER,
+    STEPPER_BUTTON,
+    RATING,
+    RATING_STAR,
+    SKELETON,
+}
+
+pub type badge_tone_t = enum {
+    NEUTRAL,
+    PRIMARY,
+    SUCCESS,
+    WARNING,
+    DANGER,
+}
+
+pub type avatar_status_t = enum {
+    NONE,
+    ONLINE,
+    BUSY,
+    OFFLINE,
+}
+
+pub type skeleton_variant_t = enum {
+    LINE,
+    CIRCLE,
+    RECT,
 }
 
 pub type node_t = struct {
@@ -1820,6 +1874,9 @@ pub type node_t = struct {
     [text_run_t] runs
     rich_editor_t editor
     vec<fn(rich_editor_t)> editor_changes
+    badge_tone_t badge_tone
+    avatar_status_t avatar_status
+    skeleton_variant_t skeleton_variant
 }
 
 fn new_node(kind_t kind):node_t {
@@ -1890,6 +1947,9 @@ fn new_node(kind_t kind):node_t {
         runs: [],
         editor: rich_editor_empty(),
         editor_changes: vec<fn(rich_editor_t)>.cap_of(0),
+        badge_tone: badge_tone_t.NEUTRAL,
+        avatar_status: avatar_status_t.NONE,
+        skeleton_variant: skeleton_variant_t.LINE,
     }
 }
 
@@ -2802,6 +2862,494 @@ pub fn tabs([node_t] items):node_t {
     return n
 }
 
+// ---------------------------------------------------------------------------
+// Controls wave 1
+// ---------------------------------------------------------------------------
+
+pub type accordion_item_t = struct {
+    string title
+    node_t body
+}
+
+pub fn accordion_item(string title, node_t body):accordion_item_t {
+    return accordion_item_t{title: title, body: body}
+}
+
+pub fn accordion([accordion_item_t] items, int expanded_index):node_t {
+    var n = new_node(kind_t.ACCORDION)
+    var count = items.len()
+    var expanded = clamp_accordion_index(expanded_index, count)
+    n.value = expanded
+    n.style.fill_width = true
+    n.style.gap = 0
+    var kids = vec<node_t>.cap_of(count)
+    var i = 0
+    for item in items {
+        var header = new_node(kind_t.ACCORDION_HEADER)
+        header.text = item.title
+        header.value = i
+        header.expanded = i == expanded
+        header.tab_stop = true
+        header.style.font_size = font_body()
+        header.style.bold = true
+        header.style.fill_width = true
+        header.a11y_role = 'button'
+        var body = item.body
+        body.style.fill_width = true
+        var row = new_node(kind_t.ACCORDION_ITEM)
+        row.value = i
+        row.expanded = i == expanded
+        row.style.fill_width = true
+        row.children = [header, body]
+        kids.push(row)
+        i += 1
+    }
+    n.children = kids
+    return n
+}
+
+fn clamp_accordion_index(int value, int count):int {
+    if count <= 0 { return -1 }
+    if value < 0 { return -1 }
+    if value >= count { return count - 1 }
+    return value
+}
+
+// Returns the new single-expanded index. Clicking the open header closes it.
+pub fn accordion_toggle_index(int expanded, int clicked, int count):int {
+    if count <= 0 || clicked < 0 || clicked >= count {
+        return -1
+    }
+    if expanded == clicked {
+        return -1
+    }
+    return clicked
+}
+
+pub fn accordion_focus_index(int current, int delta, int count):int {
+    if count <= 0 { return -1 }
+    if delta == 0 { return clamp_accordion_index(current, count) }
+    var at = clamp_accordion_index(current, count)
+    if at < 0 {
+        if delta > 0 { return 0 }
+        return count - 1
+    }
+    var next = at + delta
+    if next < 0 { next = count - 1 }
+    if next >= count { next = 0 }
+    return next
+}
+
+pub fn accordion_edge_index(int count, bool first):int {
+    if count <= 0 { return -1 }
+    if first { return 0 }
+    return count - 1
+}
+
+pub fn avatar(string initials, int size):node_t {
+    var n = new_node(kind_t.AVATAR)
+    var s = size
+    if s < 16 { s = 16 }
+    n.text = initials
+    n.style.width = s
+    n.style.height = s
+    n.style.radius = s / 2
+    n.style.font_size = max_int(11, s / 3)
+    n.style.bold = true
+    n.style.bg = accent_soft()
+    n.style.bg_token = color_token_t.ACCENT_SOFT
+    n.style.fg = primary_color()
+    n.style.fg_token = color_token_t.PRIMARY
+    n.a11y_role = 'img'
+    return n
+}
+
+pub fn node_t.status_dot(self, avatar_status_t status):node_t {
+    self.avatar_status = status
+    if self.a11y_hint.len() == 0 {
+        if status == avatar_status_t.ONLINE {
+            self.a11y_hint = 'Status: online'
+        } else if status == avatar_status_t.BUSY {
+            self.a11y_hint = 'Status: busy'
+        } else if status == avatar_status_t.OFFLINE {
+            self.a11y_hint = 'Status: offline'
+        }
+    }
+    return self
+}
+
+fn badge_color(badge_tone_t tone):color_t {
+    return match tone {
+        badge_tone_t.NEUTRAL -> track_color()
+        badge_tone_t.PRIMARY -> primary_color()
+        badge_tone_t.SUCCESS -> success_color()
+        badge_tone_t.WARNING -> warning_color()
+        badge_tone_t.DANGER -> danger_color()
+    }
+}
+
+pub fn badge(string label, badge_tone_t tone):node_t {
+    var n = new_node(kind_t.BADGE)
+    n.text = label
+    n.badge_tone = tone
+    n.style.font_size = font_small()
+    n.style.bold = true
+    n.style.padding_x = 8
+    n.style.padding_y = 2
+    n.style.radius = 999
+    n.style.bg = badge_color(tone)
+    n.a11y_role = 'status'
+    return n
+}
+
+pub fn badge_count(int count, int max_count, badge_tone_t tone):node_t {
+    var cap = max_count
+    if cap <= 0 { cap = 99 }
+    var label = ''
+    if count > cap {
+        label = fmt.sprintf('%d+', cap)
+    } else {
+        label = fmt.sprintf('%d', count)
+    }
+    var n = badge(label, tone)
+    n.value = count
+    n.max_value = cap
+    return n
+}
+
+pub type breadcrumb_item_t = struct {
+    string label
+    vec<fn()> clicks
+}
+
+pub fn breadcrumb_item(string label, fn() on_click):breadcrumb_item_t {
+    var clicks = vec<fn()>.cap_of(1)
+    clicks.push(on_click)
+    return breadcrumb_item_t{label: label, clicks: clicks}
+}
+
+pub fn breadcrumbs([breadcrumb_item_t] items):node_t {
+    var n = new_node(kind_t.BREADCRUMBS)
+    n.a11y_role = 'navigation'
+    n.style.fill_width = true
+    n.style.gap = 6
+    var kids = vec<node_t>.cap_of(items.len())
+    var i = 0
+    for item in items {
+        var row = new_node(kind_t.BREADCRUMB_ITEM)
+        row.text = item.label
+        row.value = i
+        row.checked = i == items.len() - 1
+        row.style.font_size = font_small()
+        if !row.checked {
+            row.clicks = item.clicks
+            row.style.fg = primary_color()
+            row.style.fg_token = color_token_t.PRIMARY
+        } else {
+            row.style.fg = ink()
+            row.style.fg_token = color_token_t.INK
+            row.style.bold = true
+        }
+        kids.push(row)
+        i += 1
+    }
+    n.children = kids
+    return n
+}
+
+pub fn breadcrumb_visible_count([string] labels, int avail, int font):int {
+    if labels.len() == 0 { return 0 }
+    var total = 0
+    var sep_w = text_width_weighted(' / ', font, false)
+    var i = 0
+    for label in labels {
+        if i > 0 { total += sep_w }
+        total += text_width_weighted(label, font, i == labels.len() - 1)
+        i += 1
+    }
+    if total <= avail {
+        return labels.len()
+    }
+    var ell = text_width_weighted('...', font, false) + sep_w
+    var used = ell
+    var count = 0
+    i = labels.len() - 1
+    for i >= 0 {
+        var w = text_width_weighted(labels[i], font, i == labels.len() - 1)
+        if count > 0 { w += sep_w }
+        if used + w > avail && count > 0 { break }
+        used += w
+        count += 1
+        i -= 1
+    }
+    if count == 0 { count = 1 }
+    return count
+}
+
+pub fn segmented([string] options, int selected):node_t {
+    var n = new_node(kind_t.SEGMENTED)
+    n.a11y_role = 'radiogroup'
+    n.style.radius = radius_md()
+    n.style.bg = track_color()
+    n.style.bg_token = color_token_t.TRACK
+    n.style.padding_x = 2
+    n.style.padding_y = 2
+    n.style.gap = 2
+    var chosen = selected
+    if chosen < 0 { chosen = 0 }
+    if chosen >= options.len() && options.len() > 0 { chosen = options.len() - 1 }
+    var kids = vec<node_t>.cap_of(options.len())
+    var i = 0
+    for option in options {
+        var item = new_node(kind_t.SEGMENTED_ITEM)
+        item.text = option
+        item.value = i
+        item.checked = i == chosen
+        item.tab_stop = item.checked
+        item.style.font_size = font_body()
+        item.style.padding_x = 10
+        item.style.padding_y = 5
+        item.style.radius = radius_sm() + 2
+        kids.push(item)
+        i += 1
+    }
+    n.children = kids
+    var active = segmented_active_index(n)
+    n.value = active
+    if active >= 0 {
+        n.children = set_segmented_selection(kids, active)
+    }
+    return n
+}
+
+fn set_segmented_selection([node_t] kids, int index):[node_t] {
+    var i = 0
+    for kid in kids {
+        var item = kid
+        item.checked = i == index
+        item.tab_stop = i == index
+        kids[i] = item
+        i += 1
+    }
+    return kids
+}
+
+fn segmented_active_index(node_t n):int {
+    var i = 0
+    for kid in n.children {
+        if kid.kind == kind_t.SEGMENTED_ITEM && kid.checked && !kid.disabled {
+            return i
+        }
+        i += 1
+    }
+    i = 0
+    for kid in n.children {
+        if kid.kind == kind_t.SEGMENTED_ITEM && !kid.disabled {
+            return i
+        }
+        i += 1
+    }
+    return -1
+}
+
+pub fn segmented_step_index(node_t n, int current, int delta):int {
+    var enabled = vec<int>.cap_of(n.children.len())
+    var i = 0
+    for kid in n.children {
+        if kid.kind == kind_t.SEGMENTED_ITEM && !kid.disabled {
+            enabled.push(i)
+        }
+        i += 1
+    }
+    if enabled.len() == 0 { return -1 }
+    var at = -1
+    i = 0
+    for value in enabled {
+        if value == current { at = i }
+        i += 1
+    }
+    if at < 0 {
+        at = 0
+    } else {
+        at = (at + delta + enabled.len()) % enabled.len()
+    }
+    return enabled[at]
+}
+
+pub fn segmented_edge_index(node_t n, bool first):int {
+    var i = 0
+    for kid in n.children {
+        if kid.kind == kind_t.SEGMENTED_ITEM && !kid.disabled {
+            if first { return i }
+        }
+        i += 1
+    }
+    i = n.children.len() - 1
+    for i >= 0 {
+        if n.children[i].kind == kind_t.SEGMENTED_ITEM && !n.children[i].disabled {
+            return i
+        }
+        i -= 1
+    }
+    return -1
+}
+
+pub fn stepper(int value, int min, int max, int step):node_t {
+    var n = new_node(kind_t.STEPPER)
+    if min > max {
+        var swap = min
+        min = max
+        max = swap
+    }
+    var stride = step
+    if stride < 1 { stride = 1 }
+    n.min_value = min
+    n.max_value = max
+    n.step = stride
+    n.value = stepper_clamp_value(value, min, max, stride)
+    n.a11y_role = 'spinbutton'
+    n.style.gap = 4
+    n.style.padding_x = 2
+    n.style.padding_y = 2
+    var minus = new_node(kind_t.STEPPER_BUTTON)
+    minus.text = '-'
+    minus.value = -1
+    minus.disabled = n.value <= min
+    minus.style.width = 28
+    minus.style.height = 28
+    minus.style.radius = radius_sm()
+    minus.style.bg = track_color()
+    minus.style.bg_token = color_token_t.TRACK
+    minus.a11y_role = 'button'
+    minus.a11y_label = 'Decrease'
+    var plus = new_node(kind_t.STEPPER_BUTTON)
+    plus.text = '+'
+    plus.value = 1
+    plus.disabled = n.value >= max
+    plus.style.width = 28
+    plus.style.height = 28
+    plus.style.radius = radius_sm()
+    plus.style.bg = track_color()
+    plus.style.bg_token = color_token_t.TRACK
+    plus.a11y_role = 'button'
+    plus.a11y_label = 'Increase'
+    var label = text(fmt.sprintf('%d', n.value))
+    label.style.font_size = 16
+    label.style.bold = true
+    n.children = [minus, label, plus]
+    return n
+}
+
+pub fn stepper_clamp_value(int value, int min, int max, int step):int {
+    var stride = step
+    if stride < 1 { stride = 1 }
+    if min > max {
+        var swap = min
+        min = max
+        max = swap
+    }
+    var v = value
+    var span = max - min
+    var steps = 0
+    if span > 0 {
+        steps = (v - min) / stride
+    }
+    v = min + steps * stride
+    if v < min { v = min }
+    if v > max { v = max }
+    return v
+}
+
+pub fn stepper_step_value(int value, int min, int max, int step, int delta):int {
+    var stride = step
+    if stride < 1 { stride = 1 }
+    var v = stepper_clamp_value(value, min, max, stride)
+    v += delta * stride
+    return stepper_clamp_value(v, min, max, stride)
+}
+
+pub fn stepper_key_value(int value, int min, int max, int step, int key):int {
+    if key == 1003 { return min }
+    if key == 1004 { return stepper_clamp_value(max, min, max, step) }
+    if key == 1008 { return stepper_step_value(value, min, max, step, 10) }
+    if key == 1009 { return stepper_step_value(value, min, max, step, -10) }
+    if key == 1005 { return stepper_step_value(value, min, max, step, 1) }
+    if key == 1006 { return stepper_step_value(value, min, max, step, -1) }
+    return value
+}
+
+pub fn rating(int value, int max):node_t {
+    var n = new_node(kind_t.RATING)
+    var top = max
+    if top < 1 { top = 1 }
+    n.min_value = 1
+    n.max_value = top
+    n.value = rating_clamp_value(value, top)
+    n.a11y_role = 'slider'
+    n.style.gap = 2
+    n.style.padding_y = 2
+    var kids = vec<node_t>.cap_of(top)
+    var i = 1
+    for i <= top {
+        var star = new_node(kind_t.RATING_STAR)
+        star.value = i
+        star.text = 'star'
+        star.checked = i <= n.value
+        star.a11y_role = 'presentation'
+        star.style.width = 24
+        star.style.height = 24
+        kids.push(star)
+        i += 1
+    }
+    n.children = kids
+    return n
+}
+
+pub fn rating_clamp_value(int value, int max):int {
+    var top = max
+    if top < 1 { top = 1 }
+    if value < 1 { return 1 }
+    if value > top { return top }
+    return value
+}
+
+pub fn rating_key_value(int value, int max, int key):int {
+    var top = max
+    if top < 1 { top = 1 }
+    var v = rating_clamp_value(value, top)
+    if key == 1003 { return 1 }
+    if key == 1004 { return top }
+    if key == 1001 || key == 1006 { return rating_clamp_value(v - 1, top) }
+    if key == 1002 || key == 1005 { return rating_clamp_value(v + 1, top) }
+    return v
+}
+
+pub fn rating_preview_value(int current, int max, int hover_star):int {
+    return rating_clamp_value(hover_star, max)
+}
+
+pub fn skeleton(skeleton_variant_t variant, int width, int height):node_t {
+    var n = new_node(kind_t.SKELETON)
+    n.skeleton_variant = variant
+    n.style.width = width
+    n.style.height = height
+    n.a11y_role = 'presentation'
+    if variant == skeleton_variant_t.CIRCLE {
+        var d = width
+        if d <= 0 { d = height }
+        if d <= 0 { d = 40 }
+        n.style.width = d
+        n.style.height = d
+        n.style.radius = d / 2
+    } else if variant == skeleton_variant_t.RECT {
+        n.style.radius = radius_md()
+    } else {
+        if n.style.height <= 0 { n.style.height = 12 }
+        n.style.radius = n.style.height / 2
+    }
+    return n
+}
+
 pub fn virtual_window(int total, int item_height, int viewport_height, int scroll_y, int overscan):window_t {
     var count = total
     if count < 0 { count = 0 }
@@ -3102,6 +3650,16 @@ pub fn node_t.selected(self, int index):node_t {
         self.children = kids
         return self
     }
+    if self.kind == kind_t.SEGMENTED {
+        var selected = index
+        if selected < 0 { selected = segmented_active_index(self) }
+        if selected >= self.children.len() && self.children.len() > 0 {
+            selected = segmented_edge_index(self, false)
+        }
+        self.value = selected
+        self.children = set_segmented_selection(self.children, selected)
+        return self
+    }
     var kids = self.children
     var tab_count = 0
     for kid in kids {
@@ -3273,6 +3831,82 @@ pub fn node_t.set_disabled(self, bool v):node_t {
         disable_nodes(kids, v)
         self.children = kids
     }
+    if self.kind == kind_t.SEGMENTED {
+        var kids = self.children
+        var i = 0
+        for kid in kids {
+            var item = kid
+            if item.kind == kind_t.SEGMENTED_ITEM {
+                item.disabled = v
+                if v { item.tab_stop = false }
+            }
+            kids[i] = item
+            i += 1
+        }
+        self.children = kids
+        if !v {
+            var active = segmented_active_index(self)
+            if active >= 0 {
+                self.value = active
+                self.children = set_segmented_selection(self.children, active)
+            }
+        }
+        return self
+    }
+    if self.kind == kind_t.ACCORDION {
+        var kids = self.children
+        var i = 0
+        for kid in kids {
+            var item = kid
+            item.disabled = v
+            var item_kids = item.children
+            var j = 0
+            for child in item_kids {
+                var header = child
+                header.disabled = v
+                item_kids[j] = header
+                j += 1
+            }
+            item.children = item_kids
+            kids[i] = item
+            i += 1
+        }
+        self.children = kids
+    }
+    if self.kind == kind_t.STEPPER && self.children.len() >= 3 {
+        var kids = self.children
+        var minus = kids[0]
+        var plus = kids[2]
+        minus.disabled = v || self.value <= self.min_value
+        plus.disabled = v || self.value >= self.max_value
+        kids[0] = minus
+        kids[2] = plus
+        self.children = kids
+    }
+    if self.kind == kind_t.RATING {
+        var kids = self.children
+        var i = 0
+        for kid in kids {
+            var star = kid
+            if star.kind == kind_t.RATING_STAR {
+                star.disabled = v
+                kids[i] = star
+            }
+            i += 1
+        }
+        self.children = kids
+    }
+    if self.kind == kind_t.BREADCRUMBS {
+        var kids = self.children
+        var i = 0
+        for kid in kids {
+            var item = kid
+            item.disabled = v
+            kids[i] = item
+            i += 1
+        }
+        self.children = kids
+    }
     return self
 }
 
@@ -3287,6 +3921,23 @@ pub fn node_t.item_disabled(self, int index, bool v):node_t {
     self.children = kids
     if self.kind == kind_t.RADIO_GROUP {
         return refresh_radio_tab_stops(self)
+    }
+    if self.kind == kind_t.SEGMENTED {
+        var active = segmented_active_index(self)
+        if active < 0 {
+            var kids2 = self.children
+            var i2 = 0
+            for kid in kids2 {
+                var item = kid
+                item.tab_stop = false
+                kids2[i2] = item
+                i2 += 1
+            }
+            self.children = kids2
+        } else {
+            self.value = active
+            self.children = set_segmented_selection(self.children, active)
+        }
     }
     return self
 }
@@ -3558,6 +4209,21 @@ pub fn node_t.on_range(self, fn(int) f):node_t {
     var fs = self.ranges
     fs.push(f)
     self.ranges = fs
+    if self.kind == kind_t.RATING {
+        var kids = self.children
+        var i = 0
+        for kid in kids {
+            var star = kid
+            if star.kind == kind_t.RATING_STAR {
+                var star_fs = star.ranges
+                star_fs.push(f)
+                star.ranges = star_fs
+                kids[i] = star
+            }
+            i += 1
+        }
+        self.children = kids
+    }
     return self
 }
 
@@ -3591,6 +4257,25 @@ pub fn node_t.on_select(self, fn(int) f):node_t {
         var i = 0
         for kid in kids {
             if kid.kind == kind_t.RADIO {
+                var item = kid
+                var item_fs = item.selects
+                item_fs.push(f)
+                item.selects = item_fs
+                kids[i] = item
+            }
+            i += 1
+        }
+        self.children = kids
+        return self
+    }
+    if self.kind == kind_t.SEGMENTED {
+        var fs = self.selects
+        fs.push(f)
+        self.selects = fs
+        var kids = self.children
+        var i = 0
+        for kid in kids {
+            if kid.kind == kind_t.SEGMENTED_ITEM {
                 var item = kid
                 var item_fs = item.selects
                 item_fs.push(f)
@@ -3659,6 +4344,29 @@ pub fn node_t.on_toggle(self, fn(int, bool) f):node_t {
     if self.kind == kind_t.TREE {
         var kids = self.children
         attach_tree_toggles(kids, f)
+        self.children = kids
+    }
+    if self.kind == kind_t.ACCORDION {
+        var kids = self.children
+        var i = 0
+        for kid in kids {
+            var item = kid
+            var item_kids = item.children
+            var j = 0
+            for child in item_kids {
+                var header = child
+                if header.kind == kind_t.ACCORDION_HEADER {
+                    var header_fs = header.toggles
+                    header_fs.push(f)
+                    header.toggles = header_fs
+                    item_kids[j] = header
+                }
+                j += 1
+            }
+            item.children = item_kids
+            kids[i] = item
+            i += 1
+        }
         self.children = kids
     }
     return self
@@ -4132,6 +4840,9 @@ fn node_t.animations_active_at(self, int at_ms):bool {
     if style_motion_active(self.style, at_ms) {
         return true
     }
+    if self.kind == kind_t.SKELETON && !motion_reduced() {
+        return true
+    }
     for child in self.children {
         if child.animations_active_at(at_ms) {
             return true
@@ -4289,6 +5000,45 @@ pub fn dispatch(node_t root, event_t ev) {
 fn node_t.tap_at(self, [int] path, int depth) {
     if depth >= path.len() {
         if self.disabled { return }
+        if self.kind == kind_t.ACCORDION_HEADER {
+            for f in self.toggles {
+                f(self.value, !self.expanded)
+            }
+            for f in self.clicks {
+                f()
+            }
+            return
+        }
+        if self.kind == kind_t.SEGMENTED_ITEM {
+            for f in self.selects {
+                f(self.value)
+            }
+            for f in self.clicks {
+                f()
+            }
+            return
+        }
+        if self.kind == kind_t.RATING_STAR {
+            for f in self.ranges {
+                f(self.value)
+            }
+            for f in self.clicks {
+                f()
+            }
+            return
+        }
+        if self.kind == kind_t.BREADCRUMB_ITEM {
+            for f in self.clicks {
+                f()
+            }
+            return
+        }
+        if self.kind == kind_t.STEPPER_BUTTON {
+            for f in self.clicks {
+                f()
+            }
+            return
+        }
         if self.kind == kind_t.RADIO {
             for f in self.changes {
                 f(true)
@@ -5250,6 +6000,20 @@ fn kind_role(kind_t kind):string {
         kind_t.TOAST -> 'status'
         kind_t.RICH_TEXT -> 'text'
         kind_t.RICH_EDITOR -> 'textbox'
+        kind_t.ACCORDION -> 'group'
+        kind_t.ACCORDION_ITEM -> 'group'
+        kind_t.ACCORDION_HEADER -> 'button'
+        kind_t.AVATAR -> 'img'
+        kind_t.BADGE -> 'status'
+        kind_t.BREADCRUMBS -> 'navigation'
+        kind_t.BREADCRUMB_ITEM -> 'link'
+        kind_t.SEGMENTED -> 'radiogroup'
+        kind_t.SEGMENTED_ITEM -> 'radio'
+        kind_t.STEPPER -> 'spinbutton'
+        kind_t.STEPPER_BUTTON -> 'button'
+        kind_t.RATING -> 'slider'
+        kind_t.RATING_STAR -> 'presentation'
+        kind_t.SKELETON -> 'presentation'
     }
 }
 
@@ -5276,6 +6040,22 @@ pub fn default_label(node_t n):string {
             return n.options[n.value]
         }
         return 'select'
+    }
+    if n.kind == kind_t.STEPPER {
+        if n.a11y_label.len() > 0 { return n.a11y_label }
+        return 'stepper'
+    }
+    if n.kind == kind_t.RATING {
+        if n.a11y_label.len() > 0 { return n.a11y_label }
+        return 'rating'
+    }
+    if n.kind == kind_t.BADGE {
+        if n.text.len() > 0 { return n.text }
+        return 'badge'
+    }
+    if n.kind == kind_t.AVATAR {
+        if n.text.len() > 0 { return n.text }
+        return 'avatar'
     }
     if n.kind == kind_t.INPUT || n.kind == kind_t.RICH_EDITOR {
         if n.placeholder_text.len() > 0 {
@@ -5349,6 +6129,18 @@ fn node_t.a11y_build_focused(self, string path, string focus):a11y_node_t {
         current_value = fmt.sprintf('%d', self.value)
         current_max = 100
         current_range = self.ranges.len() > 0
+    } else if self.kind == kind_t.SEGMENTED_ITEM {
+        current_checked = self.checked
+        current_selected = self.checked
+    } else if self.kind == kind_t.ACCORDION_HEADER {
+        current_expanded = self.expanded
+    } else if self.kind == kind_t.STEPPER || self.kind == kind_t.RATING {
+        current_value = fmt.sprintf('%d', self.value)
+        current_min = self.min_value
+        current_max = self.max_value
+        current_range = true
+    } else if self.kind == kind_t.BREADCRUMB_ITEM {
+        current_selected = self.checked
     } else if self.kind == kind_t.MODAL || self.kind == kind_t.POPOVER ||
               self.kind == kind_t.TOAST {
         current_expanded = self.open
@@ -5369,7 +6161,7 @@ fn node_t.a11y_build_focused(self, string path, string focus):a11y_node_t {
         multiline: current_multiline,
         selection_start: current_selection_start,
         selection_end: current_selection_end,
-        actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.editor_changes.len() > 0 || self.selects.len() > 0 || self.row_clicks.len() > 0 || self.ranges.len() > 0 || self.toggles.len() > 0 || self.dismisses.len() > 0 || self.open_changes.len() > 0 || self.kind == kind_t.INPUT || self.kind == kind_t.RICH_EDITOR || self.kind == kind_t.SLIDER || self.kind == kind_t.SELECT || self.kind == kind_t.TREE_ITEM,
+        actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.editor_changes.len() > 0 || self.selects.len() > 0 || self.row_clicks.len() > 0 || self.ranges.len() > 0 || self.toggles.len() > 0 || self.dismisses.len() > 0 || self.open_changes.len() > 0 || self.kind == kind_t.INPUT || self.kind == kind_t.RICH_EDITOR || self.kind == kind_t.SLIDER || self.kind == kind_t.SELECT || self.kind == kind_t.TREE_ITEM || self.kind == kind_t.ACCORDION_HEADER || self.kind == kind_t.SEGMENTED_ITEM || self.kind == kind_t.STEPPER || self.kind == kind_t.STEPPER_BUTTON || self.kind == kind_t.RATING || (self.kind == kind_t.BREADCRUMB_ITEM && self.clicks.len() > 0),
         enabled: !self.disabled,
         children: [],
     }
@@ -6487,6 +7279,20 @@ fn kind_name(kind_t k):string {
         kind_t.TOAST -> 'toast'
         kind_t.RICH_TEXT -> 'rich-text'
         kind_t.RICH_EDITOR -> 'rich-editor'
+        kind_t.ACCORDION -> 'accordion'
+        kind_t.ACCORDION_ITEM -> 'accordion-item'
+        kind_t.ACCORDION_HEADER -> 'accordion-header'
+        kind_t.AVATAR -> 'avatar'
+        kind_t.BADGE -> 'badge'
+        kind_t.BREADCRUMBS -> 'breadcrumbs'
+        kind_t.BREADCRUMB_ITEM -> 'breadcrumb-item'
+        kind_t.SEGMENTED -> 'segmented'
+        kind_t.SEGMENTED_ITEM -> 'segmented-item'
+        kind_t.STEPPER -> 'stepper'
+        kind_t.STEPPER_BUTTON -> 'stepper-button'
+        kind_t.RATING -> 'rating'
+        kind_t.RATING_STAR -> 'rating-star'
+        kind_t.SKELETON -> 'skeleton'
     }
 }
 

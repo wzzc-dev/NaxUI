@@ -6776,6 +6776,7 @@ const char *nu_present_backend_reason(void) {
     return "gdi-dib";
 }
 int nu_metal_available(void) { return 0; }
+int nu_reduce_motion(void) { return 0; }
 void nu_set_spot(int x, int y) {
     g_ime_spot_x = x;
     g_ime_spot_y = y;

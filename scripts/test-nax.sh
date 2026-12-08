@@ -18,6 +18,10 @@ echo "== tests/layout_primitives/layout_primitives.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/layout_primitives/layout_primitives.n
 echo "== tests/widgets/widgets.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/widgets/widgets.n
+echo "== tests/controls_wave1/controls_wave1.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/controls_wave1/controls_wave1.n
+echo "== tests/web_widgets/controls_wave1/controls_wave1.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/web_widgets/controls_wave1/controls_wave1.n
 echo "== tests/overlays/overlays.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/overlays/overlays.n
 echo "== tests/tooltip/tooltip.n =="

@@ -1,0 +1,95 @@
+mod controls_wave1_fixture
+
+import fmt
+import os
+import naxui.core as ui
+import naxui.web
+
+fn make_session():fn():ui.node_t {
+    var accordion_open = ui.signal<int>(0)
+    var segment_selected = ui.signal<int>(0)
+    var stepper_value = ui.signal<int>(4)
+    var rating_value = ui.signal<int>(3)
+    var breadcrumb_clicked = ui.signal<int>(-1)
+    return fn():ui.node_t {
+        var state = fmt.sprintf(
+            'state accordion=%d segment=%d stepper=%d rating=%d breadcrumb=%d',
+            accordion_open.get(),
+            segment_selected.get(),
+            stepper_value.get(),
+            rating_value.get(),
+            breadcrumb_clicked.get(),
+        )
+        return ui.column().pad(24).gap(14).fill().with_children([
+            ui.heading('NaxUI Controls Wave 1 E2E'),
+            ui.muted_text('Click and keyboard paths exercise the same value tree as native.'),
+            ui.text(state).font(13).fg(ui.muted()),
+            ui.text('Accordion').bold().font(18),
+            ui.accordion([
+                ui.accordion_item('Account', ui.text('Account details panel body')),
+                ui.accordion_item('Billing', ui.text('Billing details panel body')),
+                ui.accordion_item('Security', ui.text('Security details panel body')),
+            ], accordion_open.get()).on_toggle(fn(int index, bool open) {
+                if open {
+                    accordion_open.set(index)
+                } else {
+                    accordion_open.set(-1)
+                }
+            }),
+            ui.text('Breadcrumbs').bold().font(18),
+            ui.breadcrumbs([
+                ui.breadcrumb_item('Workspace', fn() { breadcrumb_clicked.set(0) }),
+                ui.breadcrumb_item('Controls', fn() { breadcrumb_clicked.set(1) }),
+                ui.breadcrumb_item('Wave 1', fn() {}),
+            ]),
+            ui.text('Segmented').bold().font(18),
+            ui.segmented(['Day', 'Week', 'Month'], segment_selected.get())
+                .label('Period')
+                .item_disabled(1, true)
+                .on_select(fn(int index) {
+                    segment_selected.set(index)
+                }),
+            ui.text(fmt.sprintf('segment-selected %d', segment_selected.get())).font(13).fg(ui.muted()),
+            ui.text('Stepper').bold().font(18),
+            ui.stepper(stepper_value.get(), 0, 10, 2)
+                .label('Quantity')
+                .on_range(fn(int value) {
+                    stepper_value.set(value)
+                }),
+            ui.text(fmt.sprintf('stepper-value %d', stepper_value.get())).font(13).fg(ui.muted()),
+            ui.text('Rating').bold().font(18),
+            ui.rating(rating_value.get(), 5)
+                .label('Quality')
+                .on_range(fn(int value) {
+                    rating_value.set(value)
+                }),
+            ui.text(fmt.sprintf('rating-value %d', rating_value.get())).font(13).fg(ui.muted()),
+            ui.text('Avatar and badges').bold().font(18),
+            ui.row().gap(12).align(ui.align_t.CENTER).with_children([
+                ui.avatar('WC', 44).status_dot(ui.avatar_status_t.ONLINE).label('Wave one user'),
+                ui.avatar('BZ', 36).status_dot(ui.avatar_status_t.BUSY).label('Busy builder'),
+                ui.badge('Primary', ui.badge_tone_t.PRIMARY),
+                ui.badge('Success', ui.badge_tone_t.SUCCESS),
+                ui.badge_count(120, 99, ui.badge_tone_t.DANGER),
+            ]),
+            ui.text('Skeleton').bold().font(18),
+            ui.column().gap(8).with_children([
+                ui.skeleton(ui.skeleton_variant_t.LINE, 220, 12),
+                ui.row().gap(10).align(ui.align_t.CENTER).with_children([
+                    ui.skeleton(ui.skeleton_variant_t.CIRCLE, 44, 44),
+                    ui.skeleton(ui.skeleton_variant_t.RECT, 180, 64),
+                ]),
+            ]),
+            ui.muted_text('Keyboard: accordion arrows/Home/End/Enter/Space; segmented arrows/Home/End; stepper and rating arrows/PageUp/PageDown/Home/End.'),
+        ])
+    }
+}
+
+fn main() {
+    var port = 8099
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    web.serve_sessions(make_session, port, 'NaxUI Controls Wave 1 E2E')
+}

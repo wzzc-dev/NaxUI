@@ -91,6 +91,7 @@ fn token_name(ui.color_token_t token):string {
         ui.color_token_t.PRIMARY -> 'primary'
         ui.color_token_t.PRIMARY_HOVER -> 'primary-hover'
         ui.color_token_t.SUCCESS -> 'success'
+        ui.color_token_t.WARNING -> 'warning'
         ui.color_token_t.DANGER -> 'danger'
         ui.color_token_t.ACCENT_SOFT -> 'accent-soft'
         ui.color_token_t.TRACK -> 'track'
@@ -113,6 +114,7 @@ fn theme_css():string {
     out += '--nax-color-primary:' + t.primary.css() + ';'
     out += '--nax-color-primary-hover:' + t.primary_hover.css() + ';'
     out += '--nax-color-success:' + t.success.css() + ';'
+    out += '--nax-color-warning:' + t.warning.css() + ';'
     out += '--nax-color-danger:' + t.danger.css() + ';'
     out += '--nax-color-accent-soft:' + t.accent_soft.css() + ';'
     out += '--nax-color-track:' + t.track.css() + ';'
@@ -537,7 +539,7 @@ fn data_attrs(ui.node_t n, string path):string {
     if n.disabled {
         out += ' data-disabled="1" aria-disabled="true"'
     }
-    if n.kind != ui.kind_t.SELECT && n.kind != ui.kind_t.RADIO &&
+    if n.kind != ui.kind_t.SELECT && n.kind != ui.kind_t.SEGMENTED_ITEM && n.kind != ui.kind_t.RADIO &&
        n.kind != ui.kind_t.SWITCH && n.kind != ui.kind_t.RADIO_GROUP &&
        (n.clicks.len() > 0 || n.selects.len() > 0 || n.row_clicks.len() > 0 ||
         n.kind == ui.kind_t.TREE_ITEM) {
@@ -557,7 +559,7 @@ fn data_attrs(ui.node_t n, string path):string {
     if n.ranges.len() > 0 || n.kind == ui.kind_t.SLIDER {
         out += ' data-range="1"'
     }
-    if n.kind == ui.kind_t.SELECT {
+    if n.kind == ui.kind_t.SELECT || n.kind == ui.kind_t.SEGMENTED_ITEM {
         out += ' data-select="1"'
     }
     if n.toggles.len() > 0 {
@@ -625,6 +627,20 @@ fn a11y_role(ui.node_t n):string {
         ui.kind_t.TOAST -> 'status'
         ui.kind_t.RICH_TEXT -> ''
         ui.kind_t.RICH_EDITOR -> 'textbox'
+        ui.kind_t.ACCORDION -> 'group'
+        ui.kind_t.ACCORDION_ITEM -> 'group'
+        ui.kind_t.ACCORDION_HEADER -> 'button'
+        ui.kind_t.AVATAR -> 'img'
+        ui.kind_t.BADGE -> 'status'
+        ui.kind_t.BREADCRUMBS -> 'navigation'
+        ui.kind_t.BREADCRUMB_ITEM -> 'link'
+        ui.kind_t.SEGMENTED -> 'radiogroup'
+        ui.kind_t.SEGMENTED_ITEM -> 'radio'
+        ui.kind_t.STEPPER -> 'spinbutton'
+        ui.kind_t.STEPPER_BUTTON -> 'button'
+        ui.kind_t.RATING -> 'slider'
+        ui.kind_t.RATING_STAR -> ''
+        ui.kind_t.SKELETON -> ''
     }
     if kind_role.len() > 0 {
         return kind_role
@@ -1023,6 +1039,275 @@ fn render_slider(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         out += ' aria-description="' + escape(n.a11y_hint) + '"'
     }
     out += disabled + ' style="' + slider_css(n) + motion_css(n, path, styles) + '">'
+    return out
+}
+
+fn control_id(string prefix, string path):string {
+    return prefix + '-' + path.replace('.', '-')
+}
+
+fn render_accordion(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var out = '<div class="nax-accordion"' + data_attrs(n, path) + a11y_attrs(n)
+    out += ' style="' + box_css(n) + motion_css(n, path, styles) + '">'
+    var item_index = 0
+    for item in n.children {
+        if item.kind != ui.kind_t.ACCORDION_ITEM || item.children.len() < 2 {
+            item_index += 1
+            continue
+        }
+        var item_path = path + '.' + fmt.sprintf('%d', item_index)
+        var header = item.children[0]
+        var body = item.children[1]
+        var header_path = item_path + '.0'
+        var body_path = item_path + '.1'
+        var header_id = control_id('nax-accordion-header', header_path)
+        var body_id = control_id('nax-accordion-body', body_path)
+        out += '<section class="nax-accordion-item" data-path="' + escape(item_path) + '">'
+        out += '<button type="button" class="nax-accordion-header"'
+        out += ' data-path="' + escape(header_path) + '" data-accordion-toggle="1"'
+        out += ' data-accordion-index="' + fmt.sprintf('%d', header.value) + '"'
+        out += ' id="' + header_id + '" aria-expanded="' + on_off(header.expanded) + '"'
+        out += ' aria-controls="' + body_id + '"'
+        if header.disabled { out += ' disabled' }
+        out += ' style="' + button_css(header) + 'width:100%;justify-content:space-between;text-align:left;'
+        if header.expanded {
+            out += 'background:' + token_var(ui.color_token_t.ACCENT_SOFT) + ';'
+        } else {
+            out += 'background:' + token_var(ui.color_token_t.CARD) + ';'
+        }
+        out += '">'
+        out += '<span>' + escape(header.text) + '</span>'
+        out += '<span class="nax-accordion-chevron" aria-hidden="true">'
+        if header.expanded { out += '&#9662;' } else { out += '&#9656;' }
+        out += '</span></button>'
+        out += '<div class="nax-accordion-body" id="' + body_id + '" role="region"'
+        out += ' aria-labelledby="' + header_id + '"'
+        if !header.expanded { out += ' hidden' }
+        out += '>'
+        out += render(body, body_path, styles)
+        out += '</div></section>'
+        item_index += 1
+    }
+    out += '</div>'
+    return out
+}
+
+fn on_off(bool value):string {
+    if value { return 'true' }
+    return 'false'
+}
+
+fn badge_bg_css(ui.node_t n):string {
+    return match n.badge_tone {
+        ui.badge_tone_t.NEUTRAL -> token_var(ui.color_token_t.TRACK)
+        ui.badge_tone_t.PRIMARY -> token_var(ui.color_token_t.PRIMARY)
+        ui.badge_tone_t.SUCCESS -> token_var(ui.color_token_t.SUCCESS)
+        ui.badge_tone_t.WARNING -> token_var(ui.color_token_t.WARNING)
+        ui.badge_tone_t.DANGER -> token_var(ui.color_token_t.DANGER)
+    }
+}
+
+fn badge_fg_css(ui.node_t n):string {
+    if n.badge_tone == ui.badge_tone_t.NEUTRAL {
+        return token_var(ui.color_token_t.INK)
+    }
+    if ui.theme().dark || n.badge_tone == ui.badge_tone_t.WARNING {
+        return token_var(ui.color_token_t.BLACK)
+    }
+    return token_var(ui.color_token_t.WHITE)
+}
+
+fn render_avatar(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var size = n.style.width
+    if size < 16 { size = 16 }
+    var label = n.a11y_label
+    if label.len() == 0 { label = n.text }
+    if label.len() == 0 { label = 'avatar' }
+    var out = '<div class="nax-avatar"' + data_attrs(n, path) + ' role="img"'
+    out += ' aria-label="' + escape(label) + '"'
+    if n.a11y_hint.len() > 0 {
+        out += ' aria-description="' + escape(n.a11y_hint) + '"'
+    }
+    out += ' style="position:relative;display:inline-flex;align-items:center;justify-content:center;'
+    out += 'width:' + px(size) + ';height:' + px(size) + ';border-radius:50%;overflow:hidden;'
+    out += 'background:' + token_var(ui.color_token_t.ACCENT_SOFT) + ';color:' + token_var(ui.color_token_t.PRIMARY) + ';'
+    out += 'font-size:' + px(n.style.font_size) + ';font-weight:700;user-select:none;flex:none;'
+    out += motion_css(n, path, styles) + '">'
+    out += '<span aria-hidden="true">' + escape(n.text) + '</span>'
+    if n.avatar_status != ui.avatar_status_t.NONE {
+        var dot = token_var(ui.color_token_t.SUCCESS)
+        if n.avatar_status == ui.avatar_status_t.BUSY { dot = token_var(ui.color_token_t.DANGER) }
+        if n.avatar_status == ui.avatar_status_t.OFFLINE { dot = token_var(ui.color_token_t.MUTED) }
+        var dot_size = size / 4
+        if dot_size < 6 { dot_size = 6 }
+        out += '<span class="nax-avatar-status" aria-hidden="true" style="position:absolute;right:0;bottom:0;'
+        out += 'width:' + px(dot_size) + ';height:' + px(dot_size) + ';border-radius:50%;'
+        out += 'background:' + dot + ';border:2px solid ' + token_var(ui.color_token_t.CARD) + ';box-sizing:border-box;"></span>'
+    }
+    out += '</div>'
+    return out
+}
+
+fn render_badge(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var label = n.text
+    if label.len() == 0 && n.value > 0 { label = fmt.sprintf('%d', n.value) }
+    var out = '<span class="nax-badge" data-path="' + escape(path) + '" role="status"'
+    out += ' aria-label="' + escape(label) + '"'
+    out += ' style="display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;'
+    out += 'min-height:20px;padding:2px ' + px(n.style.padding_x) + ';border-radius:999px;'
+    out += 'font-size:' + px(n.style.font_size) + ';font-weight:700;line-height:1;white-space:nowrap;'
+    out += 'background:' + badge_bg_css(n) + ';color:' + badge_fg_css(n) + ';'
+    out += motion_css(n, path, styles) + '">' + escape(label) + '</span>'
+    return out
+}
+
+fn render_breadcrumbs(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var label = n.a11y_label
+    if label.len() == 0 { label = 'Breadcrumb' }
+    var out = '<nav class="nax-breadcrumbs" data-path="' + escape(path) + '" aria-label="' + escape(label) + '"'
+    out += ' style="display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;overflow:hidden;'
+    out += 'white-space:nowrap;' + motion_css(n, path, styles) + '">'
+    var idx = 0
+    for child in n.children {
+        var child_path = path + '.' + fmt.sprintf('%d', idx)
+        if idx > 0 {
+            out += '<span class="nax-breadcrumb-sep" aria-hidden="true" style="flex:none;color:' + token_var(ui.color_token_t.MUTED) + ';">/</span>'
+        }
+        if child.checked {
+            out += '<span class="nax-breadcrumb-item nax-breadcrumb-current" data-path="' + escape(child_path) + '"'
+            out += ' aria-current="page" aria-disabled="true" style="flex:none;color:' + token_var(ui.color_token_t.INK) + ';'
+            out += 'font-size:' + px(child.style.font_size) + ';font-weight:700;">' + escape(child.text) + '</span>'
+        } else {
+            out += '<a class="nax-breadcrumb-item" href="#" data-path="' + escape(child_path) + '"'
+            out += ' data-click="1" aria-label="' + escape(child.text) + '"'
+            out += ' style="flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;'
+            out += 'color:' + token_var(ui.color_token_t.PRIMARY) + ';font-size:' + px(child.style.font_size) + ';'
+            out += 'text-decoration:none;">' + escape(child.text) + '</a>'
+        }
+        idx += 1
+    }
+    out += '</nav>'
+    return out
+}
+
+fn render_segmented(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var label = n.a11y_label
+    if label.len() == 0 { label = 'Segmented control' }
+    var out = '<div class="nax-segmented" data-path="' + escape(path) + '" role="radiogroup"'
+    out += ' aria-label="' + escape(label) + '"'
+    out += ' style="display:inline-flex;align-items:center;gap:' + px(n.style.gap) + ';'
+    out += 'padding:' + px(n.style.padding_y) + ' ' + px(n.style.padding_x) + ';border-radius:' + px(n.style.radius) + ';'
+    out += 'background:' + token_var(ui.color_token_t.TRACK) + ';max-width:100%;'
+    out += motion_css(n, path, styles) + '">'
+    var idx = 0
+    for child in n.children {
+        if child.kind == ui.kind_t.SEGMENTED_ITEM {
+            var child_path = path + '.' + fmt.sprintf('%d', idx)
+            out += '<button type="button" class="nax-segment" role="radio"'
+            out += ' data-path="' + escape(child_path) + '" data-segment-item="1"'
+            out += ' data-select-value="' + fmt.sprintf('%d', idx) + '"'
+            out += ' aria-checked="' + on_off(child.checked) + '"'
+            if child.checked { out += ' tabindex="0"' } else { out += ' tabindex="-1"' }
+            if child.disabled { out += ' disabled aria-disabled="true"' }
+            out += ' style="font:inherit;font-size:' + px(child.style.font_size) + ';'
+            if child.checked {
+                out += 'background:' + token_var(ui.color_token_t.CARD) + ';color:' + token_var(ui.color_token_t.PRIMARY) + ';font-weight:700;'
+                out += 'box-shadow:0 1px 3px rgba(15,23,42,.16);'
+            } else {
+                out += 'background:transparent;color:' + token_var(ui.color_token_t.MUTED) + ';'
+            }
+            out += 'border:0;border-radius:' + px(child.style.radius) + ';padding:' + px(child.style.padding_y) + ' ' + px(child.style.padding_x) + ';'
+            out += 'min-height:28px;cursor:pointer;'
+            if child.disabled { out += 'opacity:.45;cursor:not-allowed;' }
+            out += '">' + escape(child.text) + '</button>'
+        }
+        idx += 1
+    }
+    out += '</div>'
+    return out
+}
+
+fn render_stepper(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var label = n.a11y_label
+    if label.len() == 0 { label = 'Stepper' }
+    var out = '<div class="nax-stepper" data-path="' + escape(path) + '" data-stepper-root="1"'
+    out += ' role="spinbutton" tabindex="0" aria-label="' + escape(label) + '"'
+    out += ' aria-valuemin="' + fmt.sprintf('%d', n.min_value) + '"'
+    out += ' aria-valuemax="' + fmt.sprintf('%d', n.max_value) + '"'
+    out += ' aria-valuenow="' + fmt.sprintf('%d', n.value) + '"'
+    out += ' data-stepper-value="' + fmt.sprintf('%d', n.value) + '"'
+    out += ' data-stepper-min="' + fmt.sprintf('%d', n.min_value) + '"'
+    out += ' data-stepper-max="' + fmt.sprintf('%d', n.max_value) + '"'
+    out += ' data-stepper-step="' + fmt.sprintf('%d', n.step) + '"'
+    out += ' style="display:inline-flex;align-items:center;gap:' + px(n.style.gap) + ';'
+    out += motion_css(n, path, styles) + '">'
+    var value_text = fmt.sprintf('%d', n.value)
+    var minus_disabled = n.value <= n.min_value
+    var plus_disabled = n.value >= n.max_value
+    out += '<button type="button" class="nax-stepper-button" tabindex="-1" aria-label="Decrease"'
+    out += ' data-stepper-button="-1" data-path="' + escape(path) + '"'
+    if minus_disabled { out += ' disabled' }
+    out += ' style="width:28px;height:28px;padding:0;border:0;border-radius:' + px(n.style.radius) + ';'
+    out += 'background:' + token_var(ui.color_token_t.TRACK) + ';color:' + token_var(ui.color_token_t.INK) + ';'
+    out += 'font-size:18px;line-height:1;cursor:pointer;'
+    if minus_disabled { out += 'opacity:.45;cursor:not-allowed;' }
+    out += '">-</button>'
+    out += '<span class="nax-stepper-value" aria-hidden="true" style="min-width:32px;text-align:center;'
+    out += 'font-size:16px;font-weight:700;color:' + token_var(ui.color_token_t.INK) + ';">' + value_text + '</span>'
+    out += '<button type="button" class="nax-stepper-button" tabindex="-1" aria-label="Increase"'
+    out += ' data-stepper-button="1" data-path="' + escape(path) + '"'
+    if plus_disabled { out += ' disabled' }
+    out += ' style="width:28px;height:28px;padding:0;border:0;border-radius:' + px(n.style.radius) + ';'
+    out += 'background:' + token_var(ui.color_token_t.TRACK) + ';color:' + token_var(ui.color_token_t.INK) + ';'
+    out += 'font-size:18px;line-height:1;cursor:pointer;'
+    if plus_disabled { out += 'opacity:.45;cursor:not-allowed;' }
+    out += '">+</button>'
+    out += '</div>'
+    return out
+}
+
+fn render_rating(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var label = n.a11y_label
+    if label.len() == 0 { label = 'Rating' }
+    var out = '<div class="nax-rating" data-path="' + escape(path) + '" data-rating-root="1"'
+    out += ' role="slider" tabindex="0" aria-label="' + escape(label) + '"'
+    out += ' aria-valuemin="1" aria-valuemax="' + fmt.sprintf('%d', n.max_value) + '"'
+    out += ' aria-valuenow="' + fmt.sprintf('%d', n.value) + '"'
+    out += ' data-rating-value="' + fmt.sprintf('%d', n.value) + '"'
+    out += ' data-rating-max="' + fmt.sprintf('%d', n.max_value) + '"'
+    out += ' style="display:inline-flex;align-items:center;gap:' + px(n.style.gap) + ';'
+    out += 'touch-action:manipulation;' + motion_css(n, path, styles) + '">'
+    for child in n.children {
+        var filled = child.checked
+        var color = token_var(ui.color_token_t.MUTED)
+        if filled { color = token_var(ui.color_token_t.WARNING) }
+        out += '<span class="nax-rating-star" data-rating-star="' + fmt.sprintf('%d', child.value) + '"'
+        out += ' aria-hidden="true" data-filled="' + on_off(filled) + '"'
+        out += ' style="font-size:22px;line-height:1;color:' + color + ';user-select:none;cursor:pointer;">'
+        if filled { out += '&#9733;' } else { out += '&#9734;' }
+        out += '</span>'
+    }
+    out += '</div>'
+    return out
+}
+
+fn render_skeleton(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var width = n.style.width
+    var height = n.style.height
+    if width < 0 { width = 160 }
+    if height < 0 { height = 12 }
+    var out = '<div class="nax-skeleton" aria-hidden="true" data-path="' + escape(path) + '"'
+    out += ' data-skeleton-variant="'
+    if n.skeleton_variant == ui.skeleton_variant_t.CIRCLE {
+        out += 'circle'
+    } else if n.skeleton_variant == ui.skeleton_variant_t.RECT {
+        out += 'rect'
+    } else {
+        out += 'line'
+    }
+    out += '" style="width:' + px(width) + ';height:' + px(height) + ';'
+    out += 'border-radius:' + px(n.style.radius) + ';background:' + token_var(ui.color_token_t.TRACK) + ';'
+    out += 'flex:none;' + motion_css(n, path, styles) + '"></div>'
     return out
 }
 
@@ -1626,6 +1911,30 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     if n.kind == ui.kind_t.TABS {
         return render_tabs(n, path, styles)
     }
+    if n.kind == ui.kind_t.ACCORDION {
+        return render_accordion(n, path, styles)
+    }
+    if n.kind == ui.kind_t.AVATAR {
+        return render_avatar(n, path, styles)
+    }
+    if n.kind == ui.kind_t.BADGE {
+        return render_badge(n, path, styles)
+    }
+    if n.kind == ui.kind_t.BREADCRUMBS {
+        return render_breadcrumbs(n, path, styles)
+    }
+    if n.kind == ui.kind_t.SEGMENTED {
+        return render_segmented(n, path, styles)
+    }
+    if n.kind == ui.kind_t.STEPPER {
+        return render_stepper(n, path, styles)
+    }
+    if n.kind == ui.kind_t.RATING {
+        return render_rating(n, path, styles)
+    }
+    if n.kind == ui.kind_t.SKELETON {
+        return render_skeleton(n, path, styles)
+    }
     if n.kind == ui.kind_t.TABLE {
         return render_table(n, path, styles)
     }
@@ -2037,7 +2346,36 @@ body{padding:16px;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-a
 .nax-button,.nax-tab,.nax-select,.nax-input,.nax-checkbox,.nax-switch,.nax-radio,.nax-slider,.nax-tree-row,.nax-authbar button,.nax-login-submit{min-height:44px;}
 .nax-button,.nax-tab{min-width:44px;}
 }
-@media (prefers-reduced-motion:reduce){.nax-button{transition:none;}}`
+@keyframes nax-skeleton-pulse{0%,100%{opacity:.55}50%{opacity:1}}
+.nax-skeleton{animation:nax-skeleton-pulse 1.6s ease-in-out infinite;pointer-events:none;user-select:none;}
+.nax-accordion{width:100%;min-width:0;}
+.nax-accordion-item{min-width:0;border-radius:10px;overflow:hidden;background:var(--nax-color-card,#fff);border:1px solid var(--nax-color-line,#dfe3ea);margin-bottom:6px;}
+.nax-accordion-header{font-family:inherit;font-size:15px;font-weight:700;min-height:40px;padding:0 14px;border:0;cursor:pointer;color:var(--nax-color-ink,#1f232b);outline:none;}
+.nax-accordion-header:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:-2px;}
+.nax-accordion-header:disabled{opacity:.45;cursor:not-allowed;}
+.nax-accordion-chevron{color:var(--nax-color-muted,#68707e);font-size:13px;}
+.nax-accordion-body{padding:12px 14px;border-top:1px solid var(--nax-color-line,#dfe3ea);min-width:0;overflow:hidden;}
+.nax-accordion-body[hidden]{display:none!important;}
+.nax-avatar{vertical-align:middle;}
+.nax-badge{vertical-align:middle;letter-spacing:.01em;}
+.nax-breadcrumbs{max-width:100%;}
+.nax-breadcrumb-item{min-width:0;}
+.nax-breadcrumb-item:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:2px;border-radius:4px;}
+.nax-breadcrumb-item:hover{text-decoration:underline;}
+.nax-breadcrumb-current:hover{text-decoration:none;}
+.nax-segmented{max-width:100%;overflow:hidden;}
+.nax-segment{font-family:inherit;transition:background .12s ease,color .12s ease;}
+.nax-segment:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:-2px;}
+.nax-segment:disabled{cursor:not-allowed;}
+.nax-stepper{outline:none;}
+.nax-stepper:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:3px;border-radius:8px;}
+.nax-stepper-button:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:2px;}
+.nax-rating{outline:none;}
+.nax-rating:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:3px;border-radius:6px;}
+.nax-rating-star{transition:color .08s ease,transform .08s ease;}
+.nax-rating-star[data-preview="1"]{color:var(--nax-color-warning,#b27a0c)!important;transform:scale(1.08);}
+.nax-skeleton{max-width:100%;}
+@media (prefers-reduced-motion:reduce){.nax-button{transition:none;}.nax-skeleton{animation:none;opacity:.75;}.nax-rating-star{transition:none;}}`
 
 const PWA_HEAD = '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
 const PWA_HEAD_LINKS = '<meta name="theme-color" content="#101828">' +
@@ -3323,6 +3661,7 @@ if(root){root.outerHTML=responseHtml;}
 restoreScrolling(scrolls);
 syncAllSelects();
 bindHoverTargets();
+bindRatingPreviews();
 bindToastHover();
 const modal=topModal();
 if(modal){
@@ -3363,6 +3702,67 @@ const state=selectStateFor(selectPathFor(root));
 if(state.open){selectClose(root,false);}
 });
 }
+function clampInt(value,min,max){
+if(value<min){return min;}
+if(value>max){return max;}
+return value;
+}
+function stepperQuantize(value,min,max,step){
+const stride=Math.max(1,step||1);
+let v=Math.round((value-min)/stride)*stride+min;
+return clampInt(v,min,max);
+}
+function stepperNext(root,delta){
+const value=parseInt(root.getAttribute("data-stepper-value")||"0",10);
+const min=parseInt(root.getAttribute("data-stepper-min")||"0",10);
+const max=parseInt(root.getAttribute("data-stepper-max")||"0",10);
+const step=parseInt(root.getAttribute("data-stepper-step")||"1",10)||1;
+return stepperQuantize(value+delta*step,min,max,step);
+}
+function stepperKeyValue(root,key){
+const value=parseInt(root.getAttribute("data-stepper-value")||"0",10);
+const min=parseInt(root.getAttribute("data-stepper-min")||"0",10);
+const max=parseInt(root.getAttribute("data-stepper-max")||"0",10);
+const step=parseInt(root.getAttribute("data-stepper-step")||"1",10)||1;
+if(key==="Home"){return min;}
+if(key==="End"){return stepperQuantize(max,min,max,step);}
+if(key==="PageUp"){return stepperQuantize(value+step*10,min,max,step);}
+if(key==="PageDown"){return stepperQuantize(value-step*10,min,max,step);}
+if(key==="ArrowUp"){return stepperQuantize(value+step,min,max,step);}
+if(key==="ArrowDown"){return stepperQuantize(value-step,min,max,step);}
+return null;
+}
+function ratingKeyValue(root,key){
+const value=parseInt(root.getAttribute("data-rating-value")||"1",10);
+const max=parseInt(root.getAttribute("data-rating-max")||"1",10);
+if(key==="Home"){return 1;}
+if(key==="End"){return max;}
+if(key==="ArrowLeft"||key==="ArrowDown"){return clampInt(value-1,1,max);}
+if(key==="ArrowRight"||key==="ArrowUp"){return clampInt(value+1,1,max);}
+return null;
+}
+function sendSegmentSelect(item){
+send(item.getAttribute("data-path"),"select",item.getAttribute("data-select-value")||"0");
+}
+function refreshRatingPreview(root,preview){
+if(!root){return;}
+const stars=Array.prototype.slice.call(root.querySelectorAll("[data-rating-star]"));
+stars.forEach(function(star){
+const v=parseInt(star.getAttribute("data-rating-star")||"0",10);
+const on=preview>=1?v<=preview:star.getAttribute("data-filled")==="true";
+star.setAttribute("data-preview",on?"1":"0");
+star.textContent=on?"★":"☆";
+});
+}
+function bindRatingPreviews(){
+document.querySelectorAll("[data-rating-root]").forEach(function(root){
+if(root.getAttribute("data-rating-bound")==="1"){return;}
+root.setAttribute("data-rating-bound","1");
+root.addEventListener("pointerleave",function(){
+refreshRatingPreview(root,-1);
+});
+});
+}
 document.addEventListener("pointerdown",function(e){
 lastPointerDownAt=performance.now();
 hideAllTooltips(true);
@@ -3381,6 +3781,13 @@ richPointerEditorPath="";
 document.addEventListener("pointermove",function(e){
 pointerInWindow=true;
 syncHoverFromPoint(e.clientX,e.clientY,true,true);
+});
+document.addEventListener("pointerover",function(e){
+const star=e.target&&e.target.closest?e.target.closest("[data-rating-star]"):null;
+if(!star){return;}
+const root=star.closest("[data-rating-root]");
+if(!root){return;}
+refreshRatingPreview(root,parseInt(star.getAttribute("data-rating-star")||"0",10));
 });
 document.addEventListener("pointerout",function(e){
 if(e.relatedTarget){return;}
@@ -3406,6 +3813,38 @@ if(e.relatedTarget&&target.contains(e.relatedTarget)){return;}
 clearFocusTooltip();
 });
 document.addEventListener("click",function(e){
+const accordionHeader=e.target.closest("[data-accordion-toggle]");
+if(accordionHeader){
+e.preventDefault();
+const expanded=accordionHeader.getAttribute("aria-expanded")==="true";
+send(accordionHeader.getAttribute("data-path"),"toggle",accordionHeader.getAttribute("data-accordion-index")||"0",!expanded);
+return;
+}
+const segment=e.target.closest("[data-segment-item]");
+if(segment){
+e.preventDefault();
+sendSegmentSelect(segment);
+return;
+}
+const stepperButton=e.target.closest("[data-stepper-button]");
+if(stepperButton){
+const root=stepperButton.closest("[data-stepper-root]");
+if(root){
+e.preventDefault();
+const next=stepperNext(root,parseInt(stepperButton.getAttribute("data-stepper-button")||"0",10));
+send(root.getAttribute("data-path"),"range",String(next));
+}
+return;
+}
+const ratingStar=e.target.closest("[data-rating-star]");
+if(ratingStar){
+const root=ratingStar.closest("[data-rating-root]");
+if(root){
+e.preventDefault();
+send(root.getAttribute("data-path"),"range",ratingStar.getAttribute("data-rating-star")||"1");
+}
+return;
+}
 const selectOption=e.target.closest("[data-select-option]");
 if(selectOption){
 const root=selectRootFor(selectOption);
@@ -3701,6 +4140,57 @@ if(selectTrigger&&handleSelectKeydown(e,selectTrigger)){
 e.preventDefault();
 return;
 }
+const accordionHeader=e.target.closest("[data-accordion-toggle]");
+if(accordionHeader&&(e.key==="ArrowUp"||e.key==="ArrowDown"||e.key==="Home"||e.key==="End")){
+const group=accordionHeader.closest(".nax-accordion");
+if(group){
+const headers=Array.prototype.slice.call(group.querySelectorAll("[data-accordion-toggle]")).filter(function(el){return !el.disabled;});
+const at=headers.indexOf(accordionHeader);
+let target=null;
+if(e.key==="ArrowDown"){target=headers.length?headers[(Math.max(0,at)+1)%headers.length]:null;}
+else if(e.key==="ArrowUp"){target=headers.length?headers[(at<=0?headers.length:at)-1]:null;}
+else if(e.key==="Home"){target=headers.length?headers[0]:null;}
+else if(e.key==="End"){target=headers.length?headers[headers.length-1]:null;}
+if(target){e.preventDefault();target.focus();return;}
+}
+}
+const segment=e.target.closest("[data-segment-item]");
+if(segment&&(e.key==="ArrowLeft"||e.key==="ArrowRight"||e.key==="Home"||e.key==="End")){
+const group=segment.closest(".nax-segmented");
+if(group){
+const items=Array.prototype.slice.call(group.querySelectorAll("[data-segment-item]")).filter(function(el){return !el.disabled;});
+const at=items.indexOf(segment);
+let target=null;
+if(e.key==="ArrowRight"){target=items.length?items[(Math.max(0,at)+1)%items.length]:null;}
+else if(e.key==="ArrowLeft"){target=items.length?items[(at<=0?items.length:at)-1]:null;}
+else if(e.key==="Home"){target=items.length?items[0]:null;}
+else if(e.key==="End"){target=items.length?items[items.length-1]:null;}
+if(target){
+e.preventDefault();
+target.focus();
+sendSegmentSelect(target);
+return;
+}
+}
+}
+const stepperRoot=e.target.closest("[data-stepper-root]");
+if(stepperRoot){
+const next=stepperKeyValue(stepperRoot,e.key);
+if(next!==null){
+e.preventDefault();
+send(stepperRoot.getAttribute("data-path"),"range",String(next));
+return;
+}
+}
+const ratingRoot=e.target.closest("[data-rating-root]");
+if(ratingRoot){
+const next=ratingKeyValue(ratingRoot,e.key);
+if(next!==null){
+e.preventDefault();
+send(ratingRoot.getAttribute("data-path"),"range",String(next));
+return;
+}
+}
 if(e.key==="Escape"){
 hideAllTooltips(true);
 if(dismissTopOverlay()){
@@ -3860,6 +4350,7 @@ scheduleHoverTransition();
 });
 syncAllSelects();
 bindHoverTargets();
+bindRatingPreviews();
 bindToastHover();
 restoreScrolling({});
 refreshPopoverLayout();

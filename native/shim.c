@@ -1568,6 +1568,8 @@ const char *nu_present_backend_reason(void) {
 
 int nu_metal_available(void) { return 0; }
 
+int nu_reduce_motion(void) { return 0; }
+
 #ifdef NAXUI_TEST_HOOKS
 // Test-only hooks compiled into a separate probe binary. They exercise the
 // real GtkIMContext signal connections; the marked text is forced because this

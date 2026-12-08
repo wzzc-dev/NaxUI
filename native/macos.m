@@ -43,7 +43,7 @@
 #define NU_CLIP_MAX 32
 #define NU_FONT_CACHE 64
 #define NU_EVENT_REDRAW 8
-#define NU_A11Y_JSON_MAX 16384
+#define NU_A11Y_JSON_MAX 65536
 #define NU_TEXT_COMMAND_MAX 4096
 #define NU_TEXT_BYTES_MAX 4096
 #define NU_GLYPH_QUAD_MAX 32768
@@ -2294,6 +2294,13 @@ int nu_metal_available(void) {
     @autoreleasepool {
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
         return device ? 1 : 0;
+    }
+}
+
+int nu_reduce_motion(void) {
+    @autoreleasepool {
+        NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
+        return [workspace accessibilityDisplayShouldReduceMotion] ? 1 : 0;
     }
 }
 

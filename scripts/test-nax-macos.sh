@@ -18,6 +18,10 @@ echo "== tests/layout_primitives/layout_primitives.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/layout_primitives/layout_primitives.n
 echo "== tests/widgets/widgets.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/widgets/widgets.n
+echo "== tests/controls_wave1/controls_wave1.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/controls_wave1/controls_wave1.n
+echo "== tests/web_widgets/controls_wave1/controls_wave1.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/web_widgets/controls_wave1/controls_wave1.n
 echo "== tests/overlays/overlays.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/overlays/overlays.n
 echo "== tests/tooltip/tooltip.n =="
@@ -100,4 +104,17 @@ if [[ "${NAXUI_MACOS_AQUA_SMOKE:-0}" == "1" ]]; then
     echo "== real Aqua rich editor smoke =="
     NAX_ROOT="$NAX_ROOT" NAXUI_SMOKE_BIN="$rich_editor_smoke_bin" \
         "$ROOT/tests/smoke/rich_editor_macos_smoke.sh"
+
+    controls_smoke_bin="${NAXUI_CONTROLS_SMOKE_BIN:-$ROOT/build-macos/controls_wave1_smoke}"
+    if [[ -z "${NAXUI_CONTROLS_SMOKE_BIN:-}" ]]; then
+        echo "== build examples/controls_wave1/controls_wave1.n for Aqua smoke =="
+        NAX_ROOT="$NAX_ROOT" \
+            NAXUI_MACOS_SMOKE_OUTPUT="$controls_smoke_bin" \
+            "$ROOT/scripts/build-native-macos.sh" \
+            "$ROOT/examples/controls_wave1/controls_wave1.n" \
+            "$ROOT/build-macos/controls_wave1"
+    fi
+    echo "== real Aqua controls wave 1 smoke =="
+    NAX_ROOT="$NAX_ROOT" NAXUI_SMOKE_BIN="$controls_smoke_bin" \
+        "$ROOT/tests/smoke/controls_wave1_macos_smoke.sh"
 fi

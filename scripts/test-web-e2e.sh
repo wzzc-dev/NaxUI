@@ -18,6 +18,7 @@ bash scripts/build-web.sh tests/web_layout_primitives/web_layout_primitives.n "$
 bash scripts/build-web.sh tests/web_svg/web_svg.n "${BIN_DIR}/web_svg"
 bash scripts/build-web.sh tests/web_auth/web_auth.n "${BIN_DIR}/web_auth"
 bash scripts/build-web.sh tests/web_widgets/web_widgets.n "${BIN_DIR}/web_widgets"
+bash scripts/build-web.sh tests/web_widgets/controls_wave1_fixture/controls_wave1_fixture.n "${BIN_DIR}/controls_wave1"
 bash scripts/build-web.sh tests/web_overlays/web_overlays.n "${BIN_DIR}/web_overlays"
 bash scripts/build-web.sh tests/web_color_emoji/web_color_emoji.n "${BIN_DIR}/web_color_emoji"
 bash scripts/build-web.sh examples/tooltip/tooltip.n "${BIN_DIR}/tooltip"

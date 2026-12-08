@@ -12,10 +12,10 @@ def nodes(value):
 
 
 def main():
-    if len(sys.argv) < 3:
+    if len(sys.argv) < 2:
         raise SystemExit(
-            f"usage: {sys.argv[0]} <bounds|path|field|value|node-field> "
-            "<role|node-path|state-key|role> [label|key] [key]"
+            f"usage: {sys.argv[0]} <bounds|path|field|value|node-field|attr|focused> "
+            "<role|node-path|state-key> [label|key] [key]"
         )
     document = json.load(sys.stdin)
     command = sys.argv[1]
@@ -78,6 +78,32 @@ def main():
                 print(node.get(key, ""))
                 return
         raise SystemExit(f"no {role} node labelled {label!r}")
+
+    if command == "attr":
+        if len(sys.argv) < 4:
+            raise SystemExit("attr requires <label> <key>")
+        label = sys.argv[2]
+        key = sys.argv[3]
+        for node in nodes(document):
+            if node.get("label") != label:
+                continue
+            value = node.get(key)
+            if isinstance(value, bool):
+                print("true" if value else "false")
+            elif value is None:
+                raise SystemExit(f"node {label!r} has no attribute {key!r}")
+            else:
+                print(value)
+            return
+        raise SystemExit(f"no node labelled {label!r}")
+
+    if command == "focused":
+        for node in nodes(document):
+            if node.get("focused"):
+                print(node.get("path", ""))
+                return
+        print("")
+        return
 
     raise SystemExit(f"unknown command {command!r}")
 

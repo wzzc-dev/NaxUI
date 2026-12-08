@@ -1,0 +1,106 @@
+mod controls_wave1
+
+import fmt
+import naxui.core as ui
+import naxui.native as native
+
+fn make_view(ref<ui.signal_t<int>> accordion_open, ref<ui.signal_t<int>> segment_selected, ref<ui.signal_t<int>> stepper_value, ref<ui.signal_t<int>> rating_value, ref<ui.signal_t<int>> breadcrumb_clicked):fn():ui.node_t {
+    return fn():ui.node_t {
+        var state = fmt.sprintf(
+            'state accordion=%d segment=%d stepper=%d rating=%d breadcrumb=%d',
+            accordion_open.get(),
+            segment_selected.get(),
+            stepper_value.get(),
+            rating_value.get(),
+            breadcrumb_clicked.get(),
+        )
+        return ui.column().pad(24).gap(10).fill().with_children([
+            ui.heading('NaxUI Controls Wave 1'),
+            ui.muted_text('One immediate-mode value tree shared by Cocoa/Metal and Web; keyboard and click paths update the same signals.'),
+            ui.text(state).font(13).fg(ui.muted()),
+            ui.row().gap(24).with_children([
+                ui.column().w(370).gap(8).with_children([
+                    ui.text('Accordion').bold().font(18),
+                    ui.accordion([
+                        ui.accordion_item('Account', ui.text('Profile, notifications and security settings.')),
+                        ui.accordion_item('Billing', ui.text('Invoices, payment methods and plan changes.')),
+                        ui.accordion_item('Security', ui.text('Passkeys, sessions and recovery codes.')),
+                    ], accordion_open.get()).on_toggle(fn(int index, bool open) {
+                        if open {
+                            accordion_open.set(index)
+                        } else {
+                            accordion_open.set(-1)
+                        }
+                    }),
+                    ui.text('Breadcrumbs').bold().font(18),
+                    ui.breadcrumbs([
+                        ui.breadcrumb_item('Workspace', fn() { breadcrumb_clicked.set(0) }),
+                        ui.breadcrumb_item('Controls', fn() { breadcrumb_clicked.set(1) }),
+                        ui.breadcrumb_item('Wave 1', fn() {}),
+                    ]).label('Breadcrumb'),
+                    ui.text('Segmented').bold().font(18),
+                    ui.segmented(['Day', 'Week', 'Month'], segment_selected.get())
+                        .label('Period')
+                        .item_disabled(1, true)
+                        .on_select(fn(int index) {
+                            segment_selected.set(index)
+                        }),
+                    ui.text('Stepper').bold().font(18),
+                    ui.stepper(stepper_value.get(), 0, 10, 2)
+                        .label('Quantity')
+                        .on_range(fn(int value) {
+                            stepper_value.set(value)
+                        }),
+                ]),
+                ui.column().w(370).gap(8).with_children([
+                    ui.text('Rating').bold().font(18),
+                    ui.rating(rating_value.get(), 5)
+                        .label('Quality')
+                        .on_range(fn(int value) {
+                            rating_value.set(value)
+                        }),
+                    ui.text('Avatar and badges').bold().font(18),
+                    ui.row().gap(10).wrap().with_children([
+                        ui.avatar('WC', 44).status_dot(ui.avatar_status_t.ONLINE).label('Wave one user'),
+                        ui.avatar('BZ', 36).status_dot(ui.avatar_status_t.BUSY).label('Busy builder'),
+                        ui.avatar('OF', 32).status_dot(ui.avatar_status_t.OFFLINE).label('Offline user'),
+                        ui.badge('Primary', ui.badge_tone_t.PRIMARY),
+                        ui.badge('Success', ui.badge_tone_t.SUCCESS),
+                        ui.badge('Warning', ui.badge_tone_t.WARNING),
+                        ui.badge('Danger', ui.badge_tone_t.DANGER),
+                        ui.badge_count(120, 99, ui.badge_tone_t.NEUTRAL),
+                    ]),
+                    ui.text('Skeleton').bold().font(18),
+                    ui.column().gap(8).with_children([
+                        ui.skeleton(ui.skeleton_variant_t.LINE, 300, 12),
+                        ui.row().gap(10).align(ui.align_t.CENTER).with_children([
+                            ui.skeleton(ui.skeleton_variant_t.CIRCLE, 44, 44),
+                            ui.skeleton(ui.skeleton_variant_t.RECT, 220, 64),
+                        ]),
+                    ]),
+                    ui.muted_text('Accordion: Up/Down, Home/End, Enter/Space. Segmented: Left/Right, Home/End. Stepper and rating: arrows, PageUp/PageDown, Home/End. Week is disabled; badges, avatar and skeleton stay out of focus order.'),
+                ]),
+            ]),
+        ])
+    }
+}
+
+fn main() {
+    var accordion_open = ui.signal<int>(0)
+    var segment_selected = ui.signal<int>(0)
+    var stepper_value = ui.signal<int>(4)
+    var rating_value = ui.signal<int>(3)
+    var breadcrumb_clicked = ui.signal<int>(-1)
+    var view = make_view(
+        accordion_open,
+        segment_selected,
+        stepper_value,
+        rating_value,
+        breadcrumb_clicked,
+    )
+    var ok = native.snapshot_view(view, 820, 920, './naxui-controls-wave1.png')
+    if ok {
+        println('[NaxUI] wrote ./naxui-controls-wave1.png')
+    }
+    native.run('NaxUI Controls Wave 1', 820, 920, view)
+}

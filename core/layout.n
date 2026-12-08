@@ -870,6 +870,142 @@ fn node_t.measure(self, int avail):size_t {
             cw = metrics.w
             ch = metrics.h
         }
+        kind_t.ACCORDION -> {
+            var widest = 0
+            var total_h = 0
+            var first = true
+            for child in self.children {
+                var ms = child.measure(inner_avail)
+                widest = max_int(widest, ms.w)
+                if !first {
+                    total_h += self.style.gap
+                }
+                total_h += ms.h
+                first = false
+            }
+            cw = widest
+            if self.style.fill_width { cw = inner_avail }
+            ch = total_h
+        }
+        kind_t.ACCORDION_ITEM -> {
+            var header_h = 40
+            var body_h = 0
+            var body_w = 0
+            var i = 0
+            for child in self.children {
+                if i == 0 {
+                    var hs = child.measure(inner_avail)
+                    header_h = max_int(40, hs.h)
+                } else if self.expanded {
+                    var bs = child.measure(inner_avail)
+                    body_h = bs.h
+                    body_w = bs.w
+                }
+                i += 1
+            }
+            cw = body_w
+            if self.style.fill_width { cw = inner_avail }
+            ch = header_h + body_h
+        }
+        kind_t.ACCORDION_HEADER -> {
+            cw = text_width_weighted(self.text, font, self.style.bold) + 36
+            ch = max_int(40, line_height(font) + 16)
+        }
+        kind_t.AVATAR -> {
+            cw = self.style.width
+            ch = self.style.height
+        }
+        kind_t.BADGE -> {
+            cw = text_width_weighted(self.text, font, self.style.bold) + pad_x * 2 + 2
+            ch = max_int(20, line_height(font) + pad_y * 2)
+        }
+        kind_t.BREADCRUMBS -> {
+            var sep_w = text_width_weighted(' / ', font, false)
+            var total = 0
+            var i = 0
+            for child in self.children {
+                if i > 0 { total += sep_w }
+                total += child.measure(inner_avail).w
+                i += 1
+            }
+            cw = total
+            if cw > inner_avail { cw = inner_avail }
+            if self.style.fill_width { cw = inner_avail }
+            ch = max_int(20, line_height(font) + 6)
+        }
+        kind_t.BREADCRUMB_ITEM -> {
+            cw = text_width_weighted(self.text, font, self.style.bold)
+            ch = max_int(20, line_height(font) + 4)
+        }
+        kind_t.SEGMENTED -> {
+            var total_w = 0
+            var tallest = 0
+            var first = true
+            for child in self.children {
+                var ms = child.measure(inner_avail)
+                if !first { total_w += self.style.gap }
+                total_w += ms.w
+                tallest = max_int(tallest, ms.h)
+                first = false
+            }
+            cw = total_w
+            if cw > inner_avail { cw = inner_avail }
+            ch = tallest
+        }
+        kind_t.SEGMENTED_ITEM -> {
+            cw = text_width_weighted(self.text, font, self.style.bold) + pad_x * 2 + 4
+            ch = max_int(30, line_height(font) + pad_y * 2)
+        }
+        kind_t.STEPPER -> {
+            var total_w = 0
+            var tallest = 0
+            var first = true
+            for child in self.children {
+                var ms = child.measure(inner_avail)
+                if !first { total_w += self.style.gap }
+                total_w += ms.w
+                tallest = max_int(tallest, ms.h)
+                first = false
+            }
+            cw = total_w
+            ch = max_int(32, tallest)
+        }
+        kind_t.STEPPER_BUTTON -> {
+            cw = max_int(24, self.style.width)
+            ch = max_int(24, self.style.height)
+        }
+        kind_t.RATING -> {
+            var total_w = 0
+            var tallest = 0
+            var first = true
+            for child in self.children {
+                var ms = child.measure(inner_avail)
+                if !first { total_w += self.style.gap }
+                total_w += ms.w
+                tallest = max_int(tallest, ms.h)
+                first = false
+            }
+            cw = total_w
+            ch = max_int(24, tallest)
+        }
+        kind_t.RATING_STAR -> {
+            cw = max_int(20, self.style.width)
+            ch = max_int(20, self.style.height)
+        }
+        kind_t.SKELETON -> {
+            cw = self.style.width
+            if cw < 0 { cw = inner_avail }
+            ch = self.style.height
+            if ch < 0 {
+                if self.skeleton_variant == skeleton_variant_t.CIRCLE {
+                    ch = cw
+                } else if self.skeleton_variant == skeleton_variant_t.RECT {
+                    ch = 80
+                } else {
+                    ch = 12
+                }
+            }
+        }
     }
 
     var outer_w = cw + pad_x * 2
@@ -2057,8 +2193,131 @@ fn node_t.arrange_dispatch(self, string path, int x, int y, int w, int h):box_t 
         return self.arrange_toast(path, x, y, w, h)
     } else if self.kind == kind_t.TOAST_STACK {
         return self.arrange_toast_stack(path, x, y, w, h)
+    } else if self.kind == kind_t.ACCORDION || self.kind == kind_t.ACCORDION_ITEM {
+        return self.arrange_accordion(path, x, y, w, h)
+    } else if self.kind == kind_t.SEGMENTED || self.kind == kind_t.STEPPER ||
+              self.kind == kind_t.RATING || self.kind == kind_t.BREADCRUMBS {
+        return self.arrange_compact_row(path, x, y, w, h)
     }
     return box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+}
+
+fn node_t.arrange_accordion(self, string path, int x, int y, int w, int h):box_t {
+    var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var cx = x + pad_x
+    var cy = y + pad_y
+    var cw = w - pad_x * 2
+    if cw < 0 { cw = 0 }
+    var kids = vec<box_t>.cap_of(self.children.len())
+    var cursor = cy
+    var idx = 0
+    for child in self.children {
+        var child_path = path + '.' + fmt.sprintf('%d', idx)
+        if self.kind == kind_t.ACCORDION_ITEM {
+            var body_h = 0
+            var body_w = cw
+            var header_h = 40
+            if child.kind == kind_t.ACCORDION_HEADER {
+                var hs = child.measure(cw)
+                header_h = max_int(40, hs.h)
+            }
+            if idx == 0 {
+                var cb = child.arrange(child_path, cx, cy, cw, header_h)
+                kids.push(cb)
+                cursor = cy + header_h
+            } else {
+                if self.expanded {
+                    var bs = child.measure(cw)
+                    body_h = bs.h
+                    body_w = bs.w
+                    if body_w < cw && child.style.fill_width { body_w = cw }
+                    var cb = child.arrange(child_path, cx, cursor, body_w, body_h)
+                    kids.push(cb)
+                    cursor += body_h
+                } else {
+                    kids.push(box_t{path: child_path, x: cx, y: cursor, w: 0, h: 0, children: []})
+                }
+            }
+        } else {
+            var ms = child.measure(cw)
+            var ch = ms.h
+            if child.style.fill_width { ms.w = cw }
+            var cb = child.arrange(child_path, cx, cursor, ms.w, ch)
+            kids.push(cb)
+            cursor += ch + self.style.gap
+        }
+        idx += 1
+    }
+    b.children = kids
+    return b
+}
+
+fn node_t.arrange_compact_row(self, string path, int x, int y, int w, int h):box_t {
+    var b = box_t{path: path, x: x, y: y, w: w, h: h, children: []}
+    var pad_x = self.style.padding_x
+    var pad_y = self.style.padding_y
+    var cx = x + pad_x
+    var cy = y + pad_y
+    var cw = w - pad_x * 2
+    if cw < 0 { cw = 0 }
+    var ch = h - pad_y * 2
+    if ch < 0 { ch = 0 }
+    var kids = vec<box_t>.cap_of(self.children.len())
+    if self.kind == kind_t.BREADCRUMBS {
+        var labels = vec<string>.cap_of(self.children.len())
+        for child in self.children {
+            labels.push(child.text)
+        }
+        var font = self.style.font_size
+        var visible = breadcrumb_visible_count(labels, cw, font)
+        var start = self.children.len() - visible
+        var sep_w = text_width_weighted(' / ', font, false)
+        var ell_w = text_width_weighted('...', font, false) + sep_w
+        var offset = 0
+        if start > 0 { offset = ell_w }
+        var i = 0
+        var item_h = max_int(20, line_height(font) + 4)
+        for child in self.children {
+            var child_path = path + '.' + fmt.sprintf('%d', i)
+            if i < start {
+                kids.push(box_t{path: child_path, x: cx, y: cy, w: 0, h: 0, children: []})
+            } else {
+                var ms = child.measure(cw)
+                var bx = cx + offset
+                if bx + ms.w > cx + cw { ms.w = cx + cw - bx }
+                if ms.w < 0 { ms.w = 0 }
+                var align = (ch - item_h) / 2
+                if align < 0 { align = 0 }
+                kids.push(child.arrange(child_path, bx, cy + align, ms.w, item_h))
+                offset += ms.w + sep_w
+            }
+            i += 1
+        }
+        b.children = kids
+        return b
+    }
+    var offset = 0
+    var i = 0
+    for child in self.children {
+        var child_path = path + '.' + fmt.sprintf('%d', i)
+        var ms = child.measure(cw)
+        var item_w = clamp_dim(ms.w, child.style.min_width, child.style.max_width)
+        var item_h = clamp_dim(ms.h, child.style.min_height, child.style.max_height)
+        if item_h > ch { item_h = ch }
+        if offset + item_w > cw && cw > 0 {
+            item_w = cw - offset
+            if item_w < 0 { item_w = 0 }
+        }
+        var iy = cy + (ch - item_h) / 2
+        if iy < cy { iy = cy }
+        kids.push(child.arrange(child_path, cx + offset, iy, item_w, item_h))
+        offset += item_w + self.style.gap
+        i += 1
+    }
+    b.children = kids
+    return b
 }
 
 fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
@@ -2166,7 +2425,11 @@ fn node_t.is_hit_target(self):bool {
            self.kind == kind_t.SWITCH || self.kind == kind_t.SLIDER ||
            self.kind == kind_t.SELECT || self.kind == kind_t.TREE ||
            self.kind == kind_t.TREE_ITEM || self.kind == kind_t.MODAL ||
-           self.kind == kind_t.POPOVER_PANEL || self.kind == kind_t.TOAST
+           self.kind == kind_t.POPOVER_PANEL || self.kind == kind_t.TOAST ||
+           self.kind == kind_t.ACCORDION_HEADER || self.kind == kind_t.SEGMENTED_ITEM ||
+           self.kind == kind_t.STEPPER_BUTTON || self.kind == kind_t.RATING_STAR ||
+           self.kind == kind_t.STEPPER || self.kind == kind_t.RATING ||
+           (self.kind == kind_t.BREADCRUMB_ITEM && self.clicks.len() > 0)
 }
 
 fn node_t.hidden_for_hit(self):bool {
@@ -2269,7 +2532,10 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
                            self.row_clicks.len() > 0 || self.ranges.len() > 0 || self.toggles.len() > 0 ||
                            self.kind == kind_t.RADIO || self.kind == kind_t.SWITCH ||
                            self.kind == kind_t.SLIDER || self.kind == kind_t.SELECT ||
-                           self.kind == kind_t.TREE_ITEM,
+                           self.kind == kind_t.TREE_ITEM || self.kind == kind_t.ACCORDION_HEADER ||
+                           self.kind == kind_t.SEGMENTED_ITEM || self.kind == kind_t.STEPPER_BUTTON ||
+                           self.kind == kind_t.RATING_STAR || self.kind == kind_t.STEPPER ||
+                           self.kind == kind_t.RATING,
                 editable: self.kind == kind_t.INPUT || self.kind == kind_t.RICH_EDITOR,
                 scrollable: scroll_active &&
                             (scrolls_any(self) || self.scrolls.len() > 0 ||
@@ -2285,7 +2551,12 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
                             self.kind == kind_t.SWITCH ||
                             self.kind == kind_t.SLIDER ||
                             self.kind == kind_t.SELECT ||
-                            self.kind == kind_t.TREE_ITEM),
+                            self.kind == kind_t.TREE_ITEM ||
+                            self.kind == kind_t.ACCORDION_HEADER ||
+                            (self.kind == kind_t.SEGMENTED_ITEM && self.tab_stop) ||
+                            self.kind == kind_t.STEPPER ||
+                            self.kind == kind_t.RATING ||
+                            (self.kind == kind_t.BREADCRUMB_ITEM && self.clicks.len() > 0)),
                 scrollbar: false,
                 scrollbar_x: false,
                 scrolls_y: scroll_active && (self.style.scroll || self.scrolls.len() > 0),

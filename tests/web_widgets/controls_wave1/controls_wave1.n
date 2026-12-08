@@ -1,0 +1,78 @@
+mod controls_wave1
+
+import naxui.core as ui
+import naxui.web.html
+import testing
+
+test 'accordion emits button region expanded state and hidden body' {
+    var root = ui.accordion([
+        ui.accordion_item('Account', ui.text('Account body')),
+        ui.accordion_item('Billing', ui.text('Billing body')),
+    ], 0)
+    var out = html.page('controls', root)
+    testing.assert(out.contains('<button type="button" class="nax-accordion-header"'))
+    testing.assert(out.contains('aria-expanded="true"'))
+    testing.assert(out.contains('aria-expanded="false"'))
+    testing.assert(out.contains('role="region"'))
+    testing.assert(out.contains('aria-labelledby="nax-accordion-header-0-0-0"'))
+    testing.assert(out.contains('id="nax-accordion-body-0-1-1" role="region" aria-labelledby="nax-accordion-header-0-1-0" hidden'))
+}
+
+test 'avatar badge breadcrumb and skeleton expose accessible markup' {
+    var root = ui.column().with_children([
+        ui.avatar('WC', 40).status_dot(ui.avatar_status_t.ONLINE).label('Wave user'),
+        ui.badge_count(300, 99, ui.badge_tone_t.DANGER),
+        ui.breadcrumbs([
+            ui.breadcrumb_item('Workspace', fn() {}),
+            ui.breadcrumb_item('Wave 1', fn() {}),
+        ]),
+        ui.skeleton(ui.skeleton_variant_t.LINE, 120, 10),
+    ])
+    var out = html.page('controls', root)
+    testing.assert(out.contains('class="nax-avatar"'))
+    testing.assert(out.contains('role="img"'))
+    testing.assert(out.contains('aria-label="Wave user"'))
+    testing.assert(out.contains('aria-description="Status: online"'))
+    testing.assert(out.contains('class="nax-badge"'))
+    testing.assert(out.contains('99+'))
+    testing.assert(out.contains('aria-current="page"'))
+    testing.assert(out.contains('class="nax-skeleton" aria-hidden="true"'))
+    testing.assert(!out.contains('class="nax-skeleton" aria-hidden="true" data-path="0.3" tabindex'))
+}
+
+test 'segmented stepper rating and reduced motion form semantics are present' {
+    var root = ui.column().with_children([
+        ui.segmented(['Day', 'Week', 'Month'], 1).label('Period'),
+        ui.stepper(4, 0, 10, 2).label('Quantity'),
+        ui.rating(3, 5).label('Quality'),
+        ui.skeleton(ui.skeleton_variant_t.CIRCLE, 40, 40),
+    ])
+    var out = html.page('controls', root)
+    testing.assert(out.contains('role="radiogroup"'))
+    testing.assert(out.contains('role="radio"'))
+    testing.assert(out.contains('aria-checked="true"'))
+    testing.assert(out.contains('aria-checked="false"'))
+    testing.assert(out.contains('data-segment-item="1"'))
+    testing.assert(out.contains('role="spinbutton"'))
+    testing.assert(out.contains('aria-valuemin="0"'))
+    testing.assert(out.contains('aria-valuemax="10"'))
+    testing.assert(out.contains('aria-valuenow="4"'))
+    testing.assert(out.contains('role="slider"'))
+    testing.assert(out.contains('aria-valuemin="1"'))
+    testing.assert(out.contains('aria-valuemax="5"'))
+    testing.assert(out.contains('aria-valuenow="3"'))
+    testing.assert(out.contains('@media (prefers-reduced-motion:reduce)'))
+    testing.assert(out.contains('animation:none'))
+}
+
+test 'control state helpers clamp and disabled state stays real' {
+    var accordion = ui.accordion([
+        ui.accordion_item('A', ui.text('a')),
+    ], 0).set_disabled(true)
+    var segmented = ui.segmented(['One', 'Two'], 0).item_disabled(0, true)
+    testing.assert(accordion.children[0].children[0].disabled)
+    testing.assert(segmented.children[0].disabled)
+    testing.assert(ui.stepper_key_value(4, 0, 10, 2, 1008) == 10)
+    testing.assert(ui.rating_key_value(1, 5, 1001) == 1)
+    testing.assert(ui.rating_preview_value(2, 5, 9) == 5)
+}
