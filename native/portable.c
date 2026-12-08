@@ -180,6 +180,7 @@ void nu_preedit_reset(void) {
 const char *nu_present_backend_name(void) { return "portable-stub"; }
 const char *nu_present_backend_reason(void) { return "scaffold"; }
 int nu_metal_available(void) { return 0; }
+int nu_reduce_motion(void) { return 0; }
 void nu_close(void) {
     g_preedit_active = 0;
     g_preedit[0] = 0;
