@@ -742,34 +742,86 @@ fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int car
         ui.paint_focus(box, canvas, focus)
         if caret >= 0 {
             var style = ui.style_at(node, focus)
-            var value = ui.node_text_at(node, focus)
-            ui.paint_editing_rows(box, canvas, focus, value, style.font_size, style.padding_x, style.padding_y, anchor, caret, style.rows, style.bold)
+            match ui.node_at_path(node, focus) {
+                is ui.node_t focused -> {
+                    if focused.kind == ui.kind_t.RICH_EDITOR {
+                        ui.paint_rich_editor_editing(
+                            box,
+                            canvas,
+                            focus,
+                            focused.editor,
+                            style.font_size,
+                            style.padding_x,
+                            style.padding_y,
+                            anchor,
+                            caret,
+                            style.bold,
+                            ui.rgba(0, 0, 0, 255),
+                        )
+                    } else {
+                        var value = ui.node_text_at(node, focus)
+                        ui.paint_editing_rows(box, canvas, focus, value, style.font_size, style.padding_x, style.padding_y, anchor, caret, style.rows, style.bold)
+                    }
+                }
+                is null -> {
+                }
+            }
         }
         canvas.pop_clip()
     }
     if focus.len() > 0 && caret >= 0 {
         var style = ui.style_at(node, focus)
-        var value = ui.node_text_at(node, focus)
         match ui.box_at_path(box, focus) {
             is ui.box_t bb -> {
                 var line_h = ui.line_height(style.font_size)
-                var row = 0
-                var line_text = value
-                var line_start = 0
-                if style.rows > 1 {
-                    row = ui.line_index_at(value, caret)
-                    var lines = ui.split_lines(value)
-                    line_text = lines[row]
-                    for int i = 0; i < row; i += 1 {
-                        line_start += lines[i].len() + 1
+                var px = bb.x + style.padding_x
+                var py = bb.y + style.padding_y
+                var caret_height = line_h
+                match ui.node_at_path(node, focus) {
+                    is ui.node_t focused -> {
+                        if focused.kind == ui.kind_t.RICH_EDITOR {
+                            var avail = bb.w - style.padding_x * 2
+                            if avail < 0 { avail = 0 }
+                            var point = ui.rich_editor_caret_point(
+                                focused.editor,
+                                caret,
+                                style.font_size,
+                                style.bold,
+                                avail,
+                                ui.rgba(0, 0, 0, 255),
+                            )
+                            px += point.x
+                            py += point.y
+                            caret_height = point.height
+                        } else {
+                            var value = ui.node_text_at(node, focus)
+                            var row = 0
+                            var line_text = value
+                            var line_start = 0
+                            if style.rows > 1 {
+                                row = ui.line_index_at(value, caret)
+                                var lines = ui.split_lines(value)
+                                line_text = lines[row]
+                                for int i = 0; i < row; i += 1 {
+                                    line_start += lines[i].len() + 1
+                                }
+                            }
+                            px += ui.x_for_caret_weighted(
+                                line_text,
+                                caret - line_start,
+                                style.font_size,
+                                style.bold,
+                            )
+                            py += row * line_h
+                            if style.rows <= 1 {
+                                py = bb.y + (bb.h - line_h) / 2
+                            }
+                        }
+                    }
+                    is null -> {
                     }
                 }
-                var px = bb.x + style.padding_x + ui.x_for_caret_weighted(line_text, caret - line_start, style.font_size, style.bold)
-                var py = bb.y + style.padding_y + row * line_h
-                if style.rows <= 1 {
-                    py = bb.y + (bb.h - line_h) / 2
-                }
-                nu_set_spot(px, py + line_h)
+                nu_set_spot(px, py + caret_height)
                 if nu_preedit_active() == 1 {
                     var preedit = nu_preedit_text().to_string()
                     if preedit.len() > 0 {
@@ -970,6 +1022,25 @@ fn caret_position(ui.node_t root, ui.box_t box, string path, int px, int py):int
     match ui.box_at_path(box, path) {
         is ui.box_t bb -> {
             var local = px - bb.x - style.padding_x
+            match ui.node_at_path(root, path) {
+                is ui.node_t node -> {
+                    if node.kind == ui.kind_t.RICH_EDITOR {
+                        var avail = bb.w - style.padding_x * 2
+                        if avail < 0 { avail = 0 }
+                        return ui.rich_editor_caret_at(
+                            node.editor,
+                            local,
+                            py - bb.y - style.padding_y,
+                            style.font_size,
+                            style.bold,
+                            avail,
+                            ui.rgba(0, 0, 0, 255),
+                        )
+                    }
+                }
+                is null -> {
+                }
+            }
             if style.rows > 1 {
                 var lines = ui.split_lines(value)
                 var row = (py - bb.y - style.padding_y) / ui.line_height(style.font_size)
@@ -984,6 +1055,84 @@ fn caret_position(ui.node_t root, ui.box_t box, string path, int px, int py):int
             return value.len()
         }
     }
+}
+
+fn dispatch_rich_editor(ref<run_window_t> w, ui.rich_editor_t next) {
+    var path = w.state.focus
+    var value = ui.rich_editor_normalize(next)
+    w.state.anchor = value.anchor
+    w.state.caret = value.caret
+    ui.dispatch(w.root, ui.editor_event(path, value))
+    rebuild_window(w)
+    match ui.node_at_path(w.root, path) {
+        is ui.node_t node -> {
+            if node.kind == ui.kind_t.RICH_EDITOR {
+                var settled = ui.rich_editor_normalize(node.editor)
+                w.state.anchor = settled.anchor
+                w.state.caret = settled.caret
+            }
+        }
+        is null -> {
+        }
+    }
+    w.root = ui.with_editor_selection(
+        w.root, path, w.state.anchor, w.state.caret,
+    )
+    relayout_window(w)
+}
+
+fn handle_rich_editor_key(ref<run_window_t> w, ui.node_t node, int key,
+                          bool shift, bool ctrl):bool {
+    var editor = ui.rich_editor_set_selection(
+        node.editor, w.state.anchor, w.state.caret,
+    )
+    if key == 1010 || (ctrl && (key == 97 || key == 65)) {
+        dispatch_rich_editor(w, ui.rich_editor_select_all(editor))
+        return true
+    }
+    if key == 1022 {
+        nu_request_paste()
+        return true
+    }
+    if key == 1020 || key == 1021 {
+        var picked = ui.rich_editor_selection_text(editor)
+        if picked.len() > 0 {
+            nu_set_clipboard(picked.to_cstr())
+            if key == 1021 {
+                dispatch_rich_editor(w, ui.rich_editor_delete_selection(editor))
+            } else {
+                w.state.dirty = true
+            }
+        }
+        return true
+    }
+    if key == 1001 || key == 1002 || key == 1003 || key == 1004 ||
+       key == 1005 || key == 1006 {
+        var direction = 1
+        if key == 1002 { direction = 2 }
+        if key == 1003 { direction = 3 }
+        if key == 1004 { direction = 4 }
+        if key == 1005 { direction = 5 }
+        if key == 1006 { direction = 6 }
+        var style = ui.style_at(w.root, w.state.focus)
+        dispatch_rich_editor(w, ui.rich_editor_move(
+            editor, direction, shift, style.font_size, style.bold,
+        ))
+        return true
+    }
+    if key == 8 {
+        dispatch_rich_editor(w, ui.rich_editor_delete_backward(editor))
+        return true
+    }
+    if key == 1007 {
+        dispatch_rich_editor(w, ui.rich_editor_delete_forward(editor))
+        return true
+    }
+    if key == 13 {
+        dispatch_rich_editor(w, ui.rich_editor_insert_newline(editor))
+        return true
+    }
+    return false
 }
 
 fn empty_window_view():ui.node_t {
@@ -1755,6 +1904,40 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                 }
             }
         }
+        if w.state.focus_editable {
+            match ui.node_at_path(w.root, w.state.focus) {
+                is ui.node_t node -> {
+                    if node.kind == ui.kind_t.RICH_EDITOR {
+                        match ui.box_at_path(w.box, w.state.focus) {
+                            is ui.box_t bb -> {
+                                var px = nu_event_x()
+                                var py = nu_event_y()
+                                if px >= bb.x && px < bb.x + bb.w &&
+                                   py >= bb.y && py < bb.y + bb.h {
+                                    var next_caret = caret_position(
+                                        w.root, w.box, w.state.focus, px, py,
+                                    )
+                                    if next_caret != w.state.caret {
+                                        dispatch_rich_editor(
+                                            w,
+                                            ui.rich_editor_set_selection(
+                                                node.editor,
+                                                w.state.anchor,
+                                                next_caret,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                            is null -> {
+                            }
+                        }
+                    }
+                }
+                is null -> {
+                }
+            }
+        }
         return
     }
     if ev == 12 {
@@ -1965,7 +2148,22 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                     if !shift_click || !same {
                         w.state.anchor = w.state.caret
                     }
-                    w.state.dirty = true
+                    match ui.node_at_path(w.root, w.state.focus) {
+                        is ui.node_t node -> {
+                            if node.kind == ui.kind_t.RICH_EDITOR {
+                                dispatch_rich_editor(w, ui.rich_editor_set_selection(
+                                    node.editor,
+                                    w.state.anchor,
+                                    w.state.caret,
+                                ))
+                            } else {
+                                w.state.dirty = true
+                            }
+                        }
+                        is null -> {
+                            w.state.dirty = true
+                        }
+                    }
                 } else {
                     if w.state.focus.len() > 0 {
                         nu_preedit_reset()
@@ -2092,6 +2290,21 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         if committed.len() == 0 {
             return
         }
+        match ui.node_at_path(w.root, w.state.focus) {
+            is ui.node_t node -> {
+                if node.kind == ui.kind_t.RICH_EDITOR {
+                    var editor = ui.rich_editor_set_selection(
+                        node.editor, w.state.anchor, w.state.caret,
+                    )
+                    dispatch_rich_editor(
+                        w, ui.rich_editor_insert_text(editor, committed),
+                    )
+                    return
+                }
+            }
+            is null -> {
+            }
+        }
         var current = ui.node_text_at(w.root, w.state.focus)
         w.state.caret = caret_clamp(current, w.state.caret)
         w.state.anchor = caret_clamp(current, w.state.anchor)
@@ -2134,6 +2347,21 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         var pasted = nu_event_text().to_string()
         if pasted.len() == 0 {
             return
+        }
+        match ui.node_at_path(w.root, w.state.focus) {
+            is ui.node_t node -> {
+                if node.kind == ui.kind_t.RICH_EDITOR {
+                    var editor = ui.rich_editor_set_selection(
+                        node.editor, w.state.anchor, w.state.caret,
+                    )
+                    dispatch_rich_editor(
+                        w, ui.rich_editor_insert_text(editor, pasted),
+                    )
+                    return
+                }
+            }
+            is null -> {
+            }
         }
         var current = ui.node_text_at(w.root, w.state.focus)
         w.state.caret = caret_clamp(current, w.state.caret)
@@ -2491,11 +2719,21 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
             }
             return
         }
+        var shift = nu_event_shift() == 1
+        var ctrl = nu_event_ctrl() == 1
+        match ui.node_at_path(w.root, w.state.focus) {
+            is ui.node_t node -> {
+                if node.kind == ui.kind_t.RICH_EDITOR {
+                    handle_rich_editor_key(w, node, key, shift, ctrl)
+                    return
+                }
+            }
+            is null -> {
+            }
+        }
         var current = ui.node_text_at(w.root, w.state.focus)
         w.state.caret = caret_clamp(current, w.state.caret)
         w.state.anchor = caret_clamp(current, w.state.anchor)
-        var shift = nu_event_shift() == 1
-        var ctrl = nu_event_ctrl() == 1
         if key == 1010 || (ctrl && (key == 97 || key == 65)) {
             w.state.anchor = 0
             w.state.caret = current.len()

@@ -107,6 +107,19 @@ jobs:
           echo "CI covers the Linux desktop-shell ELF build and exact tray/deep-link/recent-documents/start-at-login blocker strings."
           echo "Linux shell services are fail-closed; this step does not launch a GTK tray, URL handler, recent store, or autostart entry."
 
+      - name: Build rich-editor example and verify shared editing markers
+        run: |
+          ./scripts/build-native.sh examples/rich_editor/native.n \
+            build-linux/rich_editor
+          test -x build-linux/rich_editor
+          file build-linux/rich_editor
+          file build-linux/rich_editor | grep -F "ELF 64-bit" >/dev/null
+          for marker in linux-gtk3 "NaxUI Rich Editor" "Rich message" textbox multiline; do
+            strings build-linux/rich_editor | grep -F "$marker" >/dev/null
+          done
+          echo "CI covers the Linux x86_64 rich-editor ELF build and shared value/editor/textbox/multiline markers."
+          echo "This is compile/static evidence only; no independent Linux rich-editor GUI interaction claim is made."
+
       - name: Headless snapshot
         run: |
           ./headless_report > /tmp/headless-report.txt

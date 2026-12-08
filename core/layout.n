@@ -463,6 +463,30 @@ fn node_t.measure(self, int avail):size_t {
             }
             ch = natural_h
         }
+        kind_t.RICH_EDITOR -> {
+            var text_avail = inner_avail
+            if self.style.width >= 0 {
+                text_avail = self.style.width - pad_x * 2
+            }
+            var lines = rich_editor_layout(
+                self.editor,
+                font,
+                self.style.bold,
+                text_avail,
+                rgba(0, 0, 0, 255),
+            )
+            var natural_w = 0
+            var natural_h = 0
+            for line in lines {
+                natural_w = max_int(natural_w, line.width)
+                natural_h += line.height
+            }
+            cw = natural_w
+            if cw > text_avail && text_avail > 0 {
+                cw = text_avail
+            }
+            ch = natural_h
+        }
         kind_t.BUTTON -> {
             cw = text_width_weighted(self.text, font, self.style.bold) + self.style.border_width * 2
             ch = line_height(font) + self.style.border_width * 2
@@ -956,7 +980,7 @@ fn apply_sticky_x(node_t c, int cx, int cw, int natural_x, int child_w, bool hor
 
 fn node_baseline_offset(node_t c, int box_h):int {
     var plain = node_plain_text(c)
-    if plain.len() == 0 && c.placeholder.len() == 0 {
+    if plain.len() == 0 && c.placeholder_text.len() == 0 {
         return -1
     }
     if c.kind == kind_t.RICH_TEXT {
@@ -979,9 +1003,29 @@ fn node_baseline_offset(node_t c, int box_h):int {
         }
         return c.style.padding_y + lines[0].ascent
     }
+    if c.kind == kind_t.RICH_EDITOR {
+        if !rich_text_metrics_available() {
+            return -1
+        }
+        var avail = c.style.width - c.style.padding_x * 2
+        if avail < 0 {
+            avail = 1000000
+        }
+        var lines = rich_editor_layout(
+            c.editor,
+            c.style.font_size,
+            c.style.bold,
+            avail,
+            rgba(0, 0, 0, 255),
+        )
+        if lines.len() == 0 {
+            return -1
+        }
+        return c.style.padding_y + lines[0].ascent
+    }
     var sample = plain
     if sample.len() == 0 {
-        sample = c.placeholder
+        sample = c.placeholder_text
     }
     var ascent = text_ascent(sample, c.style.font_size, c.style.bold)
     if ascent < 0 {
@@ -2115,6 +2159,7 @@ fn node_t.is_hit_target(self):bool {
            self.hovers.len() > 0 || self.leaves.len() > 0 ||
            self.pointer_moves.len() > 0 || self.tooltip_text.len() > 0 ||
            self.style.scroll || self.style.scroll_x_enabled || self.kind == kind_t.INPUT ||
+           self.kind == kind_t.RICH_EDITOR ||
            self.kind == kind_t.BUTTON || self.kind == kind_t.PRIMARY_BUTTON ||
            self.kind == kind_t.CHECKBOX || self.kind == kind_t.PROGRESS ||
            self.kind == kind_t.RADIO || self.kind == kind_t.RADIO_GROUP ||
@@ -2225,12 +2270,13 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
                            self.kind == kind_t.RADIO || self.kind == kind_t.SWITCH ||
                            self.kind == kind_t.SLIDER || self.kind == kind_t.SELECT ||
                            self.kind == kind_t.TREE_ITEM,
-                editable: self.kind == kind_t.INPUT,
+                editable: self.kind == kind_t.INPUT || self.kind == kind_t.RICH_EDITOR,
                 scrollable: scroll_active &&
                             (scrolls_any(self) || self.scrolls.len() > 0 ||
                              self.scroll_x_events.len() > 0),
                 focusable: !self.disabled &&
                            (self.kind == kind_t.INPUT ||
+                            self.kind == kind_t.RICH_EDITOR ||
                             self.kind == kind_t.BUTTON ||
                             self.kind == kind_t.PRIMARY_BUTTON ||
                             self.kind == kind_t.CHECKBOX ||

@@ -223,7 +223,30 @@ Web 端把同一组约束翻译成内联 `flex-grow`/`flex-shrink`/`flex-basis`/
 
 Web 不经过 core 的贪婪换行，而是把同一棵 run 树序列化为 `.nax-rich-text` div + 每 run 一个转义后的 semantic `<span>`；容器 `white-space:pre-wrap`、`line-height:1.4` 和 `text-align` 保持段落语义，span 分别输出 bold、italic、`font-size`、`var(--nax-color-*)` 或 `rgb(...)`。浏览器使用自身真实字体度量换行，因此 Web 与 Native 的断行位置不承诺逐像素一致，但样式和 plain projection 同源。
 
-证据边界：单元测试覆盖 value semantics、token/literal color、style boundary wrapping、explicit/empty lines、pre-wrap spaces、mixed-size metrics、line-height、alignment、styled hook 参数、fallback/style-loss、a11y/plain projection、Web spans 和 legacy `ui.text`；Playwright 三引擎验证 Web semantic spans、computed styles、explicit newlines 和 visual wrapping；`tests/smoke/rich_text_macos_smoke.sh` 用真实 Aqua/Metal 窗口与截图验证 macOS 运行时。Linux/Windows 的 styled 路径由 CI 编译/static 覆盖，当前没有独立交互式 rich GUI 证据。该 primitive 不包含 editor、selection/caret、Markdown/HTML parser、bidi overhaul、remote font、underline/link/background、per-run paragraph alignment，也不做 combining mark/emoji ZWJ grapheme-cluster shaping。
+证据边界：单元测试覆盖 value semantics、token/literal color、style boundary wrapping、explicit/empty lines、pre-wrap spaces、mixed-size metrics、line-height、alignment、styled hook 参数、fallback/style-loss、a11y/plain projection、Web spans 和 legacy `ui.text`；Playwright 三引擎验证 Web semantic spans、computed styles、explicit newlines 和 visual wrapping；`tests/smoke/rich_text_macos_smoke.sh` 用真实 Aqua/Metal 窗口与截图验证 macOS 运行时。Linux/Windows 的 styled 路径由 CI 编译/static 覆盖，当前没有独立交互式 rich GUI 证据。该 primitive 本身仍不包含 editor、selection/caret、Markdown/HTML parser、bidi overhaul、remote font、underline/link/background、per-run paragraph alignment，也不做 combining mark/emoji ZWJ grapheme-cluster shaping；可编辑值另见 §5.3，两者不共享 retained editor 状态。
+
+### 5.3 可编辑富文本：受控值模型与真实输入路径
+
+`ui.rich_editor` 没有把 `ui.rich_text` 升级成 retained editor。两者是不同节点和不同值边界：
+
+- `RICH_TEXT` + `[text_run_t]` 仍是只读 paragraph primitive；它不接受 anchor/caret、不派发 editor change，也不会因 editor 改动而改变 plain text ABI。
+- `RICH_EDITOR` + `rich_editor_t { runs, anchor, caret }` 是独立可编辑值。`runs`、`anchor` 和 `caret` 都是普通值；caret/anchor 是 plain projection 中的 UTF-8 byte offset，允许 anchor 大于 caret 表示反向选择。构造、反序列化、布局和每次 edit 都规范化 selection，并夹到真实 UTF-8 codepoint boundary。
+
+规范化是序列化的前提。`rich_editor_merge_runs` 先丢弃空 run，再只合并相邻且 `bold/italic/font_size/color_set/token/r/g/b/a` 完整 tuple 相同的 run；任何 style 边界都保留。`rich_editor_normalize` 在合并后的 plain projection 上夹紧 anchor/caret，因此非法负值、越过末尾或落在 UTF-8 中间字节的值都会得到确定结果。空文档是 `runs=[]`、anchor=0、caret=0 的合法值。
+
+编辑操作全部是 `rich_editor_t -> rich_editor_t` 纯函数：insert/replace selection、Backspace/Delete、跨 run 删除、Enter/newline、左右移动、Shift 扩展、Home/End、上下行、select-all、cut 和 plain-text paste。左右/删除按 UTF-8 codepoint boundary 移动，CJK 与 emoji 不会被 byte 切断；没有选区时 Backspace/Delete 删除 caret 前/后的一个 codepoint，有选区时使用方向无关的 min/max range。输入文本继承插入点之前的 run style；替换选区时继承 selection start 的 run style。
+
+样式操作也必须保持值语义。selection 样式先在 start/end 两端拆分 run，再对相交 run 应用 bold、italic、size、literal color 或 theme token，最后合并相邻同 style run；anchor/caret 不变。没有选区时采用确定性“当前 run”规则：caret > 0 取包含 caret-1 的 run，caret == 0 取第一个 run，文档末尾取最后一个 run；空文档没有 run，样式操作原值返回。实现不保存 pending-style；下一次输入从当前 run 继承样式。这一规则由 `tests/rich_editor/rich_editor.n` 的 caret 边界用例固定，而不是依赖平台 DOM selection。
+
+canonical serialization 是 ASCII-only 的 `rte1|anchor|caret|count|...`：每个 run 写 bold、italic、size、color_set、token、RGBA 和 UTF-8 text hex。反序列化严格校验字段数量、整数范围、token/color 范围和 hex UTF-8；坏输入返回空值 fail closed，不尝试猜测或局部恢复。round-trip 测试固定了 run 合并、style 边界和合法 selection。
+
+Web 必须保留真实浏览器编辑路径。`RICH_EDITOR` 输出语义 `<div class="nax-rich-editor" role="textbox" aria-multiline="true" contenteditable="true">`，label、hint、placeholder 走 `aria-label`/`aria-description`/`aria-placeholder`；每个 run 是 escaped semantic `<span>`，带真实 font-weight/font-style/font-size/color。typing、方向键、Shift+方向、Home/End、全选、Backspace/Delete、Enter 和 IME composition 都由浏览器输入/选区路径触发；客户端把 DOM selection 转成 UTF-8 byte anchor/caret 和 canonical editor value，经既有 `data-path` 事件通道回服务端。服务端重新执行 view 后，客户端按 path 快照恢复 selection；页面不保存第二份隐藏正文模型。重新渲染丢失 selection 时回退到服务器 `data-anchor`/`data-caret`。
+
+paste 只接受 `text/plain`，客户端先 `preventDefault`，不会把 clipboard HTML 插入 DOM；文本随后由服务端 renderer 统一 escape。这个边界拒绝富 HTML paste、Markdown/HTML parser、脚本/事件注入和不安全 DOM 导入。Playwright 在 Chromium/Firefox/WebKit 使用真实服务器、真实键盘选择和 toolbar 按钮验证 typed text、跨 run bold、italic/color/size computed style、空文本、换行、placeholder 与 textbox/ARIA；粘贴用例还断言 HTML 标签不进入 DOM 且脚本没有执行。
+
+Native 复用既有 input 的焦点路径、window anchor/caret、`NSTextInputClient`/IMM/GtkIMContext preedit/commit、clipboard 和键盘路由，而不是新建第二套 editor 循环。`native.n` 用同一个 `rich_editor_layout`/`rich_editor_caret_at` 把点击和行内 x 映射到 byte offset，方向/Home/End/Shift 扩展、Backspace/Delete/Enter/select-all/copy/cut/paste 都通过纯函数更新 root value 后 rebuild。Native a11y 发布 textbox/multiline/value 和 UTF-16 selection start/length；smoke 用真实 Cocoa accessibility tree 检查 value 与 selection，不声称 VoiceOver 通过。
+
+证据边界：`tests/rich_editor/rich_editor.n` 的 16 个用例覆盖空值、canonical merge、reverse selection、跨 run 删除、newline/空行、样式拆分/合并、caret-only 规则、CJK/emoji byte 移动、Home/End、copy/cut/paste、serialization、a11y 和 styled layout/caret；Web Playwright 三引擎 `tests/web/e2e/rich-editor.spec.js` 12/12 覆盖真实输入与按钮样式；`tests/smoke/rich_editor_macos_smoke.sh` 在 macOS arm64 Aqua/Metal 真实窗口中覆盖输入、CJK/emoji、Enter、跨样式选择、bold/italic/color/size、Backspace/Delete、copy/cut/paste plain text、IME commit、空文本、focus/blur、a11y selection 和截图。Linux/Windows 只有共享 core + CI 编译/static marker，不能据此声称独立 GUI parity；没有 Markdown/HTML parser、富 HTML paste、图片/表格、collaboration、完整 bidi、远程字体、arbitrary CSS 或真实 VoiceOver/NVDA 审计。
 
 ## 6. Native 为什么从 X11 + Cairo 走到 GTK3 + GtkGLArea
 
@@ -572,7 +595,8 @@ native modal 仍是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog，Web 也
 ## 9. 已知取舍
 
 - Native 文本宽度和 baseline ascent/descent 来自 CoreText/Pango/DirectWrite 真实后端 API（Windows 失败时回退 GDI），Web/headless 的文本宽度仍是估算值；Web baseline 由浏览器字体度量决定。跨后端比较文本布局时要预期几像素差异；portable 没有真实 metrics，baseline 回退 START；
-- 富文本 runs 只覆盖 bold、italic、foreground color、theme token 和 size 的 flat paragraph；Native rich metrics 不合并 grapheme cluster，换行是 UTF-8 codepoint-boundary 的 greedy 结果，不承诺 Web 的 word-boundary 断行位置。没有 rich editor、selection/caret、Markdown/HTML parser、bidi overhaul、remote font、underline/link/background 或 per-run paragraph alignment。macOS arm64 有真实 Aqua 截图；Linux/Windows styled backend 已接通但本轮没有独立 rich GUI 截图；无 styled hook 的路径会记录 italic style loss，portable 不声称真实绘制；
+- `ui.rich_text` 仍是只读 paragraph primitive，只覆盖 bold、italic、foreground color、theme token 和 size 的 flat runs；Native rich metrics 不合并 grapheme cluster，换行是 UTF-8 codepoint-boundary 的 greedy 结果，不承诺 Web 的 word-boundary 断行位置。它没有 selection/caret/编辑、Markdown/HTML parser、bidi overhaul、remote font、underline/link/background 或 per-run paragraph alignment。macOS arm64 有真实 Aqua 截图；Linux/Windows styled backend 已接通但本轮没有独立 rich GUI 截图；无 styled hook 的路径会记录 italic style loss，portable 不声称真实绘制；
+- `ui.rich_editor` 是独立受控值，支持 styled runs 的 caret/selection、UTF-8 codepoint 编辑、跨 run 样式和 canonical serialization；但只接受 plain-text paste，没有 Markdown/HTML parser、富 HTML 导入、图片/表格嵌入、collaboration、完整 bidi、远程字体、arbitrary CSS 或 per-run paragraph alignment。Native 交互式证据只在 macOS arm64 Aqua/Metal（`tests/smoke/rich_editor_macos_smoke.sh`），Web 由 Playwright Chromium/Firefox/WebKit 验证真实 contenteditable 输入和样式；Linux/Windows 只有共享 core + CI 编译/static marker，不声称 GUI parity。Native/Web 的 a11y 只验证语义属性和 Cocoa tree/DOM，没有 VoiceOver/NVDA 实机通过声明；
 - Native 已支持 IME 提交/preedit、剪贴板、多行输入、选区、Home/End/Delete、鼠标定位和滚轮；Web 输入逐键提交并在重渲染后恢复焦点、光标和选区；
 - 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表、纵向/横向/双轴滚动容器、aspect、absolute、sibling z-index、四边 direct-child sticky、按轴 wheel/键盘滚动链、Native 横纵自定义 scrollbar 和 row baseline；剩余 gap 是完整 CSS stacking context/transform context、嵌套 sticky 或任意祖先 overflow 的 CSS sticky、column/grid baseline、通用 CSS scrollbar 与惯性/回弹、Web 仍使用原生 overflow scrollbar，以及仍非完整 CSS flex/grid 语义。Native scrollbar 的真实交互证据只在 macOS arm64 Aqua，Linux/Windows 仅共享代码/CI 编译，不声称 GUI parity；
 - SVG 只支持 `svg/g/rect/circle/line/polyline/polygon/path M/L/C/Q/Z`、viewBox、translate/positive-uniform-scale、fill/stroke/stroke-width 和 basic opacity；Web 输出真实 inline SVG，macOS arm64 用 CoreGraphics `CGPath` 真实光栅，Linux/Windows native、GPU/Cairo 和 portable 明确 fail-closed。没有 text、rounded rect、CSS、gradients/filters/masks/clipPath/patterns、images/use、animation、fonts、external fetch、nested svg 或 `preserveAspectRatio` 变体；group opacity 是逐 shape alpha 近似而不是隔离组合成，不能声称与浏览器 SVG 视觉等价。Aqua 运行证据只在 macOS，Web 由 Playwright 三引擎验证受限子集；

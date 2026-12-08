@@ -1,0 +1,118 @@
+import fmt
+import naxui.core as ui
+
+fn initial_editor():ui.rich_editor_t {
+    return ui.rich_editor_value([
+        ui.text_run('Hello '),
+        ui.text_run('bold').bold(),
+        ui.text_run(' and '),
+        ui.text_run('italic').italic(),
+        ui.text_run(' plus '),
+        ui.text_run('primary').token(ui.color_token_t.PRIMARY),
+        ui.text_run(' text.'),
+    ], 0, 0)
+}
+
+fn run_style_code(ui.text_run_t run):string {
+    var bold = 0
+    var italic = 0
+    var color_set = 0
+    if run.is_bold { bold = 1 }
+    if run.is_italic { italic = 1 }
+    if run.color_set { color_set = 1 }
+    return fmt.sprintf(
+        '%d:%d:%d:%d:%d:%d:%d:%d:%d',
+        run.text.len(),
+        bold,
+        italic,
+        run.font_size,
+        color_set,
+        ui.color_token_code(run.token_value),
+        run.color_value.r as int,
+        run.color_value.g as int,
+        run.color_value.b as int,
+    )
+}
+
+fn editor_styles(ui.rich_editor_t editor):string {
+    if editor.runs.len() == 0 {
+        return '-'
+    }
+    var out = ''
+    for run in editor.runs {
+        out += run_style_code(run) + ';'
+    }
+    return out
+}
+
+fn editor_state(ui.rich_editor_t editor):string {
+    return fmt.sprintf(
+        'state runs=%d plain_len=%d anchor=%d caret=%d styles=%s',
+        editor.runs.len(),
+        ui.rich_editor_plain(editor).len(),
+        editor.anchor,
+        editor.caret,
+        editor_styles(editor),
+    )
+}
+
+pub fn make_view():fn():ui.node_t {
+    var editor = ui.signal<ui.rich_editor_t>(initial_editor())
+    return fn():ui.node_t {
+        var value = editor.get()
+        return ui.column().pad(28).gap(16).fill().with_children([
+            ui.heading('NaxUI Rich Editor'),
+            ui.muted_text(
+                'Controlled value-semantic styled runs with a real caret and selection.',
+            ),
+            ui.row().gap(8).wrap().with_children([
+                ui.button('Bold').on_click(fn() {
+                    editor.set(ui.rich_editor_set_bold(editor.get(), true))
+                }),
+                ui.button('Unbold').on_click(fn() {
+                    editor.set(ui.rich_editor_set_bold(editor.get(), false))
+                }),
+                ui.button('Italic').on_click(fn() {
+                    editor.set(ui.rich_editor_set_italic(editor.get(), true))
+                }),
+                ui.button('Primary').on_click(fn() {
+                    editor.set(ui.rich_editor_set_token(
+                        editor.get(), ui.color_token_t.PRIMARY,
+                    ))
+                }),
+                ui.button('Red').on_click(fn() {
+                    editor.set(ui.rich_editor_set_color(
+                        editor.get(), ui.rgb(214, 40, 40),
+                    ))
+                }),
+                ui.button('Size 24').on_click(fn() {
+                    editor.set(ui.rich_editor_set_size(editor.get(), 24))
+                }),
+                ui.button('Clear').on_click(fn() {
+                    editor.set(ui.rich_editor_empty())
+                }),
+            ]),
+            ui.card().fill().with_children([
+                ui.rich_editor(value)
+                    .label('Rich message')
+                    .hint('Edit styled text with the keyboard or the toolbar.')
+                    .placeholder('Start typing…')
+                    .font(18)
+                    .w(520)
+                    .h(160)
+                    .on_editor_change(fn(ui.rich_editor_t next) {
+                        editor.set(next)
+                    }),
+                ui.divider(),
+                ui.text(editor_state(value)).font(11).fg(ui.muted()).w(520),
+            ]),
+            ui.muted_text(
+                'Enter inserts a newline. Shift+Arrow selects across styled runs. Paste is plain text only.',
+            ),
+        ])
+    }
+}
+
+pub fn make_session():fn():ui.node_t {
+    return make_view()
+}

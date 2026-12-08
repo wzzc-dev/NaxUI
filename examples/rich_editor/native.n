@@ -1,0 +1,6 @@
+import naxui.native as native
+import 'rich_editor_core.n'
+
+fn main() {
+    native.run('NaxUI Rich Editor', 640, 720, rich_editor_core.make_session())
+}

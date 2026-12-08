@@ -205,6 +205,15 @@ Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <a href="docs/screenshots/readme/native-rich-editor.png"><img src="docs/screenshots/readme/native-rich-editor.png" alt="NaxUI 可编辑富文本编辑器原生窗口截图" width="100%"></a><br>
+      <sub>真实 macOS Aqua/Metal 窗口中的受控 styled runs、caret/selection、工具栏样式切换和 value 状态；由 <code>tests/smoke/rich_editor_macos_smoke.sh</code> 捕获。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <sub><a href="examples/rich_editor/rich_editor.n"><code>examples/rich_editor/rich_editor.n</code></a>：native 入口为 <a href="examples/rich_editor/native.n"><code>native.n</code></a>，共享视图在 <code>rich_editor_core.n</code>；Web 输出真实 <code>contenteditable</code> textbox + semantic spans，并由 Playwright Chromium/Firefox/WebKit 执行输入、选择和样式切换。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <a href="docs/screenshots/readme/native-color-emoji.png"><img src="docs/screenshots/readme/native-color-emoji.png" alt="NaxUI 颜色 emoji macOS Aqua 窗口截图" width="100%"></a><br>
       <sub>真实 macOS Aqua/Metal 窗口中的普通 emoji 与 ZWJ family；<code>tests/smoke/color_emoji_macos_smoke.sh</code> 从 a11y bounds 裁切并验证颜色像素，R8 atlas 仍为 alpha-only。</sub>
     </td>
@@ -269,6 +278,7 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 - `ui.tabs` 的 tab strip 与活动 panel、`ui.table` 的 header/rows/columns、固定列宽/对齐和 row-click；虚拟列表按 `scroll_y` 只物化可见窗口加 overscan。
 - 表单/交互控件：`ui.radio`/`ui.radio_group`、`ui.switch`、`ui.slider`、`ui.select_menu`/`ui.multi_select_menu` 和可组合的 `ui.tree_node`/`ui.tree`。它们共享 `value` 语义、禁用状态、焦点路径、原生命中/键盘路径和 Web ARIA；select 支持可搜索过滤和多选，radio group 使用 roving focus。
 - 单行/多行受控输入、光标与选区、焦点路径；Native 与 Web 共享同一套事件语义。
+- 值语义可编辑富文本：`rich_editor_t`、UTF-8 byte caret/anchor、跨 run 编辑和样式切换；Native/Web 都有真实输入路径，`ui.rich_text` 仍保持只读 paragraph primitive。
 - Web 输出 `role=tablist/tab/tabpanel`、真实 `<table>`、`role=radiogroup/radio/switch/slider`、真实 `<select>`、`role=tree/treeitem/group`、`aria-checked`/`aria-expanded`/`aria-selected`/`aria-valuemin/max/now` 和 `:focus-visible` 焦点样式，Native 发布同源的语义树。
 
 ### 布局原语（z-index / 四边 sticky / 横向与双轴滚动 / baseline）
@@ -347,6 +357,41 @@ ui.rich_text([
 - **Native 绘制**：macOS 通过 CoreText italic trait、Linux 通过 Pango italic/Cairo slant、Windows 通过 DirectWrite italic text format（失败回退 GDI `lfItalic`）接入 `nu_text_styled`/`nu_measure_text_styled`；legacy `nu_text`/`nu_measure_text` 保持原签名。macOS arm64 的真实 Aqua/Metal 截图验证实际 run 样式；Linux/Windows 的 styled 路径已实现并由 CI 编译/static 覆盖，但本轮没有单独的交互式 rich GUI 证据。
 - **Plain projection 与回退**：`ui.rich_plain_text(runs)`、`ui.node_plain_text(node)`、`node.text`、`default_label`、hit-test text、Native a11y 和 Web `aria-label` 使用同一 plain projection。后端未安装 styled draw hook 或 hook 返回 0 时，`paint_rich_text` 回退到 legacy `canvas_t.text`，保留 size/bold/foreground 但丢失 italic，并通过 `note_rich_text_style_loss`/`rich_text_style_loss_count()` 显式累计；`reset_rich_text_style_loss()` 可清零。portable 等无真实绘制后端不会假装 italic 成功。
 - **范围边界**：这是一段不可编辑的富文本 paragraph primitive，不包含富文本 editor、selection/caret model、Markdown/HTML parser、bidi overhaul、remote font loading、超链接、图文混排或 per-run baseline shift。
+
+### 可编辑富文本（rich editor）
+
+`ui.rich_editor` 是独立于 `ui.rich_text` 的受控编辑器，不把只读段落 primitive 和编辑状态混在一起。`rich_editor_t` 是普通 Nax 值：
+
+```nax
+var editor = ui.signal<ui.rich_editor_t>(ui.rich_editor_value([
+    ui.text_run('Hello '),
+    ui.text_run('bold').bold(),
+    ui.text_run(' text.'),
+], 0, 0))
+
+ui.rich_editor(editor.get())
+    .label('Message')
+    .placeholder('Start typing…')
+    .font(18)
+    .w(520)
+    .h(160)
+    .on_editor_change(fn(ui.rich_editor_t next) {
+        editor.set(next)
+    })
+```
+
+`ui.rich_editor_runs(runs, anchor, caret)` 是同一值的便捷构造。编辑回调发送完整 `rich_editor_t`；调用方更新自己的 `signal` 后重新执行视图，不从隐藏 retained editor 或私有 DOM 状态读取正文。
+
+- **值与坐标**：`runs`、`anchor`、`caret` 都是值。`anchor`/`caret` 是 plain projection 中的 UTF-8 byte offset，允许 `anchor > caret` 表示反向选择。构造和每次 edit 都执行 `rich_editor_normalize`：删除空 run、只合并完整 style tuple 相同的相邻 run、把不合法的 selection byte offset 夹到 UTF-8 codepoint 边界。空文档是合法的 `runs=[]`、`anchor=0`、`caret=0`。
+- **编辑操作**：纯函数覆盖替换选区插入、Backspace/Delete、跨 run 删除、Enter（包括 trailing empty line）、左右移动（UTF-8 codepoint boundary）、Shift+方向扩展选择、Home/End、上下行、全选、copy/cut/paste plain text。无选区时 Backspace/Delete 删除 caret 前后的一个 UTF-8 codepoint；有选区时两者都先替换/删除整个方向无关的选区。
+- **样式操作**：`ui.rich_editor_set_bold`/`set_italic`/`set_size`/`set_color`/`set_token`/`clear_color` 和对应 toggle 先在 selection 两端按 run 拆分，再对相交 run 应用样式，最后合并相邻同 style run。选中范围的 anchor/caret 保持不变；输入文本继承插入点之前的 run style，替换选区时继承 selection start 所在的 run style。
+- **caret-only 规则**：没有选区时，样式操作确定性地应用到“当前 run”：`caret > 0` 时是包含 `caret - 1` 的那个 run，`caret == 0` 时是第一个 run；在文档末尾时是最后一个 run。空文档没有 run，样式操作保持空值不变；不保存“待输入 style”这种隐藏状态。这样工具栏按钮和键盘输入始终从同一个受控值重建。
+- **序列化**：`ui.rich_editor_serialize` 先规范化，再输出 ASCII-only canonical form `rte1|anchor|caret|count|bold,italic,size,color_set,token,r,g,b,a,hex...`；text 按 UTF-8 byte 编码为 hex。`ui.rich_editor_deserialize` 校验字段数量、整数范围、颜色/token 和合法 UTF-8；格式错误、负 size/count 或越界颜色返回空编辑器 fail closed。round-trip 保留 style 边界及合法范围内的 caret/anchor。
+- **布局与命中**：`ui.rich_editor_layout` 复用 styled metrics，记录每条视觉行的 plain byte start/end；`ui.rich_editor_caret_point` 和 `ui.rich_editor_caret_at` 把 caret、点击和选区映射到同一组 UTF-8 codepoint boundary。显式 `\n` 产生空行，长行按真实 advance 贪心换行；`node_t` 的 `.font/.fg/.w/.h/.fill/.label/.placeholder/.hint` 沿用既有修饰符。
+- **Web 真实编辑路径**：`.nax-rich-editor` 输出 `role="textbox"`、`aria-multiline="true"`、`aria-label`、`aria-placeholder`/`aria-description` 和 `contenteditable="true"`，每个 run 是转义后的 semantic `<span>`。浏览器原生 typing、方向键、Shift+方向、Home/End、全选、Backspace/Delete 和 Enter 都进入真实编辑路径；每次 input/selection 变化把 canonical value 和 UTF-8 anchor/caret 回传服务端。服务器重渲染后按 `data-path` 快照恢复 selection；页面不保存另一份正文模型。paste 只读取 `text/plain`，先 `preventDefault`，再插入已转义文本，不会把粘贴内容当 HTML 解析。
+- **Native 真实编辑路径**：复用现有 input 的焦点、anchor/caret、键盘、鼠标和 IME preedit/commit 路径。Cocoa/Metal 真实窗口 smoke 覆盖输入、跨 run 选择和样式、方向/Home/End/Shift、Backspace/Delete/Enter、全选、copy/cut/paste plain text、IME commit、空文本、focus/blur 和 screenshot；点击/拖动以同一 styled layout 的 caret hit-test 更新 selection。
+- **无障碍**：Native 将 editor 发布为 `AXTextArea`/textbox，带 label、multiline、value 和 UTF-16 selection start/length；Web 输出 textbox/multiline/label/placeholder/value DOM 语义。两者都没有 VoiceOver/NVDA 实机读屏通过声明，Web 只验证 Playwright DOM/ARIA，Native 只验证 Cocoa accessibility tree。
+- **证据与边界**：核心 `tests/rich_editor/rich_editor.n` **16/16**；Playwright 三引擎 `tests/web/e2e/rich-editor.spec.js` **12/12**，覆盖 typed text、跨 run 选择、bold/italic/color/size computed style、空文本、换行和 label/ARIA；macOS arm64 `tests/smoke/rich_editor_macos_smoke.sh` 生成 [真实窗口截图](docs/screenshots/readme/native-rich-editor.png)，日志/controls/PNG/BMP stats 在 `build-macos/smoke/rich_editor/`。Linux/Windows 只有共享 core + CI 编译/static marker 证据，没有独立 GUI parity 或截图。范围外：Markdown/HTML parser、富 HTML paste、图片/表格嵌入、collaboration、完整 bidi、远程字体、arbitrary CSS、per-run paragraph alignment；纯文本 paste 是刻意边界。`ui.rich_text` 仍是只读 paragraph primitive，上述 editor 能力不会改变它的行为或 ABI。
 
 ### 表单与交互控件（第二波）
 
@@ -619,7 +664,7 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 ### 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、rich text、alignment、layout primitives、widgets、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell 和 SVG 测试；当前结果分别为 **42/42**、**15/15**、**9/9**、**21/21**、**25/25**、**18/18**、**10/10**、**9/9**、**1/1**、**4/4**、**7/7**、**7/7** 和 **17/17**（共 **185/185**）。
+- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、rich text、rich editor、alignment、layout primitives、widgets、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell 和 SVG 测试；当前结果分别为 **42/42**、**15/15**、**16/16**、**9/9**、**21/21**、**25/25**、**18/18**、**10/10**、**9/9**、**1/1**、**4/4**、**7/7**、**7/7** 和 **17/17**（共 **201/201**）。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 - `scripts/package-macos-app.sh` 生成可运行 `NaxUI.app` 和带 Applications symlink 的 DMG；`scripts/package-linux-packages.sh` 生成 deb/rpm；`scripts/package-windows-installer.ps1` 生成 per-user NSIS 安装器。
@@ -639,6 +684,7 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 - [`examples/scroll_interaction/scroll_interaction.n`](examples/scroll_interaction/scroll_interaction.n)：Native 自定义 track/thumb 拖动与页进、inner→outer→root 键盘滚动、输入/select/tree 保留自身按键语义；[真实 macOS Aqua 窗口截图](docs/screenshots/readme/native-scroll-interaction.png)，日志、controls 与 PNG/BMP stats 写入 `build-macos/smoke/scroll_interaction/`。
 - [`examples/svg/svg.n`](examples/svg/svg.n)：受限 SVG 子集、viewBox meet、uniform transform、opacity 和真实 CoreGraphics 光栅；`--dump` 输出 canonical geometry，`--snapshot` 输出 PNG，真实 Aqua 截图由 [`tests/smoke/svg_macos_smoke.sh`](tests/smoke/svg_macos_smoke.sh) 生成。
 - [`examples/rich_text/rich_text.n`](examples/rich_text/rich_text.n)：bold/italic/size/theme token/literal color 的值语义 runs；共享视图在 [`rich_text_core.n`](examples/rich_text/rich_text_core.n)，native 入口为 [`native.n`](examples/rich_text/native.n)，[真实 macOS 窗口截图](docs/screenshots/readme/native-rich-text.png)。
+- [`examples/rich_editor/rich_editor.n`](examples/rich_editor/rich_editor.n)：受控 styled runs、caret/selection、跨 run 编辑和 bold/italic/color/size 工具栏；共享视图在 [`rich_editor_core.n`](examples/rich_editor/rich_editor_core.n)，native 入口为 [`native.n`](examples/rich_editor/native.n)，[真实 macOS 窗口截图](docs/screenshots/readme/native-rich-editor.png)。
 - [`examples/color_emoji/color_emoji.n`](examples/color_emoji/color_emoji.n)：简单 emoji、ZWJ family、surrounding text、wrapping 和 missing-glyph fallback，并输出 `native.color_emoji_state/font/font_path`；[真实 macOS Aqua 颜色 emoji 截图](docs/screenshots/readme/native-color-emoji.png)，Linux Xvfb 证据 [linux-color-emoji.png](docs/screenshots/linux/linux-color-emoji.png)。
 - [`examples/color_emoji_windows/color_emoji_windows.n`](examples/color_emoji_windows/color_emoji_windows.n)：Windows 本机 DirectWrite/D2D color-glyph 离屏 DIB 示例；[真实 Windows 11 颜色 emoji 截图](docs/screenshots/windows/native-color-emoji-windows.png) 与 `tests/smoke/color_emoji_windows_smoke.ps1` 覆盖 simple/VS16/ZWJ/surrounding/wrapped/missing-glyph 像素。
 - [`examples/overlays/overlays.n`](examples/overlays/overlays.n)：pinned layer、modal focus trap、edge flip/clamp popover、滚动跟随、clipped trigger、toast 队列/replace-oldest 和 hover pause；真实窗口截图由 [`tests/smoke/overlays_macos_smoke.sh`](tests/smoke/overlays_macos_smoke.sh) 生成。
@@ -866,6 +912,22 @@ NAXUI_SMOKE_BIN="$PWD/build-macos/rich_text_smoke" \
 ```
 
 真实窗口截图保存为 [`docs/screenshots/readme/native-rich-text.png`](docs/screenshots/readme/native-rich-text.png)，PNG/BMP stats、controls 和 app log 写入 `build-macos/smoke/rich_text/`。Web 入口在 `http://127.0.0.1:8098/`，对应 fixture 由 `tests/web/e2e/rich-text.spec.js` 在 Chromium/Firefox/WebKit 中检查。
+
+可编辑 rich editor 使用同一套真实 Cocoa/Metal 和 Web 路径：
+
+```bash
+NAXUI_MACOS_SMOKE_OUTPUT="$PWD/build-macos/rich_editor_smoke" \
+  ./scripts/build-native-macos.sh \
+  examples/rich_editor/native.n build-macos/rich_editor
+
+NAXUI_SMOKE_BIN="$PWD/build-macos/rich_editor_smoke" \
+  ./tests/smoke/rich_editor_macos_smoke.sh
+
+./scripts/build-web.sh examples/rich_editor/rich_editor.n build-web/rich_editor
+./build-web/rich_editor 8099
+```
+
+真实窗口截图保存为 [`docs/screenshots/readme/native-rich-editor.png`](docs/screenshots/readme/native-rich-editor.png)，PNG/BMP stats、controls 和 app log 写入 `build-macos/smoke/rich_editor/`。`NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 会额外构建并执行这条 smoke；默认关闭，避免 hosted CI 在没有 Aqua 权限时失败。Web 入口在 `http://127.0.0.1:8099/`，对应 fixture 由 `tests/web/e2e/rich-editor.spec.js` 在 Chromium/Firefox/WebKit 中检查。
 
 ### Windows x86_64
 
@@ -1132,10 +1194,10 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/widgets/widgets.n` **25/25**；`tests/overlays/overlays.n` **18/18**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/svg/svg.n` **17/17**（共 185/185） |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/rich_editor/rich_editor.n` **16/16**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/widgets/widgets.n` **25/25**；`tests/overlays/overlays.n` **18/18**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/svg/svg.n` **17/17**（共 201/201） |
 | macOS desktop services smoke | `./tests/smoke/macos_desktop_smoke.sh` | Aqua 真实 NSMenu/右键 popup、NSOpenPanel/NSSavePanel/NSAlert、Carbon hotkey 注册/注销、callback/repaint、截图与关闭 |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
-| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；本轮完整运行 **159 个用例：157 通过、2 个 Chromium-only 用例按引擎跳过**，其中 `tests/web/e2e/overlays.spec.js` **21/21**、`tests/web/e2e/layout-primitives.spec.js` **39/39**、`tests/web/e2e/svg.spec.js` **6/6**、`tests/web/e2e/rich-text.spec.js` **6/6**、`tests/web/e2e/emoji.spec.js` **9/9**；安全、会话、移动视口、普通/可搜索/多选表单控件、radio roving focus、popover edge flip/clamp、页面/容器滚动跟随、toast queue/hover pause、overlay、z-index/四边 sticky/横向与双轴滚动、SVG、rich-text semantic spans/visual wrapping、emoji 和 tooltip hover/focus/clamp/dismissal |
+| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；本轮完整运行 **171 个用例：169 通过、2 个 Chromium-only 用例按引擎跳过**，其中 `tests/web/e2e/overlays.spec.js` **21/21**、`tests/web/e2e/layout-primitives.spec.js` **39/39**、`tests/web/e2e/svg.spec.js` **6/6**、`tests/web/e2e/rich-text.spec.js` **6/6**、`tests/web/e2e/rich-editor.spec.js` **12/12**、`tests/web/e2e/emoji.spec.js` **9/9**；安全、会话、移动视口、普通/可搜索/多选表单控件、radio roving focus、popover edge flip/clamp、页面/容器滚动跟随、toast queue/hover pause、overlay、z-index/四边 sticky/横向与双轴滚动、SVG、rich-text semantic spans/visual wrapping、rich-editor typed text/跨 run 选择和样式、emoji 和 tooltip hover/focus/clamp/dismissal |
 | macOS layout maturity smoke | `NAXUI_SMOKE_BIN=build-macos/layout_maturity_smoke ./tests/smoke/layout_maturity_macos_smoke.sh` | Aqua/Metal 真实窗口中的 z 重叠命中、四边 sticky、横纵 scrollbar 颜色/hover/拖动/页进、横纵 wheel 和键盘路由；生成 README 截图与 `docs/evidence/layout-maturity/` |
 | HTTPS E2E | `./scripts/test-web-https.sh` | 自签名证书 + curl + Chromium |
 | Native Linux smoke | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe；resize/expose 非空 framebuffer |
@@ -1150,6 +1212,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | macOS SVG smoke | `NAXUI_SMOKE_BIN=build-macos/svg_smoke ./tests/smoke/svg_macos_smoke.sh` | Aqua/Metal 真实窗口中的 CoreGraphics SVG 光栅、`viewBox` meet、裁剪、三个 `role=img` 正尺寸、geometry/raster log 和非平坦截图 |
 | macOS scroll interaction smoke | `NAXUI_SMOKE_BIN="$PWD/build-macos/scroll_interaction_smoke" ./tests/smoke/scroll_interaction_macos_smoke.sh` | Aqua/Metal 真实窗口中的自定义 track/thumb、hover 像素差、thumb 拖动夹紧、track 页进、scrollbar 点击阻断、嵌套键盘 inner→outer→root 实际 delta、Page/Home/End、输入/tree/select 非劫持和 select popup；输出 `initial.png`、`hover.png`、`after-drag.png`、`select-popup.png`、`keyboard.png`、controls 与 app log |
 | macOS rich-text smoke | `NAXUI_SMOKE_BIN="$PWD/build-macos/rich_text_smoke" ./tests/smoke/rich_text_macos_smoke.sh` | Aqua/Metal 真实窗口中的 styled runs、mixed-size wrapping、plain projection 和 PNG/BMP evidence；输出 `initial.png`、stats、controls 与 app log |
+| macOS rich-editor smoke | `NAXUI_SMOKE_BIN="$PWD/build-macos/rich_editor_smoke" ./tests/smoke/rich_editor_macos_smoke.sh` | Aqua/Metal 真实窗口中的输入、CJK/emoji、跨样式选择、bold/italic/color/size、Enter、Backspace/Delete、copy/cut/paste plain text、IME commit、空文本、focus/blur、a11y value/selection 和截图；输出 `initial.png`、`styled.png`、`empty.png`、stats、controls 与 app log |
 | macOS color emoji smoke | `NAXUI_SMOKE_BIN=build-macos/color_emoji_smoke ./tests/smoke/color_emoji_macos_smoke.sh` | Aqua/Metal 真实窗口中的普通 emoji 与 ZWJ family：`text=glyph-atlas+color-textures`、6 个 color glyph/quads、简单 emoji 黄色和 family 蓝色像素、surrounding/wrapped 布局裁切、missing-glyph fallback 无饱和色和非平坦 1520×1264 截图 |
 | macOS overlays smoke | `NAXUI_SMOKE_BIN=build-macos/overlays_smoke ./tests/smoke/overlays_macos_smoke.sh` | Aqua/Metal 真实窗口中的 layer paint、modal focus trap/restoration、Escape/backdrop、popover edge flip/clamp 与滚动跟随、clipped trigger、toast action/dismiss/queue/replace-oldest/hover pause/deterministic expiry 和 11 张截图；几何/队列/hover 日志见 [`docs/evidence/overlays/native-overlays-smoke.log`](docs/evidence/overlays/native-overlays-smoke.log) |
 | macOS tooltip smoke | `NAXUI_SMOKE_BIN=build-macos/tooltip_smoke ./tests/smoke/tooltip_macos_smoke.sh` | Aqua/Metal 真实窗口：hover 延时显示、leave/scroll/blur/pointer-down 隐藏、clipped trigger 不显示、edge flip/clamp、键盘焦点显示和真实截图 |
@@ -1168,16 +1231,16 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 | Workflow | Runner | 覆盖内容 |
 | --- | --- | --- |
-| [`linux.yml`](.github/workflows/linux.yml) | `ubuntu-24.04` | C shim 语法检查、Nax 测试（含 SVG 17/17、rich text 15/15、core emoji cluster 用例）、POSIX updater 测试并上传 `test-results/updater/`、native/portable/GPU/Web/WebView/headless 和 desktop/desktop_shell/multiwindow example 构建、SVG unsupported placeholder marker、desktop ELF/blocker marker、desktop_shell 精确 fail-closed marker、multiwindow ELF/GTK fail-closed marker、headless 与 GPU 快照、Web HTTP、Xvfb native、Linux native color emoji（Noto Color Emoji + 像素/连通域检查，并上传截图/session）、WebView、GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Weston Wayland、tar.gz 打包、deb/rpm 内容校验与安装/Xvfb smoke |
-| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试（含 SVG 17/17、rich text 15/15、core emoji cluster 用例）、POSIX updater 测试并上传 `test-results/updater/`、Objective-C 语法、macOS native/portable/headless/Web/WebView/desktop/desktop_shell/multiwindow/SVG/rich-text/color emoji example 构建、SVG Mach-O/`NAXSVG`/CoreGraphics `CGPath`/clip/fill/stroke 符号、desktop 与 desktop_shell Mach-O 和 NSMenu/NSOpenPanel/NSAlert/Carbon/UserNotifications/NSStatusItem/`application:openURLs:`/NSDocumentController/SMAppService/ServiceManagement marker、multiwindow Mach-O/test-control marker、ad-hoc tar.gz 打包测试、app/DMG 构建与挂载/URL scheme/strict codesign/fail-closed 测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal/color emoji 协议和 800×160 PNG、headless 快照、Web HTTP；不运行 Aqua SVG/rich-text/color-emoji/desktop-shell smoke |
-| [`windows.yml`](.github/workflows/windows.yml) | `windows-latest` | MSYS2 UCRT64 + Zig + Node、Nax 测试（含 SVG 17/17、rich text 15/15、core emoji cluster 用例）、native/desktop/desktop_shell/multiwindow/color-emoji 构建、SVG unsupported placeholder marker、desktop PE/菜单/对话框/hotkey marker、desktop_shell `Shell_NotifyIconW` 与精确 deep-link/recent/login blocker marker、multiwindow PE/D3D11/GDI marker、DirectWrite/D2D color-emoji 像素 smoke 与 PE marker、signtool 自签测试、NSIS 安装器构建、静默安装/hash/版本/native smoke/卸载、无桌面快照、Web HTTP、已安装 Edge E2E（含 `web_svg.exe`、`rich_text.exe` 与 `web_color_emoji.exe` spec）、WebView2 构建与 unverified-runtime probe、PE/后端/静态 marker 校验 |
-| [`web.yml`](.github/workflows/web.yml) | `ubuntu-24.04` | Node 22、pinned Playwright、Web HTTP smoke、Chromium/Firefox/WebKit E2E（含 SVG 6/6、rich-text 6/6、emoji 9/9、overlay 焦点/ARIA/dismissal 和 tooltip hover/focus/clamp/dismissal）、HTTPS 终止与 curl/Chromium E2E、artifact 上传 |
+| [`linux.yml`](.github/workflows/linux.yml) | `ubuntu-24.04` | C shim 语法检查、Nax 测试（含 SVG 17/17、rich text 15/15、rich editor 16/16、core emoji cluster 用例）、POSIX updater 测试并上传 `test-results/updater/`、native/portable/GPU/Web/WebView/headless 和 desktop/desktop_shell/multiwindow/rich-editor example 构建、SVG unsupported placeholder marker、desktop ELF/blocker marker、desktop_shell 精确 fail-closed marker、multiwindow ELF/GTK fail-closed marker、rich-editor ELF 与 textbox/multiline 共享语义 marker、headless 与 GPU 快照、Web HTTP、Xvfb native、Linux native color emoji（Noto Color Emoji + 像素/连通域检查，并上传截图/session）、WebView、GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Weston Wayland、tar.gz 打包、deb/rpm 内容校验与安装/Xvfb smoke |
+| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试（含 SVG 17/17、rich text 15/15、rich editor 16/16、core emoji cluster 用例）、POSIX updater 测试并上传 `test-results/updater/`、Objective-C 语法、macOS native/portable/headless/Web/WebView/desktop/desktop_shell/multiwindow/SVG/rich-text/rich-editor/color emoji example 构建、SVG Mach-O/`NAXSVG`/CoreGraphics `CGPath`/clip/fill/stroke 符号、desktop 与 desktop_shell Mach-O 和 NSMenu/NSOpenPanel/NSAlert/Carbon/UserNotifications/NSStatusItem/`application:openURLs:`/NSDocumentController/SMAppService/ServiceManagement marker、multiwindow Mach-O/test-control marker、rich-editor Mach-O 与 textbox/multiline/a11y marker、ad-hoc tar.gz 打包测试、app/DMG 构建与挂载/URL scheme/strict codesign/fail-closed 测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal/color emoji 协议和 800×160 PNG、headless 快照、Web HTTP；不运行 Aqua SVG/rich-text/rich-editor/color-emoji/desktop-shell smoke |
+| [`windows.yml`](.github/workflows/windows.yml) | `windows-latest` | MSYS2 UCRT64 + Zig + Node、Nax 测试（含 SVG 17/17、rich text 15/15、rich editor 16/16、core emoji cluster 用例）、native/desktop/desktop_shell/multiwindow/rich-editor/color-emoji 构建、SVG unsupported placeholder marker、desktop PE/菜单/对话框/hotkey marker、desktop_shell `Shell_NotifyIconW` 与精确 deep-link/recent/login blocker marker、multiwindow PE/D3D11/GDI marker、rich_editor.exe PE 与共享 textbox/multiline marker、DirectWrite/D2D color-emoji 像素 smoke 与 PE marker、signtool 自签测试、NSIS 安装器构建、静默安装/hash/版本/native smoke/卸载、无桌面快照、Web HTTP、已安装 Edge E2E（含 `web_svg.exe`、`rich_text.exe`、`rich_editor.exe` 与 `web_color_emoji.exe` spec）、WebView2 构建与 unverified-runtime probe、PE/后端/静态 marker 校验 |
+| [`web.yml`](.github/workflows/web.yml) | `ubuntu-24.04` | Node 22、pinned Playwright、Web HTTP smoke、Chromium/Firefox/WebKit E2E（含 SVG 6/6、rich-text 6/6、rich-editor 12/12、emoji 9/9、overlay 焦点/ARIA/dismissal 和 tooltip hover/focus/clamp/dismissal）、HTTPS 终止与 curl/Chromium E2E、artifact 上传 |
 
 `.github/workflows/release.yml` 由 `workflow_dispatch` 或 `v*` tag 触发，在 Ubuntu/macOS/Windows 上构建原有 tar.gz/zip，并新增 DMG、deb/rpm 和 NSIS 安装器；汇总 job 重新下载全部 artifacts，校验 native 归档、deb/rpm 元数据、DMG trailer、app/PE 布局，生成并验证 unsigned 或可选 Ed25519 签名的更新清单。它不是普通 PR 的阻断项，也不会自动创建 GitHub Release。
 
 **CI 不等于 GUI 运行时证据。** macOS CI 不打开 Aqua 窗口、不执行 LaunchServices URL delivery、tray 菜单选择、recent-document store 或 start-at-login toggle，也不执行 WKWebView JS 或 VoiceOver；Windows CI 不运行交互式 D3D11/UIA/NVDA、Win32 菜单/对话框/hotkey 或 `Shell_NotifyIconW` 托盘；Linux CI 不打开 GTK desktop dialog/tray，也不写 XDG autostart/recent store，且没有硬件 Wayland/GPU；Web CI 的 WebKit 是 Playwright WebKit，不是 Safari。上述运行时证据来自对应 bring-up 文档记录的真实主机。
 
-**当前状态：** 本分支基于 `origin/main` 的 `0514f3d7`（`0514f3d73027e7bf6d0aec0676f0a59d39e3abb2`，PR #46 之后）；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
+**当前状态：** 本分支基于 `origin/main` 的 `039295a`（`039295aef53140c8eee8587fc403739cd7e55268`，PR #47/#48 之后）；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
 
 ## 无障碍与已知限制
 
@@ -1233,7 +1296,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | `headless/` | 无窗口节点树/布局盒输出 |
 | `web/` | Nax `std/http` 服务端 HTML、会话、认证、持久化和事件协议 |
 | `webview/` | GTK3/WebKitGTK、Win32/WebView2、Cocoa/WKWebView 适配器 |
-| `examples/` | counter、todo、showcase、widgets、widgets_web、form_widgets、rich_text、WebView 和 bridge 示例 |
+| `examples/` | counter、todo、showcase、widgets、widgets_web、form_widgets、rich_text、rich_editor、WebView 和 bridge 示例 |
 | `tests/` | Nax 测试文件、Web/HTTP/HTTPS 测试和运行时 smoke |
 | `scripts/` | Nax bootstrap、构建、测试、打包、TLS termination 和浏览器测试脚本 |
 | `packaging/` | 项目自有图标、Linux desktop entry 和 Windows NSIS 模板 |

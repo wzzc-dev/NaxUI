@@ -3129,6 +3129,7 @@ const char *nu_present_backend_reason(void) {
 static NSAccessibilityRole nui_a11y_role_for(NSString *role) {
     if ([role isEqualToString:@"button"]) return NSAccessibilityButtonRole;
     if ([role isEqualToString:@"textbox"]) return NSAccessibilityTextFieldRole;
+    if ([role isEqualToString:@"textarea"]) return NSAccessibilityTextAreaRole;
     if ([role isEqualToString:@"checkbox"]) return NSAccessibilityCheckBoxRole;
     if ([role isEqualToString:@"radio"]) return NSAccessibilityRadioButtonRole;
     if ([role isEqualToString:@"radiogroup"]) return NSAccessibilityRadioGroupRole;
@@ -3164,6 +3165,8 @@ static NSRect nui_a11y_screen_rect(NSView *view, NSRect local) {
     return [view.window convertRectToScreen:window_rect];
 }
 
+static NSUInteger nui_utf16_length_for_utf8_bytes(NSString *value, int bytes);
+
 static NSAccessibilityElement *nui_a11y_build_node(
     NSDictionary *node, NSView *view, NSRect local_frame, NSRect parent_frame,
     id parent) {
@@ -3181,10 +3184,15 @@ static NSAccessibilityElement *nui_a11y_build_node(
     NSNumber *enabled;
     NSNumber *minimum;
     NSNumber *maximum;
+    NSNumber *selection_start;
+    NSNumber *selection_end;
     NSUInteger i;
     NSRect parent_space;
 
     role = [node[@"role"] isKindOfClass:[NSString class]] ? node[@"role"] : @"group";
+    if ([role isEqualToString:@"textbox"] && [node[@"multiline"] boolValue]) {
+        role = @"textarea";
+    }
     label = [node[@"label"] isKindOfClass:[NSString class]] ? node[@"label"] : @"";
     hint = [node[@"hint"] isKindOfClass:[NSString class]] ? node[@"hint"] : nil;
     path = [node[@"path"] isKindOfClass:[NSString class]] ? node[@"path"] : @"";
@@ -3195,6 +3203,12 @@ static NSAccessibilityElement *nui_a11y_build_node(
     enabled = [node[@"enabled"] isKindOfClass:[NSNumber class]] ? node[@"enabled"] : nil;
     minimum = [node[@"min"] isKindOfClass:[NSNumber class]] ? node[@"min"] : nil;
     maximum = [node[@"max"] isKindOfClass:[NSNumber class]] ? node[@"max"] : nil;
+    selection_start = [node[@"selectionStart"] isKindOfClass:[NSNumber class]]
+                          ? node[@"selectionStart"]
+                          : nil;
+    selection_end = [node[@"selectionEnd"] isKindOfClass:[NSNumber class]]
+                        ? node[@"selectionEnd"]
+                        : nil;
     if (!value &&
         ([role isEqualToString:@"textbox"] || [role isEqualToString:@"progressbar"])) {
         value = label;
@@ -3218,6 +3232,20 @@ static NSAccessibilityElement *nui_a11y_build_node(
     if (hint.length > 0) element.accessibilityHelp = hint;
     if (value.length > 0) element.accessibilityValue = value;
     if (path.length > 0) element.accessibilityIdentifier = path;
+    if (([role isEqualToString:@"textbox"] ||
+         [role isEqualToString:@"textarea"]) &&
+        selection_start && selection_end) {
+        NSUInteger start = nui_utf16_length_for_utf8_bytes(
+            value ? value : @"", selection_start.intValue);
+        NSUInteger end = nui_utf16_length_for_utf8_bytes(
+            value ? value : @"", selection_end.intValue);
+        if (start > end) {
+            NSUInteger swap = start;
+            start = end;
+            end = swap;
+        }
+        element.accessibilitySelectedTextRange = NSMakeRange(start, end - start);
+    }
     if (enabled) element.accessibilityEnabled = enabled.boolValue;
     if (selected) element.accessibilitySelected = selected.boolValue;
     if (expanded) element.accessibilityExpanded = expanded.boolValue;
@@ -6381,12 +6409,75 @@ void nu_set_a11y_json(const char *json) {
     }
 }
 
+static NSAccessibilityElement *nui_a11y_find_element(NSArray *elements,
+                                                      NSString *path) {
+    NSUInteger i;
+    for (i = 0; i < elements.count; i++) {
+        id child = elements[i];
+        id<NSAccessibility> element;
+        NSString *identifier;
+        if (![child conformsToProtocol:@protocol(NSAccessibility)]) continue;
+        element = child;
+        identifier = [element accessibilityIdentifier];
+        if (identifier.length > 0 && [identifier isEqualToString:path]) {
+            return (NSAccessibilityElement *) child;
+        }
+        {
+            NSArray *nested = [element accessibilityChildren];
+            NSAccessibilityElement *found =
+                nui_a11y_find_element(nested ? nested : @[], path);
+            if (found) return found;
+        }
+    }
+    return nil;
+}
+
+static NSUInteger nui_utf16_length_for_utf8_bytes(NSString *value, int bytes) {
+    const char *utf8;
+    size_t length;
+    NSString *prefix;
+    if (!value) return 0;
+    if (bytes < 0) bytes = 0;
+    utf8 = value.UTF8String;
+    length = utf8 ? strlen(utf8) : 0;
+    if ((size_t) bytes > length) bytes = (int) length;
+    prefix = utf8 ? [[NSString alloc] initWithBytes:utf8
+                                             length:(NSUInteger) bytes
+                                           encoding:NSUTF8StringEncoding]
+                  : nil;
+    if (prefix) return prefix.length;
+    return value.length;
+}
+
 void nu_set_a11y_selection(const char *path, int byte_anchor, int byte_caret,
                            int active) {
-    (void) path;
-    (void) byte_anchor;
-    (void) byte_caret;
-    (void) active;
+    NSAccessibilityElement *element;
+    id raw_value;
+    NSString *value;
+    NSString *role;
+    NSUInteger anchor_index;
+    NSUInteger caret_index;
+    NSUInteger start;
+    NSUInteger end;
+    if (!path || !path[0]) return;
+    element = nui_a11y_find_element(g_a11y_children ? g_a11y_children : @[],
+                                    [NSString stringWithUTF8String:path]);
+    if (!element) return;
+    role = element.accessibilityRole;
+    if (![role isEqualToString:NSAccessibilityTextFieldRole] &&
+        ![role isEqualToString:NSAccessibilityTextAreaRole]) {
+        return;
+    }
+    raw_value = element.accessibilityValue;
+    if (![raw_value isKindOfClass:[NSString class]]) return;
+    value = (NSString *) raw_value;
+    anchor_index = nui_utf16_length_for_utf8_bytes(value, byte_anchor);
+    caret_index = nui_utf16_length_for_utf8_bytes(value, byte_caret);
+    start = MIN(anchor_index, caret_index);
+    end = MAX(anchor_index, caret_index);
+    element.accessibilitySelectedTextRange =
+        NSMakeRange(start, end - start);
+    element.accessibilityFocused = active ? YES : NO;
 }
 
 int nu_a11y_selftest(void) {
@@ -6636,10 +6727,23 @@ static void nui_test_emit_windows(void) {
     fflush(stdout);
 }
 
+static void nui_test_emit_a11y_node_recursive(id child, NSUInteger depth,
+                                              NSUInteger index);
+
+static NSString *nui_test_log_string(NSString *value) {
+    if (!value) return @"";
+    value = [value stringByReplacingOccurrencesOfString:@"\r"
+                                             withString:@"\\r"];
+    return [value stringByReplacingOccurrencesOfString:@"\n"
+                                            withString:@"\\n"];
+}
+
 static void nui_test_emit_native_a11y(const char *tag) {
     NSArray *children = g_view ? g_view.accessibilityChildren : @[];
-    NSString *root_label = g_view ? g_view.accessibilityLabel : @"";
-    NSString *hint = g_view ? g_view.accessibilityHelp : nil;
+    NSString *root_label = nui_test_log_string(
+        g_view ? g_view.accessibilityLabel : @"");
+    NSString *hint = nui_test_log_string(
+        g_view ? g_view.accessibilityHelp : nil);
     NSUInteger i;
     printf("SMOKE a11y-native label=%s count=%lu root-role=%s root-label=%s "
            "root-hint=%s\n",
@@ -6653,22 +6757,75 @@ static void nui_test_emit_native_a11y(const char *tag) {
         if (![child conformsToProtocol:@protocol(NSAccessibility)]) continue;
         id<NSAccessibility> element = child;
         NSString *role = [element accessibilityRole];
-        NSString *child_label = [element accessibilityLabel];
-        NSString *child_hint = [element accessibilityHelp];
+        NSString *child_label =
+            nui_test_log_string([element accessibilityLabel]);
+        NSString *child_hint =
+            nui_test_log_string([element accessibilityHelp]);
         id raw_value = [element accessibilityValue];
         NSString *value = [raw_value isKindOfClass:[NSString class]]
                               ? (NSString *) raw_value
                               : raw_value ? [raw_value description] : @"";
+        value = nui_test_log_string(value);
         NSString *identifier = [element accessibilityIdentifier];
+        identifier = nui_test_log_string(identifier);
         NSArray *nested = [element accessibilityChildren];
+        NSRange selected_range = [element accessibilitySelectedTextRange];
         printf("SMOKE a11y-native child%lu role=%s label=%s hint=%s "
-               "value=%s id=%s children=%lu\n",
+               "value=%s id=%s children=%lu sel=%lu,%lu\n",
                (unsigned long) i, role ? role.UTF8String : "",
                child_label ? child_label.UTF8String : "",
                child_hint ? child_hint.UTF8String : "",
                value ? value.UTF8String : "",
                identifier ? identifier.UTF8String : "",
-               (unsigned long) nested.count);
+               (unsigned long) nested.count,
+               (unsigned long) selected_range.location,
+               (unsigned long) selected_range.length);
+    }
+    for (i = 0; i < children.count; i++) {
+        nui_test_emit_a11y_node_recursive(children[i], 1, i);
+    }
+    fflush(stdout);
+}
+
+static void nui_test_emit_a11y_node_recursive(id child, NSUInteger depth,
+                                              NSUInteger index) {
+    id<NSAccessibility> element;
+    NSString *role;
+    NSString *child_label;
+    NSString *child_hint;
+    id raw_value;
+    NSString *value;
+    NSString *identifier;
+    NSArray *nested;
+    NSRange selected_range;
+    NSUInteger i;
+    if (![child conformsToProtocol:@protocol(NSAccessibility)]) return;
+    element = child;
+    role = [element accessibilityRole];
+    child_label = nui_test_log_string([element accessibilityLabel]);
+    child_hint = nui_test_log_string([element accessibilityHelp]);
+    raw_value = [element accessibilityValue];
+    value = [raw_value isKindOfClass:[NSString class]]
+                ? (NSString *) raw_value
+                : raw_value ? [raw_value description] : @"";
+    value = nui_test_log_string(value);
+    identifier = [element accessibilityIdentifier];
+    identifier = nui_test_log_string(identifier);
+    nested = [element accessibilityChildren];
+    selected_range = [element accessibilitySelectedTextRange];
+    printf("SMOKE a11y-native node depth=%lu index=%lu role=%s label=%s "
+           "hint=%s value=%s id=%s children=%lu sel=%lu,%lu\n",
+           (unsigned long) depth, (unsigned long) index,
+           role ? role.UTF8String : "",
+           child_label ? child_label.UTF8String : "",
+           child_hint ? child_hint.UTF8String : "",
+           value ? value.UTF8String : "",
+           identifier ? identifier.UTF8String : "",
+           (unsigned long) nested.count,
+           (unsigned long) selected_range.location,
+           (unsigned long) selected_range.length);
+    for (i = 0; i < nested.count; i++) {
+        nui_test_emit_a11y_node_recursive(nested[i], depth + 1, i);
     }
     fflush(stdout);
 }
@@ -6851,41 +7008,63 @@ static void nui_test_post_named_key(const char *name) {
     unsigned short key_code = 0;
     NSString *characters = @"";
     NSEvent *event;
+    NSUInteger modifiers = 0;
+    const char *key_name = name;
     if (!g_window || !name) return;
-    if (strcmp(name, "backspace") == 0) {
+    if (strncmp(key_name, "shift-", 6) == 0) {
+        modifiers |= NSEventModifierFlagShift;
+        key_name += 6;
+    }
+    if (strncmp(key_name, "cmd-", 4) == 0) {
+        modifiers |= NSEventModifierFlagCommand;
+        key_name += 4;
+    }
+    if (strcmp(key_name, "backspace") == 0) {
         key_code = 51;
-    } else if (strcmp(name, "tab") == 0) {
+    } else if (strcmp(key_name, "tab") == 0) {
         key_code = 48;
-    } else if (strcmp(name, "enter") == 0) {
+    } else if (strcmp(key_name, "enter") == 0) {
         key_code = 36;
-    } else if (strcmp(name, "space") == 0) {
+    } else if (strcmp(key_name, "space") == 0) {
         key_code = 49;
-    } else if (strcmp(name, "escape") == 0) {
+    } else if (strcmp(key_name, "escape") == 0) {
         key_code = 53;
-    } else if (strcmp(name, "delete") == 0) {
+    } else if (strcmp(key_name, "delete") == 0) {
         key_code = 117;
-    } else if (strcmp(name, "left") == 0) {
+    } else if (strcmp(key_name, "left") == 0) {
         key_code = 123;
-    } else if (strcmp(name, "right") == 0) {
+    } else if (strcmp(key_name, "right") == 0) {
         key_code = 124;
-    } else if (strcmp(name, "home") == 0) {
+    } else if (strcmp(key_name, "home") == 0) {
         key_code = 115;
-    } else if (strcmp(name, "end") == 0) {
+    } else if (strcmp(key_name, "end") == 0) {
         key_code = 119;
-    } else if (strcmp(name, "up") == 0) {
+    } else if (strcmp(key_name, "up") == 0) {
         key_code = 126;
-    } else if (strcmp(name, "down") == 0) {
+    } else if (strcmp(key_name, "down") == 0) {
         key_code = 125;
-    } else if (strcmp(name, "pageup") == 0) {
+    } else if (strcmp(key_name, "pageup") == 0) {
         key_code = 116;
-    } else if (strcmp(name, "pagedown") == 0) {
+    } else if (strcmp(key_name, "pagedown") == 0) {
         key_code = 121;
+    } else if (strcmp(key_name, "a") == 0) {
+        key_code = 0;
+        characters = @"a";
+    } else if (strcmp(key_name, "c") == 0) {
+        key_code = 8;
+        characters = @"c";
+    } else if (strcmp(key_name, "v") == 0) {
+        key_code = 9;
+        characters = @"v";
+    } else if (strcmp(key_name, "x") == 0) {
+        key_code = 7;
+        characters = @"x";
     } else {
         return;
     }
     event = [NSEvent keyEventWithType:NSEventTypeKeyDown
                              location:NSMakePoint(0, 0)
-                        modifierFlags:0
+                        modifierFlags:modifiers
                             timestamp:[[NSProcessInfo processInfo] systemUptime]
                            windowNumber:g_window.windowNumber
                               context:nil

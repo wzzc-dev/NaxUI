@@ -14,8 +14,8 @@ def nodes(value):
 def main():
     if len(sys.argv) < 3:
         raise SystemExit(
-            f"usage: {sys.argv[0]} <bounds|path|field> "
-            "<role|node-path|state-key> [label]"
+            f"usage: {sys.argv[0]} <bounds|path|field|value|node-field> "
+            "<role|node-path|state-key|role> [label|key] [key]"
         )
     document = json.load(sys.stdin)
     command = sys.argv[1]
@@ -59,6 +59,25 @@ def main():
                     print(value)
                     return
         raise SystemExit(f"no state field {key!r}")
+
+    if command == "value":
+        role = sys.argv[2]
+        label = sys.argv[3]
+        for node in nodes(document):
+            if node.get("role") == role and node.get("label") == label:
+                print(node.get("value", ""))
+                return
+        raise SystemExit(f"no {role} node labelled {label!r}")
+
+    if command == "node-field":
+        role = sys.argv[2]
+        label = sys.argv[3]
+        key = sys.argv[4]
+        for node in nodes(document):
+            if node.get("role") == role and node.get("label") == label:
+                print(node.get(key, ""))
+                return
+        raise SystemExit(f"no {role} node labelled {label!r}")
 
     raise SystemExit(f"unknown command {command!r}")
 

@@ -1,0 +1,389 @@
+mod rich_editor
+
+import fmt
+import naxui.core as ui
+import testing
+
+fn check(bool cond, string label):void! {
+    if !cond {
+        println('CHECK FAILED ' + label)
+    }
+    testing.assert(cond)
+}
+
+fn check_int(int actual, int expected, string label):void! {
+    if actual != expected {
+        println('CHECK FAILED ' + label + ' actual=' +
+                fmt.sprintf('%d', actual) + ' expected=' +
+                fmt.sprintf('%d', expected))
+    }
+    testing.assert(actual == expected)
+}
+
+fn check_text(string actual, string expected, string label):void! {
+    if actual != expected {
+        println('CHECK FAILED ' + label + ' actual=[' + actual +
+                '] expected=[' + expected + ']')
+    }
+    testing.assert(actual == expected)
+}
+
+fn fake_editor_metrics(string s, int size, bool bold, bool italic, int selector):int {
+    if selector == 0 {
+        var width = ui.char_count(s) * size
+        if bold {
+            width += size / 2
+        }
+        if italic {
+            width += size / 4
+        }
+        return width
+    }
+    if selector == 1 {
+        return size * 3 / 4
+    }
+    if selector == 2 {
+        return size / 4
+    }
+    return -1
+}
+
+fn editor_plain_runs(ui.rich_editor_t editor):string {
+    var out = ''
+    for run in editor.runs {
+        out += '<' + run.text + '>'
+    }
+    return out
+}
+
+test 'empty editor is a stable value with legal selection' {
+    var editor = ui.rich_editor_empty()
+    testing.assert(editor.runs.len() == 0)
+    testing.assert(editor.anchor == 0)
+    testing.assert(editor.caret == 0)
+    testing.assert(ui.rich_editor_plain(editor) == '')
+    testing.assert(ui.rich_editor_serialize(editor) == 'rte1|0|0|0')
+    var node = ui.rich_editor(editor)
+    node = node.placeholder('Start writing')
+    testing.assert(node.kind == ui.kind_t.RICH_EDITOR)
+    testing.assert(node.placeholder_text == 'Start writing')
+    testing.assert(ui.node_plain_text(node) == '')
+    testing.assert(ui.default_label(node) == 'Start writing')
+}
+
+test 'normalization drops empty runs, merges identical styles, and clamps bytes' {
+    var text = '你a😀'
+    var byte_len = text.len()
+    check_int(byte_len, 8, 'utf8 byte length')
+    var merged = ui.rich_editor_merge_runs([
+        ui.text_run('a'),
+        ui.text_run('b'),
+        ui.text_run('').bold(),
+        ui.text_run('c').bold(),
+        ui.text_run('d').bold(),
+    ])
+    check_int(merged.len(), 2, 'merged run count')
+    check_text(merged[0].text, 'ab', 'merged first text')
+    check_text(merged[1].text, 'cd', 'merged second text')
+    check(merged[1].is_bold == true, 'merged second bold')
+    var editor = ui.rich_editor_value([ui.text_run(text)], 3, 999)
+    check_int(editor.anchor, 3, 'normalize legal anchor')
+    check_int(editor.caret, byte_len, 'normalize caret end')
+    var middle = ui.rich_editor_value([ui.text_run(text)], 5, 2)
+    check_int(middle.anchor, 4, 'normalize inner anchor')
+    check_int(middle.caret, 0, 'normalize inner caret')
+}
+
+test 'insert replaces a reverse selection and inherits the start run style' {
+    var editor = ui.rich_editor_value([
+        ui.text_run('Hello').bold(),
+        ui.text_run('World').italic(),
+    ], 10, 3)
+    var replaced = ui.rich_editor_insert_text(editor, 'XY')
+    check_text(ui.rich_editor_plain(replaced), 'HelXY', 'reverse selection plain')
+    check_int(replaced.anchor, 5, 'reverse selection anchor')
+    check_int(replaced.caret, 5, 'reverse selection caret')
+    check_int(replaced.runs.len(), 1, 'reverse selection run count')
+    check_text(replaced.runs[0].text, 'HelXY', 'reverse selection run text')
+    testing.assert(replaced.runs[0].is_bold == true)
+    var typed = ui.rich_editor_insert_text(ui.rich_editor_empty(), 'Hi')
+    check_text(ui.rich_editor_plain(typed), 'Hi', 'empty insert plain')
+    check_int(typed.caret, 2, 'empty insert caret')
+}
+
+test 'backspace and delete remove codepoints across style runs' {
+    var editor = ui.rich_editor_value([
+        ui.text_run('ab').bold(),
+        ui.text_run('cd').italic(),
+    ], 2, 2)
+    var back = ui.rich_editor_delete_backward(editor)
+    check_text(ui.rich_editor_plain(back), 'acd', 'backspace plain')
+    check_int(back.caret, 1, 'backspace caret')
+    check_int(back.runs.len(), 2, 'backspace run count')
+    check_text(back.runs[0].text, 'a', 'backspace first run')
+    testing.assert(back.runs[0].is_bold == true)
+    check_text(back.runs[1].text, 'cd', 'backspace second run')
+    testing.assert(back.runs[1].is_italic == true)
+    var forward = ui.rich_editor_delete_forward(editor)
+    check_text(ui.rich_editor_plain(forward), 'abd', 'forward delete plain')
+    check_int(forward.caret, 2, 'forward delete caret')
+    var selected = ui.rich_editor_value([
+        ui.text_run('ab').bold(),
+        ui.text_run('cd').italic(),
+    ], 4, 1)
+    var cleared = ui.rich_editor_delete_selection(selected)
+    check_text(ui.rich_editor_plain(cleared), 'a', 'cross-run delete plain')
+    check_int(cleared.anchor, 1, 'cross-run delete anchor')
+    check_int(cleared.caret, 1, 'cross-run delete caret')
+}
+
+test 'enter inserts a newline and preserves a trailing empty line' {
+    var editor = ui.rich_editor_value([ui.text_run('ab')], 1, 1)
+    var next = ui.rich_editor_insert_newline(editor)
+    check_text(ui.rich_editor_plain(next), 'a\nb', 'newline plain')
+    check_int(next.caret, 2, 'newline caret')
+    var trailing = ui.rich_editor_insert_newline(ui.rich_editor_value([
+        ui.text_run('ab'),
+    ], 2, 2))
+    check_text(ui.rich_editor_plain(trailing), 'ab\n', 'trailing newline plain')
+    check_int(trailing.caret, 3, 'trailing newline caret')
+}
+
+test 'style selection splits runs, applies, and merges exact neighbors' {
+    var editor = ui.rich_editor_value([
+        ui.text_run('abc'),
+        ui.text_run('def'),
+    ], 1, 5)
+    var bold = ui.rich_editor_set_bold(editor, true)
+    check_text(ui.rich_editor_plain(bold), 'abcdef', 'bold selection plain')
+    check_text(editor_plain_runs(bold), '<a><bcde><f>', 'bold selection runs')
+    check(bold.runs[0].is_bold == false, 'bold first run not bold')
+    check(bold.runs[1].is_bold == true, 'bold middle run bold')
+    check(bold.runs[2].is_bold == false, 'bold last run not bold')
+    check_int(bold.anchor, 1, 'bold selection anchor')
+    check_int(bold.caret, 5, 'bold selection caret')
+    var off = ui.rich_editor_set_bold(bold, false)
+    check_int(off.runs.len(), 1, 'bold merge run count')
+    check_text(ui.rich_editor_plain(off), 'abcdef', 'bold merge plain')
+    var italic = ui.rich_editor_toggle_italic(ui.rich_editor_select_all(off))
+    check(italic.runs[0].is_italic == true, 'italic applied')
+    check(ui.rich_editor_toggle_italic(italic).runs[0].is_italic == false, 'italic toggled off')
+}
+
+test 'color, token, and size toggle canonical style boundaries' {
+    var editor = ui.rich_editor_value([ui.text_run('abcd')], 0, 4)
+    var colored = ui.rich_editor_set_color(editor, ui.rgb(12, 34, 56))
+    testing.assert(colored.runs.len() == 1)
+    testing.assert(colored.runs[0].color_set == true)
+    testing.assert(colored.runs[0].token_value == ui.color_token_t.NONE)
+    testing.assert(colored.runs[0].color_value.pack() == ui.rgb(12, 34, 56).pack())
+    var token = ui.rich_editor_set_token(colored, ui.color_token_t.PRIMARY)
+    testing.assert(token.runs[0].token_value == ui.color_token_t.PRIMARY)
+    var sized = ui.rich_editor_set_size(ui.rich_editor_value([
+        ui.text_run('ab'),
+        ui.text_run('cd').bold(),
+    ], 1, 3), 24)
+    check_int(sized.runs.len(), 4, 'size split run count')
+    check_text(sized.runs[1].text, 'b', 'size split second text')
+    check_int(sized.runs[1].font_size, 24, 'size split second font')
+    check_text(sized.runs[2].text, 'c', 'size split third text')
+    check_int(sized.runs[2].font_size, 24, 'size split third font')
+    testing.assert(sized.runs[2].is_bold == true)
+    var cleared = ui.rich_editor_clear_color(sized)
+    testing.assert(cleared.runs[0].color_set == false)
+}
+
+test 'caret-only style changes target the current run deterministically' {
+    var editor = ui.rich_editor_value([
+        ui.text_run('aa').bold(),
+        ui.text_run('bb'),
+    ], 1, 1)
+    var styled = ui.rich_editor_set_italic(editor, true)
+    testing.assert(styled.runs[0].text == 'aa')
+    testing.assert(styled.runs[0].is_bold == true)
+    testing.assert(styled.runs[0].is_italic == true)
+    testing.assert(styled.runs[1].is_italic == false)
+    var at_start = ui.rich_editor_set_italic(ui.rich_editor_value([
+        ui.text_run('aa').bold(),
+        ui.text_run('bb'),
+    ], 0, 0), true)
+    testing.assert(at_start.runs[0].is_italic == true)
+    var at_end = ui.rich_editor_set_italic(ui.rich_editor_value([
+        ui.text_run('aa').bold(),
+        ui.text_run('bb'),
+    ], 4, 4), true)
+    testing.assert(at_end.runs[0].is_italic == false)
+    testing.assert(at_end.runs[1].is_italic == true)
+    var empty = ui.rich_editor_set_bold(ui.rich_editor_empty(), true)
+    testing.assert(empty.runs.len() == 0)
+}
+
+test 'movement uses UTF-8 codepoint boundaries for CJK and emoji' {
+    var editor = ui.rich_editor_value([ui.text_run('你a😀')], 0, 0)
+    var one = ui.rich_editor_move_right(editor, false)
+    check_int(one.caret, 3, 'utf8 first right')
+    var two = ui.rich_editor_move_right(one, false)
+    check_int(two.caret, 4, 'utf8 second right')
+    var three = ui.rich_editor_move_right(two, false)
+    check_int(three.caret, 8, 'utf8 third right')
+    var four = ui.rich_editor_move_right(three, false)
+    check_int(four.caret, 8, 'utf8 right boundary')
+    check_int(ui.rich_editor_move_left(three, false).caret, 4, 'utf8 left')
+    var extended = ui.rich_editor_move_right(ui.rich_editor_value([
+        ui.text_run('你a'),
+    ], 0, 0), true)
+    check_int(extended.anchor, 0, 'utf8 extend anchor')
+    check_int(extended.caret, 3, 'utf8 extend caret')
+}
+
+test 'home, end, vertical movement, and selection collapse are directional' {
+    var editor = ui.rich_editor_value([ui.text_run('ab\ncd\nef')], 5, 5)
+    check_int(ui.rich_editor_move_home(editor, false).caret, 3, 'home caret')
+    check_int(ui.rich_editor_move_end(editor, false).caret, 5, 'end caret')
+    var up = ui.rich_editor_move(editor, 5, false, 16, false)
+    check(up.caret >= 0 && up.caret <= 2, 'vertical up caret=' + fmt.sprintf('%d', up.caret))
+    var down = ui.rich_editor_move(editor, 6, false, 16, false)
+    check(down.caret >= 6 && down.caret <= 8, 'vertical down caret=' + fmt.sprintf('%d', down.caret))
+    var left = ui.rich_editor_move_left(ui.rich_editor_value([
+        ui.text_run('abcd'),
+    ], 3, 1), false)
+    check_int(left.anchor, 1, 'left collapse anchor')
+    check_int(left.caret, 1, 'left collapse caret')
+    var right = ui.rich_editor_move_right(ui.rich_editor_value([
+        ui.text_run('abcd'),
+    ], 1, 3), false)
+    check_int(right.anchor, 3, 'right collapse anchor')
+    check_int(right.caret, 3, 'right collapse caret')
+}
+
+test 'select all and cut/paste plain text preserve style boundaries' {
+    var editor = ui.rich_editor_value([
+        ui.text_run('ab').bold(),
+        ui.text_run('cd').italic(),
+    ], 0, 0)
+    var all = ui.rich_editor_select_all(editor)
+    testing.assert(all.anchor == 0)
+    testing.assert(all.caret == 4)
+    testing.assert(ui.rich_editor_selection_text(all) == 'abcd')
+    var cut = ui.rich_editor_cut(all)
+    testing.assert(cut.text == 'abcd')
+    testing.assert(ui.rich_editor_plain(cut.editor) == '')
+    var pasted = ui.rich_editor_insert_text(cut.editor, cut.text)
+    testing.assert(ui.rich_editor_plain(pasted) == 'abcd')
+    testing.assert(pasted.runs.len() == 1)
+}
+
+test 'serialization round-trips canonical runs and selection' {
+    var editor = ui.rich_editor_value([
+        ui.text_run('A').bold(),
+        ui.text_run('你').italic().size(24).token(ui.color_token_t.PRIMARY),
+        ui.text_run('😀').fg(ui.rgba(1, 2, 3, 4)),
+    ], 8, 1)
+    var serialized = ui.rich_editor_serialize(editor)
+    testing.assert(serialized.starts_with('rte1|8|1|3|'))
+    var restored = ui.rich_editor_deserialize(serialized)
+    check_text(ui.rich_editor_plain(restored), 'A你😀', 'roundtrip plain')
+    check_int(restored.anchor, 8, 'roundtrip anchor')
+    check_int(restored.caret, 1, 'roundtrip caret')
+    check_int(restored.runs.len(), 3, 'roundtrip run count')
+    testing.assert(restored.runs[0].is_bold == true)
+    testing.assert(restored.runs[1].is_italic == true)
+    testing.assert(restored.runs[1].font_size == 24)
+    testing.assert(restored.runs[1].token_value == ui.color_token_t.PRIMARY)
+    testing.assert(restored.runs[2].color_value.pack() == ui.rgba(1, 2, 3, 4).pack())
+    check_text(ui.rich_editor_serialize(restored), serialized, 'roundtrip canonical')
+    var canonical = ui.rich_editor_value([
+        ui.text_run('a').bold(),
+        ui.text_run('b').bold(),
+        ui.text_run('c'),
+        ui.text_run('d'),
+    ], 99, -4)
+    var canonical_serialized = ui.rich_editor_serialize(canonical)
+    check_text(canonical_serialized, 'rte1|4|0|2|1|0|0|0|0|0|0|0|0|6162|0|0|0|0|0|0|0|0|0|6364', 'canonical serialization')
+}
+
+test 'malformed serialization fails closed and legal ranges are restored' {
+    testing.assert(ui.rich_editor_deserialize('').runs.len() == 0)
+    testing.assert(ui.rich_editor_deserialize('nope').runs.len() == 0)
+    testing.assert(ui.rich_editor_deserialize('rte1|0|0|2|1').runs.len() == 0)
+    var overlong = ui.rich_editor_deserialize(
+        'rte1|99|-8|1|0|0|0|0|0|0|0|0|0|61',
+    )
+    check_text(ui.rich_editor_plain(overlong), 'a', 'overlong plain')
+    check_int(overlong.anchor, 1, 'overlong anchor')
+    check_int(overlong.caret, 0, 'overlong caret')
+}
+
+test 'accessibility publishes textbox value multiline and selection' {
+    var editor = ui.rich_editor_value([
+        ui.text_run('Hello '),
+        ui.text_run('bold').bold(),
+    ], 6, 10)
+    var node = ui.rich_editor(editor).label('Message').hint('Rich input')
+    var tree = ui.a11y_tree(node)
+    check_text(tree.role, 'textbox', 'a11y role')
+    check_text(tree.label, 'Message', 'a11y label')
+    check_text(tree.hint, 'Rich input', 'a11y hint')
+    check_text(tree.value, 'Hello bold', 'a11y value')
+    testing.assert(tree.multiline == true)
+    check_int(tree.selection_start, 6, 'a11y selection start')
+    check_int(tree.selection_end, 10, 'a11y selection end')
+    var json = ui.a11y_json(node)
+    testing.assert(json.contains('"role":"textbox"'))
+    testing.assert(json.contains('"value":"Hello bold"'))
+    testing.assert(json.contains('"multiline":true'))
+    testing.assert(json.contains('"selectionStart":6'))
+    testing.assert(json.contains('"selectionEnd":10'))
+}
+
+test 'layout maps styled runs, wrapped lines, and carets to byte offsets' {
+    ui.set_rich_text_metrics(fake_editor_metrics)
+    var editor = ui.rich_editor_value([
+        ui.text_run('ab').bold(),
+        ui.text_run('c\n'),
+        ui.text_run('d'),
+    ], 2, 2)
+    var lines = ui.rich_editor_layout(editor, 10, false, 1000, ui.ink())
+    check_int(lines.len(), 2, 'layout line count')
+    check_int(lines[0].start, 0, 'layout first start')
+    check_int(lines[0].end, 3, 'layout first end')
+    check_int(lines[0].segments.len(), 2, 'layout first segments')
+    testing.assert(lines[0].segments[0].is_bold == true)
+    check_int(lines[1].start, 4, 'layout second start')
+    check_int(lines[1].end, 5, 'layout second end')
+    var point = ui.rich_editor_caret_point(editor, 1, 10, false, 1000, ui.ink())
+    check_int(point.line, 0, 'caret point line')
+    check_int(point.x, 15, 'caret point x')
+    var hit = ui.rich_editor_caret_at(editor, 21, 0, 10, false, 1000, ui.ink())
+    check_int(hit, 1, 'caret hit byte')
+    var node = ui.rich_editor(editor).font(10)
+    var box = ui.layout(node, 0, 0, 100)
+    check_int(box.h, ui.line_height(10) * 2 + 20, 'editor box height')
+    ui.clear_rich_text_hooks()
+}
+
+test 'editor dispatch is controlled and style events apply to the value' {
+    var state = ui.signal<ui.rich_editor_t>(ui.rich_editor_value([
+        ui.text_run('abcd'),
+    ], 1, 3))
+    var node = ui.rich_editor(state.get()).on_editor_change(fn(ui.rich_editor_t value) {
+        state.set(value)
+    })
+    ui.dispatch(node, ui.editor_event('0', ui.rich_editor_value([
+        ui.text_run('abXY'),
+    ], 4, 4)))
+    testing.assert(ui.rich_editor_plain(state.get()) == 'abXY')
+    testing.assert(state.get().caret == 4)
+    ui.dispatch(node, ui.editor_style_event(
+        '0',
+        state.get(),
+        'bold',
+        true,
+        0,
+        ui.rgb(0, 0, 0),
+        ui.color_token_t.NONE,
+    ))
+    testing.assert(state.get().runs[0].is_bold == true)
+    testing.assert(state.get().anchor == 4)
+    testing.assert(state.get().caret == 4)
+}

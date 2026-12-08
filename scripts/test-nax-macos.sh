@@ -10,6 +10,8 @@ echo "== tests/tests.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/tests.n
 echo "== tests/rich_text/rich_text.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/rich_text/rich_text.n
+echo "== tests/rich_editor/rich_editor.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/rich_editor/rich_editor.n
 echo "== tests/alignment/alignment.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/alignment/alignment.n
 echo "== tests/layout_primitives/layout_primitives.n =="
@@ -85,4 +87,17 @@ if [[ "${NAXUI_MACOS_AQUA_SMOKE:-0}" == "1" ]]; then
     echo "== real Aqua overlays smoke =="
     NAX_ROOT="$NAX_ROOT" NAXUI_SMOKE_BIN="$overlays_smoke_bin" \
         "$ROOT/tests/smoke/overlays_macos_smoke.sh"
+
+    rich_editor_smoke_bin="${NAXUI_RICH_EDITOR_SMOKE_BIN:-$ROOT/build-macos/rich_editor_smoke}"
+    if [[ -z "${NAXUI_RICH_EDITOR_SMOKE_BIN:-}" ]]; then
+        echo "== build examples/rich_editor/native.n for Aqua smoke =="
+        NAX_ROOT="$NAX_ROOT" \
+            NAXUI_MACOS_SMOKE_OUTPUT="$rich_editor_smoke_bin" \
+            "$ROOT/scripts/build-native-macos.sh" \
+            "$ROOT/examples/rich_editor/native.n" \
+            "$ROOT/build-macos/rich_editor"
+    fi
+    echo "== real Aqua rich editor smoke =="
+    NAX_ROOT="$NAX_ROOT" NAXUI_SMOKE_BIN="$rich_editor_smoke_bin" \
+        "$ROOT/tests/smoke/rich_editor_macos_smoke.sh"
 fi

@@ -335,6 +335,64 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                 ty += line.height
             }
         }
+        kind_t.RICH_EDITOR -> {
+            var inner_w = b.w - pad_x * 2
+            if inner_w < 0 { inner_w = 0 }
+            var paragraph_fg = style_fg_at(n.style, at_ms)
+            if rich_editor_plain(n.editor).len() == 0 && n.placeholder_text.len() > 0 {
+                c.text(
+                    x + pad_x,
+                    y + pad_y,
+                    n.placeholder_text,
+                    n.style.font_size,
+                    n.style.bold,
+                    scaled(muted(), alpha),
+                )
+            } else {
+                var lines = rich_editor_layout(
+                    n.editor,
+                    n.style.font_size,
+                    n.style.bold,
+                    inner_w,
+                    paragraph_fg,
+                )
+                var ty = y + pad_y
+                for line in lines {
+                    var tx = align_x(n.style.align, x + pad_x, inner_w, line.width)
+                    var lx = tx
+                    for segment in line.segments {
+                        var drew = 0
+                        if rich_text_draw_available() {
+                            drew = (g_rich_text_draw as rich_text_draw_fn_t)(
+                                lx,
+                                ty,
+                                segment.text,
+                                segment.font_size,
+                                segment.is_bold,
+                                segment.is_italic,
+                                segment.color,
+                                alpha,
+                            )
+                        }
+                        if drew == 0 {
+                            if segment.is_italic {
+                                note_rich_text_style_loss()
+                            }
+                            c.text(
+                                lx,
+                                ty,
+                                segment.text,
+                                segment.font_size,
+                                segment.is_bold,
+                                scaled(segment.color, alpha),
+                            )
+                        }
+                        lx += segment.width
+                    }
+                    ty += line.height
+                }
+            }
+        }
         kind_t.BUTTON -> {
             var tx = center_text_x(n.text, n.style.font_size, x, b.w, n.style.bold)
             var ty = center_text_y(n.style.font_size, y, b.h)
@@ -349,7 +407,7 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
             var label = n.text
             var col = fg
             if label.len() == 0 {
-                label = n.placeholder
+                label = n.placeholder_text
                 col = scaled(muted(), alpha)
             }
             if n.style.rows > 1 {
@@ -704,6 +762,65 @@ pub fn paint_editing_rows(box_t b, canvas_t c, string path, string text, int fon
             var cx = bb.x + pad_x + x_for_caret_weighted(lines[caret_line], caret_in_line - caret_start, font, bold)
             var cy = bb.y + pad_y + caret_line * line_h
             c.line(cx, cy + 2, cx, cy + line_h - 2, 2, primary_color())
+        }
+        is null -> {
+        }
+    }
+}
+
+pub fn paint_rich_editor_editing(box_t b, canvas_t c, string path,
+                                 rich_editor_t editor, int font, int pad_x,
+                                 int pad_y, int anchor, int caret,
+                                 bool paragraph_bold, color_t inherited) {
+    match box_at_path(b, path) {
+        is box_t bb -> {
+            var avail = bb.w - pad_x * 2
+            if avail < 0 { avail = 0 }
+            var lines = rich_editor_layout(
+                editor,
+                font,
+                paragraph_bold,
+                avail,
+                inherited,
+            )
+            var start = anchor
+            var end = caret
+            if start > end {
+                var swap = start
+                start = end
+                end = swap
+            }
+            if start < 0 { start = 0 }
+            if end < 0 { end = 0 }
+            var plain_len = rich_editor_plain(editor).len()
+            if start > plain_len { start = plain_len }
+            if end > plain_len { end = plain_len }
+            var line_y = bb.y + pad_y
+            for line in lines {
+                var lo = start
+                var hi = end
+                if lo < line.start { lo = line.start }
+                if hi > line.end { hi = line.end }
+                if start < end && lo < hi {
+                    var sx = bb.x + pad_x + rich_editor_line_x(line, lo)
+                    var ex = bb.x + pad_x + rich_editor_line_x(line, hi)
+                    var sw = ex - sx
+                    if sw < 2 { sw = 2 }
+                    c.rect(sx, line_y, sw, line.height, 2, rgba(53, 99, 233, 72))
+                }
+                line_y += line.height
+            }
+            var point = rich_editor_caret_point(
+                editor,
+                caret,
+                font,
+                paragraph_bold,
+                avail,
+                inherited,
+            )
+            var cx = bb.x + pad_x + point.x
+            var cy = bb.y + pad_y + point.y
+            c.line(cx, cy + 2, cx, cy + point.height - 2, 2, primary_color())
         }
         is null -> {
         }

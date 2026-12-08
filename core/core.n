@@ -320,6 +320,1035 @@ pub fn text_run_t.token(self, color_token_t token):text_run_t {
     return self
 }
 
+// A rich editor is a value-semantic document plus a directional selection.
+// anchor and caret are UTF-8 byte offsets into the plain projection. The two
+// may be reversed; callers should not infer direction from their order.
+pub type rich_editor_t = struct {
+    [text_run_t] runs
+    int anchor
+    int caret
+}
+
+pub fn rich_editor_empty():rich_editor_t {
+    return rich_editor_t{
+        runs: [],
+        anchor: 0,
+        caret: 0,
+    }
+}
+
+fn rich_editor_same_style(text_run_t a, text_run_t b):bool {
+    return a.is_bold == b.is_bold &&
+           a.is_italic == b.is_italic &&
+           a.font_size == b.font_size &&
+           a.color_set == b.color_set &&
+           a.token_value == b.token_value &&
+           a.color_value.r == b.color_value.r &&
+           a.color_value.g == b.color_value.g &&
+           a.color_value.b == b.color_value.b &&
+           a.color_value.a == b.color_value.a
+}
+
+// Canonical runs drop empty text and merge only adjacent runs whose complete
+// style tuple is identical. Style boundaries are never merged across different
+// bold/italic/size/color/token values.
+pub fn rich_editor_merge_runs([text_run_t] runs):[text_run_t] {
+    var out = vec<text_run_t>.cap_of(runs.len())
+    for run in runs {
+        if run.text.len() == 0 {
+            continue
+        }
+        if out.len() == 0 {
+            out.push(run)
+            continue
+        }
+        var last = out[out.len() - 1]
+        if rich_editor_same_style(last, run) {
+            last.text += run.text
+            out[out.len() - 1] = last
+        } else {
+            out.push(run)
+        }
+    }
+    return out
+}
+
+fn utf8_editor_clamp(string s, int at):int {
+    if at <= 0 {
+        return 0
+    }
+    if at >= s.len() {
+        return s.len()
+    }
+    var i = 0
+    for i < s.len() {
+        var next = utf8_next_index(s, i)
+        if at == next {
+            return next
+        }
+        if at < next {
+            return i
+        }
+        i = next
+    }
+    return s.len()
+}
+
+pub fn rich_editor_normalize(rich_editor_t editor):rich_editor_t {
+    var runs = rich_editor_merge_runs(editor.runs)
+    var plain = rich_plain_text(runs)
+    return rich_editor_t{
+        runs: runs,
+        anchor: utf8_editor_clamp(plain, editor.anchor),
+        caret: utf8_editor_clamp(plain, editor.caret),
+    }
+}
+
+pub fn rich_editor_value([text_run_t] runs, int anchor, int caret):rich_editor_t {
+    return rich_editor_normalize(rich_editor_t{
+        runs: runs,
+        anchor: anchor,
+        caret: caret,
+    })
+}
+
+pub fn rich_editor_text(string text):rich_editor_t {
+    return rich_editor_value([text_run(text)], 0, text.len())
+}
+
+pub fn rich_editor_plain(rich_editor_t editor):string {
+    return rich_plain_text(editor.runs)
+}
+
+pub fn rich_editor_selection_start(rich_editor_t editor):int {
+    if editor.anchor < editor.caret {
+        return editor.anchor
+    }
+    return editor.caret
+}
+
+pub fn rich_editor_selection_end(rich_editor_t editor):int {
+    if editor.anchor > editor.caret {
+        return editor.anchor
+    }
+    return editor.caret
+}
+
+pub type rich_editor_range_t = struct {
+    int start
+    int end
+}
+
+fn rich_editor_current_run_range(rich_editor_t editor, int caret):rich_editor_range_t {
+    var plain = rich_plain_text(editor.runs)
+    if editor.runs.len() == 0 || plain.len() == 0 {
+        return rich_editor_range_t{start: 0, end: 0}
+    }
+    var at = caret
+    if at > plain.len() {
+        at = plain.len()
+    }
+    var target = at
+    if at > 0 {
+        target = at - 1
+    }
+    var offset = 0
+    for run in editor.runs {
+        var end = offset + run.text.len()
+        if target >= offset && target < end {
+            return rich_editor_range_t{start: offset, end: end}
+        }
+        offset = end
+    }
+    var last_end = plain.len()
+    var last_start = last_end - editor.runs[editor.runs.len() - 1].text.len()
+    return rich_editor_range_t{start: last_start, end: last_end}
+}
+
+fn rich_runs_split_at([text_run_t] runs, int at):[text_run_t] {
+    var out = vec<text_run_t>.cap_of(runs.len() + 1)
+    var offset = 0
+    for run in runs {
+        var run_end = offset + run.text.len()
+        if at <= offset || at >= run_end {
+            out.push(run)
+        } else {
+            var local = at - offset
+            var left = run
+            left.text = run.text.slice(0, local)
+            var right = run
+            right.text = run.text.slice(local, run.text.len())
+            if left.text.len() > 0 {
+                out.push(left)
+            }
+            if right.text.len() > 0 {
+                out.push(right)
+            }
+        }
+        offset = run_end
+    }
+    return out
+}
+
+fn rich_editor_replace_range(rich_editor_t editor, int start, int end,
+                             [text_run_t] inserted):rich_editor_t {
+    if start < 0 { start = 0 }
+    if end < start { end = start }
+    var plain = rich_plain_text(editor.runs)
+    if start > plain.len() { start = plain.len() }
+    if end > plain.len() { end = plain.len() }
+    var pieces = rich_runs_split_at(editor.runs, end)
+    pieces = rich_runs_split_at(pieces, start)
+    var ordered = vec<text_run_t>.cap_of(pieces.len() + inserted.len())
+    var offset = 0
+    for run in pieces {
+        var run_end = offset + run.text.len()
+        if run_end <= start {
+            ordered.push(run)
+        }
+        offset = run_end
+    }
+    for run in inserted {
+        ordered.push(run)
+    }
+    offset = 0
+    for run in pieces {
+        var run_end = offset + run.text.len()
+        if offset >= end {
+            ordered.push(run)
+        }
+        offset = run_end
+    }
+    var merged = rich_editor_merge_runs(ordered)
+    var next_plain = rich_plain_text(merged)
+    var inserted_len = 0
+    for run in inserted {
+        inserted_len += run.text.len()
+    }
+    return rich_editor_t{
+        runs: merged,
+        anchor: utf8_editor_clamp(next_plain, start + inserted_len),
+        caret: utf8_editor_clamp(next_plain, start + inserted_len),
+    }
+}
+
+fn rich_editor_insert_runs(rich_editor_t editor, [text_run_t] runs):rich_editor_t {
+    var start = rich_editor_selection_start(editor)
+    var end = rich_editor_selection_end(editor)
+    return rich_editor_replace_range(editor, start, end, runs)
+}
+
+fn rich_editor_style_template(rich_editor_t editor, int at):text_run_t {
+    var plain = rich_plain_text(editor.runs)
+    if editor.runs.len() == 0 || plain.len() == 0 {
+        return text_run('')
+    }
+    var target = at
+    if at > 0 {
+        target = at - 1
+    }
+    if target < 0 { target = 0 }
+    if target >= plain.len() { target = plain.len() - 1 }
+    var offset = 0
+    for run in editor.runs {
+        if target >= offset && target < offset + run.text.len() {
+            var template = run
+            template.text = ''
+            return template
+        }
+        offset += run.text.len()
+    }
+    var last = editor.runs[editor.runs.len() - 1]
+    last.text = ''
+    return last
+}
+
+pub fn rich_editor_insert_text(rich_editor_t editor, string text):rich_editor_t {
+    if text.len() == 0 {
+        return rich_editor_normalize(editor)
+    }
+    var start = rich_editor_selection_start(editor)
+    var template = rich_editor_style_template(editor, start)
+    template.text = text
+    return rich_editor_insert_runs(editor, [template])
+}
+
+pub fn rich_editor_insert_newline(rich_editor_t editor):rich_editor_t {
+    return rich_editor_insert_text(editor, "\n")
+}
+
+pub fn rich_editor_delete_range(rich_editor_t editor, int start, int end):rich_editor_t {
+    return rich_editor_replace_range(editor, start, end, [])
+}
+
+pub fn rich_editor_delete_selection(rich_editor_t editor):rich_editor_t {
+    return rich_editor_delete_range(
+        editor,
+        rich_editor_selection_start(editor),
+        rich_editor_selection_end(editor),
+    )
+}
+
+pub fn rich_editor_delete_backward(rich_editor_t editor):rich_editor_t {
+    if editor.anchor != editor.caret {
+        return rich_editor_delete_selection(editor)
+    }
+    var plain = rich_plain_text(editor.runs)
+    var caret = editor.caret
+    if caret <= 0 {
+        return rich_editor_normalize(editor)
+    }
+    var start = prev_char(plain, caret)
+    return rich_editor_delete_range(editor, start, caret)
+}
+
+pub fn rich_editor_delete_forward(rich_editor_t editor):rich_editor_t {
+    if editor.anchor != editor.caret {
+        return rich_editor_delete_selection(editor)
+    }
+    var plain = rich_plain_text(editor.runs)
+    var caret = editor.caret
+    if caret >= plain.len() {
+        return rich_editor_normalize(editor)
+    }
+    var end = next_char(plain, caret)
+    return rich_editor_delete_range(editor, caret, end)
+}
+
+pub fn rich_editor_selection_text(rich_editor_t editor):string {
+    var plain = rich_plain_text(editor.runs)
+    return slice_range(
+        plain,
+        rich_editor_selection_start(editor),
+        rich_editor_selection_end(editor),
+    )
+}
+
+pub type rich_editor_cut_result_t = struct {
+    string text
+    rich_editor_t editor
+}
+
+pub fn rich_editor_cut(rich_editor_t editor):rich_editor_cut_result_t {
+    var text = rich_editor_selection_text(editor)
+    return rich_editor_cut_result_t{
+        text: text,
+        editor: rich_editor_delete_selection(editor),
+    }
+}
+
+pub fn rich_editor_select_all(rich_editor_t editor):rich_editor_t {
+    var plain = rich_plain_text(editor.runs)
+    return rich_editor_t{
+        runs: rich_editor_merge_runs(editor.runs),
+        anchor: 0,
+        caret: plain.len(),
+    }
+}
+
+fn rich_editor_range_width(rich_editor_t editor, int start, int end,
+                           int paragraph_size, bool paragraph_bold):int {
+    if start < 0 { start = 0 }
+    if end < start { end = start }
+    var width = 0
+    var offset = 0
+    for run in editor.runs {
+        var run_start = offset
+        var run_end = offset + run.text.len()
+        var lo = start
+        var hi = end
+        if lo < run_start { lo = run_start }
+        if hi > run_end { hi = run_end }
+        if lo < hi {
+            var size = paragraph_size
+            if run.font_size > 0 { size = run.font_size }
+            var bold = paragraph_bold || run.is_bold
+            width += rich_text_width(run.text.slice(lo - run_start, hi - run_start),
+                                     size, bold, run.is_italic)
+        }
+        offset = run_end
+    }
+    return width
+}
+
+type rich_line_bounds_t = struct {
+    int start
+    int end
+    int newline
+}
+
+fn rich_editor_line_bounds(string plain, int at):rich_line_bounds_t {
+    if at < 0 { at = 0 }
+    if at > plain.len() { at = plain.len() }
+    var start = 0
+    var i = 0
+    for i < plain.len() {
+        if plain[i] == 10 {
+            if at <= i {
+                return rich_line_bounds_t{start: start, end: i, newline: i}
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    return rich_line_bounds_t{start: start, end: plain.len(), newline: plain.len()}
+}
+
+fn rich_editor_offset_for_x(string line, int x, int font_size, bool bold):int {
+    var at = 0
+    var best = 0
+    var best_dist = 1000000000
+    for at < line.len() {
+        var px = text_width_weighted(line.slice(0, at), font_size, bold)
+        var dist = px - x
+        if dist < 0 { dist = 0 - dist }
+        if dist < best_dist {
+            best_dist = dist
+            best = at
+        }
+        at = next_char(line, at)
+    }
+    var end_px = text_width_weighted(line, font_size, bold)
+    var end_dist = end_px - x
+    if end_dist < 0 { end_dist = 0 - end_dist }
+    if end_dist < best_dist {
+        best = line.len()
+    }
+    return best
+}
+
+fn rich_editor_set_caret(rich_editor_t editor, int caret, bool extend):rich_editor_t {
+    var next = editor
+    next.caret = caret
+    if !extend {
+        next.anchor = caret
+    }
+    return rich_editor_normalize(next)
+}
+
+pub fn rich_editor_move(rich_editor_t editor, int direction, bool extend,
+                        int font_size, bool paragraph_bold):rich_editor_t {
+    var plain = rich_plain_text(editor.runs)
+    var caret = editor.caret
+    if caret < 0 { caret = 0 }
+    if caret > plain.len() { caret = plain.len() }
+    if direction == 1 || direction == 2 {
+        if editor.anchor != editor.caret && !extend {
+            if direction == 1 {
+                return rich_editor_set_caret(editor,
+                    rich_editor_selection_start(editor), false)
+            }
+            return rich_editor_set_caret(editor,
+                rich_editor_selection_end(editor), false)
+        }
+        if direction == 1 {
+            return rich_editor_set_caret(editor, prev_char(plain, caret), extend)
+        }
+        return rich_editor_set_caret(editor, next_char(plain, caret), extend)
+    }
+    if direction == 3 {
+        return rich_editor_set_caret(editor,
+            rich_editor_line_bounds(plain, caret).start, extend)
+    }
+    if direction == 4 {
+        return rich_editor_set_caret(editor,
+            rich_editor_line_bounds(plain, caret).end, extend)
+    }
+    var bounds = rich_editor_line_bounds(plain, caret)
+    var column_x = rich_editor_range_width(
+        editor, bounds.start, caret, font_size, paragraph_bold,
+    )
+    var target_start = bounds.start
+    var target_end = bounds.end
+    if direction == 5 {
+        if bounds.start <= 0 {
+            return rich_editor_normalize(editor)
+        }
+        var previous_end = bounds.start - 1
+        var previous_start = 0
+        var i = 0
+        for i < previous_end {
+            if plain[i] == 10 {
+                previous_start = i + 1
+            }
+            i += 1
+        }
+        target_start = previous_start
+        target_end = previous_end
+    } else if direction == 6 {
+        if bounds.end >= plain.len() {
+            return rich_editor_normalize(editor)
+        }
+        target_start = bounds.end + 1
+        var i = target_start
+        for i < plain.len() {
+            if plain[i] == 10 { break }
+            i += 1
+        }
+        target_end = i
+    }
+    var line = plain.slice(target_start, target_end)
+    var target_at = target_start + rich_editor_offset_for_x(
+        line, column_x, font_size, paragraph_bold,
+    )
+    return rich_editor_set_caret(editor, target_at, extend)
+}
+
+pub fn rich_editor_move_left(rich_editor_t editor, bool extend):rich_editor_t {
+    return rich_editor_move(editor, 1, extend, 16, false)
+}
+
+pub fn rich_editor_move_right(rich_editor_t editor, bool extend):rich_editor_t {
+    return rich_editor_move(editor, 2, extend, 16, false)
+}
+
+pub fn rich_editor_move_home(rich_editor_t editor, bool extend):rich_editor_t {
+    return rich_editor_move(editor, 3, extend, 16, false)
+}
+
+pub fn rich_editor_move_end(rich_editor_t editor, bool extend):rich_editor_t {
+    return rich_editor_move(editor, 4, extend, 16, false)
+}
+
+fn rich_editor_selection_bold(rich_editor_t editor):bool {
+    var start = rich_editor_selection_start(editor)
+    var end = rich_editor_selection_end(editor)
+    if start == end {
+        var current = rich_editor_style_template(editor, start)
+        return current.is_bold
+    }
+    var found = false
+    var every = true
+    var offset = 0
+    for run in editor.runs {
+        var run_end = offset + run.text.len()
+        if run_end > start && offset < end {
+            found = true
+            if !run.is_bold { every = false }
+        }
+        offset = run_end
+    }
+    return found && every
+}
+
+fn rich_editor_selection_italic(rich_editor_t editor):bool {
+    var start = rich_editor_selection_start(editor)
+    var end = rich_editor_selection_end(editor)
+    if start == end {
+        var current = rich_editor_style_template(editor, start)
+        return current.is_italic
+    }
+    var found = false
+    var every = true
+    var offset = 0
+    for run in editor.runs {
+        var run_end = offset + run.text.len()
+        if run_end > start && offset < end {
+            found = true
+            if !run.is_italic { every = false }
+        }
+        offset = run_end
+    }
+    return found && every
+}
+
+fn rich_editor_style_run(text_run_t run, string op, bool enabled,
+                         int value, color_t color,
+                         color_token_t token):text_run_t {
+    var out = run
+    if op == 'bold' {
+        out.is_bold = enabled
+    } else if op == 'italic' {
+        out.is_italic = enabled
+    } else if op == 'size' {
+        if value < 0 { value = 0 }
+        out.font_size = value
+    } else if op == 'color' {
+        out.color_value = color
+        out.token_value = color_token_t.NONE
+        out.color_set = true
+    } else if op == 'token' {
+        out.token_value = token
+        if token == color_token_t.NONE {
+            out.color_set = false
+            out.color_value = rgba(0, 0, 0, 0)
+        } else {
+            out.color_set = true
+        }
+    } else if op == 'clear_color' {
+        out.color_set = false
+        out.token_value = color_token_t.NONE
+        out.color_value = rgba(0, 0, 0, 0)
+    }
+    return out
+}
+
+// With no selection the style operation applies to the current run: the run
+// immediately before caret when caret > 0, otherwise the run at caret. An
+// empty document has no run to style, so it stays unchanged. This rule is
+// value-semantic and keeps no pending-style state outside the document.
+pub fn rich_editor_apply_style(rich_editor_t editor, string op, bool enabled,
+                               int value, color_t color,
+                               color_token_t token):rich_editor_t {
+    var start = rich_editor_selection_start(editor)
+    var end = rich_editor_selection_end(editor)
+    if editor.runs.len() == 0 {
+        return rich_editor_normalize(editor)
+    }
+    if start == end {
+        var range = rich_editor_current_run_range(editor, start)
+        start = range.start
+        end = range.end
+    }
+    var pieces = rich_runs_split_at(editor.runs, end)
+    pieces = rich_runs_split_at(pieces, start)
+    var out = vec<text_run_t>.cap_of(pieces.len())
+    var offset = 0
+    for run in pieces {
+        var run_end = offset + run.text.len()
+        if offset >= start && run_end <= end {
+            out.push(rich_editor_style_run(run, op, enabled, value, color, token))
+        } else {
+            out.push(run)
+        }
+        offset = run_end
+    }
+    return rich_editor_t{
+        runs: rich_editor_merge_runs(out),
+        anchor: editor.anchor,
+        caret: editor.caret,
+    }
+}
+
+pub fn rich_editor_set_bold(rich_editor_t editor, bool enabled):rich_editor_t {
+    return rich_editor_apply_style(
+        editor, 'bold', enabled, 0, rgba(0, 0, 0, 0), color_token_t.NONE,
+    )
+}
+
+pub fn rich_editor_toggle_bold(rich_editor_t editor):rich_editor_t {
+    return rich_editor_set_bold(editor, !rich_editor_selection_bold(editor))
+}
+
+pub fn rich_editor_set_italic(rich_editor_t editor, bool enabled):rich_editor_t {
+    return rich_editor_apply_style(
+        editor, 'italic', enabled, 0, rgba(0, 0, 0, 0), color_token_t.NONE,
+    )
+}
+
+pub fn rich_editor_toggle_italic(rich_editor_t editor):rich_editor_t {
+    return rich_editor_set_italic(editor, !rich_editor_selection_italic(editor))
+}
+
+pub fn rich_editor_set_size(rich_editor_t editor, int size):rich_editor_t {
+    return rich_editor_apply_style(
+        editor, 'size', true, size, rgba(0, 0, 0, 0), color_token_t.NONE,
+    )
+}
+
+pub fn rich_editor_set_color(rich_editor_t editor, color_t color):rich_editor_t {
+    return rich_editor_apply_style(
+        editor, 'color', true, 0, color, color_token_t.NONE,
+    )
+}
+
+pub fn rich_editor_set_token(rich_editor_t editor,
+                             color_token_t token):rich_editor_t {
+    return rich_editor_apply_style(
+        editor, 'token', token != color_token_t.NONE, 0,
+        rgba(0, 0, 0, 0), token,
+    )
+}
+
+pub fn rich_editor_clear_color(rich_editor_t editor):rich_editor_t {
+    return rich_editor_apply_style(
+        editor, 'clear_color', false, 0,
+        rgba(0, 0, 0, 0), color_token_t.NONE,
+    )
+}
+
+pub fn rich_editor_set_selection(rich_editor_t editor, int anchor,
+                                int caret):rich_editor_t {
+    var next = editor
+    next.anchor = anchor
+    next.caret = caret
+    return rich_editor_normalize(next)
+}
+
+fn rich_hex_char_value(u8 c):int {
+    if c >= 48 && c <= 57 { return (c as int) - 48 }
+    if c >= 97 && c <= 102 { return (c as int) - 97 + 10 }
+    if c >= 65 && c <= 70 { return (c as int) - 65 + 10 }
+    return -1
+}
+
+fn rich_hex_text(string text):string {
+    var out = ''
+    var i = 0
+    for i < text.len() {
+        out += hex_byte(text[i])
+        i += 1
+    }
+    return out
+}
+
+fn rich_hex_decode(string text):string {
+    if text.len() % 2 != 0 {
+        return ''
+    }
+    var out = vec<u8>.cap_of(text.len() / 2)
+    var i = 0
+    for i < text.len() {
+        var hi = rich_hex_char_value(text[i])
+        var lo = rich_hex_char_value(text[i + 1])
+        if hi < 0 || lo < 0 {
+            return ''
+        }
+        out.push(((hi * 16 + lo) as u8))
+        i += 2
+    }
+    return out as string
+}
+
+pub fn color_token_code(color_token_t token):int {
+    return match token {
+        color_token_t.NONE -> 0
+        color_token_t.WHITE -> 1
+        color_token_t.BLACK -> 2
+        color_token_t.INK -> 3
+        color_token_t.MUTED -> 4
+        color_token_t.LINE -> 5
+        color_token_t.PAPER -> 6
+        color_token_t.CARD -> 7
+        color_token_t.PRIMARY -> 8
+        color_token_t.PRIMARY_HOVER -> 9
+        color_token_t.SUCCESS -> 10
+        color_token_t.DANGER -> 11
+        color_token_t.ACCENT_SOFT -> 12
+        color_token_t.TRACK -> 13
+        color_token_t.TRANSPARENT -> 14
+    }
+}
+
+pub fn color_token_from_code(int code):color_token_t {
+    return match code {
+        1 -> color_token_t.WHITE
+        2 -> color_token_t.BLACK
+        3 -> color_token_t.INK
+        4 -> color_token_t.MUTED
+        5 -> color_token_t.LINE
+        6 -> color_token_t.PAPER
+        7 -> color_token_t.CARD
+        8 -> color_token_t.PRIMARY
+        9 -> color_token_t.PRIMARY_HOVER
+        10 -> color_token_t.SUCCESS
+        11 -> color_token_t.DANGER
+        12 -> color_token_t.ACCENT_SOFT
+        13 -> color_token_t.TRACK
+        14 -> color_token_t.TRANSPARENT
+        _ -> color_token_t.NONE
+    }
+}
+
+// Canonical serialization is ASCII-only and independent of DOM or backend
+// state: rte1|anchor|caret|count|bold,italic,size,color_set,token,r,g,b,a,hex.
+// Runs are normalized before writing so equal values produce equal strings.
+type rich_editor_int_t = struct {
+    int value
+    bool ok
+}
+
+fn rich_editor_parse_int(string text):rich_editor_int_t {
+    if text.len() == 0 {
+        return rich_editor_int_t{value: 0, ok: false}
+    }
+    var i = 0
+    var negative = false
+    if text[0] == 45 {
+        negative = true
+        i = 1
+    }
+    if i >= text.len() {
+        return rich_editor_int_t{value: 0, ok: false}
+    }
+    var value = 0
+    for i < text.len() {
+        var ch = text[i]
+        if ch < 48 || ch > 57 {
+            return rich_editor_int_t{value: 0, ok: false}
+        }
+        value = value * 10 + (ch as int) - 48
+        i += 1
+    }
+    if negative {
+        value = 0 - value
+    }
+    return rich_editor_int_t{value: value, ok: true}
+}
+
+pub fn rich_editor_serialize(rich_editor_t editor):string {
+    var value = rich_editor_normalize(editor)
+    var out = 'rte1|' + fmt.sprintf('%d', value.anchor)
+    out += '|' + fmt.sprintf('%d', value.caret)
+    out += '|' + fmt.sprintf('%d', value.runs.len())
+    for run in value.runs {
+        out += '|'
+        if run.is_bold { out += '1' } else { out += '0' }
+        out += '|'
+        if run.is_italic { out += '1' } else { out += '0' }
+        out += '|' + fmt.sprintf('%d', run.font_size)
+        out += '|'
+        if run.color_set { out += '1' } else { out += '0' }
+        out += '|' + fmt.sprintf('%d', color_token_code(run.token_value))
+        out += '|' + fmt.sprintf('%d', run.color_value.r as int)
+        out += '|' + fmt.sprintf('%d', run.color_value.g as int)
+        out += '|' + fmt.sprintf('%d', run.color_value.b as int)
+        out += '|' + fmt.sprintf('%d', run.color_value.a as int)
+        out += '|' + rich_hex_text(run.text)
+    }
+    return out
+}
+
+pub fn rich_editor_deserialize(string text):rich_editor_t {
+    var parts = text.split('|')
+    if parts.len() < 4 || parts[0] != 'rte1' {
+        return rich_editor_empty()
+    }
+    var anchor = rich_editor_parse_int(parts[1])
+    var caret = rich_editor_parse_int(parts[2])
+    var count = rich_editor_parse_int(parts[3])
+    if !anchor.ok || !caret.ok || !count.ok ||
+       count.value < 0 || parts.len() != 4 + count.value * 10 {
+        return rich_editor_empty()
+    }
+    var runs = vec<text_run_t>.cap_of(count.value)
+    var at = 4
+    var i = 0
+    for i < count.value {
+        var size = rich_editor_parse_int(parts[at + 2])
+        var token_code = rich_editor_parse_int(parts[at + 4])
+        var red = rich_editor_parse_int(parts[at + 5])
+        var green = rich_editor_parse_int(parts[at + 6])
+        var blue = rich_editor_parse_int(parts[at + 7])
+        var alpha = rich_editor_parse_int(parts[at + 8])
+        if (parts[at] != '0' && parts[at] != '1') ||
+           (parts[at + 1] != '0' && parts[at + 1] != '1') ||
+           !size.ok || size.value < 0 ||
+           (parts[at + 3] != '0' && parts[at + 3] != '1') ||
+           !token_code.ok || token_code.value < 0 || token_code.value > 14 ||
+           !red.ok || red.value < 0 || red.value > 255 ||
+           !green.ok || green.value < 0 || green.value > 255 ||
+           !blue.ok || blue.value < 0 || blue.value > 255 ||
+           !alpha.ok || alpha.value < 0 || alpha.value > 255 {
+            return rich_editor_empty()
+        }
+        var run = text_run(rich_hex_decode(parts[at + 9]))
+        run.is_bold = parts[at] == '1'
+        run.is_italic = parts[at + 1] == '1'
+        run.font_size = size.value
+        run.color_set = parts[at + 3] == '1'
+        run.token_value = color_token_from_code(token_code.value)
+        run.color_value = rgba(
+            red.value as u8,
+            green.value as u8,
+            blue.value as u8,
+            alpha.value as u8,
+        )
+        runs.push(run)
+        at += 10
+        i += 1
+    }
+    return rich_editor_value(runs, anchor.value, caret.value)
+}
+
+pub type rich_editor_line_t = struct {
+    int start
+    int end
+    [rich_segment_t] segments
+    int width
+    int height
+    int ascent
+    int descent
+}
+
+fn rich_editor_line_from(rich_line_t line, int start, int end):rich_editor_line_t {
+    return rich_editor_line_t{
+        start: start,
+        end: end,
+        segments: line.segments,
+        width: line.width,
+        height: line.height,
+        ascent: line.ascent,
+        descent: line.descent,
+    }
+}
+
+// Style-aware editing layout. It mirrors wrap_rich_text but also records the
+// UTF-8 plain offsets of each visual line so caret, selection and hit-testing
+// share one deterministic mapping.
+pub fn rich_editor_layout(rich_editor_t editor, int paragraph_size,
+                          bool paragraph_bold, int avail,
+                          color_t inherited):[rich_editor_line_t] {
+    var lines = vec<rich_editor_line_t>.cap_of(4)
+    var current = vec<rich_glyph_t>.cap_of(16)
+    var width = 0
+    var line_start = 0
+    var offset = 0
+    var ended_with_newline = false
+    for run in editor.runs {
+        var size = paragraph_size
+        if run.font_size > 0 {
+            size = run.font_size
+        }
+        var bold = paragraph_bold || run.is_bold
+        var color = rich_resolve_color(run, inherited)
+        var i = 0
+        for i < run.text.len() {
+            var bytes = char_bytes(run.text[i] as int)
+            var ch = run.text.slice(i, i + bytes)
+            var glyph = rich_glyph(ch, size, bold, run.is_italic, color)
+            if ch == '\n' {
+                var finished = rich_line_from_glyphs(current, paragraph_size)
+                lines.push(rich_editor_line_from(finished, line_start, offset))
+                offset += bytes
+                line_start = offset
+                current = vec<rich_glyph_t>.cap_of(16)
+                width = 0
+                ended_with_newline = true
+                i += bytes
+                continue
+            }
+            if avail > 0 && current.len() > 0 && width + glyph.width > avail {
+                var wrapped = rich_line_from_glyphs(current, paragraph_size)
+                lines.push(rich_editor_line_from(wrapped, line_start, offset))
+                line_start = offset
+                current = vec<rich_glyph_t>.cap_of(16)
+                width = 0
+            }
+            current.push(glyph)
+            width += glyph.width
+            offset += bytes
+            ended_with_newline = false
+            i += bytes
+        }
+    }
+    if ended_with_newline || current.len() > 0 || lines.len() == 0 {
+        var last = rich_line_from_glyphs(current, paragraph_size)
+        lines.push(rich_editor_line_from(last, line_start, offset))
+    }
+    return lines
+}
+
+fn rich_editor_line_x(rich_editor_line_t line, int at):int {
+    if at <= line.start {
+        return 0
+    }
+    var x = 0
+    var offset = line.start
+    for segment in line.segments {
+        var seg_end = offset + segment.text.len()
+        if at >= seg_end {
+            x += segment.width
+        } else if at > offset {
+            x += rich_text_width(
+                segment.text.slice(0, at - offset),
+                segment.font_size,
+                segment.is_bold,
+                segment.is_italic,
+            )
+            return x
+        } else {
+            return x
+        }
+        offset = seg_end
+    }
+    return line.width
+}
+
+fn rich_editor_line_text(rich_editor_line_t line):string {
+    var text = ''
+    for segment in line.segments {
+        text += segment.text
+    }
+    return text
+}
+
+fn rich_editor_offset_in_line(rich_editor_line_t line, int x):int {
+    var text = rich_editor_line_text(line)
+    if x <= 0 {
+        return line.start
+    }
+    var at = 0
+    var best = 0
+    var best_dist = 1000000000
+    for at <= text.len() {
+        var px = rich_editor_line_x(line, line.start + at)
+        var dist = px - x
+        if dist < 0 { dist = 0 - dist }
+        if dist < best_dist {
+            best_dist = dist
+            best = at
+        }
+        if at >= text.len() { break }
+        at = next_char(text, at)
+    }
+    return line.start + best
+}
+
+// x/y are local to the text content (padding already removed). y selects the
+// visual line; x snaps to the nearest UTF-8 codepoint boundary.
+pub fn rich_editor_caret_at(rich_editor_t editor, int x, int y,
+                            int paragraph_size, bool paragraph_bold,
+                            int avail, color_t inherited):int {
+    var lines = rich_editor_layout(
+        editor, paragraph_size, paragraph_bold, avail, inherited,
+    )
+    var row = 0
+    var line_y = 0
+    for line in lines {
+        if y < line_y + line.height {
+            return rich_editor_offset_in_line(line, x)
+        }
+        line_y += line.height
+        row += 1
+    }
+    if lines.len() == 0 {
+        return 0
+    }
+    var last = lines[lines.len() - 1]
+    return rich_editor_offset_in_line(last, x)
+}
+
+pub type rich_editor_point_t = struct {
+    int x
+    int y
+    int height
+    int line
+}
+
+pub fn rich_editor_caret_point(rich_editor_t editor, int caret,
+                               int paragraph_size, bool paragraph_bold,
+                               int avail, color_t inherited):rich_editor_point_t {
+    var lines = rich_editor_layout(
+        editor, paragraph_size, paragraph_bold, avail, inherited,
+    )
+    var line_y = 0
+    var index = 0
+    for line in lines {
+        if caret <= line.end || index + 1 >= lines.len() {
+            return rich_editor_point_t{
+                x: rich_editor_line_x(line, caret),
+                y: line_y,
+                height: line.height,
+                line: index,
+            }
+        }
+        line_y += line.height
+        index += 1
+    }
+    return rich_editor_point_t{x: 0, y: 0, height: line_height(paragraph_size), line: 0}
+}
+
 // ---------------------------------------------------------------------------
 // Styles
 // ---------------------------------------------------------------------------
@@ -721,12 +1750,13 @@ pub type kind_t = enum {
     TOAST_STACK,
     TOAST,
     RICH_TEXT,
+    RICH_EDITOR,
 }
 
 pub type node_t = struct {
     kind_t kind
     string text
-    string placeholder
+    string placeholder_text
     string image_path
     string image_alt
     svg_doc_t svg_doc
@@ -788,13 +1818,15 @@ pub type node_t = struct {
     string tooltip_text
     int tooltip_delay_ms
     [text_run_t] runs
+    rich_editor_t editor
+    vec<fn(rich_editor_t)> editor_changes
 }
 
 fn new_node(kind_t kind):node_t {
     return node_t{
         kind: kind,
         text: '',
-        placeholder: '',
+        placeholder_text: '',
         image_path: '',
         image_alt: '',
         svg_doc: empty_svg_doc(),
@@ -856,6 +1888,8 @@ fn new_node(kind_t kind):node_t {
         tooltip_text: '',
         tooltip_delay_ms: 500,
         runs: [],
+        editor: rich_editor_empty(),
+        editor_changes: vec<fn(rich_editor_t)>.cap_of(0),
     }
 }
 
@@ -915,9 +1949,35 @@ pub fn rich_text([text_run_t] runs):node_t {
     return n
 }
 
+pub fn rich_editor(rich_editor_t value):node_t {
+    var editor = rich_editor_normalize(value)
+    var n = new_node(kind_t.RICH_EDITOR)
+    n.editor = editor
+    n.runs = editor.runs
+    n.text = rich_editor_plain(editor)
+    n.style.padding_x = 10
+    n.style.padding_y = 10
+    n.style.width = 280
+    n.style.min_height = 40
+    n.style.radius = radius_md()
+    n.style.bg = white()
+    n.style.bg_token = color_token_t.CARD
+    n.style.border_width = 1
+    n.style.border_color = line_color()
+    n.style.border_token = color_token_t.LINE
+    return n
+}
+
+pub fn rich_editor_runs([text_run_t] runs, int anchor, int caret):node_t {
+    return rich_editor(rich_editor_value(runs, anchor, caret))
+}
+
 pub fn node_plain_text(node_t n):string {
     if n.kind == kind_t.RICH_TEXT {
         return rich_plain_text(n.runs)
+    }
+    if n.kind == kind_t.RICH_EDITOR {
+        return rich_editor_plain(n.editor)
     }
     return n.text
 }
@@ -966,7 +2026,7 @@ pub fn primary_button(string label):node_t {
 
 pub fn input(string placeholder):node_t {
     var n = new_node(kind_t.INPUT)
-    n.placeholder = placeholder
+    n.placeholder_text = placeholder
     n.style.padding_x = 10
     n.style.padding_y = 10
     n.style.width = 260
@@ -2456,6 +3516,18 @@ pub fn node_t.on_input(self, fn(string) f):node_t {
     return self
 }
 
+pub fn node_t.on_editor_change(self, fn(rich_editor_t) f):node_t {
+    var fs = self.editor_changes
+    fs.push(f)
+    self.editor_changes = fs
+    return self
+}
+
+pub fn node_t.placeholder(self, string value):node_t {
+    self.placeholder_text = value
+    return self
+}
+
 pub fn node_t.on_change(self, fn(bool) f):node_t {
     var fs = self.changes
     fs.push(f)
@@ -2731,6 +3803,21 @@ pub type dismiss_ev_t = struct {
     string path
 }
 
+pub type editor_ev_t = struct {
+    string path
+    rich_editor_t value
+}
+
+pub type editor_style_ev_t = struct {
+    string path
+    rich_editor_t value
+    string op
+    bool enabled
+    int value_int
+    color_t color
+    color_token_t token
+}
+
 pub type event_t = union {
     click_ev_t click
     pointer_ev_t pointer_move
@@ -2745,6 +3832,8 @@ pub type event_t = union {
     multi_toggle_ev_t multi_toggle
     toggle_ev_t toggle
     dismiss_ev_t dismiss
+    editor_ev_t editor_input
+    editor_style_ev_t editor_style
 }
 
 pub fn event_path(event_t ev):string {
@@ -2762,6 +3851,8 @@ pub fn event_path(event_t ev):string {
         is event_t.multi_toggle s -> s.path
         is event_t.toggle t -> t.path
         is event_t.dismiss d -> d.path
+        is event_t.editor_input e -> e.path
+        is event_t.editor_style e -> e.path
     }
 }
 
@@ -2875,10 +3966,43 @@ fn node_t.with_scroll_x_at(self, [int] path, int depth, int x):node_t {
     return n
 }
 
+fn node_t.with_editor_selection_at(self, [int] path, int depth,
+                                   int anchor, int caret):node_t {
+    var n = self
+    if depth >= path.len() {
+        if n.kind == kind_t.RICH_EDITOR {
+            n.editor = rich_editor_set_selection(n.editor, anchor, caret)
+        }
+        return n
+    }
+    var idx = path[depth]
+    if idx >= 0 && idx < n.children.len() {
+        var kids = n.children
+        var child = kids[idx]
+        kids[idx] = child.with_editor_selection_at(
+            path, depth + 1, anchor, caret,
+        )
+        n.children = kids
+    }
+    return n
+}
+
 pub fn with_scroll_x(node_t root, string path, int x):node_t {
     var parts = parse_path(path)
     if parts.len() > 0 && parts[0] == 0 {
         return root.with_scroll_x_at(parts, 1, x)
+    }
+    return root
+}
+
+// Update the selection stored inside a focused rich-editor value without
+// changing its runs. Native backends use this while moving a live caret so
+// accessibility and serialization observe the same controlled value.
+pub fn with_editor_selection(node_t root, string path, int anchor,
+                             int caret):node_t {
+    var parts = parse_path(path)
+    if parts.len() > 0 && parts[0] == 0 {
+        return root.with_editor_selection_at(parts, 1, anchor, caret)
     }
     return root
 }
@@ -3118,6 +4242,29 @@ fn node_t.fire(self, event_t ev) {
                 f(s.delta)
             }
         }
+        is event_t.editor_input e -> {
+            if self.kind == kind_t.RICH_EDITOR && !self.disabled {
+                var value = rich_editor_normalize(e.value)
+                for f in self.editor_changes {
+                    f(value)
+                }
+            }
+        }
+        is event_t.editor_style e -> {
+            if self.kind == kind_t.RICH_EDITOR && !self.disabled {
+                var value = rich_editor_apply_style(
+                    rich_editor_normalize(e.value),
+                    e.op,
+                    e.enabled,
+                    e.value_int,
+                    e.color,
+                    e.token,
+                )
+                for f in self.editor_changes {
+                    f(value)
+                }
+            }
+        }
     }
 }
 
@@ -3341,6 +4488,24 @@ pub fn scroll(string path, int delta):event_t {
 
 pub fn scroll_x(string path, int delta):event_t {
     return event_t.scroll_x_event(scroll_x_ev_t{path: path, delta: delta})
+}
+
+pub fn editor_event(string path, rich_editor_t value):event_t {
+    return event_t.editor_input(editor_ev_t{path: path, value: value})
+}
+
+pub fn editor_style_event(string path, rich_editor_t value, string op,
+                          bool enabled, int int_value, color_t color,
+                          color_token_t token):event_t {
+    return event_t.editor_style(editor_style_ev_t{
+        path: path,
+        value: value,
+        op: op,
+        enabled: enabled,
+        value_int: int_value,
+        color: color,
+        token: token,
+    })
 }
 
 pub fn path_within(string path, string ancestor):bool {
@@ -4039,6 +5204,9 @@ pub type a11y_node_t = struct {
     bool range_value
     int min
     int max
+    bool multiline
+    int selection_start
+    int selection_end
     bool actionable
     bool enabled
     [a11y_node_t] children
@@ -4081,6 +5249,7 @@ fn kind_role(kind_t kind):string {
         kind_t.TOAST_STACK -> 'group'
         kind_t.TOAST -> 'status'
         kind_t.RICH_TEXT -> 'text'
+        kind_t.RICH_EDITOR -> 'textbox'
     }
 }
 
@@ -4108,9 +5277,9 @@ pub fn default_label(node_t n):string {
         }
         return 'select'
     }
-    if n.kind == kind_t.INPUT {
-        if n.placeholder.len() > 0 {
-            return n.placeholder
+    if n.kind == kind_t.INPUT || n.kind == kind_t.RICH_EDITOR {
+        if n.placeholder_text.len() > 0 {
+            return n.placeholder_text
         }
         if n.key.len() > 0 {
             return n.key
@@ -4121,8 +5290,8 @@ pub fn default_label(node_t n):string {
     if plain.len() > 0 {
         return plain
     }
-    if n.placeholder.len() > 0 {
-        return n.placeholder
+    if n.placeholder_text.len() > 0 {
+        return n.placeholder_text
     }
     if n.image_alt.len() > 0 {
         return n.image_alt
@@ -4147,8 +5316,17 @@ fn node_t.a11y_build_focused(self, string path, string focus):a11y_node_t {
     var current_range = false
     var current_min = 0
     var current_max = 0
+    var current_multiline = false
+    var current_selection_start = 0
+    var current_selection_end = 0
     if self.kind == kind_t.INPUT {
         current_value = self.text
+        current_multiline = self.style.rows > 1
+    } else if self.kind == kind_t.RICH_EDITOR {
+        current_value = rich_editor_plain(self.editor)
+        current_multiline = true
+        current_selection_start = rich_editor_selection_start(self.editor)
+        current_selection_end = rich_editor_selection_end(self.editor)
     } else if self.kind == kind_t.CHECKBOX {
         current_checked = self.checked
     } else if self.kind == kind_t.RADIO || self.kind == kind_t.SWITCH {
@@ -4188,7 +5366,10 @@ fn node_t.a11y_build_focused(self, string path, string focus):a11y_node_t {
         range_value: current_range,
         min: current_min,
         max: current_max,
-        actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.selects.len() > 0 || self.row_clicks.len() > 0 || self.ranges.len() > 0 || self.toggles.len() > 0 || self.dismisses.len() > 0 || self.open_changes.len() > 0 || self.kind == kind_t.INPUT || self.kind == kind_t.SLIDER || self.kind == kind_t.SELECT || self.kind == kind_t.TREE_ITEM,
+        multiline: current_multiline,
+        selection_start: current_selection_start,
+        selection_end: current_selection_end,
+        actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.editor_changes.len() > 0 || self.selects.len() > 0 || self.row_clicks.len() > 0 || self.ranges.len() > 0 || self.toggles.len() > 0 || self.dismisses.len() > 0 || self.open_changes.len() > 0 || self.kind == kind_t.INPUT || self.kind == kind_t.RICH_EDITOR || self.kind == kind_t.SLIDER || self.kind == kind_t.SELECT || self.kind == kind_t.TREE_ITEM,
         enabled: !self.disabled,
         children: [],
     }
@@ -4283,6 +5464,14 @@ fn a11y_node_t.to_json(self):string {
     }
     out += ',"min":' + fmt.sprintf('%d', self.min)
     out += ',"max":' + fmt.sprintf('%d', self.max)
+    out += ',"multiline":'
+    if self.multiline {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
+    out += ',"selectionStart":' + fmt.sprintf('%d', self.selection_start)
+    out += ',"selectionEnd":' + fmt.sprintf('%d', self.selection_end)
     out += ',"actionable":'
     if self.actionable {
         out += 'true'
@@ -4369,6 +5558,14 @@ fn a11y_node_t.to_json_with_bounds(self, box_t box):string {
     }
     out += ',"min":' + fmt.sprintf('%d', self.min)
     out += ',"max":' + fmt.sprintf('%d', self.max)
+    out += ',"multiline":'
+    if self.multiline {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
+    out += ',"selectionStart":' + fmt.sprintf('%d', self.selection_start)
+    out += ',"selectionEnd":' + fmt.sprintf('%d', self.selection_end)
     out += ',"actionable":'
     if self.actionable {
         out += 'true'
@@ -5289,6 +6486,7 @@ fn kind_name(kind_t k):string {
         kind_t.TOAST_STACK -> 'toast-stack'
         kind_t.TOAST -> 'toast'
         kind_t.RICH_TEXT -> 'rich-text'
+        kind_t.RICH_EDITOR -> 'rich-editor'
     }
 }
 

@@ -144,6 +144,23 @@ fn dispatch_form_event(ui.node_t root, string body, string kind, string path, st
         ui.dispatch(root, ui.click(path, 0, 0))
     } else if kind == 'input' {
         ui.dispatch(root, ui.input_event(path, value))
+    } else if kind == 'editor' {
+        ui.dispatch(root, ui.editor_event(path, ui.rich_editor_deserialize(value)))
+    } else if kind == 'editor-style' {
+        var editor_value = ui.rich_editor_deserialize(form_value(body, 'editor'))
+        var op = form_value(body, 'op')
+        var enabled = form_value(body, 'enabled') == '1'
+        var int_value = ui.int_value(form_value(body, 'int'))
+        var color = ui.rgba(
+            ui.int_value(form_value(body, 'r')) as u8,
+            ui.int_value(form_value(body, 'g')) as u8,
+            ui.int_value(form_value(body, 'b')) as u8,
+            ui.int_value(form_value(body, 'a')) as u8,
+        )
+        var token = ui.color_token_from_code(ui.int_value(form_value(body, 'token')))
+        ui.dispatch(root, ui.editor_style_event(
+            path, editor_value, op, enabled, int_value, color, token,
+        ))
     } else if kind == 'change' {
         ui.dispatch(root, ui.change(path, value == '1'))
     } else if kind == 'scroll' {

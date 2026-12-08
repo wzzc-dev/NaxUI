@@ -54,6 +54,7 @@ jobs:
           bash -n tests/smoke/svg_macos_smoke.sh
           bash -n tests/smoke/color_emoji_macos_smoke.sh
           bash -n tests/smoke/scroll_interaction_macos_smoke.sh
+          bash -n tests/smoke/rich_editor_macos_smoke.sh
 
       - name: Build macOS targets
         run: |
@@ -76,6 +77,9 @@ jobs:
           NAXUI_MACOS_SMOKE_OUTPUT=build-macos/scroll_interaction_smoke \
             ./scripts/build-native-macos.sh examples/scroll_interaction/scroll_interaction.n \
               build-macos/scroll_interaction
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/rich_editor_smoke \
+            ./scripts/build-native-macos.sh examples/rich_editor/native.n \
+              build-macos/rich_editor
           ./scripts/build-portable-macos.sh
           ./scripts/build-headless-macos.sh
           ./scripts/build-web.sh
@@ -133,6 +137,23 @@ jobs:
           strings build-macos/multiwindow_smoke | grep -F "SMOKE control=%s" >/dev/null
           echo "CI covers the real per-window Cocoa/Metal build and multiwindow test-control driver."
           echo "The Aqua two-window screenshot and close-one/last-close lifecycle evidence is local-only."
+
+      - name: Verify rich-editor Mach-O identity and editing-driver markers
+        run: |
+          for binary in build-macos/rich_editor build-macos/rich_editor_smoke; do
+            test -x "$binary"
+            file "$binary"
+            file "$binary" | grep -F "Mach-O 64-bit executable arm64"
+            strings "$binary" | grep -F "macos-cocoa-metal-coregraphics" >/dev/null
+            strings "$binary" | grep -F "NaxUI Rich Editor" >/dev/null
+            strings "$binary" | grep -F "Rich message" >/dev/null
+          done
+          strings build-macos/rich_editor_smoke | grep -F "SMOKE control=%s" >/dev/null
+          for marker in textbox multiline "SMOKE a11y-native child%lu role=%s label=%s hint=%s value=%s"; do
+            strings build-macos/rich_editor_smoke | grep -F "$marker" >/dev/null
+          done
+          echo "CI covers the arm64 Cocoa rich-editor build, semantic textbox/multiline core markers, and the deterministic Aqua smoke driver."
+          echo "Real typing, selection, style toggles, IME, paste escaping, focus/blur, and screenshot evidence are matching-host local-only."
 
       - name: Verify desktop-shell Mach-O identity and native API markers
         run: |

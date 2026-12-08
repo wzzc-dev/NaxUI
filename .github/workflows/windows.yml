@@ -208,6 +208,21 @@ jobs:
             }
           }
           Write-Host "multiwindow.exe PE $($multiwindowBytes.Length) bytes with per-window D3D11/GDI and lifecycle markers"
+          $richEditor = 'build-win/rich_editor.exe'
+          if (-not (Test-Path $richEditor)) { throw "missing $richEditor" }
+          $richEditorBytes = [System.IO.File]::ReadAllBytes($richEditor)
+          if ($richEditorBytes.Length -lt 2 -or $richEditorBytes[0] -ne 0x4d -or
+              $richEditorBytes[1] -ne 0x5a) {
+            throw 'rich_editor.exe is not an MZ/PE image'
+          }
+          $richEditorText = [System.Text.Encoding]::ASCII.GetString($richEditorBytes)
+          foreach ($marker in @('NaxUI Rich Editor', 'Rich message', 'textbox',
+                                'multiline', 'windows-win32-gdi')) {
+            if (-not $richEditorText.Contains($marker)) {
+              throw "rich-editor marker is missing: $marker"
+            }
+          }
+          Write-Host "rich_editor.exe PE $($richEditorBytes.Length) bytes with shared rich-editor semantics and Win32-GDI markers"
           Write-Host "NOTE: d3d11 presentation, IMM32 preedit, MSAA, and the real UI Automation"
           Write-Host "Text/Toggle/RangeValue patterns and events require an interactive Windows desktop"
           Write-Host "Desktop menus, dialogs, and hotkeys likewise are build/static-marker checked here;"
@@ -227,13 +242,14 @@ jobs:
             'build-win/web/web_e2e.exe',
             'build-win/web/web_layout_primitives.exe',
             'build-win/web/web_svg.exe',
+            'build-win/web/rich_editor.exe',
             'build-win/webview_smoke.exe',
             'build-win/WebView2Loader.dll'
           )
           foreach ($path in $required) {
             if (-not (Test-Path $path)) { throw "missing $path" }
           }
-          foreach ($exe in @('build-win/web/web_counter.exe', 'build-win/web/web_scroll.exe', 'build-win/web/web_layout_primitives.exe', 'build-win/web/web_svg.exe', 'build-win/webview_smoke.exe')) {
+          foreach ($exe in @('build-win/web/web_counter.exe', 'build-win/web/web_scroll.exe', 'build-win/web/web_layout_primitives.exe', 'build-win/web/web_svg.exe', 'build-win/web/rich_editor.exe', 'build-win/webview_smoke.exe')) {
             $bytes = [System.IO.File]::ReadAllBytes($exe)
             if ($bytes.Length -lt 2 -or $bytes[0] -ne 0x4d -or $bytes[1] -ne 0x5a) {
               throw "$exe is not an MZ/PE image"

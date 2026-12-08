@@ -4,7 +4,8 @@
 
 .DESCRIPTION
     Builds web_counter, todo, web_scroll, web_e2e, web_layout_primitives, web_svg,
-    web_widgets, web_auth, web_overlays, tooltip, rich_text and web_color_emoji
+    web_widgets, web_auth, web_overlays, tooltip, rich_text, rich_editor and
+    web_color_emoji
     for Windows,
     starts each real Nax HTTP server through the shared Playwright fixture, and
     drives the installed Microsoft Edge through Playwright's msedge channel in
@@ -67,6 +68,7 @@ $builds = @(
     @('tests/web_overlays/web_overlays.n', 'web_overlays.exe'),
     @('examples/tooltip/tooltip.n', 'tooltip.exe'),
     @('examples/rich_text/rich_text.n', 'rich_text.exe'),
+    @('examples/rich_editor/rich_editor.n', 'rich_editor.exe'),
     @('tests/web_color_emoji/web_color_emoji.n', 'web_color_emoji.exe')
 )
 foreach ($build in $builds) {
