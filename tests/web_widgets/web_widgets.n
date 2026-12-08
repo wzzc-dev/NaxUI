@@ -26,6 +26,22 @@ fn virtual_row(int index):ui.node_t {
     ])
 }
 
+fn join_indices([int] indices):string {
+    var out = ''
+    var first = true
+    for index in indices {
+        if !first {
+            out += ','
+        }
+        out += fmt.sprintf('%d', index)
+        first = false
+    }
+    if out.len() == 0 {
+        return 'none'
+    }
+    return out
+}
+
 fn make_session():fn():ui.node_t {
     var selected = ui.signal<int>(0)
     var clicked = ui.signal<int>(-1)
@@ -34,6 +50,8 @@ fn make_session():fn():ui.node_t {
     var notifications = ui.signal<bool>(false)
     var volume = ui.signal<int>(30)
     var fruit = ui.signal<int>(0)
+    var search_fruit = ui.signal<int>(0)
+    var multi = ui.signal<[int]>([0, 2])
     var tree_selected = ui.signal<int>(1)
     var tree_open = ui.signal<bool>(true)
     return fn():ui.node_t {
@@ -50,6 +68,10 @@ fn make_session():fn():ui.node_t {
         if fruit_name < 0 { fruit_name = 0 }
         if fruit_name > 2 { fruit_name = 2 }
         var fruit_names = ['Apple', 'Banana', 'Cherry']
+        var search_names = ['Apple', 'Banana', 'Cherry', 'Apricot']
+        var search_name = search_fruit.get()
+        if search_name < 0 { search_name = 0 }
+        if search_name > 3 { search_name = 3 }
         var tree_state = 'tree-expanded true'
         if !tree_open.get() {
             tree_state = 'tree-expanded false'
@@ -71,8 +93,9 @@ fn make_session():fn():ui.node_t {
             }),
             ui.card().gap(10).with_children([
                 ui.text('Form widgets').bold().font(18),
-                ui.radio_group(['Alpha', 'Bravo', 'Charlie'], radio_selected.get())
+                ui.radio_group(['Alpha', 'Bravo', 'Charlie', 'Delta'], radio_selected.get())
                     .label('Plan')
+                    .item_disabled(3, true)
                     .on_select(fn(int index) {
                         radio_selected.set(index)
                     }),
@@ -91,6 +114,19 @@ fn make_session():fn():ui.node_t {
                     fruit.set(index)
                 }),
                 ui.text(fmt.sprintf('select %s', fruit_names[fruit_name])),
+                ui.select_menu(search_names, search_fruit.get())
+                    .label('Search fruit')
+                    .searchable(true)
+                    .on_select(fn(int index) {
+                        search_fruit.set(index)
+                    }),
+                ui.text(fmt.sprintf('search %s', search_names[search_name])),
+                ui.multi_select_menu(search_names, multi.get())
+                    .label('Fruit picks')
+                    .on_multi_select(fn([int] indices) {
+                        multi.set(indices)
+                    }),
+                ui.text(fmt.sprintf('multi %s', join_indices(multi.get()))),
                 ui.tree([
                     ui.tree_node('Root', [
                         ui.tree_node('Leaf A', []),

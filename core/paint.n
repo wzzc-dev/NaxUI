@@ -68,10 +68,7 @@ fn paint_progress(node_t n, box_t b, canvas_t c, int alpha, color_t track, color
 }
 
 fn select_text(node_t n):string {
-    if n.value >= 0 && n.value < n.options.len() {
-        return n.options[n.value]
-    }
-    return 'Select...'
+    return select_display_text(n)
 }
 
 fn fg_for_tree(node_t n, int at_ms):color_t {

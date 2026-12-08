@@ -708,9 +708,13 @@ pub type node_t = struct {
     bool expanded
     bool tree_selected
     bool open
+    bool search_enabled
+    bool multi
+    bool tab_stop
     [node_t] children
     [table_column_t] columns
     [string] options
+    [int] selected_indices
     int item_height
     int overscan
     int min_value
@@ -732,6 +736,7 @@ pub type node_t = struct {
     vec<fn(int)> ranges
     vec<fn(int)> scrolls
     vec<fn(int)> selects
+    vec<fn([int])> multi_selects
     vec<fn(int)> row_clicks
     vec<fn(int, bool)> toggles
     vec<fn()> dismisses
@@ -763,10 +768,14 @@ fn new_node(kind_t kind):node_t {
         expanded: false,
         tree_selected: false,
         open: false,
+        search_enabled: false,
+        multi: false,
+        tab_stop: false,
         style: base_style(),
         children: [],
         columns: [],
         options: [],
+        selected_indices: [],
         item_height: 38,
         overscan: 2,
         min_value: 0,
@@ -787,6 +796,7 @@ fn new_node(kind_t kind):node_t {
         ranges: vec<fn(int)>.cap_of(0),
         scrolls: vec<fn(int)>.cap_of(0),
         selects: vec<fn(int)>.cap_of(0),
+        multi_selects: vec<fn([int])>.cap_of(0),
         row_clicks: vec<fn(int)>.cap_of(0),
         toggles: vec<fn(int, bool)>.cap_of(0),
         dismisses: vec<fn()>.cap_of(0),
@@ -950,6 +960,7 @@ pub fn radio(string label, bool selected):node_t {
     var n = new_node(kind_t.RADIO)
     n.text = label
     n.checked = selected
+    n.tab_stop = true
     n.style.padding_x = 4
     n.style.padding_y = 4
     n.style.font_size = 15
@@ -974,7 +985,84 @@ pub fn radio_group([string] labels, int selected_index):node_t {
         i += 1
     }
     n.children = kids
-    return n
+    return refresh_radio_tab_stops(n)
+}
+
+fn radio_group_enabled_indices(node_t group):[int] {
+    var out = vec<int>.cap_of(group.children.len())
+    var i = 0
+    for child in group.children {
+        if child.kind == kind_t.RADIO && !child.disabled {
+            out.push(i)
+        }
+        i += 1
+    }
+    return out
+}
+
+pub fn radio_group_active_index(node_t group):int {
+    var i = 0
+    for child in group.children {
+        if child.kind == kind_t.RADIO && child.checked && !child.disabled {
+            return i
+        }
+        i += 1
+    }
+    for child in group.children {
+        if child.kind == kind_t.RADIO && !child.disabled {
+            return child.value
+        }
+    }
+    return -1
+}
+
+fn refresh_radio_tab_stops(node_t group):node_t {
+    var active = radio_group_active_index(group)
+    var kids = group.children
+    var i = 0
+    for kid in kids {
+        var item = kid
+        if item.kind == kind_t.RADIO {
+            item.tab_stop = i == active
+        }
+        kids[i] = item
+        i += 1
+    }
+    group.children = kids
+    return group
+}
+
+pub fn radio_group_step_index(node_t group, int current, int delta):int {
+    var enabled = radio_group_enabled_indices(group)
+    if enabled.len() == 0 {
+        return -1
+    }
+    var at = -1
+    var i = 0
+    for value in enabled {
+        if value == current {
+            at = i
+            break
+        }
+        i += 1
+    }
+    if at < 0 {
+        at = 0
+    } else {
+        at = (at + delta + enabled.len()) % enabled.len()
+    }
+    return enabled[at]
+}
+
+pub fn radio_group_edge_index(node_t group, bool first):int {
+    var enabled = radio_group_enabled_indices(group)
+    if enabled.len() == 0 {
+        return -1
+    }
+    if first {
+        return enabled[0]
+    }
+    return enabled[enabled.len() - 1]
 }
 
 pub fn switch(string label, bool on):node_t {
@@ -1029,6 +1117,149 @@ pub fn select_menu([string] options, int selected_index):node_t {
     n.style.border_color = line_color()
     n.style.border_token = color_token_t.LINE
     return n
+}
+
+pub fn multi_select_menu([string] options, [int] selected_indices):node_t {
+    var n = select_menu(options, 0)
+    n.multi = true
+    n.value = -1
+    n.selected_indices = normalize_multi_indices(selected_indices, options.len())
+    return n
+}
+
+fn normalize_multi_indices([int] indices, int option_count):[int] {
+    var out = vec<int>.cap_of(indices.len())
+    for value in indices {
+        if value < 0 || value >= option_count {
+            continue
+        }
+        var exists = false
+        for kept in out {
+            if kept == value {
+                exists = true
+                break
+            }
+        }
+        if !exists {
+            out.push(value)
+        }
+    }
+    var i = 1
+    for i < out.len() {
+        var j = i
+        for j > 0 && out[j] < out[j - 1] {
+            var swap = out[j]
+            out[j] = out[j - 1]
+            out[j - 1] = swap
+            j -= 1
+        }
+        i += 1
+    }
+    return out
+}
+
+pub fn multi_toggle_indices([int] selected_indices, int index, int option_count):[int] {
+    if index < 0 || index >= option_count {
+        return normalize_multi_indices(selected_indices, option_count)
+    }
+    var out = vec<int>.cap_of(selected_indices.len() + 1)
+    var removed = false
+    for value in selected_indices {
+        if value == index {
+            removed = true
+        } else {
+            out.push(value)
+        }
+    }
+    if !removed {
+        out.push(index)
+    }
+    return normalize_multi_indices(out, option_count)
+}
+
+pub fn multi_selected(node_t n, int index):bool {
+    for value in n.selected_indices {
+        if value == index {
+            return true
+        }
+    }
+    return false
+}
+
+pub fn select_matches(node_t n, string query):[int] {
+    var out = vec<int>.cap_of(n.options.len())
+    var lowered = query.to_lower()
+    var i = 0
+    for option in n.options {
+        if lowered.len() == 0 || option.to_lower().contains(lowered) {
+            out.push(i)
+        }
+        i += 1
+    }
+    return out
+}
+
+pub fn select_cursor_step(node_t n, string query, int current, int delta):int {
+    var matches = select_matches(n, query)
+    if matches.len() == 0 {
+        return -1
+    }
+    var at = -1
+    var i = 0
+    for value in matches {
+        if value == current {
+            at = i
+            break
+        }
+        i += 1
+    }
+    if at < 0 {
+        at = 0
+    } else {
+        at += delta
+    }
+    if at < 0 {
+        at = 0
+    }
+    if at >= matches.len() {
+        at = matches.len() - 1
+    }
+    return matches[at]
+}
+
+pub fn select_cursor_edge(node_t n, string query, bool first):int {
+    var matches = select_matches(n, query)
+    if matches.len() == 0 {
+        return -1
+    }
+    if first {
+        return matches[0]
+    }
+    return matches[matches.len() - 1]
+}
+
+pub fn select_option_index_at(node_t n, string query, int position):int {
+    var matches = select_matches(n, query)
+    if position < 0 || position >= matches.len() {
+        return -1
+    }
+    return matches[position]
+}
+
+pub fn select_display_text(node_t n):string {
+    if n.kind != kind_t.SELECT {
+        return n.text
+    }
+    if n.multi {
+        if n.selected_indices.len() == 0 {
+            return 'Select...'
+        }
+        return fmt.sprintf('%d selected', n.selected_indices.len())
+    }
+    if n.value >= 0 && n.value < n.options.len() {
+        return n.options[n.value]
+    }
+    return 'Select...'
 }
 
 // Composable tree input. A tree_node_t wraps the immediate-mode node so the
@@ -1690,7 +1921,7 @@ pub fn node_t.selected(self, int index):node_t {
             i += 1
         }
         self.children = kids
-        return self
+        return refresh_radio_tab_stops(self)
     }
     if self.kind == kind_t.SELECT {
         var selected = index
@@ -1882,6 +2113,21 @@ pub fn node_t.set_disabled(self, bool v):node_t {
     return self
 }
 
+pub fn node_t.item_disabled(self, int index, bool v):node_t {
+    if index < 0 || index >= self.children.len() {
+        return self
+    }
+    var kids = self.children
+    var item = kids[index]
+    item.disabled = v
+    kids[index] = item
+    self.children = kids
+    if self.kind == kind_t.RADIO_GROUP {
+        return refresh_radio_tab_stops(self)
+    }
+    return self
+}
+
 fn disable_nodes([node_t] nodes, bool value) {
     var i = 0
     for node in nodes {
@@ -1912,6 +2158,11 @@ pub fn node_t.label(self, string s):node_t {
 
 pub fn node_t.hint(self, string s):node_t {
     self.a11y_hint = s
+    return self
+}
+
+pub fn node_t.searchable(self, bool value):node_t {
+    self.search_enabled = value
     return self
 }
 
@@ -2150,6 +2401,14 @@ pub fn node_t.on_select(self, fn(int) f):node_t {
     return self
 }
 
+pub fn node_t.on_multi_select(self, fn([int]) f):node_t {
+    var fs = self.multi_selects
+    fs.push(f)
+    self.multi_selects = fs
+    self.multi = true
+    return self
+}
+
 fn attach_tree_selects([node_t] nodes, fn(int) f) {
     var i = 0
     for node in nodes {
@@ -2298,6 +2557,11 @@ pub type select_value_ev_t = struct {
     int value
 }
 
+pub type multi_toggle_ev_t = struct {
+    string path
+    int value
+}
+
 pub type toggle_ev_t = struct {
     string path
     int value
@@ -2318,6 +2582,7 @@ pub type event_t = union {
     range_value_ev_t range_value
     scroll_ev_t scroll
     select_value_ev_t select_value
+    multi_toggle_ev_t multi_toggle
     toggle_ev_t toggle
     dismiss_ev_t dismiss
 }
@@ -2333,6 +2598,7 @@ pub fn event_path(event_t ev):string {
         is event_t.range_value r -> r.path
         is event_t.scroll s -> s.path
         is event_t.select_value s -> s.path
+        is event_t.multi_toggle s -> s.path
         is event_t.toggle t -> t.path
         is event_t.dismiss d -> d.path
     }
@@ -2632,6 +2898,14 @@ fn node_t.fire(self, event_t ev) {
                 f(s.value)
             }
         }
+        is event_t.multi_toggle s -> {
+            if self.disabled { return }
+            if s.value < 0 || s.value >= self.options.len() { return }
+            var next = multi_toggle_indices(self.selected_indices, s.value, self.options.len())
+            for f in self.multi_selects {
+                f(next)
+            }
+        }
         is event_t.toggle t -> {
             if self.disabled { return }
             for f in self.toggles {
@@ -2856,6 +3130,10 @@ pub fn range_value(string path, int value):event_t {
 
 pub fn select_value(string path, int value):event_t {
     return event_t.select_value(select_value_ev_t{path: path, value: value})
+}
+
+pub fn multi_toggle(string path, int value):event_t {
+    return event_t.multi_toggle(multi_toggle_ev_t{path: path, value: value})
 }
 
 pub fn toggle_value(string path, int value, bool expanded):event_t {
@@ -3294,6 +3572,9 @@ pub fn default_label(node_t n):string {
         return n.a11y_label
     }
     if n.kind == kind_t.SELECT {
+        if n.multi {
+            return select_display_text(n)
+        }
         if n.value >= 0 && n.value < n.options.len() {
             return n.options[n.value]
         }
@@ -3350,7 +3631,9 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
         current_max = self.max_value
         current_range = true
     } else if self.kind == kind_t.SELECT {
-        if self.value >= 0 && self.value < self.options.len() {
+        if self.multi {
+            current_value = select_display_text(self)
+        } else if self.value >= 0 && self.value < self.options.len() {
             current_value = self.options[self.value]
         }
     } else if self.kind == kind_t.TREE_ITEM {

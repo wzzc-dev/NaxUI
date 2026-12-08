@@ -161,15 +161,16 @@ symbol；Aqua 截图仍是本机 macOS 证据。
 
 ### 4.2 表单控件的值语义
 
-第二波控件沿用同一条规则：公共 API 只产生 `node_t` 值，控件状态字段是 `value`、`checked`、`expanded`、`tree_selected`、`min_value`/`max_value`/`step`，回调是节点上的 `changes`/`selects`/`ranges`/`toggles` 数组。没有 retained widget 对象，也没有隐藏 DOM 或原生控件 wrapper。
+第二波控件沿用同一条规则：公共 API 只产生 `node_t` 值，控件状态字段是 `value`、`checked`、`expanded`、`tree_selected`、`min_value`/`max_value`/`step`，以及 select 的 `selected_indices`/`multi`/`search_enabled`，回调是节点上的 `changes`/`selects`/`multi_selects`/`ranges`/`toggles` 数组。没有 retained widget 对象，也没有隐藏 DOM 或原生控件 wrapper。
 
-- `ui.radio_group` 在构造时夹紧索引并生成带扁平 `value` 的 `RADIO` 子节点；`.selected(index)` 只保留一个 checked 项，`.on_select` 递归挂到组和子项，`.on_change` 只在选中事件上发出。
+- `ui.radio_group` 在构造时夹紧索引并生成带扁平 `value` 的 `RADIO` 子节点；`.selected(index)` 只保留一个 checked 项，`.on_select` 递归挂到组和子项，`.on_change` 只在选中事件上发出。`.item_disabled(index, true)` 跳过该项；组内由 `tab_stop` 字段维护唯一 Tab stop，选中项或首个可用项持有 `tabindex=0`，其余为 `-1`。`radio_group_step_index`/`radio_group_edge_index` 与 Native/Web 键盘共用同一套循环、跳过 disabled 和 Home/End 语义。
 - `ui.switch` 的 checked 是输入值；Native 点击或焦点态 Space/Enter 发出 `change`，Web 用真实 checkbox + `role="switch"`。
 - `ui.slider` 的构造、点击定位、拖动和键盘都经过 `quantize_range`，因此视图拿到的永远是整数 step 值。Native 用 `nu_event_*` 的 drag 事件更新连续拖动；Web 用原生 range input 并转发 `range` 事件。
-- `ui.select_menu` 因 Nax 保留字 `select` 而改名，但语义是 combobox。Native 弹层是 NaxUI 绘制和命中的真实 overlay，选项索引直接成为 `select_value_ev_t.value`；Web 是真实 `<select>`。
+- `ui.select_menu` 因 Nax 保留字 `select` 而改名，但语义是 combobox。普通单选路径保持既有行为：Native 弹层是 NaxUI 绘制和命中的真实 overlay，选项索引直接成为 `select_value_ev_t.value`；Web 是真实 `<select>` + `<option>`。`.searchable(true)` 只在该节点上启用搜索，`select_matches` 做大小写不敏感 substring 过滤并返回原始索引；`select_cursor_step`/`select_cursor_edge` 让 Native 和测试共用过滤后的光标移动。Web 搜索路径使用 combobox/listbox、`aria-expanded`/`aria-controls`/`aria-activedescendant` 和每项 `aria-selected`，不再输出普通 `<select>`。
+- `ui.multi_select_menu(options, selected_indices)` 仍是单个 `SELECT` 节点，`multi=true`，状态是受控的 `selected_indices`。`normalize_multi_indices` 丢弃重复/越界值并稳定排序；`multi_toggle_ev_t` 只发出 `multi_selects` 回调，不隐藏修改状态。Native 绘制 checkbox 行，click/Space 切换、Enter 确认关闭；Web listbox 带 `aria-multiselectable="true"` 和每项 `aria-selected`。重复打开依赖调用方把回调结果写回 signal，因此状态语义与 Native/Web 一致。
 - `ui.tree_node` 只是 `node_t` 的公开包装，`ui.tree` 在构造时递归分配扁平索引和 `tree_depth`。展开/收起只影响可见子节点，`tree_steps` 返回当前可见的路径/深度/选中/禁用/expanded 快照，供 Native 键盘、Web 初始 tabindex 和测试共用；不复制隐藏 DOM，也不维护第二棵状态树。
 
-Native 的 select 弹层需要在同一帧内遮住之前的文本。macOS Metal 文本走队列，GL 文本也按批次绘制；两者都通过 `nu_flush_text()` 在弹层背景前落地已排队内容。Cairo 立即绘制，Windows GDI 顺序绘制，因此不需要额外 flush。这个实现是平台绘制细节，不改变 `canvas_t`。
+Native 的 select 弹层需要在同一帧内遮住之前的文本。macOS Metal 文本走队列，GL 文本也按批次绘制；两者都通过 `nu_flush_text()` 在弹层背景前落地已排队内容。Cairo 立即绘制，Windows GDI 顺序绘制，因此不需要额外 flush。搜索/多选路径把弹层内的 `select_query`、过滤后的 `select_cursor` 和 open-select 路径保存在 native window 的瞬时 interaction state 中；它们不是第二棵控件状态树，选择仍通过 `select_value_ev_t`/`multi_toggle_ev_t` 回到视图 signal。这个实现是平台绘制细节，不改变 `canvas_t`。
 
 ## 5. 布局为什么先实现 flex 子集
 
@@ -545,7 +546,7 @@ modal 是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog/`<dialog>.showModal
 - Linux 窗口 GPU 路径仍是 Pango + 每字符串纹理缓存，Windows 仍是 GDI 整帧栅格，离屏 GPU 后端仍是矩形/线段批处理 + Pango/Cairo 文字合成；macOS Metal 窗口普通文本已改为 CoreText 逐字形 R8 glyph atlas + textured quads，颜色 emoji 走独立 RGBA texture/cache/pipeline，圆角、描边等非文字图元仍由 CoreGraphics 软件帧缓冲生成；动画 v1 由 `node_t` 补间参数和时钟驱动 native redraw / Web CSS keyframes，图片由 ImageIO 或 vendored `stb_image` 解码并缓存；
 - WebView 覆盖 Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2 和 macOS arm64 Cocoa/WKWebView，三者共享 `window.naxui.post`/`receive` 双向桥接；macOS WKWebView 已在 matching-host Aqua 会话验证，CI 只做构建/静态检查；
 - macOS 已提供 Cocoa + Metal present、CoreText 逐字形 R8 glyph atlas 普通文本、独立 RGBA color-glyph 路径、CoreGraphics 非文字图元与强制回退、`NSTextInputClient` IME、最小 NSAccessibility 桥接和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 图元和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端、WebView2 载体并在目标机验证，GPU 文本和 color emoji 保证仍未实现；Linux color emoji 取决于 Pango/fontconfig 选择的字体；分别见 `docs/macos-bringup.md`、`docs/windows-bringup.md` 与 README 的平台边界；
-- 表单控件没有平台原生主题/弹层：select 是 NaxUI 绘制的紧凑按钮 + option list，slider 在 macOS/Windows 有连续拖动，Linux shim 只支持点击和键盘；tree 没有虚拟化、多选、typeahead 或拖放；radio group 的 NaxUI 自绘路径没有 roving focus；
+- 表单控件没有平台原生主题/弹层：select 是 NaxUI 绘制的紧凑按钮/搜索输入 + option list，支持受控多选，但不支持异步/远程 options、fuzzy ranking、逐 option disabled 多选或虚拟化；slider 在 macOS/Windows 有连续拖动，Linux shim 只支持点击和键盘；tree 没有虚拟化、多选、typeahead 或拖放；radio group 的 NaxUI 自绘路径已有 roving focus 和 disabled skip；
 - 桌面服务按 key/focused 窗口工作：macOS 有真实 NSMenu/panel/alert/Carbon hotkey、`NSStatusItem`、LaunchServices URL、NSDocumentController 和 SMAppService，Windows 有 Win32 menu/dialog/hotkey 与 `Shell_NotifyIconW` tray，Linux 有 GTK dialog/X11 hotkey；Linux GTK 菜单/通知、Windows 通知和 raw macOS 二进制通知均显式 unsupported，Wayland 全局快捷键 blocked。macOS desktop shell 有 Aqua 运行时证据；Windows tray 和 Linux/Windows 的其余 shell 服务只有编译/static marker 或精确 blocker，不声称 GUI parity。macOS 的自动化菜单选择不作为通过证据，真实右键和物理全局快捷键仍需 bring-up runbook 手测；
 - overlay v1 复用单一值树和共享 hit/paint/focus 契约，但 popover 只支持 trigger 下方基本 placement，toast 没有 hover 暂停/队列上限，Web 也没有原生 dialog top-layer；tooltip 已使用真实 pointer/hover 链和共享时钟，native 交互式证据只限 macOS Aqua，Windows/Linux 只证明编译/static 与共享 core，不声称 GUI parity；
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；

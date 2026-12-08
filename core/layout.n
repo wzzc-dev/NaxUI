@@ -1965,7 +1965,7 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
                             self.kind == kind_t.PRIMARY_BUTTON ||
                             self.kind == kind_t.CHECKBOX ||
                             self.kind == kind_t.PROGRESS ||
-                            self.kind == kind_t.RADIO ||
+                            (self.kind == kind_t.RADIO && self.tab_stop) ||
                             self.kind == kind_t.SWITCH ||
                             self.kind == kind_t.SLIDER ||
                             self.kind == kind_t.SELECT ||

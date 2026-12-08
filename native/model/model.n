@@ -31,6 +31,7 @@ pub type window_state_t = struct {
     int scroll_y
     string open_select
     int select_cursor
+    string select_query
     string drag_slider
     string active_modal
     string modal_return_focus
@@ -52,6 +53,7 @@ pub fn new_window_state(int id, string title, int width, int height):window_stat
         scroll_y: 0,
         open_select: '',
         select_cursor: 0,
+        select_query: '',
         drag_slider: '',
         active_modal: '',
         modal_return_focus: '',

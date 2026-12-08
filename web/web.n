@@ -152,6 +152,8 @@ fn dispatch_form_event(ui.node_t root, string body, string kind, string path, st
         ui.dispatch(root, ui.range_value(path, ui.int_value(value)))
     } else if kind == 'select' {
         ui.dispatch(root, ui.select_value(path, ui.int_value(value)))
+    } else if kind == 'multi-toggle' {
+        ui.dispatch(root, ui.multi_toggle(path, ui.int_value(value)))
     } else if kind == 'toggle' {
         var expanded = form_value(body, 'expanded') == '1'
         ui.dispatch(root, ui.toggle_value(path, ui.int_value(value), expanded))
