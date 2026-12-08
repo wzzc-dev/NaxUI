@@ -66,6 +66,30 @@ async function scrollState(page, selector) {
   }));
 }
 
+async function rootScrollState(page) {
+  return page.evaluate(() => {
+    const root = document.scrollingElement || document.documentElement;
+    return { top: root.scrollTop, max: root.scrollHeight - root.clientHeight };
+  });
+}
+
+async function installDefaultPreventedProbe(page) {
+  await page.evaluate(() => {
+    window.__naxuiKeyDefaultPrevented = null;
+    document.addEventListener("keydown", (event) => {
+      window.__naxuiKeyDefaultPrevented = event.defaultPrevented;
+    });
+  });
+}
+
+async function keyDefaultPrevented(page, key) {
+  await page.evaluate(() => {
+    window.__naxuiKeyDefaultPrevented = null;
+  });
+  await page.keyboard.press(key);
+  return page.evaluate(() => window.__naxuiKeyDefaultPrevented);
+}
+
 test("layout primitives: aspect geometry in column, row, and grid", async ({
   page,
 }, testInfo) => {
@@ -152,6 +176,153 @@ test("layout primitives: nested wheel routing goes deepest first then chains", a
   const outerState = await scrollState(page, outer);
   expect(innerState.top).toBeCloseTo(innerState.max, 0);
   expect(outerState.top).toBeLessThanOrEqual(85);
+});
+
+test("layout primitives: nested keyboard scroll consumes inner then outer", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const outer = '[data-path="0.8"]';
+  const inner = '[data-path="0.8.0"]';
+  const button = page.locator('[data-path="0.8.0.0"]');
+  await installDefaultPreventedProbe(page);
+  await button.focus();
+  const rootBefore = await rootScrollState(page);
+  const outerBefore = await scrollState(page, outer);
+
+  expect(await keyDefaultPrevented(page, "ArrowDown")).toBe(true);
+  await expect.poll(async () => (await scrollState(page, inner)).top).toBe(40);
+  expect((await scrollState(page, outer)).top).toBe(outerBefore.top);
+  expect((await rootScrollState(page)).top).toBe(rootBefore.top);
+
+  expect(await keyDefaultPrevented(page, "PageDown")).toBe(true);
+  const innerPage = await scrollState(page, inner);
+  expect(innerPage.top).toBe(innerPage.max);
+  expect(innerPage.top).toBe(90);
+  const outerPage = await scrollState(page, outer);
+  expect(outerPage.top).toBeCloseTo(outerBefore.top + 10, 0);
+  expect((await rootScrollState(page)).top).toBe(rootBefore.top);
+});
+
+test("layout primitives: keyboard Home/End chains and falls back to root", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const outer = '[data-path="0.8"]';
+  const inner = '[data-path="0.8.0"]';
+  const button = page.locator('[data-path="0.8.0.0"]');
+  await button.focus();
+  const outerBefore = await scrollState(page, outer);
+  const rootBefore = await rootScrollState(page);
+
+  await page.keyboard.press("End");
+  expect((await scrollState(page, inner)).top).toBe(90);
+  expect((await scrollState(page, outer)).top).toBe(outerBefore.top);
+  expect((await rootScrollState(page)).top).toBe(rootBefore.top);
+
+  await page.keyboard.press("End");
+  const outerEnd = await scrollState(page, outer);
+  expect(outerEnd.top).toBe(outerEnd.max);
+  expect((await rootScrollState(page)).top).toBe(rootBefore.top);
+
+  const rootPageStart = await rootScrollState(page);
+  await page.keyboard.press("PageDown");
+  await expect
+    .poll(async () => (await rootScrollState(page)).top)
+    .toBeGreaterThan(rootPageStart.top);
+
+  await page.keyboard.press("End");
+  const rootEnd = await rootScrollState(page);
+  expect(rootEnd.top).toBe(rootEnd.max);
+
+  await page.keyboard.press("Home");
+  expect((await scrollState(page, inner)).top).toBe(0);
+  expect((await scrollState(page, outer)).top).toBe(outerEnd.top);
+  expect((await rootScrollState(page)).top).toBe(rootEnd.top);
+
+  await page.keyboard.press("Home");
+  expect((await scrollState(page, outer)).top).toBe(0);
+  expect((await rootScrollState(page)).top).toBe(rootEnd.top);
+
+  await page.keyboard.press("Home");
+  expect((await rootScrollState(page)).top).toBe(0);
+});
+
+test("layout primitives: keyboard scroll does not reset nested positions at every boundary", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const outer = '[data-path="0.8"]';
+  const inner = '[data-path="0.8.0"]';
+  await page.locator('[data-path="0.8.0.0"]').focus();
+  await installDefaultPreventedProbe(page);
+  await page.evaluate(({ outer, inner }) => {
+    for (const selector of [outer, inner]) {
+      const el = document.querySelector(selector);
+      el.scrollTop = el.scrollHeight - el.clientHeight;
+    }
+    const root = document.scrollingElement || document.documentElement;
+    root.scrollTop = root.scrollHeight - root.clientHeight;
+  }, { outer, inner });
+  await page.waitForTimeout(100);
+  const before = {
+    inner: await scrollState(page, inner),
+    outer: await scrollState(page, outer),
+    root: await rootScrollState(page),
+  };
+
+  expect(await keyDefaultPrevented(page, "ArrowDown")).toBe(true);
+  expect((await scrollState(page, inner)).top).toBe(before.inner.top);
+  expect((await scrollState(page, outer)).top).toBe(before.outer.top);
+  expect((await rootScrollState(page)).top).toBe(before.root.top);
+
+  expect(await keyDefaultPrevented(page, "PageDown")).toBe(true);
+  expect((await scrollState(page, inner)).top).toBe(before.inner.top);
+  expect((await scrollState(page, outer)).top).toBe(before.outer.top);
+  expect((await rootScrollState(page)).top).toBe(before.root.top);
+});
+
+test("layout primitives: keyboard scroll leaves input and select defaults intact", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const outer = '[data-path="0.8"]';
+  const inner = '[data-path="0.8.0"]';
+  const input = page.locator('[data-path="0.8.1"]');
+  const select = page.locator('[data-path="0.8.2"]');
+  await installDefaultPreventedProbe(page);
+
+  await input.focus();
+  await input.fill("abcdef");
+  await input.evaluate((el) => el.setSelectionRange(3, 3));
+  await page.waitForTimeout(100);
+  const inputScroll = {
+    inner: await scrollState(page, inner),
+    outer: await scrollState(page, outer),
+    root: await rootScrollState(page),
+  };
+  expect(await keyDefaultPrevented(page, "ArrowDown")).toBe(false);
+  await page.waitForTimeout(100);
+  expect((await scrollState(page, inner)).top).toBe(inputScroll.inner.top);
+  expect((await scrollState(page, outer)).top).toBe(inputScroll.outer.top);
+  expect((await rootScrollState(page)).top).toBe(inputScroll.root.top);
+  expect(await page.evaluate(() => document.activeElement.getAttribute("data-path"))).toBe(
+    "0.8.1",
+  );
+
+  await select.focus();
+  await page.waitForTimeout(100);
+  const selectScroll = {
+    inner: await scrollState(page, inner),
+    outer: await scrollState(page, outer),
+    root: await rootScrollState(page),
+  };
+  expect(await keyDefaultPrevented(page, "ArrowDown")).toBe(false);
+  await page.waitForTimeout(100);
+  expect((await scrollState(page, inner)).top).toBe(selectScroll.inner.top);
+  expect((await scrollState(page, outer)).top).toBe(selectScroll.outer.top);
+  expect((await rootScrollState(page)).top).toBe(selectScroll.root.top);
+  expect(await page.evaluate(() => document.activeElement.tagName)).toBe("SELECT");
 });
 
 test("layout primitives: baseline alignment shares a real text baseline", async ({

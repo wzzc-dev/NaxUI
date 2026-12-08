@@ -40,6 +40,7 @@ __pycache__/
 *.log
 !/docs/evidence/linux-runtime-p3/*.log
 !/docs/evidence/layout-primitives/*.log
+!/docs/evidence/overlays/*.log
 
 # Browser E2E output
 /node_modules/

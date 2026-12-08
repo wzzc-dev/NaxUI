@@ -49,6 +49,7 @@ jobs:
           bash -n tests/smoke/desktop_shell_macos_smoke.sh
           bash -n tests/smoke/svg_macos_smoke.sh
           bash -n tests/smoke/color_emoji_macos_smoke.sh
+          bash -n tests/smoke/scroll_interaction_macos_smoke.sh
 
       - name: Build macOS targets
         run: |
@@ -68,6 +69,9 @@ jobs:
           NAXUI_MACOS_SMOKE_OUTPUT=build-macos/color_emoji_smoke \
             ./scripts/build-native-macos.sh examples/color_emoji/color_emoji.n \
               build-macos/color_emoji
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/scroll_interaction_smoke \
+            ./scripts/build-native-macos.sh examples/scroll_interaction/scroll_interaction.n \
+              build-macos/scroll_interaction
           ./scripts/build-portable-macos.sh
           ./scripts/build-headless-macos.sh
           ./scripts/build-web.sh

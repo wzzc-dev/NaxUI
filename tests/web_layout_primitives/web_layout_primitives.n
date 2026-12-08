@@ -46,6 +46,19 @@ fn make_session():fn():ui.node_t {
                 ui.text('BIG').font(20),
                 ui.button('OK').font(16).pad_xy(10, 6),
             ]),
+            ui.column().w(320).h(180).bg(ui.white()).radius(12).border(ui.line_color(), 1).scroll().with_children([
+                ui.column().w(280).h(100).scroll().with_children([
+                    ui.button('keyboard focus').h(30).on_click(fn() {}),
+                    solid(278, 40, ui.track_color()),
+                    solid(278, 40, ui.accent_soft()),
+                    solid(278, 40, ui.track_color()),
+                    solid(278, 40, ui.accent_soft()),
+                ]),
+                ui.input('input target'),
+                ui.select_menu(['one', 'two', 'three'], 0),
+                solid(318, 200, ui.accent_soft()),
+            ]),
+            solid(10, 1200, ui.track_color()),
         ])
     }
 }

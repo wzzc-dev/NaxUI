@@ -138,6 +138,13 @@ press_key() {
     sleep 0.2
 }
 
+type_text() {
+    local text="$1"
+    control "type $text"
+    wait_log "SMOKE action=type text=$text"
+    sleep 0.25
+}
+
 drag_to() {
     local x1="$1"
     local y1="$2"
@@ -155,7 +162,7 @@ shot() {
     local stats_file="$OUTDIR/$name.stats.txt"
     local bytes width height colors hash
 
-    screencapture -x -o -l "$WINDOW_ID" "$png"
+    screencapture -x -o -l "$COCOA_WINDOW_ID" "$png"
     bytes="$(stat -f%z "$png")"
     if [[ "$bytes" -lt 10000 ]]; then
         fail "$name screenshot is too small: $bytes bytes"
@@ -192,6 +199,11 @@ WINDOW_ID="$(sed -n 's/.*macOS window id=\([0-9][0-9]*\).*/\1/p' "$LOG" |
 if [[ -z "$WINDOW_ID" ]]; then
     fail "backend did not report a window id"
 fi
+COCOA_WINDOW_ID="$(sed -n 's/.*cocoa-window=\([0-9][0-9]*\).*/\1/p' "$LOG" |
+    tail -n 1)"
+if [[ -z "$COCOA_WINDOW_ID" ]]; then
+    fail "backend did not report a cocoa window id"
+fi
 if [[ "${NAXUI_SMOKE_ALLOW_COREGRAPHICS:-0}" == "1" ]]; then
     wait_log "RENDER backend=" 20
 else
@@ -214,10 +226,10 @@ fi
 WINDOW_LINE="$("$WCTL" find "$APP_PID" "$TITLE")"
 WINDOW_FOUND="$(state_field window "$WINDOW_LINE")"
 WINDOW_ONSCREEN="$(state_field onscreen "$WINDOW_LINE")"
-if [[ "$WINDOW_FOUND" != "$WINDOW_ID" || "$WINDOW_ONSCREEN" != "1" ]]; then
+if [[ "$WINDOW_FOUND" != "$COCOA_WINDOW_ID" || "$WINDOW_ONSCREEN" != "1" ]]; then
     fail "CGWindowList did not find the on-screen window: $WINDOW_LINE"
 fi
-echo "PASS window id=$WINDOW_ID onscreen=1 $WINDOW_LINE"
+echo "PASS window id=$WINDOW_ID cocoa-window=$COCOA_WINDOW_ID onscreen=1 $WINDOW_LINE"
 
 state_after initial
 INITIAL_STATE="$(state_line initial)"
@@ -280,11 +292,14 @@ read -r RADIO_X RADIO_Y RADIO_W RADIO_H <<<"$(bounds_of radio Bravo "$INITIAL_JS
 read -r SWITCH_X SWITCH_Y SWITCH_W SWITCH_H <<<"$(bounds_of switch Notifications "$INITIAL_JSON")"
 read -r SLIDER_X SLIDER_Y SLIDER_W SLIDER_H <<<"$(bounds_of slider Volume "$INITIAL_JSON")"
 read -r SELECT_X SELECT_Y SELECT_W SELECT_H <<<"$(bounds_of combobox Fruit "$INITIAL_JSON")"
+read -r SEARCH_X SEARCH_Y SEARCH_W SEARCH_H <<<"$(bounds_of combobox 'Search fruit' "$INITIAL_JSON")"
+read -r MULTI_X MULTI_Y MULTI_W MULTI_H <<<"$(bounds_of combobox 'Fruit picks' "$INITIAL_JSON")"
 read -r ROOT_X ROOT_Y ROOT_W ROOT_H <<<"$(bounds_of treeitem Root "$INITIAL_JSON")"
 read -r LEAF_B_X LEAF_B_Y LEAF_B_W LEAF_B_H <<<"$(bounds_of treeitem 'Leaf B' "$INITIAL_JSON")"
 for dimensions in \
     "$RADIO_W $RADIO_H" "$SWITCH_W $SWITCH_H" "$SLIDER_W $SLIDER_H" \
-    "$SELECT_W $SELECT_H" "$ROOT_W $ROOT_H" "$LEAF_B_W $LEAF_B_H"; do
+    "$SELECT_W $SELECT_H" "$SEARCH_W $SEARCH_H" "$MULTI_W $MULTI_H" \
+    "$ROOT_W $ROOT_H" "$LEAF_B_W $LEAF_B_H"; do
     set -- $dimensions
     if [[ "$1" -le 0 || "$2" -le 0 ]]; then
         fail "accessibility bounds are empty: $dimensions"
@@ -315,6 +330,31 @@ model_is radio 1 "$RADIO_JSON"
 model_is switch off "$RADIO_JSON"
 RADIO_SHOT="$(shot after-radio)"
 echo "PASS radio click radio=1 framebuffer=$RADIO_HASH shot=$RADIO_SHOT"
+
+press_key down
+state_after after-radio-down
+model_is radio 2 "$(a11y_after after-radio-down)"
+press_key right
+state_after after-radio-right
+model_is radio 0 "$(a11y_after after-radio-right)"
+press_key up
+state_after after-radio-up
+model_is radio 2 "$(a11y_after after-radio-up)"
+press_key left
+state_after after-radio-left
+model_is radio 1 "$(a11y_after after-radio-left)"
+press_key end
+state_after after-radio-end
+RADIO_END_JSON="$(a11y_after after-radio-end)"
+model_is radio 2 "$RADIO_END_JSON"
+RADIO_KEYS_SHOT="$(shot after-radio-keys)"
+press_key home
+state_after after-radio-home
+model_is radio 0 "$(a11y_after after-radio-home)"
+press_key space
+state_after after-radio-space
+model_is radio 0 "$(a11y_after after-radio-space)"
+echo "PASS radio roving Down/Right/Up/Left/End/Home/Space skips disabled Delta shot=$RADIO_KEYS_SHOT"
 
 click_at "$((SWITCH_X + SWITCH_W / 2))" "$((SWITCH_Y + SWITCH_H / 2))"
 state_after after-switch
@@ -408,6 +448,82 @@ SELECT_KEY_JSON="$(a11y_after after-select-key)"
 model_is select Cherry "$SELECT_KEY_JSON"
 echo "PASS select keyboard Down/Enter selects Cherry"
 
+click_at "$((SEARCH_X + SEARCH_W / 2))" "$((SEARCH_Y + SEARCH_H / 2))"
+state_after after-search-open
+SEARCH_OPEN_HASH="$(state_field framehash "$(state_line after-search-open)")"
+SEARCH_OPEN_SHOT="$(shot after-search-open)"
+type_text AP
+state_after after-search-filter
+SEARCH_FILTER_HASH="$(state_field framehash "$(state_line after-search-filter)")"
+if [[ "$SEARCH_FILTER_HASH" == "$SEARCH_OPEN_HASH" ]]; then
+    fail "search query did not repaint the filtered popup"
+fi
+SEARCH_FILTER_SHOT="$(shot after-search-filter)"
+press_key down
+state_after after-search-down
+press_key enter
+state_after after-search-select
+SEARCH_SELECT_JSON="$(a11y_after after-search-select)"
+model_is search Apricot "$SEARCH_SELECT_JSON"
+SEARCH_SELECT_SHOT="$(shot after-search-select)"
+echo "PASS searchable select filters AP, Down/Enter selects original index 3 shot=$SEARCH_FILTER_SHOT"
+
+click_at "$((SEARCH_X + SEARCH_W / 2))" "$((SEARCH_Y + SEARCH_H / 2))"
+state_after after-search-no-match-open
+type_text zz
+state_after after-search-no-match
+SEARCH_NO_MATCH_HASH="$(state_field framehash "$(state_line after-search-no-match)")"
+if [[ "$SEARCH_NO_MATCH_HASH" == "$SEARCH_FILTER_HASH" ]]; then
+    fail "no-match search query did not repaint the popup"
+fi
+SEARCH_NO_MATCH_SHOT="$(shot after-search-no-match)"
+model_is search Apricot "$(a11y_after after-search-no-match)"
+press_key backspace
+state_after after-search-backspace-one
+press_key backspace
+state_after after-search-backspace
+SEARCH_BACKSPACE_HASH="$(state_field framehash "$(state_line after-search-backspace)")"
+if [[ "$SEARCH_BACKSPACE_HASH" == "$SEARCH_NO_MATCH_HASH" ]]; then
+    fail "Backspace did not repaint the search popup"
+fi
+SEARCH_BACKSPACE_SHOT="$(shot after-search-backspace)"
+press_key escape
+state_after after-search-cancel
+model_is search Apricot "$(a11y_after after-search-cancel)"
+echo "PASS searchable no-match state and Backspace shot=$SEARCH_NO_MATCH_SHOT backspace=$SEARCH_BACKSPACE_SHOT"
+
+click_at "$((MULTI_X + MULTI_W / 2))" "$((MULTI_Y + MULTI_H / 2))"
+state_after after-multi-open
+MULTI_OPEN_SHOT="$(shot after-multi-open)"
+MULTI_ROW=$((MULTI_Y + MULTI_H + 2 + 4))
+click_at "$((MULTI_X + MULTI_W / 2))" "$((MULTI_ROW + 30 + 15))"
+state_after after-multi-toggle-on
+model_is multi 0,1,2 "$(a11y_after after-multi-toggle-on)"
+click_at "$((MULTI_X + MULTI_W / 2))" "$((MULTI_ROW + 30 + 15))"
+state_after after-multi-toggle-off
+MULTI_TOGGLE_JSON="$(a11y_after after-multi-toggle-off)"
+model_is multi 0,2 "$MULTI_TOGGLE_JSON"
+press_key space
+state_after after-multi-space
+model_is multi 0,1,2 "$(a11y_after after-multi-space)"
+MULTI_TOGGLE_SHOT="$(shot after-multi-toggle)"
+press_key enter
+state_after after-multi-confirm
+model_is multi 0,1,2 "$(a11y_after after-multi-confirm)"
+click_at "$((MULTI_X + MULTI_W / 2))" "$((MULTI_Y + MULTI_H / 2))"
+state_after after-multi-reopen
+MULTI_REOPEN_JSON="$(a11y_after after-multi-reopen)"
+model_is multi 0,1,2 "$MULTI_REOPEN_JSON"
+MULTI_REOPEN_HASH="$(state_field framehash "$(state_line after-multi-reopen)")"
+if [[ "$MULTI_REOPEN_HASH" == "$(state_field framehash "$(state_line after-multi-confirm)")" ]]; then
+    fail "reopened multi popup did not repaint"
+fi
+MULTI_REOPEN_SHOT="$(shot after-multi-reopen)"
+press_key escape
+state_after after-multi-close
+model_is multi 0,1,2 "$(a11y_after after-multi-close)"
+echo "PASS multi click/Space toggle, sorted state, Enter close, reopen preserved shot=$MULTI_TOGGLE_SHOT reopen=$MULTI_REOPEN_SHOT"
+
 click_at "$((LEAF_B_X + LEAF_B_W / 2))" "$((LEAF_B_Y + LEAF_B_H / 2))"
 state_after after-tree-select
 TREE_JSON="$(a11y_after after-tree-select)"
@@ -478,11 +594,11 @@ APP_PID=""
 if [[ "$APP_STATUS" -ne 0 ]]; then
     fail "app exit status $APP_STATUS after close"
 fi
-if "$WCTL" info "$WINDOW_ID" >/dev/null 2>&1; then
+if "$WCTL" info "$COCOA_WINDOW_ID" >/dev/null 2>&1; then
     fail "CGWindowList still reports the window after close"
 fi
 echo "PASS close event-loop exit=0 window-removed"
 
 echo "SUMMARY PASS"
 echo "macos-form-smoke artifact-dir=$OUTDIR"
-echo "macos-form-smoke screenshots: initial.png after-radio.png after-switch.png after-slider-drag.png after-slider-keys.png after-select-open.png after-select.png after-tree-select.png after-tree-collapse.png after-tree-expanded.png"
+echo "macos-form-smoke screenshots: initial.png after-radio.png after-radio-keys.png after-switch.png after-slider-drag.png after-slider-keys.png after-select-open.png after-select.png after-search-open.png after-search-filter.png after-search-select.png after-search-no-match.png after-search-backspace.png after-multi-open.png after-multi-toggle.png after-multi-reopen.png after-tree-select.png after-tree-collapse.png after-tree-expanded.png"

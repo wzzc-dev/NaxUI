@@ -6710,6 +6710,57 @@ static void nui_test_post_mouse_move(int x, int y) {
     [g_view mouseMoved:event];
 }
 
+static void nui_test_post_mouse_down(int x, int y) {
+    NSPoint location;
+    NSEvent *event;
+    if (!g_window) return;
+    location = NSMakePoint(x, nui_content_height() - y);
+    event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
+                              location:location
+                         modifierFlags:0
+                             timestamp:[[NSProcessInfo processInfo] systemUptime]
+                            windowNumber:g_window.windowNumber
+                                 context:nil
+                             eventNumber:(NSInteger) g_test_event_number++
+                              clickCount:1
+                                pressure:1.0];
+    [g_view mouseDown:event];
+}
+
+static void nui_test_post_mouse_up(int x, int y) {
+    NSPoint location;
+    NSEvent *event;
+    if (!g_window) return;
+    location = NSMakePoint(x, nui_content_height() - y);
+    event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp
+                              location:location
+                         modifierFlags:0
+                             timestamp:[[NSProcessInfo processInfo] systemUptime]
+                            windowNumber:g_window.windowNumber
+                                 context:nil
+                             eventNumber:(NSInteger) g_test_event_number++
+                              clickCount:1
+                                pressure:0.0];
+    [g_view mouseUp:event];
+}
+
+static void nui_test_post_mouse_drag_move(int x, int y) {
+    NSPoint location;
+    NSEvent *event;
+    if (!g_window) return;
+    location = NSMakePoint(x, nui_content_height() - y);
+    event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged
+                              location:location
+                         modifierFlags:0
+                             timestamp:[[NSProcessInfo processInfo] systemUptime]
+                            windowNumber:g_window.windowNumber
+                                 context:nil
+                             eventNumber:(NSInteger) g_test_event_number++
+                              clickCount:1
+                                pressure:1.0];
+    [g_view mouseDragged:event];
+}
+
 static void nui_test_post_drag(int x1, int y1, int x2, int y2) {
     NSPoint start;
     NSPoint end;
@@ -7272,6 +7323,33 @@ static void nui_test_pump(void) {
                 nui_test_post_drag(x1, y1, x2, y2);
                 printf("SMOKE action=drag x1=%d y1=%d x2=%d y2=%d\n",
                        x1, y1, x2, y2);
+                fflush(stdout);
+                return;
+            }
+        } else if (strncmp(line, "down ", 5) == 0) {
+            int x = 0;
+            int y = 0;
+            if (sscanf(line + 5, "%d %d", &x, &y) == 2) {
+                nui_test_post_mouse_down(x, y);
+                printf("SMOKE action=down x=%d y=%d\n", x, y);
+                fflush(stdout);
+                return;
+            }
+        } else if (strncmp(line, "up ", 3) == 0) {
+            int x = 0;
+            int y = 0;
+            if (sscanf(line + 3, "%d %d", &x, &y) == 2) {
+                nui_test_post_mouse_up(x, y);
+                printf("SMOKE action=up x=%d y=%d\n", x, y);
+                fflush(stdout);
+                return;
+            }
+        } else if (strncmp(line, "dragmove ", 9) == 0) {
+            int x = 0;
+            int y = 0;
+            if (sscanf(line + 9, "%d %d", &x, &y) == 2) {
+                nui_test_post_mouse_drag_move(x, y);
+                printf("SMOKE action=dragmove x=%d y=%d\n", x, y);
                 fflush(stdout);
                 return;
             }

@@ -59,4 +59,30 @@ if [[ "${NAXUI_MACOS_AQUA_SMOKE:-0}" == "1" ]]; then
     echo "== real Aqua SVG smoke =="
     NAX_ROOT="$NAX_ROOT" NAXUI_SMOKE_BIN="$svg_smoke_bin" \
         "$ROOT/tests/smoke/svg_macos_smoke.sh"
+
+    scroll_smoke_bin="${NAXUI_SCROLL_SMOKE_BIN:-$ROOT/build-macos/scroll_interaction_smoke}"
+    if [[ -z "${NAXUI_SCROLL_SMOKE_BIN:-}" ]]; then
+        echo "== build examples/scroll_interaction/scroll_interaction.n for Aqua smoke =="
+        NAX_ROOT="$NAX_ROOT" \
+            NAXUI_MACOS_SMOKE_OUTPUT="$scroll_smoke_bin" \
+            "$ROOT/scripts/build-native-macos.sh" \
+            "$ROOT/examples/scroll_interaction/scroll_interaction.n" \
+            "$ROOT/build-macos/scroll_interaction"
+    fi
+    echo "== real Aqua scroll interaction smoke =="
+    NAX_ROOT="$NAX_ROOT" NAXUI_SMOKE_BIN="$scroll_smoke_bin" \
+        "$ROOT/tests/smoke/scroll_interaction_macos_smoke.sh"
+
+    overlays_smoke_bin="${NAXUI_OVERLAYS_SMOKE_BIN:-$ROOT/build-macos/overlays_smoke}"
+    if [[ -z "${NAXUI_OVERLAYS_SMOKE_BIN:-}" ]]; then
+        echo "== build examples/overlays/overlays.n for Aqua smoke =="
+        NAX_ROOT="$NAX_ROOT" \
+            NAXUI_MACOS_SMOKE_OUTPUT="$overlays_smoke_bin" \
+            "$ROOT/scripts/build-native-macos.sh" \
+            "$ROOT/examples/overlays/overlays.n" \
+            "$ROOT/build-macos/overlays"
+    fi
+    echo "== real Aqua overlays smoke =="
+    NAX_ROOT="$NAX_ROOT" NAXUI_SMOKE_BIN="$overlays_smoke_bin" \
+        "$ROOT/tests/smoke/overlays_macos_smoke.sh"
 fi

@@ -30,6 +30,57 @@ fn min_int(int a, int b):int {
     return b
 }
 
+// Popover collision is resolved against the real backend viewport. Layout is
+// single-threaded, so the top-level entry point publishes this context and
+// scroll containers publish their clip for dangling-panel suppression.
+int g_layout_viewport_x = 0
+int g_layout_viewport_y = 0
+int g_layout_viewport_w = 0
+int g_layout_viewport_h = 0
+bool g_layout_viewport_active = false
+int g_layout_clip_x = 0
+int g_layout_clip_y = 0
+int g_layout_clip_w = 0
+int g_layout_clip_h = 0
+bool g_layout_clip_active = false
+
+fn layout_set_viewport(int x, int y, int w, int h) {
+    g_layout_viewport_x = x
+    g_layout_viewport_y = y
+    g_layout_viewport_w = w
+    g_layout_viewport_h = h
+    g_layout_viewport_active = true
+    g_layout_clip_x = x
+    g_layout_clip_y = y
+    g_layout_clip_w = w
+    g_layout_clip_h = h
+    g_layout_clip_active = true
+}
+
+fn layout_clear_viewport() {
+    g_layout_viewport_active = false
+    g_layout_clip_active = false
+}
+
+fn layout_clip_intersect(int x, int y, int w, int h) {
+    if !g_layout_clip_active {
+        g_layout_clip_x = x
+        g_layout_clip_y = y
+        g_layout_clip_w = w
+        g_layout_clip_h = h
+        g_layout_clip_active = true
+        return
+    }
+    var lx = max_int(g_layout_clip_x, x)
+    var ly = max_int(g_layout_clip_y, y)
+    var rx = min_int(g_layout_clip_x + g_layout_clip_w, x + w)
+    var ry = min_int(g_layout_clip_y + g_layout_clip_h, y + h)
+    g_layout_clip_x = lx
+    g_layout_clip_y = ly
+    g_layout_clip_w = max_int(0, rx - lx)
+    g_layout_clip_h = max_int(0, ry - ly)
+}
+
 // Scalar-only overlap helpers: returning a small int stays reliable in the
 // current Nax optimizer, while returning an aggregate here does not.
 fn overlap_w(int ax, int aw, int bx, int bw):int {
@@ -1664,22 +1715,105 @@ fn node_t.arrange_popover(self, string path, int x, int y, int w, int h):box_t {
     var kids = vec<box_t>.cap_of(self.children.len())
     kids.push(trigger_box)
     if self.open && self.children.len() > 1 {
+        var trigger_visible = true
+        if g_layout_clip_active {
+            var visible_w = overlap_w(g_layout_clip_x, g_layout_clip_w,
+                                      trigger_box.x, trigger_box.w)
+            var visible_h = overlap_h(g_layout_clip_y, g_layout_clip_h,
+                                      trigger_box.y, trigger_box.h)
+            trigger_visible = visible_w > 0 && visible_h > 0
+        }
+        if !trigger_visible {
+            b.children = kids
+            return b
+        }
         var panel = self.children[1]
-        var panel_ms = panel.measure(w)
-        var panel_w = panel_ms.w
+        var natural = panel.measure(w)
+        var panel_w = natural.w
         if panel_w < trigger_box.w {
             panel_w = trigger_box.w
         }
-        if panel_w > w {
+        var margin = self.popover_margin
+        if margin < 0 { margin = 0 }
+        var vx = x
+        var vy = y
+        var vw = w
+        var vh = h
+        var collision = g_layout_viewport_active
+        if collision {
+            vx = g_layout_viewport_x
+            vy = g_layout_viewport_y
+            vw = g_layout_viewport_w
+            vh = g_layout_viewport_h
+            var max_w = vw - margin * 2
+            if max_w < 1 { max_w = 1 }
+            if panel_w > max_w { panel_w = max_w }
+        } else if panel_w > w {
             panel_w = w
         }
+        var panel_ms = panel.measure(panel_w)
+        var panel_h = panel_ms.h
+        if collision {
+            var max_h = vh - margin * 2
+            if max_h < 1 { max_h = 1 }
+            if panel_h > max_h { panel_h = max_h }
+        }
+
+        var preference = self.popover_preference
         var align = align_t.START
-        if self.style.align_set {
+        var prefer_top = false
+        if self.popover_preference_set {
+            if preference == popover_placement_t.TOP_START ||
+               preference == popover_placement_t.TOP_CENTER ||
+               preference == popover_placement_t.TOP_END {
+                prefer_top = true
+            }
+            if preference == popover_placement_t.BOTTOM_CENTER ||
+               preference == popover_placement_t.TOP_CENTER {
+                align = align_t.CENTER
+            } else if preference == popover_placement_t.BOTTOM_END ||
+                      preference == popover_placement_t.TOP_END {
+                align = align_t.END
+            }
+        } else if self.style.align_set {
             align = self.style.align
         }
         var panel_x = align_x(align, trigger_box.x, trigger_box.w, panel_w)
-        var panel_y = trigger_box.y + trigger_box.h + self.overlay_gap
-        kids.push(panel.arrange(path + '.1', panel_x, panel_y, panel_w, panel_ms.h))
+        var gap = self.overlay_gap
+        var panel_y = trigger_box.y + trigger_box.h + gap
+        if collision {
+            var min_x = vx + margin
+            var max_x = vx + vw - panel_w - margin
+            if max_x < min_x { max_x = min_x }
+            if panel_x < min_x { panel_x = min_x }
+            if panel_x > max_x { panel_x = max_x }
+
+            var min_y = vy + margin
+            var max_y = vy + vh - panel_h - margin
+            if max_y < min_y { max_y = min_y }
+            var below_room = vh - margin - panel_y
+            var above_room = trigger_box.y - gap - min_y
+            var use_top = prefer_top
+            if self.popover_allow_flip {
+                if prefer_top && above_room < panel_h && below_room >= panel_h {
+                    use_top = false
+                } else if !prefer_top && below_room < panel_h && above_room >= panel_h {
+                    use_top = true
+                } else if prefer_top && above_room < panel_h && below_room > above_room {
+                    use_top = false
+                } else if !prefer_top && below_room < panel_h && above_room > below_room {
+                    use_top = true
+                }
+            }
+            if use_top {
+                panel_y = trigger_box.y - gap - panel_h
+            } else {
+                panel_y = trigger_box.y + trigger_box.h + gap
+            }
+            if panel_y < min_y { panel_y = min_y }
+            if panel_y > max_y { panel_y = max_y }
+        }
+        kids.push(panel.arrange(path + '.1', panel_x, panel_y, panel_w, panel_h))
     }
     b.children = kids
     return b
@@ -1744,12 +1878,14 @@ fn node_t.arrange_toast_stack(self, string path, int x, int y, int w, int h):box
     if avail_w < 1 { avail_w = 1 }
     var total_h = 0
     var gaps = 0
+    var idx = 0
     for c in self.children {
-        if c.open {
+        if toast_child_visible(self, idx) {
             var ms = c.measure(avail_w)
             total_h += ms.h
             gaps += 1
         }
+        idx += 1
     }
     if gaps > 1 {
         total_h += self.style.gap * (gaps - 1)
@@ -1760,14 +1896,14 @@ fn node_t.arrange_toast_stack(self, string path, int x, int y, int w, int h):box
     } else if self.vertical_align == align_t.CENTER {
         cursor_y = y + (h - total_h) / 2
     }
-    var idx = 0
+    idx = 0
     for c in self.children {
         var child_path = path + '.' + fmt.sprintf('%d', idx)
         var ms = c.measure(avail_w)
         var child_w = ms.w
         if child_w > avail_w { child_w = avail_w }
         var child_x = align_x(self.style.align, x + inset, avail_w, child_w)
-        if !c.open {
+        if !toast_child_visible(self, idx) {
             kids.push(box_t{path: child_path, x: child_x, y: cursor_y, w: child_w, h: 0, children: []})
         } else {
             kids.push(c.arrange(child_path, child_x, cursor_y, child_w, ms.h))
@@ -1779,7 +1915,7 @@ fn node_t.arrange_toast_stack(self, string path, int x, int y, int w, int h):box
     return b
 }
 
-fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
+fn node_t.arrange_dispatch(self, string path, int x, int y, int w, int h):box_t {
     if self.kind == kind_t.COLUMN || self.kind == kind_t.CARD || self.kind == kind_t.RADIO_GROUP {
         return self.arrange_column(path, x, y, w, h)
     } else if self.kind == kind_t.ROW {
@@ -1816,21 +1952,46 @@ fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
     return box_t{path: path, x: x, y: y, w: w, h: h, children: []}
 }
 
+fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
+    if !self.style.scroll {
+        return self.arrange_dispatch(path, x, y, w, h)
+    }
+    var saved = clip_t{
+        x: g_layout_clip_x,
+        y: g_layout_clip_y,
+        w: g_layout_clip_w,
+        h: g_layout_clip_h,
+        active: g_layout_clip_active,
+    }
+    layout_clip_intersect(x, y, w, h)
+    var b = self.arrange_dispatch(path, x, y, w, h)
+    g_layout_clip_x = saved.x
+    g_layout_clip_y = saved.y
+    g_layout_clip_w = saved.w
+    g_layout_clip_h = saved.h
+    g_layout_clip_active = saved.active
+    return b
+}
+
 pub fn layout(node_t root, int x, int y, int avail):box_t {
+    layout_clear_viewport()
     var ms = root.measure(avail)
     return root.arrange('0', x, y, ms.w, ms.h)
 }
 
 pub fn layout_scrolled(node_t root, int x, int y, int avail, int scroll_y):box_t {
+    layout_clear_viewport()
     var ms = root.measure(avail)
     return root.arrange('0', x, y - scroll_y, ms.w, ms.h)
 }
 
 pub fn layout_width(node_t root, int avail):box_t {
+    layout_clear_viewport()
     return layout(root, 0, 0, avail)
 }
 
 pub fn layout_viewport(node_t root, int x, int y, int w, int h):box_t {
+    layout_set_viewport(x, y, w, h)
     var bh = h
     if aspect_on(root) && root.style.width < 0 && root.style.height < 0 {
         bh = aspect_height_for(root, w, h)
@@ -1839,6 +2000,7 @@ pub fn layout_viewport(node_t root, int x, int y, int w, int h):box_t {
 }
 
 pub fn layout_scrolled_in_viewport(node_t root, int x, int y, int avail, int scroll_y, int viewport_h):box_t {
+    layout_set_viewport(x, y, avail, viewport_h)
     if root.kind == kind_t.OVERLAY || root.kind == kind_t.LAYER {
         return layout_viewport(root, x, y, avail, viewport_h)
     }
@@ -1859,6 +2021,7 @@ pub type hit_t = struct {
     bool editable
     bool scrollable
     bool focusable
+    bool scrollbar
 }
 
 pub type clip_t = struct {
@@ -1923,6 +2086,16 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
             local_has_clip = true
         }
     }
+    var child_clip_x = local_clip_x
+    var child_clip_y = local_clip_y
+    var child_clip_w = local_clip_w
+    var child_clip_h = local_clip_h
+    if local_has_clip && self.style.scroll && scrollbar_visible_for_node(self, b) {
+        var content_w = b.w - scrollbar_width()
+        if content_w < 0 { content_w = 0 }
+        child_clip_x = max_int(local_clip_x, b.x)
+        child_clip_w = overlap_w(local_clip_x, local_clip_w, b.x, content_w)
+    }
     if self.is_hit_target() {
         var hx = b.x
         var hy = b.y
@@ -1954,11 +2127,12 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
                             self.kind == kind_t.PRIMARY_BUTTON ||
                             self.kind == kind_t.CHECKBOX ||
                             self.kind == kind_t.PROGRESS ||
-                            self.kind == kind_t.RADIO ||
+                            (self.kind == kind_t.RADIO && self.tab_stop) ||
                             self.kind == kind_t.SWITCH ||
                             self.kind == kind_t.SLIDER ||
                             self.kind == kind_t.SELECT ||
                             self.kind == kind_t.TREE_ITEM),
+                scrollbar: false,
             })
         }
     }
@@ -1976,13 +2150,28 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
                 }
             }
             if visible {
-                var child_hits = c.collect_hits(cb, clip_t{x: local_clip_x, y: local_clip_y, w: local_clip_w, h: local_clip_h, active: local_has_clip})
+                var child_hits = c.collect_hits(cb, clip_t{x: child_clip_x, y: child_clip_y, w: child_clip_w, h: child_clip_h, active: local_has_clip})
                 for hit in child_hits {
                     out.push(hit)
                 }
             }
         }
         idx += 1
+    }
+    if self.style.scroll && scrollbar_visible_for_node(self, b) {
+        var g = scrollbar_geometry_node(self, b)
+        out.push(hit_t{
+            path: b.path,
+            x: g.track_x,
+            y: g.track_y,
+            w: g.track_w,
+            h: g.track_h,
+            clickable: false,
+            editable: false,
+            scrollable: false,
+            focusable: false,
+            scrollbar: true,
+        })
     }
     return out
 }
@@ -2236,6 +2425,318 @@ pub fn scrollbar_thumb_y(int track_h, int extent, int viewport, int scroll_y):in
     if y < 0 { y = 0 }
     if y > span { y = span }
     return y
+}
+
+pub fn scrollbar_width():int {
+    return 10
+}
+
+fn scroll_viewport_in_box(node_t n, box_t b):int {
+    var viewport = b.h - n.style.padding_y * 2
+    if viewport < 0 { viewport = 0 }
+    return viewport
+}
+
+pub type scrollbar_part_t = enum {
+    NONE,
+    TRACK_BEFORE,
+    THUMB,
+    TRACK_AFTER,
+}
+
+pub type scrollbar_geometry_t = struct {
+    bool visible
+    int track_x
+    int track_y
+    int track_w
+    int track_h
+    int thumb_x
+    int thumb_y
+    int thumb_w
+    int thumb_h
+    int extent
+    int viewport
+    int limit
+}
+
+fn empty_scrollbar_geometry():scrollbar_geometry_t {
+    return scrollbar_geometry_t{
+        visible: false,
+        track_x: 0,
+        track_y: 0,
+        track_w: 0,
+        track_h: 0,
+        thumb_x: 0,
+        thumb_y: 0,
+        thumb_w: 0,
+        thumb_h: 0,
+        extent: 0,
+        viewport: 0,
+        limit: 0,
+    }
+}
+
+pub fn scrollbar_visible_for_node(node_t n, box_t b):bool {
+    if !n.style.scroll || n.disabled || n.hidden_for_hit() {
+        return false
+    }
+    if b.w < 24 || b.h < 24 {
+        return false
+    }
+    var extent = scroll_extent_in_box(n, b)
+    var viewport = scroll_viewport_in_box(n, b)
+    return extent > viewport
+}
+
+fn scrollbar_geometry_node(node_t n, box_t b):scrollbar_geometry_t {
+    if !scrollbar_visible_for_node(n, b) {
+        return empty_scrollbar_geometry()
+    }
+    var extent = scroll_extent_in_box(n, b)
+    var viewport = scroll_viewport_in_box(n, b)
+    var limit = extent - viewport
+    if limit < 0 { limit = 0 }
+    var track_x = b.x + b.w - scrollbar_width()
+    var track_y = b.y + 2
+    var track_w = scrollbar_width()
+    var track_h = b.h - 4
+    if track_h < 0 { track_h = 0 }
+    var thumb_h = scrollbar_thumb_h(track_h, extent, viewport)
+    var thumb_y = track_y + scrollbar_thumb_y(track_h, extent, viewport, n.style.scroll_y)
+    return scrollbar_geometry_t{
+        visible: true,
+        track_x: track_x,
+        track_y: track_y,
+        track_w: track_w,
+        track_h: track_h,
+        thumb_x: track_x + 2,
+        thumb_y: thumb_y,
+        thumb_w: track_w - 4,
+        thumb_h: thumb_h,
+        extent: extent,
+        viewport: viewport,
+        limit: limit,
+    }
+}
+
+fn node_scrollbar_geometry(node_t n, box_t box, string path):scrollbar_geometry_t {
+    var g = empty_scrollbar_geometry()
+    match box_at_path(box, path) {
+        is box_t b -> {
+            g = scrollbar_geometry_node(n, b)
+        }
+        is null -> {
+        }
+    }
+    return g
+}
+
+pub fn scrollbar_geometry_at(node_t root, box_t box, string path):scrollbar_geometry_t {
+    var g = empty_scrollbar_geometry()
+    match node_at_path(root, path) {
+        is node_t n -> {
+            g = node_scrollbar_geometry(n, box, path)
+        }
+        is null -> {
+        }
+    }
+    return g
+}
+
+pub fn scrollbar_part_at_geometry(scrollbar_geometry_t g, int px, int py):scrollbar_part_t {
+    if !g.visible {
+        return scrollbar_part_t.NONE
+    }
+    if px < g.track_x || px >= g.track_x + g.track_w ||
+       py < g.track_y || py >= g.track_y + g.track_h {
+        return scrollbar_part_t.NONE
+    }
+    if py < g.thumb_y {
+        return scrollbar_part_t.TRACK_BEFORE
+    }
+    if py < g.thumb_y + g.thumb_h {
+        return scrollbar_part_t.THUMB
+    }
+    return scrollbar_part_t.TRACK_AFTER
+}
+
+pub fn scrollbar_part_at(node_t root, box_t box, string path, int px, int py):scrollbar_part_t {
+    return scrollbar_part_at_geometry(scrollbar_geometry_at(root, box, path), px, py)
+}
+
+pub fn scrollbar_track_delta(scrollbar_geometry_t g, int py):int {
+    var part = scrollbar_part_at_geometry(g, g.track_x + g.track_w / 2, py)
+    if part == scrollbar_part_t.TRACK_BEFORE {
+        return 0 - g.viewport
+    }
+    if part == scrollbar_part_t.TRACK_AFTER {
+        return g.viewport
+    }
+    return 0
+}
+
+pub fn scrollbar_scroll_for_thumb_y(scrollbar_geometry_t g, int thumb_y):int {
+    var span = g.track_h - g.thumb_h
+    var scroll_span = g.extent - g.viewport
+    if span <= 0 || scroll_span <= 0 {
+        return 0
+    }
+    var local = thumb_y - g.track_y
+    if local < 0 { local = 0 }
+    if local > span { local = span }
+    return local * scroll_span / span
+}
+
+pub fn path_parent(string path):string {
+    var at = -1
+    for int i = 0; i < path.len(); i += 1 {
+        if (path[i] as int) == 46 {
+            at = i
+        }
+    }
+    if at <= 0 {
+        return ''
+    }
+    return path.slice(0, at)
+}
+
+fn scroll_node_active(node_t n):bool {
+    return !n.disabled && !n.hidden_for_hit()
+}
+
+fn node_scroll_viewport(node_t n, box_t box, string path):int {
+    var viewport = 0
+    match box_at_path(box, path) {
+        is box_t b -> {
+            viewport = scroll_viewport_in_box(n, b)
+        }
+        is null -> {
+        }
+    }
+    return viewport
+}
+
+pub fn scroll_viewport_at(node_t root, box_t box, string path):int {
+    var viewport = 0
+    match node_at_path(root, path) {
+        is node_t n -> {
+            viewport = node_scroll_viewport(n, box, path)
+        }
+        is null -> {
+        }
+    }
+    return viewport
+}
+
+pub fn scroll_chain_for_focus(node_t root, box_t box, string focus):[string] {
+    var chain = vec<string>.cap_of(4)
+    var at = focus
+    for int guard = 0; guard < 64; guard += 1 {
+        if at.len() == 0 || at == '0' {
+            break
+        }
+        match node_at_path(root, at) {
+            is node_t n -> {
+                if scroll_node_active(n) && n.style.scroll {
+                    var limit = scroll_limit_for_node(n, box, at)
+                    if limit > 0 {
+                        chain.push(at)
+                    }
+                }
+            }
+            is null -> {
+            }
+        }
+        at = path_parent(at)
+    }
+    return chain
+}
+
+pub fn scroll_key_delta(int key, int viewport, int current, int limit):int {
+    var page = viewport - 40
+    if page < 40 { page = 40 }
+    if key == 1005 { return 0 - 40 }
+    if key == 1006 { return 40 }
+    if key == 1008 { return 0 - page }
+    if key == 1009 { return page }
+    if key == 1003 { return 0 - current }
+    if key == 1004 { return limit - current }
+    return 0
+}
+
+pub type scroll_key_step_t = struct {
+    string path
+    bool root
+    int requested
+    int applied
+}
+
+fn push_scroll_key_step([scroll_key_step_t] steps, string path, bool root, int requested, int applied):[scroll_key_step_t] {
+    var out = steps
+    out.push(scroll_key_step_t{
+        path: path,
+        root: root,
+        requested: requested,
+        applied: applied,
+    })
+    return out
+}
+
+pub fn scroll_key_is_navigation(int key):bool {
+    return key == 1005 || key == 1006 || key == 1008 || key == 1009 ||
+           key == 1003 || key == 1004
+}
+
+pub fn scroll_steps_for_key(node_t root, box_t box, string focus, int key,
+                            int root_viewport, int root_scroll, int root_limit):[scroll_key_step_t] {
+    var steps = vec<scroll_key_step_t>.cap_of(8)
+    if !scroll_key_is_navigation(key) {
+        return steps
+    }
+    var chain = scroll_chain_for_focus(root, box, focus)
+    if key == 1003 || key == 1004 {
+        var moved = false
+        for path in chain {
+            var current = style_at(root, path).scroll_y
+            var limit = scroll_limit_at(root, box, path)
+            var target = 0
+            if key == 1004 { target = limit }
+            var applied = target - current
+            steps = push_scroll_key_step(steps, path, false, 0 - current, applied)
+            if applied != 0 {
+                moved = true
+                break
+            }
+        }
+        var root_target = 0
+        if key == 1004 { root_target = root_limit }
+        var root_applied = 0
+        if !moved {
+            root_applied = root_target - root_scroll
+        }
+        steps = push_scroll_key_step(steps, '', true, root_target - root_scroll, root_applied)
+        return steps
+    }
+    var first_viewport = root_viewport
+    if chain.len() > 0 {
+        first_viewport = scroll_viewport_at(root, box, chain[0])
+    }
+    var remaining = scroll_key_delta(key, first_viewport, 0, 0)
+    for path in chain {
+        var current = style_at(root, path).scroll_y
+        var limit = scroll_limit_at(root, box, path)
+        var next = current + remaining
+        if next < 0 { next = 0 }
+        if next > limit { next = limit }
+        var applied = next - current
+        steps = push_scroll_key_step(steps, path, false, remaining, applied)
+        remaining -= applied
+    }
+    var next_root = root_scroll + remaining
+    if next_root < 0 { next_root = 0 }
+    if next_root > root_limit { next_root = root_limit }
+    steps = push_scroll_key_step(steps, '', true, remaining, next_root - root_scroll)
+    return steps
 }
 
 fn box_t.find_box(self, [int] path, int depth):box_t? {

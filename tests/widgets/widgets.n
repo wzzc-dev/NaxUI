@@ -225,7 +225,8 @@ test 'radio group keeps one selection, clamps and dispatches callbacks' {
     testing.assert(box.children[1].y > box.children[0].y)
     var hits = ui.hit_test(root, box)
     testing.assert(ui.hit_at(hits, box.children[2].x + 4, box.children[2].y + 4) == '0.2')
-    testing.assert(is_focusable(hits, '0.2'))
+    testing.assert(!is_focusable(hits, '0.2'))
+    testing.assert(is_focusable(hits, '0.1'))
 
     ui.tap(root, '0.2')
     testing.assert(changes.get() == 1)
@@ -259,6 +260,32 @@ test 'radio group selection modifier is exclusive and disabled groups fail close
     testing.assert(!is_focusable(hits, '0.2'))
     ui.dispatch(root, ui.select_value('0.2', 2))
     testing.assert(selected.get() == -1)
+}
+
+test 'radio group uses one tab stop and arrows skip disabled items' {
+    var root = ui.radio_group(['A', 'B', 'C', 'D', 'E'], 2)
+        .item_disabled(1, true)
+        .item_disabled(3, true)
+    testing.assert(root.children[2].checked)
+    testing.assert(root.children[2].tab_stop)
+    testing.assert(!root.children[0].tab_stop)
+    testing.assert(!root.children[1].tab_stop)
+    testing.assert(ui.radio_group_step_index(root, 0, 1) == 2)
+    testing.assert(ui.radio_group_step_index(root, 2, 1) == 4)
+    testing.assert(ui.radio_group_step_index(root, 4, 1) == 0)
+    testing.assert(ui.radio_group_step_index(root, 0, -1) == 4)
+    testing.assert(ui.radio_group_edge_index(root, true) == 0)
+    testing.assert(ui.radio_group_edge_index(root, false) == 4)
+
+    var disabled_selected = ui.radio_group(['A', 'B', 'C'], 1).item_disabled(1, true)
+    testing.assert(disabled_selected.value == 1)
+    testing.assert(disabled_selected.children[0].tab_stop)
+    testing.assert(!disabled_selected.children[1].tab_stop)
+    var box = ui.layout(disabled_selected, 0, 0, 300)
+    var hits = ui.hit_test(disabled_selected, box)
+    testing.assert(is_focusable(hits, '0.0'))
+    testing.assert(!is_focusable(hits, '0.1'))
+    testing.assert(!is_focusable(hits, '0.2'))
 }
 
 test 'standalone radio reports checked changes and selection' {
@@ -409,6 +436,91 @@ test 'select clamps options and dispatches semantic selection' {
     testing.assert(picked.get() == 1)
 }
 
+test 'select search filters case-insensitively and maps original indices' {
+    var root = ui.select_menu(['Apple', 'Banana', 'Cherry', 'Apricot'], 0)
+        .searchable(true)
+    var matches = ui.select_matches(root, 'AP')
+    testing.assert(matches.len() == 2)
+    testing.assert(matches[0] == 0)
+    testing.assert(matches[1] == 3)
+    testing.assert(ui.select_matches(root, '').len() == 4)
+    testing.assert(ui.select_matches(root, 'zz').len() == 0)
+    testing.assert(ui.select_cursor_step(root, 'AP', 0, 1) == 3)
+    testing.assert(ui.select_cursor_step(root, 'AP', 3, -1) == 0)
+    testing.assert(ui.select_cursor_edge(root, 'AP', true) == 0)
+    testing.assert(ui.select_cursor_edge(root, 'AP', false) == 3)
+    testing.assert(ui.select_option_index_at(root, 'AP', 1) == 3)
+    testing.assert(ui.select_option_index_at(root, 'AP', 9) == -1)
+    testing.assert(ui.select_cursor_step(root, 'zz', 0, 1) == -1)
+    testing.assert(ui.select_display_text(
+        ui.multi_select_menu(['A', 'B', 'C'], [2, 0]),
+    ) == '2 selected')
+}
+
+test 'multi select normalizes toggles and reports sorted stable indices' {
+    var count = ui.signal<int>(-1)
+    var checksum = ui.signal<int>(-1)
+    var options = ['A', 'B', 'C', 'D']
+    var root = ui.multi_select_menu(options, [2, 0, 2, 99, -1])
+        .on_multi_select(fn([int] indices) {
+            count.set(indices.len())
+            var sum = 0
+            for index in indices {
+                sum += index * (index + 1)
+            }
+            checksum.set(sum)
+        })
+    testing.assert(root.multi)
+    testing.assert(root.selected_indices.len() == 2)
+    testing.assert(root.selected_indices[0] == 0)
+    testing.assert(root.selected_indices[1] == 2)
+    testing.assert(ui.select_display_text(root) == '2 selected')
+
+    ui.dispatch(root, ui.multi_toggle('0', 1))
+    testing.assert(count.get() == 3)
+    testing.assert(checksum.get() == 0 + 2 + 6)
+    var toggled = ui.multi_select_menu(options, [0, 1, 2])
+        .on_multi_select(fn([int] indices) {
+            count.set(indices.len())
+            var sum = 0
+            for index in indices {
+                sum += index * (index + 1)
+            }
+            checksum.set(sum)
+        })
+    ui.dispatch(toggled, ui.multi_toggle('0', 2))
+    testing.assert(count.get() == 2)
+    testing.assert(checksum.get() == 0 + 2)
+    ui.dispatch(toggled, ui.multi_toggle('0', 99))
+    testing.assert(count.get() == 2)
+    testing.assert(checksum.get() == 0 + 2)
+    var added = ui.multi_toggle_indices([2, 0], 1, 4)
+    testing.assert(added.len() == 3)
+    testing.assert(added[0] == 0)
+    testing.assert(added[1] == 1)
+    testing.assert(added[2] == 2)
+    var removed = ui.multi_toggle_indices([0, 2], 2, 4)
+    testing.assert(removed.len() == 1)
+    testing.assert(removed[0] == 0)
+    var unchanged = ui.multi_toggle_indices([2, 0], 99, 4)
+    testing.assert(unchanged.len() == 2)
+    testing.assert(unchanged[0] == 0)
+    testing.assert(unchanged[1] == 2)
+
+    var empty = ui.multi_select_menu([], [2, -1])
+    testing.assert(empty.value == -1)
+    testing.assert(empty.selected_indices.len() == 0)
+    testing.assert(ui.select_display_text(empty) == 'Select...')
+
+    var disabled_count = ui.signal<int>(-1)
+    var disabled = ui.multi_select_menu(options, [0]).set_disabled(true)
+        .on_multi_select(fn([int] indices) {
+            disabled_count.set(indices.len())
+        })
+    ui.dispatch(disabled, ui.multi_toggle('0', 1))
+    testing.assert(disabled_count.get() == -1)
+}
+
 test 'tree assigns flat indices depth and visible steps' {
     var root = sample_tree()
     testing.assert(root.kind == ui.kind_t.TREE)
@@ -536,6 +648,8 @@ test 'radio and switch emit semantic web controls' {
     testing.assert(out.contains('aria-checked="true"'))
     testing.assert(out.contains('aria-checked="false"'))
     testing.assert(out.contains('name="nax-radio-0-0"'))
+    testing.assert(out.contains('tabindex="0"'))
+    testing.assert(out.contains('tabindex="-1"'))
     testing.assert(out.contains('data-change="1"'))
     testing.assert(out.contains('type="checkbox" role="switch"'))
     testing.assert(out.contains('data-switch="1"'))
@@ -560,6 +674,32 @@ test 'slider and select emit semantic web controls' {
     testing.assert(out.contains('data-select="1"'))
     testing.assert(out.contains('aria-label="Fruit"'))
     testing.assert(out.contains('<option value="1" selected>Banana</option>'))
+}
+
+test 'searchable and multi selects emit combobox listbox semantics' {
+    var root = ui.column().with_children([
+        ui.select_menu(['Apple', 'Banana', 'Cherry', 'Apricot'], 3)
+            .label('Search fruit')
+            .searchable(true),
+        ui.multi_select_menu(['Apple', 'Banana', 'Cherry', 'Apricot'], [2, 0])
+            .label('Fruit picks'),
+    ])
+    var out = html.render_root(root)
+    testing.assert(out.split('role="combobox"').len() == 3)
+    testing.assert(out.contains('aria-haspopup="listbox"'))
+    testing.assert(out.contains('aria-expanded="false"'))
+    testing.assert(out.contains('aria-controls="nax-select-list-0-0"'))
+    testing.assert(out.contains('aria-controls="nax-select-list-0-1"'))
+    testing.assert(out.contains('role="listbox"'))
+    testing.assert(out.contains('data-select-listbox="1"'))
+    testing.assert(out.contains('aria-multiselectable="true"'))
+    testing.assert(out.contains('data-select-trigger="1"'))
+    testing.assert(out.contains('data-select-option="1"'))
+    testing.assert(out.contains('value="Apricot"'))
+    testing.assert(out.contains('id="nax-select-list-0-0-option-0"'))
+    testing.assert(out.contains('id="nax-select-list-0-0-option-3"'))
+    testing.assert(out.contains('aria-selected="true"'))
+    testing.assert(out.contains('aria-selected="false"'))
 }
 
 test 'tree emits treeitem group disclosure and ARIA state markup' {

@@ -71,7 +71,7 @@ type canvas_t = interface {
 }
 ```
 
-九个原语足够画出当前组件，`push_clip`/`pop_clip` 让滚动视口裁剪不泄漏到后端实现里。`native.surface_t`、`gpu.surface_t` 把它们转发给各自的 C shim，测试里的 `fake_canvas_t` 只计数。未来加终端后端，不需要改 `core.paint`。文本批处理是后端内部细节：Native overlay 在绘制 select 弹层前调用 `nu_flush_text`，macOS 将已排队 glyph 落到软件帧缓冲，Linux GL 立即绘制当前 shape/image/text 批次，Cairo 和 Windows GDI 本身已顺序绘制；这不增加 `canvas_t` 公共原语。
+九个原语足够画出当前组件，`push_clip`/`pop_clip` 让滚动视口裁剪不泄漏到后端实现里。`native.surface_t`、`gpu.surface_t` 把它们转发给各自的 C shim，测试里的 `fake_canvas_t` 只计数。未来加终端后端，不需要改 `core.paint`。文本批处理是后端内部细节：Native 在 select 弹层和 floating overlay surface 边界调用 `nu_flush_text`，macOS 将已排队 glyph 落到软件帧缓冲，Linux GL 立即绘制当前 shape/image/text 批次，Cairo 和 Windows GDI 本身已顺序绘制；这不增加 `canvas_t` 公共原语。
 
 ### 4.1 SVG：受限图形子集，不是 XML/CSS 浏览器
 
@@ -161,15 +161,16 @@ symbol；Aqua 截图仍是本机 macOS 证据。
 
 ### 4.2 表单控件的值语义
 
-第二波控件沿用同一条规则：公共 API 只产生 `node_t` 值，控件状态字段是 `value`、`checked`、`expanded`、`tree_selected`、`min_value`/`max_value`/`step`，回调是节点上的 `changes`/`selects`/`ranges`/`toggles` 数组。没有 retained widget 对象，也没有隐藏 DOM 或原生控件 wrapper。
+第二波控件沿用同一条规则：公共 API 只产生 `node_t` 值，控件状态字段是 `value`、`checked`、`expanded`、`tree_selected`、`min_value`/`max_value`/`step`，以及 select 的 `selected_indices`/`multi`/`search_enabled`，回调是节点上的 `changes`/`selects`/`multi_selects`/`ranges`/`toggles` 数组。没有 retained widget 对象，也没有隐藏 DOM 或原生控件 wrapper。
 
-- `ui.radio_group` 在构造时夹紧索引并生成带扁平 `value` 的 `RADIO` 子节点；`.selected(index)` 只保留一个 checked 项，`.on_select` 递归挂到组和子项，`.on_change` 只在选中事件上发出。
+- `ui.radio_group` 在构造时夹紧索引并生成带扁平 `value` 的 `RADIO` 子节点；`.selected(index)` 只保留一个 checked 项，`.on_select` 递归挂到组和子项，`.on_change` 只在选中事件上发出。`.item_disabled(index, true)` 跳过该项；组内由 `tab_stop` 字段维护唯一 Tab stop，选中项或首个可用项持有 `tabindex=0`，其余为 `-1`。`radio_group_step_index`/`radio_group_edge_index` 与 Native/Web 键盘共用同一套循环、跳过 disabled 和 Home/End 语义。
 - `ui.switch` 的 checked 是输入值；Native 点击或焦点态 Space/Enter 发出 `change`，Web 用真实 checkbox + `role="switch"`。
 - `ui.slider` 的构造、点击定位、拖动和键盘都经过 `quantize_range`，因此视图拿到的永远是整数 step 值。Native 用 `nu_event_*` 的 drag 事件更新连续拖动；Web 用原生 range input 并转发 `range` 事件。
-- `ui.select_menu` 因 Nax 保留字 `select` 而改名，但语义是 combobox。Native 弹层是 NaxUI 绘制和命中的真实 overlay，选项索引直接成为 `select_value_ev_t.value`；Web 是真实 `<select>`。
+- `ui.select_menu` 因 Nax 保留字 `select` 而改名，但语义是 combobox。普通单选路径保持既有行为：Native 弹层是 NaxUI 绘制和命中的真实 overlay，选项索引直接成为 `select_value_ev_t.value`；Web 是真实 `<select>` + `<option>`。`.searchable(true)` 只在该节点上启用搜索，`select_matches` 做大小写不敏感 substring 过滤并返回原始索引；`select_cursor_step`/`select_cursor_edge` 让 Native 和测试共用过滤后的光标移动。Web 搜索路径使用 combobox/listbox、`aria-expanded`/`aria-controls`/`aria-activedescendant` 和每项 `aria-selected`，不再输出普通 `<select>`。
+- `ui.multi_select_menu(options, selected_indices)` 仍是单个 `SELECT` 节点，`multi=true`，状态是受控的 `selected_indices`。`normalize_multi_indices` 丢弃重复/越界值并稳定排序；`multi_toggle_ev_t` 只发出 `multi_selects` 回调，不隐藏修改状态。Native 绘制 checkbox 行，click/Space 切换、Enter 确认关闭；Web listbox 带 `aria-multiselectable="true"` 和每项 `aria-selected`。重复打开依赖调用方把回调结果写回 signal，因此状态语义与 Native/Web 一致。
 - `ui.tree_node` 只是 `node_t` 的公开包装，`ui.tree` 在构造时递归分配扁平索引和 `tree_depth`。展开/收起只影响可见子节点，`tree_steps` 返回当前可见的路径/深度/选中/禁用/expanded 快照，供 Native 键盘、Web 初始 tabindex 和测试共用；不复制隐藏 DOM，也不维护第二棵状态树。
 
-Native 的 select 弹层需要在同一帧内遮住之前的文本。macOS Metal 文本走队列，GL 文本也按批次绘制；两者都通过 `nu_flush_text()` 在弹层背景前落地已排队内容。Cairo 立即绘制，Windows GDI 顺序绘制，因此不需要额外 flush。这个实现是平台绘制细节，不改变 `canvas_t`。
+Native 的 select 弹层需要在同一帧内遮住之前的文本。macOS Metal 文本走队列，GL 文本也按批次绘制；两者都通过 `nu_flush_text()` 在弹层背景前落地已排队内容。Cairo 立即绘制，Windows GDI 顺序绘制，因此不需要额外 flush。搜索/多选路径把弹层内的 `select_query`、过滤后的 `select_cursor` 和 open-select 路径保存在 native window 的瞬时 interaction state 中；它们不是第二棵控件状态树，选择仍通过 `select_value_ev_t`/`multi_toggle_ev_t` 回到视图 signal。这个实现是平台绘制细节，不改变 `canvas_t`。
 
 ## 5. 布局为什么先实现 flex 子集
 
@@ -188,14 +189,16 @@ Web 端把同一组约束翻译成内联 `flex-grow`/`flex-shrink`/`flex-basis`/
 
 ### 5.1 布局原语与 MyGo 能力对照
 
-`aspect`、absolute、sticky、嵌套滚动和 baseline 的精确规则如下：
+`aspect`、absolute、sticky、嵌套滚动、scrollbar 和 baseline 的精确规则如下：
 
 - `node_t.aspect(width_ratio, height_ratio)` 使用正整数比例。显式 `.w()`/`.h()` 优先于比例；只设置一轴时推导另一轴；两轴都显式时 aspect 是 no-op。两轴都未设置时，column/card 的已知内容宽度、row 的已知内容高度、`fill`/`stretch` 的父内容尺寸、grid 的最终单元宽度或 absolute inset 可提供已知轴。推导后再应用 min/max；夹紧可能使实际比例偏离输入比例。支持 column/card、row、row wrap、grid、overlay 非 floating 流和 absolute 子节点；Native 与 Web 的 column/row/grid 测试使用相同数值断言。
 - `.absolute(x, y)` 和 `.absolute_inset(top, right, bottom, left)`（`-1` 为 auto）从最近祖先的 padding box 定位。NaxUI 盒模型没有 CSS border 宽度，所以当前 padding box 原点与父盒原点一致、尺寸与父盒一致；滚动容器中的 absolute 子节点会随 `scroll_y` 平移。absolute 节点退出正常主轴流，后续兄弟不预留尺寸；绘制和命中仍按子节点顺序，不使用 overlay `floating` 的顶层语义。Web 在最近祖先输出 `position:relative`，避免 absolute 子节点错误相对更外层祖先定位。
 - `.sticky(offset)` v1 只支持 top-sticky，并且只作用于 `.scroll()` column-like 容器的直接子节点。自然位置在 sticky 线下方时保持自然位置；越过 `viewport_top + offset` 后固定，接近内容末端时夹紧到 `content_bottom - child_height`。paint、hit 和 box geometry 使用同一个调整后的位置。嵌套 sticky、bottom/left/right sticky 未实现。
-- 嵌套滚动的共享语义是“指针下最深的可滚动节点优先”。Native `scroll_chain_at` 返回 inner→outer 链，`scroll_limit_at` 计算每个容器的边界；每个容器只消费当前 delta 中能实际改变 `scroll_y` 的部分，剩余 delta 再传给父容器，最后进入根滚动，因此不会重复应用同一 delta。Web wheel handler 从 `closest("[data-scroll]")` 开始向祖先构造同序链，再对根 `scrollingElement` 使用剩余 delta。`on_scroll` 接收实际应用量；`scroll_to`、滚动恢复、根滚动和虚拟列表路径不变。当前只覆盖 wheel 指针路由，键盘仍滚根窗口。
+- 嵌套滚动的共享语义是“焦点/指针路径下最深的可滚动节点优先”。Native `scroll_chain_at` 处理 pointer wheel，`scroll_chain_for_focus` 处理键盘焦点，`scroll_limit_at` 计算每个容器的边界；每个容器只消费当前 delta 中能实际改变 `scroll_y` 的部分，剩余 delta 再传给父容器，最后进入根滚动，因此不会重复应用同一 delta。Web wheel handler 从 `closest("[data-scroll]")` 开始向祖先构造同序链，键盘的 `applyNestedScrollKey` 复用同一 `scrollChainForElement` 链，再对根 `scrollingElement` 使用剩余 delta。`on_scroll` 接收实际应用量；`scroll_to`、滚动恢复、根滚动和虚拟列表路径不变。
+- 键盘 delta 由 core 的 `scroll_key_delta`/`scroll_steps_for_key` 定义：`Up`/`Down` 为 40px，`PageUp`/`PageDown` 为 `viewport - 40`（最低 40px），`Home`/`End` 从最深滚动容器开始逐个到边界，由父容器继续，最后回退根窗口。`scroll_chain_for_focus` 跳过 hidden/disabled 与 `limit <= 0` 的容器；Native 对 slider/select/tree-item 让出按键，editable 焦点不再进入滚动链；Web 对 `input`/`textarea`/`select`/`contenteditable`/range/tree 让出默认行为。Native 与 Web 的分段消费、边界和根回退由 core 单测、Aqua smoke 与 Playwright 三引擎覆盖。
+- Native scrollbar 是 core 布局几何的一部分，而不是独立 overlay：`scroll_extent_in_box`/`scroll_viewport_in_box` 从实际布局盒计算 extent 和 viewport，`scrollbar_geometry_node` 用既有 `scrollbar_thumb_h`/`scrollbar_thumb_y` 生成 track/thumb 矩形，paint、hover、drag、track page 和 hit-test 都使用同一 `scrollbar_geometry_t`。overflow scroll 容器在右侧保留 10px 绘制/命中 strip；子内容裁剪排除该 strip，track/thumb hit 在普通子节点之后加入，floating/select/tooltip 仍按既有后置层顺序处理。thumb 拖动以按下点相对 track 的位移映射回 `scroll_y`，点击 track 以 viewport 为页进量并夹紧。
 - baseline 通过 `set_text_metrics` 注入 selector `0=width`、`1=ascent`、`2=descent`。`align_t.BASELINE` 只用于 row/row wrap；Web 输出 `align-items:baseline`。macOS 使用 CoreText `CTLineGetTypographicBounds`，Linux 使用 Pango logical extents，Windows 使用 GDI `TEXTMETRICW`；portable shim 返回 `-1`。没有 metrics 的行回退到 START，绝不用常量比例或猜测的 line-height 冒充真实 baseline。当前 Aqua 证据只证明 macOS CoreText；Linux/Windows 是真实 backend 代码路径和 CI 编译覆盖，不声称本轮做过交互式 baseline 验证。
-- `scrollbar_thumb_h`/`scrollbar_thumb_y` 只提供确定性 thumb geometry 和单元测试。Native 尚未绘制自定义 scrollbar，也没有 thumb/track hit target；Web 使用浏览器原生 overflow scrollbar。这是明确的 capability gap，不把 geometry helper 说成完整 scrollbar。
+- Scrollbar 边界与证据：Native 仅支持竖向 `.scroll()` track/thumb，不包含横向、通用 CSS scrollbar、惯性/回弹、无限滚动或 OS 原生主题；Web 使用浏览器原生 overflow scrollbar，不共享 Native 绘制。macOS arm64 Aqua/Metal 有真实 hover、拖动、track 页进、hit 阻断和键盘 smoke 截图；Linux/Windows 共享 Native/core 路径并通过 CI 编译，但本次没有可交互的 X11/GTK 或 Windows 桌面会话，因此不宣称 GUI parity。
 
 下表只按 MyGo 的布局能力名对照，不声称 API 兼容：
 
@@ -205,8 +208,8 @@ Web 端把同一组约束翻译成内联 `flex-grow`/`flex-shrink`/`flex-basis`/
 | absolute/attach | `.absolute(x, y)`、`.absolute_inset(...)`，最近祖先 padding box | out-of-flow、命中、裁剪、Web relative parent 测试；无 z-index/stacking context |
 | baseline | row/row wrap 的真实 ascent/descent baseline | macOS CoreText 运行时证据；Linux/Windows backend 代码和 CI 编译，portable fail closed |
 | sticky | `.sticky(offset)`，top-only 直接滚动子节点 | Native/Web 顶部和末端夹紧测试；无左右/底部或嵌套 sticky |
-| nested scroll | inner→outer→root 的 wheel delta chaining | Native/Web 最深层路由和边界残余测试；键盘仍走根滚动 |
-| scrollbar | 仅 thumb geometry helper | Native 未绘制/命中；Web 依赖原生 overflow scrollbar |
+| nested scroll | inner→outer→root 的 wheel + keyboard delta chaining | core/Native/Web 最深层路由、分段消费、边界、父级传递与根回退；Aqua smoke + Playwright 三引擎 |
+| scrollbar | Native 竖向 track/thumb、拖动/页进/hover、共享 geometry 与 hit strip | macOS Aqua 真实交互；Web 依赖原生 overflow scrollbar；Linux/Windows 仅共享代码/CI 编译，不声明 GUI parity |
 
 ### 5.2 富文本 runs：值语义、真实 advance 与显式回退
 
@@ -460,27 +463,55 @@ MyGo 的 layer/modal/popover/toast 能力被收敛成同一棵 `node_t` 值树�
   `collect_floating_hits` 把 floating 子树追加到命中列表末尾，`hit_at` 的
   last-win 语义因此与绘制顺序一致。overlay/layer 根使用窗口 viewport，滚动
   内容仍由 `push_clip`/`hit_test_viewport` 裁剪；关闭的 modal/toast 子树既不
-  绘制也不产生子命中目标。
+  绘制也不产生子命中目标。Native 在每个 floating surface 边界调用
+  `flush_paint_text`，让后端已排队的 underlay glyph 先落盘；modal/popover/toast
+  再绘制自己的不透明 surface，modal scrim 是覆盖整个 viewport 的首个层，
+  因此不会出现 underlay 文本越过 panel 或 scrim alpha 二次混合。
 - `ui.dialog` 是带标题的 modal；打开时 backdrop 由 NaxUI paint，初始焦点进入
   scope 内第一个可聚焦 hit，Tab/Shift+Tab 用 `next_focusable_in`/
   `previous_focusable_in` 在 scope 内循环。native 的 `settle_run_view` 在每次
   click/key/expiry 后重新计算 hit/focus，并在 modal 关闭时把焦点恢复到打开前
   的路径；Web 的 `modalReturnFocus` 保存 `data-path`/`data-key`，对 WebKit
-  点击按钮不自动聚焦的行为使用点击目标路径作为 fallback。
-- popover 把 trigger 与 panel 放在同一个节点里；panel 位于 trigger 下方，
-  `overlay_gap`/水平 alignment 控制位置，只有 open 时才布局/绘制/命中。
+  点击按钮不自动聚焦的行为使用点击目标路径作为 fallback。Native modal 仍是
+  NaxUI 自绘层，不是 `NSModalPanel`/GTK dialog；Web 也没有使用
+  `<dialog>.showModal()` 的 top-layer。
+- popover 把 trigger 与 panel 放在同一个节点里，公开
+  `popover_placement_t.AUTO/BOTTOM_* /TOP_*`、`.popover_flip(bool)` 和
+  `.popover_margin(px)`。默认 `AUTO` 从 trigger 下方、按 `.placement` 的
+  alignment 开始；每帧用实际 viewport 和 panel 测量做 collision：下方空间
+  不足时尝试上方，上方不足时尝试下方，再在水平/垂直方向夹到默认 8 px 安全
+  边距。显式 placement 仍参与同一 flip 决策；`.popover_flip(false)` 只夹紧
+  不反向。trigger 在滚动容器里时，Native 的 arrange 会使用滚动裁剪后的
+  trigger box 重新放置 panel，Web 在 scroll/resize 后根据真实
+  trigger/panel rect 重定位；trigger 完全被裁剪/隐藏时 panel 不布局/不渲染。
   trigger 点击发 toggle，Escape/outside 发 dismiss，`on_open_change` 把
   expanded 状态写回视图 signal。
-- toast 的 expiry 由 `started_at + timeout_ms` 和共享时钟计算；native 事件循环
-  每轮调用 `expire_toasts`，Web 在请求处理时过期并把剩余毫秒下发为浏览器
-  timer。`ui.set_clock` 让 core/native/Web 测试使用同一确定性时钟。action 和
-  dismiss 都是普通 Nax callback，不把闭包指针塞进 DOM 或平台对象。
+- toast stack 的默认可见上限是 **3**；`.max_visible(n)` 改变上限，`n=0`
+  表示不设上限。`.overflow_policy(REPLACE_OLDEST)` 是默认策略，会按 episode
+  的 `started_at` dismiss 最旧项（相同时按树中顺序），并保证每个 episode
+  `on_dismiss` 只触发一次；`.overflow_policy(QUEUE)` 保留超出项为 open 但
+  不布局、不绘制、不产生 a11y/点击命中，也不调用 dismiss。Native 事件循环
+  每轮执行 `enforce_toast_stacks` 和 `expire_toasts`，Web 在 GET/POST 时执行
+  同样逻辑，并把剩余毫秒下发为浏览器 timer。`pause_on_hover` 默认开启：进入
+  stack 或任一 toast 时记录 stack 内 toast 的暂停区间，离开后从
+  `timeout - elapsed - paused_total` 继续；暂停状态按 native window/Web
+  session scope 隔离。timeout 仍由共享 `ui.now_ms`/`ui.set_clock` 驱动。
+  action/dismiss 都是普通 Nax callback，不把闭包指针塞进 DOM 或平台对象。
+- **未实现**：不支持按 key/level 的分组或合并，也不做跨窗口/跨会话队列协调；
+  toast 的 `started_at` 是 episode 身份，若上层视图用同一个时间戳重新打开同路径
+  episode，调用方仍需按语义区分新旧 episode。
 - Web 层使用语义 markup：modal 是 `role="dialog"` + `aria-modal="true"`，
   popover trigger 是 `aria-haspopup="dialog"`/`aria-expanded`，panel 是 dialog，
   toast 按 level 输出 `role="status"` 或 `role="alert"` 加 `aria-live`/
   `aria-atomic`。layer/modal/popover/toast 的 CSS `z-index` 分别固定为
   30/80/70/90；inert layer 根使用 `pointer-events:none`，只有实际内容
-  恢复 pointer event，避免满屏透明层挡住 underlay。
+  恢复 pointer event，避免满屏透明层挡住 underlay。popover wrapper 输出
+  `data-popover-placement`/`data-popover-align`/`data-popover-gap`/
+  `data-popover-margin` 和 `data-popover-flip`，浏览器用
+  `getBoundingClientRect()`/`ResizeObserver`/scroll/resize 做与 core 等价的
+  flip/clamp；trigger 被裁剪时给 panel 设置 `hidden` 和
+  `data-panel-clipped="1"`。Web modal 是普通 NaxUI HTML 层，不是原生
+  `<dialog>.showModal()`。
 
 ### 8.3 Hover/pointer-move 与 tooltip
 
@@ -531,23 +562,25 @@ MyGo 的 layer/modal/popover/toast 能力被收敛成同一棵 `node_t` 值树�
   验证。Windows/Linux 的 mouse-move 代码路径已接通并由 CI 编译/static + 共享 core
   测试覆盖，但当前没有交互式 GUI 截图或 parity 声明。
 
-popover 仍只有 trigger 下方基本 placement，没有 collision/flip/滚动跟随；native
-modal 是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog/`<dialog>.showModal()`。
+popover placement 已走 viewport collision/flip/clamp 和滚动跟随，toast stack
+已有默认上限 3、REPLACE_OLDEST/QUEUE、hover pause 和 once-only dismissal；
+native modal 仍是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog，Web 也没有
+`<dialog>.showModal()` 的 top-layer。
 
 ## 9. 已知取舍
 
 - Native 文本宽度和 baseline ascent/descent 来自 CoreText/Pango/GDI 真实后端 API，Web/headless 的文本宽度仍是估算值；Web baseline 由浏览器字体度量决定。跨后端比较文本布局时要预期几像素差异；portable 没有真实 metrics，baseline 回退 START；
 - 富文本 runs 只覆盖 bold、italic、foreground color、theme token 和 size 的 flat paragraph；Native rich metrics 不合并 grapheme cluster，换行是 UTF-8 codepoint-boundary 的 greedy 结果，不承诺 Web 的 word-boundary 断行位置。没有 rich editor、selection/caret、Markdown/HTML parser、bidi overhaul、remote font、underline/link/background 或 per-run paragraph alignment。macOS arm64 有真实 Aqua 截图；Linux/Windows styled backend 已接通但本轮没有独立 rich GUI 截图；无 styled hook 的路径会记录 italic style loss，portable 不声称真实绘制；
 - Native 已支持 IME 提交/preedit、剪贴板、多行输入、选区、Home/End/Delete、鼠标定位和滚轮；Web 输入逐键提交并在重渲染后恢复焦点、光标和选区；
-- 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表、滚动容器、aspect、absolute、top-sticky、嵌套 wheel 滚动链和 row baseline；剩余 gap 是 top-only/direct-child sticky、无 z-index stacking context、column/grid 无 baseline、Native 无自定义 scrollbar、嵌套滚动不含键盘，以及仍非完整 CSS flex/grid 语义；
+- 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表、滚动容器、aspect、absolute、top-sticky、嵌套 wheel/键盘滚动链、Native 竖向自定义 scrollbar 和 row baseline；剩余 gap 是 top-only/direct-child sticky、无 z-index stacking context、column/grid 无 baseline、无横向/通用 CSS scrollbar 与惯性/回弹、Web 仍用原生 overflow scrollbar，以及仍非完整 CSS flex/grid 语义。Native scrollbar 的真实交互证据只在 macOS arm64 Aqua，Linux/Windows 仅共享代码/CI 编译，不声称 GUI parity；
 - SVG 只支持 `svg/g/rect/circle/line/polyline/polygon/path M/L/C/Q/Z`、viewBox、translate/positive-uniform-scale、fill/stroke/stroke-width 和 basic opacity；Web 输出真实 inline SVG，macOS arm64 用 CoreGraphics `CGPath` 真实光栅，Linux/Windows native、GPU/Cairo 和 portable 明确 fail-closed。没有 text、rounded rect、CSS、gradients/filters/masks/clipPath/patterns、images/use、animation、fonts、external fetch、nested svg 或 `preserveAspectRatio` 变体；group opacity 是逐 shape alpha 近似而不是隔离组合成，不能声称与浏览器 SVG 视觉等价。Aqua 运行证据只在 macOS，Web 由 Playwright 三引擎验证受限子集；
 - Native 已生成 role/label/hint/checked/expanded/selected/range 语义树并发布 `_NAXUI_A11Y`，AT-SPI 已解析表单状态但未做 Orca 读屏器端到端；Web 有对应 `aria-*` 和真实表单元素，但没有 NVDA/VoiceOver Web 实机审计；
 - Linux 窗口 GPU 路径仍是 Pango + 每字符串纹理缓存（新增 fontconfig 彩色字体探测/选择和显式状态），Windows 仍是 GDI 整帧栅格，离屏 GPU 后端仍是矩形/线段批处理 + Pango/Cairo 文字合成；macOS Metal 窗口普通文本已改为 CoreText 逐字形 R8 glyph atlas + textured quads，颜色 emoji 走独立 RGBA texture/cache/pipeline，圆角、描边等非文字图元仍由 CoreGraphics 软件帧缓冲生成；动画 v1 由 `node_t` 补间参数和时钟驱动 native redraw / Web CSS keyframes，图片由 ImageIO 或 vendored `stb_image` 解码并缓存；
 - WebView 覆盖 Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2 和 macOS arm64 Cocoa/WKWebView，三者共享 `window.naxui.post`/`receive` 双向桥接；macOS WKWebView 已在 matching-host Aqua 会话验证，CI 只做构建/静态检查；
 - macOS 已提供 Cocoa + Metal present、CoreText 逐字形 R8 glyph atlas 普通文本、独立 RGBA color-glyph 路径、CoreGraphics 非文字图元与强制回退、`NSTextInputClient` IME、最小 NSAccessibility 桥接和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 图元和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端、WebView2 载体并在目标机验证，GPU 文本和 color emoji 保证仍未实现；Linux color emoji 已接入 fontconfig `color=true` 探测/Pango family fallback、显式状态和 Xvfb 像素证据，但 Noto Color Emoji 2.047 的 ZWJ family 是字体内灰度占位；分别见 `docs/macos-bringup.md`、`docs/windows-bringup.md` 与 README 的平台边界；
-- 表单控件没有平台原生主题/弹层：select 是 NaxUI 绘制的紧凑按钮 + option list，slider 在 macOS/Windows 有连续拖动，Linux shim 只支持点击和键盘；tree 没有虚拟化、多选、typeahead 或拖放；radio group 的 NaxUI 自绘路径没有 roving focus；
+- 表单控件没有平台原生主题/弹层：select 是 NaxUI 绘制的紧凑按钮/搜索输入 + option list，支持受控多选，但不支持异步/远程 options、fuzzy ranking、逐 option disabled 多选或虚拟化；slider 在 macOS/Windows 有连续拖动，Linux shim 只支持点击和键盘；tree 没有虚拟化、多选、typeahead 或拖放；radio group 的 NaxUI 自绘路径已有 roving focus 和 disabled skip；
 - 桌面服务按 key/focused 窗口工作：macOS 有真实 NSMenu/panel/alert/Carbon hotkey、`NSStatusItem`、LaunchServices URL、NSDocumentController 和 SMAppService，Windows 有 Win32 menu/dialog/hotkey 与 `Shell_NotifyIconW` tray，Linux 有 GTK dialog/X11 hotkey；Linux GTK 菜单/通知、Windows 通知和 raw macOS 二进制通知均显式 unsupported，Wayland 全局快捷键 blocked。macOS desktop shell 有 Aqua 运行时证据；Windows tray 和 Linux/Windows 的其余 shell 服务只有编译/static marker 或精确 blocker，不声称 GUI parity。macOS 的自动化菜单选择不作为通过证据，真实右键和物理全局快捷键仍需 bring-up runbook 手测；
-- overlay v1 复用单一值树和共享 hit/paint/focus 契约，但 popover 只支持 trigger 下方基本 placement，toast 没有 hover 暂停/队列上限，Web 也没有原生 dialog top-layer；tooltip 已使用真实 pointer/hover 链和共享时钟，native 交互式证据只限 macOS Aqua，Windows/Linux 只证明编译/static 与共享 core，不声称 GUI parity；
+- overlay 复用单一值树和共享 hit/paint/focus 契约；popover 已支持 viewport collision、flip、8 px clamp、显式 placement 和滚动跟随，toast stack 已支持默认上限 3、REPLACE_OLDEST/QUEUE、hover pause、剩余时间恢复和 once-only dismissal。仍未实现按 key/level 的 toast 分组/合并、OS 原生 modal/panel、Web `<dialog>.showModal()` top-layer、跨窗口/跨会话队列协调；tooltip 已使用真实 pointer/hover 链和共享时钟，native 交互式证据只限 macOS Aqua，Windows/Linux 只证明编译/static 与共享 core，不声称 GUI parity；
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；
 - 没有并发渲染锁；Native 多窗口单线程，每窗口状态隔离但没有跨窗口同步/批处理；Web 由 `std/http` 协程调度；
 - `signal_t<T>` 的订阅是同步调用，没有批处理/去重。

@@ -79,7 +79,7 @@ Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
   <tr>
     <td width="50%" valign="top">
       <a href="docs/screenshots/readme/native-overlays-stack.png"><img src="docs/screenshots/readme/native-overlays-stack.png" alt="NaxUI Overlays 原生 popover 与 toast stack 截图" width="100%"></a><br>
-      <sub><a href="examples/overlays/overlays.n"><code>examples/overlays/overlays.n</code></a>：真实 macOS Aqua/Metal 窗口中的 pinned layer、anchored popover 和 toast stack；由 <code>tests/smoke/overlays_macos_smoke.sh</code> 捕获。</sub>
+      <sub><a href="examples/overlays/overlays.n"><code>examples/overlays/overlays.n</code></a>：真实 macOS Aqua/Metal 窗口中的 pinned layer、collision popover 和 toast stack；由 <code>tests/smoke/overlays_macos_smoke.sh</code> 捕获。</sub>
     </td>
     <td width="50%" valign="top">
       <a href="docs/screenshots/web/playwright-chromium-overlays-stack.png"><img src="docs/screenshots/web/playwright-chromium-overlays-stack.png" alt="NaxUI Overlays Web popover 与 toast stack 截图" width="100%"></a><br>
@@ -94,6 +94,16 @@ Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
     <td width="50%" valign="top">
       <a href="docs/screenshots/web/playwright-chromium-overlays-modal.png"><img src="docs/screenshots/web/playwright-chromium-overlays-modal.png" alt="NaxUI Modal Web 截图" width="100%"></a><br>
       <sub>Web 输出 <code>role=dialog</code> + <code>aria-modal=true</code>；Playwright 验证 Tab/Shift+Tab 包裹、Escape、backdrop 和 opener 焦点恢复。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/readme/native-overlays-edge.png"><img src="docs/screenshots/readme/native-overlays-edge.png" alt="NaxUI Popover 边缘翻转与夹紧原生截图" width="100%"></a><br>
+      <sub>真实 Aqua/Metal 窗口：panel 在视口底部翻到 trigger 上方并夹紧到 8 px 安全边距；滚动跟随与 clipped-trigger 证据在同目录 <code>after-scroll-popover.png</code>/<code>after-scroll-clipped.png</code>。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/web/playwright-chromium-overlays-queue.png"><img src="docs/screenshots/web/playwright-chromium-overlays-queue.png" alt="NaxUI Toast 队列 Web 截图" width="100%"></a><br>
+      <sub>Playwright Chromium/Firefox/WebKit：toast cap=3、queue 溢出保持 hidden/open、hover 暂停和 remaining-time 恢复。</sub>
     </td>
   </tr>
   <tr>
@@ -137,12 +147,41 @@ Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <a href="docs/screenshots/readme/native-form-widgets-search.png"><img src="docs/screenshots/readme/native-form-widgets-search.png" alt="NaxUI 可搜索 select 过滤 AP 的原生窗口截图" width="100%"></a><br>
+      <sub>可搜索 select：真实输入框过滤 <code>AP</code>，匹配 Apple/Apricot，仍映射原始选项索引。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/readme/native-form-widgets-multi.png"><img src="docs/screenshots/readme/native-form-widgets-multi.png" alt="NaxUI 多选 select 勾选状态的原生窗口截图" width="100%"></a><br>
+      <sub><code>ui.multi_select_menu</code>：普通索引集合 <code>0,1,2</code> 的勾选状态；click/Space 切换，Enter 关闭。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/readme/native-form-widgets-search-empty.png"><img src="docs/screenshots/readme/native-form-widgets-search-empty.png" alt="NaxUI 可搜索 select 无匹配空态原生截图" width="100%"></a><br>
+      <sub>输入 <code>zz</code> 时的明确 <code>No matches</code> 空态，不提交旧索引。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/readme/native-form-widgets-radio.png"><img src="docs/screenshots/readme/native-form-widgets-radio.png" alt="NaxUI radio group roving focus 原生窗口截图" width="100%"></a><br>
+      <sub>radio 方向键循环选中 Charlie；禁用 Delta 被跳过，组内只有一个 Tab stop。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <a href="docs/screenshots/readme/native-layout-primitives.png"><img src="docs/screenshots/readme/native-layout-primitives.png" alt="NaxUI Layout Primitives 原生窗口截图" width="100%"></a><br>
       <sub>真实 macOS Aqua/Metal 窗口中的 aspect、absolute、sticky、嵌套滚动和 CoreText 基线对齐。</sub>
     </td>
     <td width="50%" valign="top">
       <a href="docs/screenshots/web/playwright-chromium-layout-primitives.png"><img src="docs/screenshots/web/playwright-chromium-layout-primitives.png" alt="NaxUI Layout Primitives Web 截图" width="100%"></a><br>
       <sub><a href="examples/layout_primitives/layout_primitives.n"><code>examples/layout_primitives/layout_primitives.n</code></a> 与 <code>tests/web_layout_primitives/</code>；Web 几何由 Playwright 数值断言覆盖。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/readme/native-scroll-interaction.png"><img src="docs/screenshots/readme/native-scroll-interaction.png" alt="NaxUI Native 嵌套滚动与自定义 scrollbar 截图" width="100%"></a><br>
+      <sub>真实 macOS Aqua/Metal 窗口中的嵌套 `.scroll()` 自定义 track/thumb、hover、thumb 拖动和 track 页进；由 <code>tests/smoke/scroll_interaction_macos_smoke.sh</code> 捕获。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <sub><a href="examples/scroll_interaction/scroll_interaction.n"><code>examples/scroll_interaction/scroll_interaction.n</code></a>：inner→outer→root 键盘消费、输入/select/tree 非劫持和实际 <code>on_scroll</code> delta 示例。Web 路由由 Playwright Chromium/Firefox/WebKit 覆盖。</sub>
     </td>
   </tr>
   <tr>
@@ -218,7 +257,7 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 - `event_t` 覆盖点击、逐键输入、复选框变化和滚动，`ui.dispatch` 按稳定路径分发。
 - column/row、`grow`/`shrink`/`basis`、`min_*`/`max_*`、`stretch`、row wrap、grid、tabs/table、滚动容器、裁剪和命中测试。
 - `ui.tabs` 的 tab strip 与活动 panel、`ui.table` 的 header/rows/columns、固定列宽/对齐和 row-click；虚拟列表按 `scroll_y` 只物化可见窗口加 overscan。
-- 表单/交互控件：`ui.radio`/`ui.radio_group`、`ui.switch`、`ui.slider`、`ui.select_menu` 和可组合的 `ui.tree_node`/`ui.tree`。它们共享 `value` 语义、禁用状态、焦点路径、原生命中/键盘路径和 Web ARIA。
+- 表单/交互控件：`ui.radio`/`ui.radio_group`、`ui.switch`、`ui.slider`、`ui.select_menu`/`ui.multi_select_menu` 和可组合的 `ui.tree_node`/`ui.tree`。它们共享 `value` 语义、禁用状态、焦点路径、原生命中/键盘路径和 Web ARIA；select 支持可搜索过滤和多选，radio group 使用 roving focus。
 - 单行/多行受控输入、光标与选区、焦点路径；Native 与 Web 共享同一套事件语义。
 - Web 输出 `role=tablist/tab/tabpanel`、真实 `<table>`、`role=radiogroup/radio/switch/slider`、真实 `<select>`、`role=tree/treeitem/group`、`aria-checked`/`aria-expanded`/`aria-selected`/`aria-valuemin/max/now` 和 `:focus-visible` 焦点样式，Native 发布同源的语义树。
 
@@ -240,8 +279,10 @@ ui.column().w(320).with_children([
 - **Aspect ratio**：`.aspect(int width_ratio, int height_ratio)` 接受正整数比例。显式 `.w()`/`.h()` 优先于比例：只设置一轴时由该轴推导另一轴；两轴都显式时 `aspect` 不生效，不会覆盖任一尺寸。两轴都未设置时，column/card 的已知内容宽度、row 的已知内容高度、`fill`/`stretch` 的父内容尺寸或 grid 的最终单元宽度可作为已知轴。推导后依次应用 `min_*`/`max_*` 夹紧，因此夹紧可能使实际宽高不再严格等于输入比例。Native `measure`/`arrange` 覆盖 column/card、row、row wrap、grid、overlay 非 floating 流和 absolute 子节点；Web 输出 `aspect-ratio`，并对已知 row 高度或已知 column/card 宽度的上下文补上确定性百分比尺寸。
 - **Absolute positioning**：`.absolute(int x, int y)` 从父 containing block 原点偏移；`.absolute_inset(int top, int right, int bottom, int left)` 使用 `-1` 表示 auto。left/right 同时有值时确定宽度，top/bottom 同时有值时确定高度；只给一侧时另一轴用自然尺寸。节点从正常主轴流中移除，后续兄弟不预留它的尺寸。Containing block 是最亲近祖先的 padding box；NaxUI 当前盒模型没有 CSS border 宽度，因此该 padding box 的原点等于父盒原点、尺寸等于父盒尺寸。absolute 子节点仍按子节点顺序绘制和命中，不使用 overlay-only `floating` 的“总是后置/顶层”语义；裁剪、滚动 containment、焦点顺序和 overlay 内的普通顺序保持不变。Web 在最近祖先输出 `position:relative`，在节点上输出 `position:absolute` 与对应 offset。
 - **Sticky in scroll**：v1 只支持 top-sticky，`.sticky(int offset)` 必须是 `.scroll()` column-like 容器的直接子节点。自然位置仍在 sticky 线下方时保持自然位置；滚过 `viewport_top + offset` 后固定在 sticky 线，接近容器内容末端时夹紧在 `content_bottom - child_height`，不会越过容器底部。Native paint/hit 使用同一个调整后的 geometry；Web 输出 `position:sticky;top:<offset>px`，并依赖最近滚动祖先。嵌套 sticky、bottom/left/right sticky 和 sticky 内部的独立滚动未实现。
-- **Nested scrolling**：Native 和 Web 都按“指针下最深的可滚动节点优先”建立 inner→outer 链。每个容器只应用其当前 `scroll_y` 到上下边界之间可消费的 delta；剩余 delta 依次传给父滚动容器，最后进入根窗口滚动，同一个 delta 不会被容器重复应用。Native 通过 `scroll_chain_at`、`scroll_limit_at` 和每次 `applied` 差值实现；Web 用同一语义的自定义 wheel 路由。只有 `.scroll()` 节点参与该链，`on_scroll` 接收各容器实际应用的 delta；`scroll_to`、根滚动、滚动恢复和虚拟列表物化路径保持原有行为。
-- **Scrollbar 边界**：core 提供 `scrollbar_thumb_h`/`scrollbar_thumb_y` 的确定性 thumb geometry 测试，但 Native 当前不绘制自定义 scrollbar，也没有对应 hit target；Web 使用浏览器原生 overflow scrollbar。不能把这两个 helper 描述成完整的 Native scrollbar 交互。
+- **Nested scrolling**：Native 和 Web 的 wheel 与键盘路径都按“焦点/指针路径下最深的可滚动节点优先”建立 inner→outer 链。每个容器只消费当前 `scroll_y` 到上下边界之间实际可应用的 delta；剩余 delta 依次传给父滚动容器，最后回退根窗口滚动，同一个 delta 不会被容器重复应用。Native 在 core 中共享 `scroll_chain_at`、`scroll_chain_for_focus`、`scroll_limit_at` 和 `scroll_steps_for_key`；Web 由 `scrollChainForElement` 等同一语义的客户端路由实现。只有 `.scroll()` 节点参与该链，`on_scroll` 接收各容器实际应用的 delta；`scroll_to`、根滚动、滚动恢复和虚拟列表物化路径保持原有行为。
+- **Keyboard scrolling**：焦点在嵌套滚动容器内时，`Up`/`Down` 每步消费 40px，`PageUp`/`PageDown` 消费 `viewport - 40`（最低 40px），`Home`/`End` 从最深层开始逐容器到边界，再由父容器继续，最后回退根窗口。内容不足一屏、隐藏或禁用的容器不消费 delta；`input`/`textarea`/`contenteditable`、select、slider/range 和 tree/tree-item 保留自己的键盘行为。Native 的 select popup 与 tree 导航、Web 原生表单和树控件均由真实键盘 smoke/E2E 覆盖。
+- **Native Scrollbar**：每个有溢出的 `.scroll()` 容器在 Native 右侧绘制 10px track 与 thumb；viewport 来自该节点实际布局盒高度减去纵向 padding，extent 来自实际排列后的子盒，thumb 高度/位置复用 core 的 `scrollbar_thumb_h`/`scrollbar_thumb_y`。thumb 可拖动并更新实际 `scroll_y`，track 空白点击按页进，hover 与 drag 使用不同高亮；绘制和命中共用同一 `scrollbar_geometry_t`。滚动内容裁剪和子节点命中去掉 scrollbar strip，避免穿透；select popup、tooltip 与 floating overlay 保持既有后置命中/绘制顺序。真实交互证据仅在 macOS arm64 Aqua/Metal：`tests/smoke/scroll_interaction_macos_smoke.sh` 和 [`native-scroll-interaction.png`](docs/screenshots/readme/native-scroll-interaction.png)。Linux/Windows 走同一 Native 代码并由 CI 编译/共享 core 测试覆盖；本次只有 macOS arm64 交互主机，Linux 需要 X11/GTK 运行环境、Windows 需要交互桌面会话，均未真实运行 GUI，因此不声明 parity。
+- **Scrollbar 边界**：Native 只实现 `.scroll()` 的竖向自绘 scrollbar，不实现横向、通用 CSS scrollbar、惯性/回弹、无限滚动或 OS 原生 scrollbar 主题。Web 继续使用浏览器原生 overflow scrollbar，其 wheel/键盘路由与 Native 保持同一消费语义，但不共享 Native 的 track/thumb 绘制。scrollbar strip 是 overlay 式绘制/命中排除，不会改变内容布局列宽。
 - **Baseline**：`align_t.BASELINE` 只在 row 和 row wrap 的交叉轴生效，Web 输出 `align-items:baseline`；column、grid 和其他容器没有 baseline 语义。Core 通过 `set_text_metrics` 注入 selector `0=width`、`1=ascent`、`2=descent` 的真实后端度量，`text_ascent`/`text_descent` 直接使用这些值。macOS CoreText `CTLineGetTypographicBounds`、Linux Pango logical extents、Windows GDI `TEXTMETRICW` 提供真实 ascent/descent；portable shim 返回 `-1` 并 fail closed。某一行没有可用度量时，该行按 START 回退，不使用常量比例或猜测的 line-height 偏移。当前真实 Native 运行时证据是 macOS CoreText；Linux/Windows 的度量接口在共享代码和 CI 编译路径中覆盖，Interactive baseline 运行证据仍以 macOS 为准。
 
 ### SVG 渲染子集（macOS native / Web）
@@ -298,10 +339,12 @@ ui.rich_text([
 
 这一轮把常用表单控件做成真正的 immediate-mode 值树，而不是文本占位行。`node_t.value`/`checked`/`expanded` 是唯一状态载体，回调只通过 `on_change`、`on_select`、`on_range`、`on_toggle` 发出；下一次视图重建后，布局、绘制、命中测试和无障碍都读取新值。
 
-- `ui.radio(label, selected)` 与 `ui.radio_group(labels, selected_index)`：真实圆点/外环、整行 label 命中目标、组内单选、索引夹紧、`on_change`/`on_select`、禁用状态，以及 `radiogroup`/`radio` + `aria-checked`。
+- `ui.radio(label, selected)` 与 `ui.radio_group(labels, selected_index)`：真实圆点/外环、整行 label 命中目标、组内单选、索引夹紧、`on_change`/`on_select`、禁用状态，以及 `radiogroup`/`radio` + `aria-checked`。radio group 只有一个 Tab stop：选中项（不可用时首个可用项）为 `tabindex=0`；Up/Down/Left/Right 在可用项间循环并在移动时同步选择，Home/End 跳到首/末可用项，Space 选择，disabled 项跳过；鼠标点击仍直接更新选择。
 - `ui.switch(label, on)`：真实 track/knob 绘制；点击或焦点态 Space/Enter 切换；`on_change`；`role="switch"` + `aria-checked`。
 - `ui.slider(value, min, max, step)`：构造时夹紧并按 step 量化；track/knob 绘制；macOS/Windows 支持连续拖动，Linux shim 路径支持点击定位和键盘；方向键、Home/End、PageUp/PageDown 走同一 `on_range`；Web 使用 `type="range"` + `role="slider"` + `aria-valuemin/max/now`。
-- `ui.select_menu(options, selected_index)`（`select` 是 Nax 保留字）：Native 是紧凑按钮 + 绘制选项弹层，支持点击和 Up/Down/Home/End/PageUp/PageDown/Enter/Space；Web 输出真实 `<select>`；共享 `on_select`、焦点/禁用和 `combobox` 语义。
+- `ui.select_menu(options, selected_index)`（`select` 是 Nax 保留字）：默认行为不变。Native 是紧凑按钮 + 绘制选项弹层，支持点击和 Up/Down/Home/End/PageUp/PageDown/Enter/Space。Web 的普通单选仍输出真实 `<select>` + `<option>`；`combobox` 语义和索引值保持不变。
+- `ui.select_menu(...).searchable(true)`：Native 弹层内是真实搜索输入，按大小写不敏感的 substring 过滤；Up/Down/Home/End 在匹配项间移动，Enter 选择并关闭，Escape 取消，Backspace 删除，无匹配时显示 `No matches`。过滤结果始终携带原始 option 索引，回调不会收到过滤后位置。Web 对该模式输出语义 combobox/listbox，带 `aria-expanded`、`aria-controls`、运行时 `aria-activedescendant` 和每项 `aria-selected`，鼠标与键盘路径一致。
+- `ui.multi_select_menu(options, selected_indices)` + `.on_multi_select(fn([int]))`：状态是普通 `[int]` 索引集合，重复和越界索引在构造时丢弃并稳定排序，不用逗号拼接字符串或隐藏 DOM 冒充多选。Native 绘制 checkbox 行；click/Space 切换，Enter 确认并关闭；Web 使用 `role=listbox` + `aria-multiselectable="true"`、每项 `aria-selected`，重新打开后沿用受控索引集合。整个控件 disabled、空 options 和越界 toggle 都安全失败。
 - `ui.tree_node(label, children)` / `ui.tree(nodes)`：递归、可组合的 `tree_node_t`，不复制隐藏 DOM；展开/收起、扁平索引选中、禁用节点、鼠标 disclosure 与整行命中、Up/Down/Left/Right/Enter/Space 键盘导航，以及 `tree`/`treeitem`/`group` + `aria-expanded`/`aria-selected`。
 
 ```nax
@@ -317,6 +360,13 @@ ui.column().gap(12).with_children([
     ui.select_menu(['Apple', 'Banana'], fruit.get())
         .label('Fruit')
         .on_select(fn(int index) { fruit.set(index) }),
+    ui.select_menu(['Apple', 'Banana', 'Cherry', 'Apricot'], search.get())
+        .label('Search fruit')
+        .searchable(true)
+        .on_select(fn(int index) { search.set(index) }),
+    ui.multi_select_menu(['Apple', 'Banana', 'Cherry', 'Apricot'], picks.get())
+        .label('Fruit picks')
+        .on_multi_select(fn([int] indices) { picks.set(indices) }),
     ui.tree([
         ui.tree_node('Root', [
             ui.tree_node('Leaf A', []),
@@ -329,14 +379,20 @@ ui.column().gap(12).with_children([
 ])
 ```
 
+搜索、多选和 roving focus 的边界：option 只有显示字符串和 `0..options.len()-1` 索引，不包装任意 `<select>` option value/object；没有异步/远程 options、远程过滤、fuzzy ranking、前缀 typeahead 输入法模型、分组、虚拟化或逐 option disabled 多选状态。搜索过滤是大小写不敏感 substring；多选回调返回新的稳定排序 `[int]`，应用必须把结果写回 `signal` 才会在下一帧生效。Native 控件仍是 NaxUI 自绘而非 OS 原生主题控件；Windows/Linux 只有共享 core/CI 编译证据，不声称本轮 GUI parity。
+
 ### Overlay 原语（Native/Web）
 
-这一轮新增了 `OVERLAY`、`LAYER`、`MODAL`、`POPOVER`、`POPOVER_PANEL`、`TOAST_STACK` 和 `TOAST` 节点，公开构造器是 `ui.overlay`、`ui.layer`、`ui.modal`/`ui.dialog`、`ui.popover`、`ui.toast` 和 `ui.toast_stack`。它们仍由同一棵 `node_t` 值树描述，状态通过 `.set_open(...)`、`.on_open_change(...)`、`.on_dismiss(...)`、`.timeout(...)`、`.action(...)` 和 `.placement(...)` 回到视图函数。
+这一轮新增了 `OVERLAY`、`LAYER`、`MODAL`、`POPOVER`、`POPOVER_PANEL`、`TOAST_STACK` 和 `TOAST` 节点，公开构造器是 `ui.overlay`、`ui.layer`、`ui.modal`/`ui.dialog`、`ui.popover`、`ui.toast` 和 `ui.toast_stack`。它们仍由同一棵 `node_t` 值树描述，状态通过 `.set_open(...)`、`.on_open_change(...)`、`.on_dismiss(...)`、`.timeout(...)`、`.action(...)`、`.placement(...)`、`.popover_placement(...)`、`.max_visible(...)` 和 `.overflow_policy(...)` 回到视图函数。
 
 - **层与绘制顺序**：overlay/layer 使用窗口 viewport 而不是默认 24 px 内容边距；非 floating 内容先布局/绘制/命中，floating 子节点后布局/绘制/命中，因此同一路径末尾的浮层覆盖前面的内容。Native paint 和 `hit_test_viewport` 共用这个顺序，隐藏的 modal/toast 子树不绘制也不产生命中目标；Web 对应 `z-index` 为 layer 30、popover 70、modal 80、toast stack 90。
-- **Modal/dialog**：`.set_open(true)` 时绘制 backdrop，初始焦点进入 scope 内第一个可聚焦控件；Tab/Shift+Tab 在 modal 内循环，点击 backdrop/outside 或 Escape 触发 `.on_dismiss`。关闭后 Native 和 Web 都把焦点恢复到打开前的 opener；Web 输出 `role="dialog"`、`aria-modal="true"` 和可聚焦容器。
-- **Popover**：`ui.popover(trigger, panel)` 把 trigger 和 panel 放在同一个值节点里；panel 在 trigger 下方按 `overlay_gap`/alignment 布局，只有 open 时才参与绘制和命中。点击 trigger 切换 open，Escape 或 scope 外点击触发 dismissal，`.on_open_change` 让视图同步 `signal`；Web trigger 输出 `aria-haspopup="dialog"`/`aria-expanded`，panel 输出 dialog/popup 语义。
-- **Toast stack**：`ui.toast(title).timeout(ms).level(...).set_description(...).action(...).on_dismiss(...)` 形成可叠加通知；timeout 以 `started_at + now_ms` 计算，缺省 5000 ms，负值可关闭超时。Native 在事件循环每轮调用 `expire_toasts`，Web 服务端在 GET/POST 时过期并下发浏览器定时器；测试可用 `ui.set_clock(fn)` 固定时钟。`INFO/SUCCESS` 输出 `status`，`WARNING/ERROR` 输出 `alert`，并保留 action 与 dismiss 控件。
+- **不透明 surface 与 scrim**：modal/popover/toast 面板会绘制自己的不透明 surface；modal 的 scrim 是最先绘制的 viewport 覆盖层，alpha 固定为半透明但不会二次预乘。Native 后端会在每个 floating surface 边界 flush 已排队的文字批次，防止 underlay 文本在之后的光栅化中越过不透明面板。这个修复同时覆盖 modal、popover、toast 和 layer；Web 也为 `.nax-dialog` 和 `.nax-popover-panel` 显式设置不透明背景。
+- **Modal/dialog**：`.set_open(true)` 时绘制 backdrop，初始焦点进入 scope 内第一个可聚焦控件；Tab/Shift+Tab 在 modal 内循环，点击 backdrop/outside 或 Escape 触发 `.on_dismiss`。关闭后 Native 和 Web 都把焦点恢复到打开前的 opener；Web 输出 `role="dialog"`、`aria-modal="true"` 和可聚焦容器。Native modal 仍是 NaxUI 自绘层，不是 `NSModalPanel`/GTK dialog；Web 也没有使用原生 `<dialog>.showModal()` 的 top-layer。
+- **Popover placement**：`ui.popover(trigger, panel)` 的 panel 默认从 trigger 下方、按 `.placement(...)` 的 alignment 开始；`.popover_placement(ui.popover_placement_t.AUTO/BOTTOM_START/BOTTOM_CENTER/BOTTOM_END/TOP_START/TOP_CENTER/TOP_END)` 可选择首选方向，`AUTO` 等价于“下方 + 当前 alignment”。每帧用实际 viewport 和 panel 测量做 collision：下方不足时翻到上方，水平方向 clamp 到默认 8 px 安全边距；四个角都限制在 viewport 内。`.popover_flip(false)` 明确关闭反翻，`.popover_margin(px)` 可改安全边距。`.popover_panel_label('...')` 给 Web panel 提供可访问名称。
+- **Popover 跟随与生命周期**：panel 的几何依赖 trigger 的当前布局盒，因此滚动容器滚动后 Native 重新 arrange/paint、Web 在 scroll/resize 后按实际 trigger/panel `getBoundingClientRect()` 重定位。trigger 被滚动容器完全裁剪或隐藏时 panel 不布局/不渲染，不会留下悬空浮层。trigger 点击切换 open，Escape 或 scope 外点击触发 dismissal，`.on_open_change` 让视图同步 `signal`；Web trigger 输出 `aria-haspopup="dialog"`/`aria-expanded`，panel 输出 dialog/popup 语义。
+- **Toast stack 与队列**：`ui.toast(title).timeout(ms).level(...).set_description(...).action(...).on_dismiss(...)` 形成通知；timeout 以 `started_at + now_ms` 计算，缺省 5000 ms，负值可关闭超时。`ui.toast_stack(...).max_visible(n)` 的默认可见上限是 **3**，`0` 表示不设上限；`.overflow_policy(REPLACE_OLDEST)`（默认）会 dismiss 最旧 episode，`.overflow_policy(QUEUE)` 保留超出的 toast 为 open 但隐藏、不触发 `on_dismiss`。最旧按 `started_at`，相同时间按树中顺序稳定排序；每个 episode 的 dismiss 只发一次。Native 事件循环每轮调用 `enforce_toast_stacks` 和 `expire_toasts`，Web 在 GET/POST 时执行同样逻辑并向浏览器下发/恢复剩余 timer。
+- **Hover 暂停**：默认 `.pause_on_hover(true)`；鼠标进入 stack 或任一 toast 时暂停该 stack 的所有 toast，离开后从剩余时间继续。共享时钟可用 `ui.freeze_clock`/`ui.set_clock` 确定性测试；timeout 仍可在暂停外关闭，恢复时不会重置为完整 timeout。Native 和 Web 都走真实 hover/pointer 路径；Web 的浏览器 timer 与服务端剩余时间状态会同步。
+- **未实现边界**：没有按 key/level 的分组或合并（不会把多个 toast 合成一个），没有跨窗口/跨会话的队列协调，也没有 OS 原生 modal/panel；Windows/Linux 的 native GUI 交互证据仍未建立。
 
 ```nax
 ui.overlay([
@@ -349,6 +405,9 @@ ui.overlay([
         ui.button('Open menu'),
         ui.column().with_children([ui.button('Duplicate'), ui.button('Close')]),
     )
+        .popover_placement(ui.popover_placement_t.BOTTOM_START)
+        .popover_margin(8)
+        .popover_panel_label('Actions')
         .set_open(menu_open.get())
         .on_open_change(fn(bool open) { menu_open.set(open) }),
     ui.toast_stack([
@@ -358,7 +417,10 @@ ui.overlay([
             .timeout(5000)
             .action('Undo', fn() { undo() })
             .on_dismiss(fn() { toast_open.set(false) }),
-    ]).placement(ui.align_t.END, ui.align_t.END),
+    ]).max_visible(3)
+        .overflow_policy(ui.toast_overflow_t.REPLACE_OLDEST)
+        .pause_on_hover(true)
+        .placement(ui.align_t.END, ui.align_t.END),
 ])
 ```
 
@@ -544,7 +606,7 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 ### 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、rich text、alignment、layout primitives、widgets、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell 和 SVG 测试；当前结果分别为 **42/42**、**15/15**、**9/9**、**11/11**、**21/21**、**8/8**、**10/10**、**9/9**、**1/1**、**4/4**、**7/7**、**7/7** 和 **17/17**（共 **161/161**）。
+- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、rich text、alignment、layout primitives、widgets、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell 和 SVG 测试；当前结果分别为 **42/42**、**15/15**、**9/9**、**15/15**、**25/25**、**18/18**、**10/10**、**9/9**、**1/1**、**4/4**、**7/7**、**7/7** 和 **17/17**（共 **179/179**）。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 - `scripts/package-macos-app.sh` 生成可运行 `NaxUI.app` 和带 Applications symlink 的 DMG；`scripts/package-linux-packages.sh` 生成 deb/rpm；`scripts/package-windows-installer.ps1` 生成 per-user NSIS 安装器。
@@ -558,12 +620,13 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 - [`examples/showcase/showcase.n`](examples/showcase/showcase.n)：布局、控件和样式组合展示。
 - [`examples/widgets/widgets.n`](examples/widgets/widgets.n)：tabs、table、10,000 行虚拟列表和原生快照/窗口。
 - [`examples/widgets_web/widgets_web.n`](examples/widgets_web/widgets_web.n)：Web 端的语义 tabs、真实 table 和 scrollTop 虚拟列表。
-- [`examples/form_widgets/form_widgets.n`](examples/form_widgets/form_widgets.n)：radio/switch/slider/select/tree 的值语义 native 示例，包含快照和真实窗口入口；[真实 macOS 窗口截图](docs/screenshots/readme/native-form-widgets.png)。
+- [`examples/form_widgets/form_widgets.n`](examples/form_widgets/form_widgets.n)：radio/switch/slider/普通/搜索/多选 select/tree 的值语义 native 示例，包含快照和真实窗口入口；[真实 macOS 窗口截图](docs/screenshots/readme/native-form-widgets.png)、[搜索过滤](docs/screenshots/readme/native-form-widgets-search.png)、[无匹配空态](docs/screenshots/readme/native-form-widgets-search-empty.png)、[多选](docs/screenshots/readme/native-form-widgets-multi.png) 和 [radio roving focus](docs/screenshots/readme/native-form-widgets-radio.png)。
 - [`examples/layout_primitives/layout_primitives.n`](examples/layout_primitives/layout_primitives.n)：aspect、absolute、sticky、嵌套滚动和 CoreText baseline 的 native 示例；[真实 macOS 窗口截图](docs/screenshots/readme/native-layout-primitives.png)，几何日志在 [`docs/evidence/layout-primitives/native-layout-primitives-geometry.log`](docs/evidence/layout-primitives/native-layout-primitives-geometry.log)。
+- [`examples/scroll_interaction/scroll_interaction.n`](examples/scroll_interaction/scroll_interaction.n)：Native 自定义 track/thumb 拖动与页进、inner→outer→root 键盘滚动、输入/select/tree 保留自身按键语义；[真实 macOS Aqua 窗口截图](docs/screenshots/readme/native-scroll-interaction.png)，日志、controls 与 PNG/BMP stats 写入 `build-macos/smoke/scroll_interaction/`。
 - [`examples/svg/svg.n`](examples/svg/svg.n)：受限 SVG 子集、viewBox meet、uniform transform、opacity 和真实 CoreGraphics 光栅；`--dump` 输出 canonical geometry，`--snapshot` 输出 PNG，真实 Aqua 截图由 [`tests/smoke/svg_macos_smoke.sh`](tests/smoke/svg_macos_smoke.sh) 生成。
 - [`examples/rich_text/rich_text.n`](examples/rich_text/rich_text.n)：bold/italic/size/theme token/literal color 的值语义 runs；共享视图在 [`rich_text_core.n`](examples/rich_text/rich_text_core.n)，native 入口为 [`native.n`](examples/rich_text/native.n)，[真实 macOS 窗口截图](docs/screenshots/readme/native-rich-text.png)。
 - [`examples/color_emoji/color_emoji.n`](examples/color_emoji/color_emoji.n)：简单 emoji、ZWJ family、surrounding text、wrapping 和 missing-glyph fallback，并输出 `native.color_emoji_state/font/font_path`；[真实 macOS Aqua 颜色 emoji 截图](docs/screenshots/readme/native-color-emoji.png)，Linux Xvfb 证据 [linux-color-emoji.png](docs/screenshots/linux/linux-color-emoji.png)。
-- [`examples/overlays/overlays.n`](examples/overlays/overlays.n)：pinned layer、modal focus trap、anchored popover 和 deterministic-clock toast stack；真实窗口截图由 [`tests/smoke/overlays_macos_smoke.sh`](tests/smoke/overlays_macos_smoke.sh) 生成。
+- [`examples/overlays/overlays.n`](examples/overlays/overlays.n)：pinned layer、modal focus trap、edge flip/clamp popover、滚动跟随、clipped trigger、toast 队列/replace-oldest 和 hover pause；真实窗口截图由 [`tests/smoke/overlays_macos_smoke.sh`](tests/smoke/overlays_macos_smoke.sh) 生成。
 - [`examples/tooltip/tooltip.n`](examples/tooltip/tooltip.n)：button/input tooltip、fully clipped row、viewport-edge flip/clamp 和键盘焦点；native 入口为 [`native.n`](examples/tooltip/native.n)，真实窗口截图由 [`tests/smoke/tooltip_macos_smoke.sh`](tests/smoke/tooltip_macos_smoke.sh) 生成。
 - [`examples/visuals/visuals.n`](examples/visuals/visuals.n)：native 主题切换、动画和 PNG fixture；共享视图在 [`examples/visuals/view/view.n`](examples/visuals/view/view.n)，Web 入口为 [`examples/visuals/web/web.n`](examples/visuals/web/web.n)。
 - [`examples/webview_bridge/webview_bridge.n`](examples/webview_bridge/webview_bridge.n)：WebView page ↔ native 双向消息。
@@ -576,8 +639,8 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 | --- | --- | --- | --- | --- |
 | **Linux x86_64** | 默认 GTK3 + `GtkGLArea`（X11/Wayland）；X11 + EGL/GLES2 回退；X11 + Cairo 回退；SVG native/GPU fail-closed placeholder | GTK `GtkIMContext` / XIM；真实 IBus/libpinyin；AT-SPI/ATK 语义树和 action | GTK3 + WebKitGTK 4.1；同一 Nax `std/http` Web 目标 | Ubuntu 24.04 CI：Xvfb/X11、Weston 嵌套 Wayland、真实 IBus、AT-SPI；**没有硬件 Wayland/GPU 证据，也没有 Linux native SVG 光栅证据**；native color emoji 已通过 Xvfb + 本地 Noto Color Emoji 的 `state=color`、截图和黄色像素/连通域检查，空 fontconfig 显式 `monochrome`；该 font 版本的 ZWJ family 仍是灰度占位 |
 | **Windows x86_64** | Win32 + D3D11/DXGI flip-model；GDI/DIB 回退；SVG native fail-closed placeholder | IMM32 preedit/commit；MSAA `IAccessible` 回退/兼容路径，以及真实 UIAutomationCore fragment provider | Win32 + WebView2；Windows Edge Web E2E | Windows 11 主机 Console Session 1 真实窗口、UIA probe/event 客户端、WebView2；CI 只覆盖构建、无桌面渲染和静态 marker，不声称 Windows native SVG 光栅；GDI color emoji 不保证，可能单色或 tofu |
-| **macOS arm64** | Cocoa + Metal present；普通文本 CoreText 逐字形 R8 glyph atlas + textured quads；color glyph run 独立 RGBA Metal texture path；CoreGraphics 非文字图元和 SVG `CGPath` 光栅与强制回退 | `NSTextInputClient` IME；最小 `NSAccessibilityElement` 桥接；radio/switch/slider/combobox/outline 角色与状态；`NSTrackingArea` hover/tooltip | Cocoa + WKWebView；同一 Web 目标 | macOS 26.3 arm64 真实 Aqua 窗口、Metal atlas 文本、CoreText styled rich-text runs 与 mixed-size wrapping、SVG CoreGraphics 光栅/裁剪/几何、简单/ZWJ color emoji 截图与像素验证、表单控件拖动/弹层/树键盘、overlay focus/popover/toast、tooltip hover/focus/clamp/dismissal、WKWebView、截图和输入；CI 覆盖构建、SVG Mach-O/CoreGraphics 符号、atlas 像素/装箱自测、color emoji 协议/PNG 自测、上传字节基准、确定性协议、headless 快照和 WebKit 链接 |
-| **Web（浏览器 / mobile PWA）** | 不适用，使用服务端 HTML、受限解析结果生成的 inline `<svg>` 和语义 rich-text spans；mobile PWA 使用 DOM/HTML 序列化；emoji 走浏览器普通文本/字体路径 | 真实 `<input type=radio>`、`role=switch`、`<input type=range>`、`<select>`、`role=tree`、rich-text semantic spans、modal dialog、toast live-role、tooltip `role`/`aria-describedby` 与 SVG `role=img`；没有读屏器端到端审计 | Nax `std/http`；独立会话、CSRF、Secure Cookie、PBKDF2 认证、磁盘持久化；manifest + cache-free worker | Linux CI Playwright Chromium/Firefox/WebKit + HTTPS；SVG aspect/intrinsic/clipping/rejection、rich-text spans/visual wrapping、emoji DOM/UTF-8/ZWJ/fallback、表单控件语义/键盘、overlay 焦点/ARIA/dismissal、tooltip hover/focus/clamp/dismissal、390×844 三引擎真实触控 tap、Chromium 触控拖动/safe-area 注入、PWA 路由和认证后 CSRF E2E；本机真实 Chrome/Edge/Firefox/Safari 证据 |
+| **macOS arm64** | Cocoa + Metal present；普通文本 CoreText 逐字形 R8 glyph atlas + textured quads；color glyph run 独立 RGBA Metal texture path；CoreGraphics 非文字图元和 SVG `CGPath` 光栅与强制回退 | `NSTextInputClient` IME；最小 `NSAccessibilityElement` 桥接；radio/switch/slider/combobox/outline 角色与状态；`NSTrackingArea` hover/tooltip | Cocoa + WKWebView；同一 Web 目标 | macOS 26.3 arm64 真实 Aqua 窗口、Metal atlas 文本、CoreText styled rich-text runs 与 mixed-size wrapping、SVG CoreGraphics 光栅/裁剪/几何、简单/ZWJ color emoji 截图与像素验证、表单控件拖动/弹层/树键盘、overlay focus、popover edge flip/clamp、滚动跟随、queue/replace-oldest、hover pause、tooltip hover/focus/clamp/dismissal、WKWebView、截图和输入；CI 覆盖构建、SVG Mach-O/CoreGraphics 符号、atlas 像素/装箱自测、color emoji 协议/PNG 自测、上传字节基准、确定性协议、headless 快照和 WebKit 链接 |
+| **Web（浏览器 / mobile PWA）** | 不适用，使用服务端 HTML、受限解析结果生成的 inline `<svg>` 和语义 rich-text spans；mobile PWA 使用 DOM/HTML 序列化；emoji 走浏览器普通文本/字体路径 | 真实 `<input type=radio>`、`role=switch`、`<input type=range>`、`<select>`、`role=tree`、rich-text semantic spans、modal dialog、toast live-role、tooltip `role`/`aria-describedby` 与 SVG `role=img`；没有读屏器端到端审计 | Nax `std/http`；独立会话、CSRF、Secure Cookie、PBKDF2 认证、磁盘持久化；manifest + cache-free worker | Linux CI Playwright Chromium/Firefox/WebKit + HTTPS；SVG aspect/intrinsic/clipping/rejection、rich-text spans/visual wrapping、emoji DOM/UTF-8/ZWJ/fallback、表单控件语义/键盘、overlay 焦点/ARIA/dismissal、popover 边缘 flip/clamp、页面/容器滚动跟随、toast queue/hover pause、tooltip hover/focus/clamp/dismissal、390×844 三引擎真实触控 tap、Chromium 触控拖动/safe-area 注入、PWA 路由和认证后 CSRF E2E；本机真实 Chrome/Edge/Firefox/Safari 证据 |
 | **iOS / Android 原生** | **blocked**：pinned Nax 无 iOS/Android target、runtime、linker 或平台 UI/输入后端 | 不适用 | 不适用；只有浏览器 Web/PWA | `tests/smoke/mobile_native_blocker.sh` 真实验证 `Invalid target`、OS allowlist 和缺失 sysroot；没有原生 App、商店包或 mobile GPU 声明 |
 
 **证据说明**
@@ -760,7 +823,7 @@ mkdir -p build-macos/protocol-run
 
 `macos_smoke.sh` 需要当前登录用户的 Aqua 会话、Screen Recording 和 Automation/Accessibility 权限；它验证 Metal first-frame、真实窗口截图、点击、IME、键盘、resize、forced CoreGraphics fallback 和关闭。CI 不运行这条 GUI 路径。
 
-第二波表单控件的真实窗口证据由独立 smoke 驱动，覆盖 radio、switch、slider 连续拖动/键盘、select 弹层和 tree 键盘/展开：
+第二波表单控件的真实窗口证据由独立 smoke 驱动，覆盖 radio roving focus、switch、slider 连续拖动/键盘、普通/可搜索/多选 select 和 tree 键盘/展开：
 
 ```bash
 NAXUI_MACOS_SMOKE_OUTPUT="$PWD/build-macos/form_widgets_smoke" \
@@ -771,7 +834,7 @@ NAXUI_SMOKE_BIN="$PWD/build-macos/form_widgets_smoke" \
   ./tests/smoke/form_widgets_macos_smoke.sh
 ```
 
-截图、BMP 统计、窗口控制和 app log 写入 `build-macos/smoke/form_widgets/`（`initial.png`、`after-radio.png`、`after-switch.png`、`after-slider-drag.png`、`after-slider-keys.png`、`after-select-open.png`、`after-select.png`、`after-tree-select.png`、`after-tree-collapse.png`、`after-tree-expanded.png`）。`NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 会在跑完 Nax 测试后自动构建并执行这条 smoke；默认关闭，避免 hosted CI 在没有 Aqua 权限时失败。
+截图、BMP 统计、窗口控制和 app log 写入 `build-macos/smoke/form_widgets/`（`initial.png`、`after-radio.png`、`after-radio-keys.png`、`after-switch.png`、`after-slider-drag.png`、`after-slider-keys.png`、`after-select-open.png`、`after-select.png`、`after-search-open.png`、`after-search-filter.png`、`after-search-select.png`、`after-search-no-match.png`、`after-search-backspace.png`、`after-multi-open.png`、`after-multi-toggle.png`、`after-multi-reopen.png`、`after-tree-select.png`、`after-tree-collapse.png`、`after-tree-expanded.png`）。`NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 会在跑完 Nax 测试后自动构建并执行这条 smoke；默认关闭，避免 hosted CI 在没有 Aqua 权限时失败。
 
 富文本 runs 的 native 证据使用同一个真实 Cocoa/Metal 路径：
 
@@ -1054,10 +1117,10 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **11/11**；`tests/widgets/widgets.n` **21/21**；`tests/overlays/overlays.n` **8/8**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/svg/svg.n` **17/17**（共 161/161） |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **15/15**；`tests/widgets/widgets.n` **25/25**；`tests/overlays/overlays.n` **18/18**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/svg/svg.n` **17/17**（共 179/179） |
 | macOS desktop services smoke | `./tests/smoke/macos_desktop_smoke.sh` | Aqua 真实 NSMenu/右键 popup、NSOpenPanel/NSSavePanel/NSAlert、Carbon hotkey 注册/注销、callback/repaint、截图与关闭 |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
-| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；**114 个用例中 112 通过、2 个 Chromium-only 用例按引擎跳过**，其中 `tests/web/e2e/layout-primitives.spec.js` **15/15**、`tests/web/e2e/svg.spec.js` **6/6**、`tests/web/e2e/rich-text.spec.js` **6/6**、`tests/web/e2e/emoji.spec.js` **9/9**；安全、会话、移动视口、表单控件、overlay、layout primitives、SVG、rich-text semantic spans/visual wrapping、emoji 和 tooltip hover/focus/clamp/dismissal |
+| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；本轮完整运行 **147 个用例：145 通过、2 个 Chromium-only 用例按引擎跳过**，其中 `tests/web/e2e/overlays.spec.js` **21/21**、`tests/web/e2e/layout-primitives.spec.js` **27/27**、`tests/web/e2e/svg.spec.js` **6/6**、`tests/web/e2e/rich-text.spec.js` **6/6**、`tests/web/e2e/emoji.spec.js` **9/9**；安全、会话、移动视口、普通/可搜索/多选表单控件、radio roving focus、popover edge flip/clamp、页面/容器滚动跟随、toast queue/hover pause、overlay、layout primitives、SVG、rich-text semantic spans/visual wrapping、emoji 和 tooltip hover/focus/clamp/dismissal |
 | HTTPS E2E | `./scripts/test-web-https.sh` | 自签名证书 + curl + Chromium |
 | Native Linux smoke | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe；resize/expose 非空 framebuffer |
 | Native Linux color emoji | `./tests/smoke/color_emoji_linux_smoke.sh` | Xvfb + Mesa llvmpipe + 本地解包 Noto Color Emoji：`state=color`、GTK3/GL 760×600、`saturated=9050`、`yellow=1294`、3 个黄色大组件；空 fontconfig 对照 `state=monochrome` |
@@ -1065,11 +1128,12 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | Wayland smoke | `./tests/smoke/wayland_smoke.sh` | Weston 13 嵌套 compositor；native 和 WebView client |
 | Windows native smoke | `tests\smoke\native_smoke.ps1` | 无桌面快照；`-Interactive -RequireD3D -RequireUIA` 覆盖真实桌面 |
 | macOS native smoke | `./tests/smoke/macos_smoke.sh` | Aqua 会话中的 Metal first-frame、窗口、IME、输入、resize |
-| macOS form widgets smoke | `NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 或 `./tests/smoke/form_widgets_macos_smoke.sh` | Aqua 会话中的 radio/switch/slider drag+keys/select popup/tree 键盘、语义角色和 10 张截图 |
+| macOS form widgets smoke | `NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 或 `./tests/smoke/form_widgets_macos_smoke.sh` | Aqua 会话中的 radio 方向键/disabled skip、switch、slider drag+keys、普通/搜索/多选 select、tree 键盘、语义角色和 19 张截图 |
 | macOS SVG smoke | `NAXUI_SMOKE_BIN=build-macos/svg_smoke ./tests/smoke/svg_macos_smoke.sh` | Aqua/Metal 真实窗口中的 CoreGraphics SVG 光栅、`viewBox` meet、裁剪、三个 `role=img` 正尺寸、geometry/raster log 和非平坦截图 |
+| macOS scroll interaction smoke | `NAXUI_SMOKE_BIN="$PWD/build-macos/scroll_interaction_smoke" ./tests/smoke/scroll_interaction_macos_smoke.sh` | Aqua/Metal 真实窗口中的自定义 track/thumb、hover 像素差、thumb 拖动夹紧、track 页进、scrollbar 点击阻断、嵌套键盘 inner→outer→root 实际 delta、Page/Home/End、输入/tree/select 非劫持和 select popup；输出 `initial.png`、`hover.png`、`after-drag.png`、`select-popup.png`、`keyboard.png`、controls 与 app log |
 | macOS rich-text smoke | `NAXUI_SMOKE_BIN="$PWD/build-macos/rich_text_smoke" ./tests/smoke/rich_text_macos_smoke.sh` | Aqua/Metal 真实窗口中的 styled runs、mixed-size wrapping、plain projection 和 PNG/BMP evidence；输出 `initial.png`、stats、controls 与 app log |
 | macOS color emoji smoke | `NAXUI_SMOKE_BIN=build-macos/color_emoji_smoke ./tests/smoke/color_emoji_macos_smoke.sh` | Aqua/Metal 真实窗口中的普通 emoji 与 ZWJ family：`text=glyph-atlas+color-textures`、6 个 color glyph/quads、简单 emoji 黄色和 family 蓝色像素、surrounding/wrapped 布局裁切、missing-glyph fallback 无饱和色和非平坦 1520×1264 截图 |
-| macOS overlays smoke | `NAXUI_SMOKE_BIN=build-macos/overlays_smoke ./tests/smoke/overlays_macos_smoke.sh` | Aqua/Metal 真实窗口中的 layer paint、modal focus trap/restoration、Escape/backdrop、popover 命中、toast action/dismiss/deterministic expiry 和 5 张截图 |
+| macOS overlays smoke | `NAXUI_SMOKE_BIN=build-macos/overlays_smoke ./tests/smoke/overlays_macos_smoke.sh` | Aqua/Metal 真实窗口中的 layer paint、modal focus trap/restoration、Escape/backdrop、popover edge flip/clamp 与滚动跟随、clipped trigger、toast action/dismiss/queue/replace-oldest/hover pause/deterministic expiry 和 11 张截图；几何/队列/hover 日志见 [`docs/evidence/overlays/native-overlays-smoke.log`](docs/evidence/overlays/native-overlays-smoke.log) |
 | macOS tooltip smoke | `NAXUI_SMOKE_BIN=build-macos/tooltip_smoke ./tests/smoke/tooltip_macos_smoke.sh` | Aqua/Metal 真实窗口：hover 延时显示、leave/scroll/blur/pointer-down 隐藏、clipped trigger 不显示、edge flip/clamp、键盘焦点显示和真实截图 |
 | macOS multi-window smoke | `NAXUI_SMOKE_BIN="$PWD/build-macos/multiwindow_smoke" ./tests/smoke/multiwindow_macos_smoke.sh` | Aqua 两个真实 Cocoa/Metal 窗口：独立计数/输入/焦点/滚动/modal、两窗口截图、关闭一个后另一个仍响应、最后关闭退出 0 |
 | macOS desktop-shell smoke | `./tests/smoke/desktop_shell_macos_smoke.sh` | 真实 `NSStatusItem`/菜单、LaunchServices cold/running URL、recent-document round-trip、`SMAppService` toggle/cleanup、隐藏窗口重开和 tray Quit；截图/日志在 `build-macos/smoke/desktop_shell/` |
@@ -1118,9 +1182,9 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | **Web 持久化是单进程** | 认证入口把用户和会话原子写入 `users.tsv`、`sessions.tsv`，目录 `0700`、文件 `0600`（POSIX）；没有跨进程文件锁、共享存储协议或分布式会话协调，不能把同一数据目录同时给多个进程。Windows 没有等价的 ACL 实现。默认 `serve_sessions` 仍是单进程内存会话表。 |
 | **Fcitx 路径未验证** | Linux 的真实输入法证据只覆盖 IBus/libpinyin；Fcitx/Fcitx5 未验证，物理 seat、桌面 Wayland session 和无人值守 IME 矩阵也未验证。 |
 | **只有 macOS Metal 窗口文本是真实 glyph atlas；color emoji 使用独立 RGBA 路径** | macOS Cocoa + Metal 路径把普通 CoreText 字形光栅到 alpha-only R8 atlas，再以 textured quads 绘制；CoreText color glyph run 单独光栅化为 premultiplied RGBA `MTLTexture` 并用 color pipeline/scissor batches 绘制。R8 atlas 不存颜色，也不应被描述为 color-capable。Linux GTK/GL 仍是 Pango per-string RGBA 纹理，但已接入 fontconfig 彩色字体探测/选择，并由真实 Xvfb + Noto Color Emoji 证明简单 emoji 保留颜色；无彩色字体或 probe 失败时分别显式 `monochrome`/`fallback`。Windows D3D11 仍是 GDI 整帧栅格上传，离屏 GPU 仍由 Cairo 合成文字，macOS CoreGraphics/headless 回退仍是 CoreText 软件绘制；Windows 原生 color emoji 仍可能单色/tofu，Web 由浏览器字体决定。 |
-| **表单控件的 native 交互不是 OS 原生控件** | radio/switch/slider/select/tree 都由 NaxUI 自己布局、绘制和命中；Native select 是紧凑按钮 + 绘制选项弹层，不是 macOS `NSPopUpButton`、Windows combo box 或 GTK `GtkComboBox`。macOS 和 Windows 支持 slider 连续拖动；Linux shim 只接点击和键盘 range 事件，不发送 drag 事件，因此不声称 Linux 连续拖动 parity。Tree 没有虚拟化、多选、typeahead 或拖放重排。 |
+| **表单控件的 native 交互不是 OS 原生控件** | radio/switch/slider/select/tree 都由 NaxUI 自己布局、绘制和命中；Native select 是紧凑按钮/搜索输入 + 绘制选项弹层，多选是绘制 checkbox 行，不是 macOS `NSPopUpButton`、Windows combo box 或 GTK `GtkComboBox`。macOS 和 Windows 支持 slider 连续拖动；Linux shim 只接点击和键盘 range 事件，不发送 drag 事件，因此不声称 Linux 连续拖动 parity。Tree 没有虚拟化、多选、typeahead 或拖放重排。 |
 | **富文本 runs 是 paragraph primitive，不是 editor** | 仅支持 bold、italic、foreground color、theme token 和 size 的 flat runs；没有 selection/caret、编辑、Markdown/HTML parser、bidi overhaul、remote fonts、underline/link/background、per-run alignment 或 grapheme-cluster shaping。换行按 UTF-8 codepoint 贪心切分，combining mark/emoji ZWJ 可能被拆开。macOS arm64 有真实 Aqua/Metal 截图；Linux/Windows styled backend 代码已接通并由 CI 编译覆盖，但没有独立 rich GUI 截图；portable/无 styled hook 回退保留 bold/size/fg 但丢失 italic，并累计 `rich_text_style_loss_count()`。 |
-| **Overlay 的交互式 native 证据只在 macOS arm64** | `tests/smoke/overlays_macos_smoke.sh` 在真实 Aqua/Metal 窗口验证 layer paint、modal focus trap/restoration、Escape/backdrop、popover 命中、toast action/dismiss/expiry 和截图；Linux/Windows CI 只运行共享核心测试和构建，不声称交互式 overlay GUI parity。 |
+| **Overlay 的交互式 native 证据只在 macOS arm64** | `tests/smoke/overlays_macos_smoke.sh` 在真实 Aqua/Metal 窗口验证 layer paint、modal focus trap/restoration、Escape/backdrop、popover edge flip/clamp、滚动跟随、clipped trigger、toast queue/replace-oldest/hover pause/expiry 和截图；Linux/Windows CI 只运行共享核心测试和构建，不声称交互式 overlay GUI parity。 |
 | **Tooltip 的交互式 native 证据只在 macOS arm64** | `tests/smoke/tooltip_macos_smoke.sh` 在真实 Aqua/Metal 窗口验证 hover 延时、leave/scroll/blur/pointer-down dismissal、clipped trigger、edge flip/clamp、键盘焦点和截图；Web 由 Playwright 三引擎验证；Windows/Linux 实现真实 mouse-move 事件路径但当前只提供编译/static 和共享 core 证据，不声称交互式 GUI parity。 |
 | **SVG 是受限子集，native 光栅只在 macOS arm64** | 仅支持 `svg/g/rect/circle/line/polyline/polygon/path M/L/C/Q/Z`、viewBox、translate/positive-uniform-scale、fill/stroke/stroke-width/opacity；group opacity 是逐 shape alpha 近似，不是隔离组合成。Linux/Windows native、GPU 和 portable 明确返回 unsupported 并绘制 placeholder。没有 text、rounded rect、CSS、gradients/filters/masks/clipPath/patterns、images/`use`、animation、fonts、external fetch、nested svg 或 `preserveAspectRatio` 变体，也不能声称与浏览器 SVG 视觉等价。Web 由 Playwright 三引擎验证受限子集；native Aqua 证据是 `tests/smoke/svg_macos_smoke.sh` 和 `docs/screenshots/readme/native-svg.png`。 |
 | **多窗口运行时证据只在 macOS arm64** | macOS 的 `tests/smoke/multiwindow_macos_smoke.sh` 打开两个真实 Cocoa 窗口并验证独立状态、事件路由、截图和 close-one/last-close；Windows 已实现每窗口 HWND/D3D11/GDI 且 CI 编译/static marker 通过，但当前没有交互式 Windows 运行证据；Linux 只有 id 0 GTK/X11，id > 0 明确 fail-closed；portable 全部 fail-closed。 |
@@ -1128,13 +1192,13 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 ### 其他未完成或范围外
 
-- 布局已支持 aspect、absolute、top-sticky、指针 wheel 的嵌套滚动链和 row baseline，但还不是完整 CSS flex/grid：sticky 只有 top 且只作用于 `.scroll()` column-like 容器的直接子节点；absolute 没有 z-index/stacking context，只有子节点顺序；baseline 只覆盖 row/row wrap，column/grid 不高仿 CSS baseline；Native 不绘制自定义 scrollbar；嵌套滚动只覆盖 wheel 指针路由，键盘仍走根滚动；虚拟列表按可见窗口物化，不是惰性节点树。
-- 表单控件只实现单值/单选的常用语义：NaxUI 自绘 radio group 没有方向键 roving focus，select 没有可编辑搜索或多选，slider 只有整数步长，tree 只展开可见项且没有虚拟化/多选/拖放；这些控件也不提供平台原生主题渲染。
+- 布局已支持 aspect、absolute、top-sticky、wheel/键盘的嵌套滚动链、Native 竖向自定义 scrollbar 和 row baseline，但还不是完整 CSS flex/grid：sticky 只有 top 且只作用于 `.scroll()` column-like 容器的直接子节点；absolute 没有 z-index/stacking context，只有子节点顺序；baseline 只覆盖 row/row wrap，column/grid 不高仿 CSS baseline；scrollbar 只有 Native 右侧竖向 track/thumb，Web 仍使用浏览器 overflow scrollbar，没有横向、惯性/回弹、通用 CSS scrollbar 或原生主题；Native scrollbar 的真实交互证据只在 macOS arm64 Aqua，Linux/Windows 仅覆盖共享代码/CI 编译，不声明 GUI parity；嵌套滚动不改变 `scroll_to`、滚动恢复和虚拟列表物化契约；虚拟列表按可见窗口物化，不是惰性节点树。
+- 表单控件只实现常用单值/单选/受控多选语义：radio group 的 roving focus、select 搜索和多选已接通，但搜索只做大小写不敏感 substring、不提供异步/远程 options/fuzzy ranking 或逐 option disabled 多选；slider 只有整数步长，tree 只展开可见项且没有虚拟化/多选/拖放；这些控件也不提供平台原生主题渲染。
 - 动画/主题/图片是 v1：动画只支持数值和颜色补间，可做 opacity、offset、背景/前景/边框颜色，不能动画布局尺寸，也没有完整 CSS timeline/keyframes 作者 API；主题是进程全局 `theme_t`，不会按 Web 会话保存；图片 fixture/测试只验证 PNG，JPEG 解码和资源 MIME 路径已接通但没有独立 fixture，也没有远程认证图片、图标系统或纹理图集。SVG 是独立受限渲染节点，不能当作通用 SVG DOM/CSS 或跨平台光栅；富文本是 paragraph runs，不是通用文本布局。Web 动画由浏览器 CSS keyframes 执行，Native 由现有 16 ms 事件/呈现循环重绘，两者不共享逐帧时钟。
 - glyph atlas 目前只在 macOS Metal 窗口普通文本路径落地；color emoji 走独立 RGBA texture cache，不进入 R8 atlas。Linux native 仍走 Pango/Cairo per-string RGBA 纹理，并已加入 fontconfig 彩色字体探测/选择和 Xvfb 像素证据；Windows 原生窗口、离屏 GPU、macOS CoreGraphics/headless 回退和浏览器文本仍走各自的软件/平台路径。
 - macOS Metal 的非文字图元（矩形、圆角、描边、线段）仍由 CoreGraphics 生成 RGBA 软件帧缓冲，Metal 只上传变化的背景纹理；文本本身已由 atlas glyph quads 绘制。Windows D3D11 路径是 GDI 栅格化整帧 → GPU 纹理上传 → flip-model present，尚无 GPU 文本。
 - 桌面服务按 key/focused 窗口工作：macOS 的 `NSMenu`/右键菜单、`NSOpenPanel`/`NSSavePanel`/`NSAlert`、Carbon 全局快捷键和上述桌面 shell 服务，Windows 的 Win32 菜单/文件对话框/`RegisterHotKey` 与 `Shell_NotifyIconW` 托盘，以及 Linux GTK 文件/消息对话框和 X11 `XGrabKey` 已提供。macOS desktop shell 有真实 Aqua 运行时证据；Windows 托盘只有编译/PE/marker 证据；Windows 的 deep-link/recent/start-at-login 与 Linux 的四个 shell 服务明确 blocked，Linux GTK 菜单/通知 unsupported，Wayland 全局快捷键 blocked；Windows 通知 unsupported；macOS raw 非 bundle 二进制通知与 deep-link/recent/start-at-login fail-closed。热重载或运行时自动更新仍未实现。已交付原生 tar.gz/zip、macOS `.app`/DMG、Linux deb/rpm 和 Windows per-user NSIS，未提供 MSI/MSIX/AppImage。更新清单只是签名/验证基础，不包含下载器、delta、版本回退或 key 轮换。
-- Overlay v1 是 NaxUI 自绘层，不是 OS modal/panel：Native modal 没有 `NSModalPanel`/GTK dialog 窗口级 modality，Web 也没有使用原生 `<dialog>.showModal()`；popover 只支持 trigger 下方和水平 alignment，没有 collision/flip/滚动跟随，toast 不支持 hover 暂停、分组或队列上限。Tooltip 已使用真实 hover/pointer-move（事件码 16/17/18）和共享时钟，而不是 CSS `:hover` 或静态气泡；native 交互式证据只在 macOS arm64 Aqua 捕获，Windows/Linux 只证明编译/static 和共享 core，不声称 GUI parity。
+- Overlay 仍是 NaxUI 自绘层，不是 OS modal/panel：Native modal 没有 `NSModalPanel`/GTK dialog 窗口级 modality，Web 也没有使用原生 `<dialog>.showModal()`。Popover 已实现 viewport collision、flip、8 px clamp、显式 placement 和滚动跟随；toast stack 已实现默认上限 3、`REPLACE_OLDEST`/`QUEUE` 溢出策略、共享时钟和 hover 暂停。尚未实现按 key/level 的 toast 分组/合并，也没有跨窗口/跨会话队列协调；交互式 native 证据只在 macOS arm64 Aqua 捕获，Windows/Linux 只证明编译/static 和共享 core，不声称 GUI parity。
 - Web 没有外部 IdP/OIDC/SAML、MFA、密码重置、登录限速、审计日志或多租户；CSRF 不是认证。真实 Safari 只在当前 macOS Aqua 会话验证，Playwright WebKit 不能替代 Safari。mobile/PWA 在 390×844 有三引擎真实触控 tap 和 Chromium 触控拖动/safe-area 证据，但仍不是真实移动设备矩阵，也没有软键盘、IME、横竖屏/缩放覆盖和 offline 缓存；原生 iOS/Android 仍被 pinned Nax target/toolchain 阻断。
 - Linux/Windows 只支持 x86_64，macOS 只支持 arm64；`naxui-native` 不保证字节级可复现，校验应使用同目录的 `.sha256`。
 - Native 多窗口事件循环仍为单线程；每窗口状态隔离，但没有跨窗口同步/批处理；`signal_t` 订阅是同步调用，保留树 diff 和按路径局部重绘仍未实现。

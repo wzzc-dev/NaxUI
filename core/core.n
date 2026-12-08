@@ -338,6 +338,24 @@ pub type toast_level_t = enum {
     ERROR,
 }
 
+// Preferred popover side and cross-axis alignment. AUTO follows the trigger
+// alignment and starts below. Both explicit and AUTO placements flip when the
+// preferred side cannot fit and the opposite side has room.
+pub type popover_placement_t = enum {
+    AUTO,
+    BOTTOM_START,
+    BOTTOM_CENTER,
+    BOTTOM_END,
+    TOP_START,
+    TOP_CENTER,
+    TOP_END,
+}
+
+pub type toast_overflow_t = enum {
+    REPLACE_OLDEST,
+    QUEUE,
+}
+
 pub type table_column_t = struct {
     string title
     int width
@@ -708,9 +726,13 @@ pub type node_t = struct {
     bool expanded
     bool tree_selected
     bool open
+    bool search_enabled
+    bool multi
+    bool tab_stop
     [node_t] children
     [table_column_t] columns
     [string] options
+    [int] selected_indices
     int item_height
     int overscan
     int min_value
@@ -722,9 +744,16 @@ pub type node_t = struct {
     toast_level_t toast_level
     int timeout_ms
     int started_at
+    int toast_max_visible
+    toast_overflow_t toast_overflow
+    bool toast_pause_on_hover
     align_t vertical_align
     bool vertical_align_set
     int overlay_gap
+    popover_placement_t popover_preference
+    bool popover_preference_set
+    bool popover_allow_flip
+    int popover_margin
     style_t style
     vec<fn()> clicks
     vec<fn(string)> inputs
@@ -732,6 +761,7 @@ pub type node_t = struct {
     vec<fn(int)> ranges
     vec<fn(int)> scrolls
     vec<fn(int)> selects
+    vec<fn([int])> multi_selects
     vec<fn(int)> row_clicks
     vec<fn(int, bool)> toggles
     vec<fn()> dismisses
@@ -763,10 +793,14 @@ fn new_node(kind_t kind):node_t {
         expanded: false,
         tree_selected: false,
         open: false,
+        search_enabled: false,
+        multi: false,
+        tab_stop: false,
         style: base_style(),
         children: [],
         columns: [],
         options: [],
+        selected_indices: [],
         item_height: 38,
         overscan: 2,
         min_value: 0,
@@ -778,15 +812,23 @@ fn new_node(kind_t kind):node_t {
         toast_level: toast_level_t.INFO,
         timeout_ms: 0,
         started_at: 0,
+        toast_max_visible: 3,
+        toast_overflow: toast_overflow_t.REPLACE_OLDEST,
+        toast_pause_on_hover: true,
         vertical_align: align_t.END,
         vertical_align_set: false,
         overlay_gap: 6,
+        popover_preference: popover_placement_t.AUTO,
+        popover_preference_set: false,
+        popover_allow_flip: true,
+        popover_margin: 8,
         clicks: vec<fn()>.cap_of(0),
         inputs: vec<fn(string)>.cap_of(0),
         changes: vec<fn(bool)>.cap_of(0),
         ranges: vec<fn(int)>.cap_of(0),
         scrolls: vec<fn(int)>.cap_of(0),
         selects: vec<fn(int)>.cap_of(0),
+        multi_selects: vec<fn([int])>.cap_of(0),
         row_clicks: vec<fn(int)>.cap_of(0),
         toggles: vec<fn(int, bool)>.cap_of(0),
         dismisses: vec<fn()>.cap_of(0),
@@ -950,6 +992,7 @@ pub fn radio(string label, bool selected):node_t {
     var n = new_node(kind_t.RADIO)
     n.text = label
     n.checked = selected
+    n.tab_stop = true
     n.style.padding_x = 4
     n.style.padding_y = 4
     n.style.font_size = 15
@@ -974,7 +1017,84 @@ pub fn radio_group([string] labels, int selected_index):node_t {
         i += 1
     }
     n.children = kids
-    return n
+    return refresh_radio_tab_stops(n)
+}
+
+fn radio_group_enabled_indices(node_t group):[int] {
+    var out = vec<int>.cap_of(group.children.len())
+    var i = 0
+    for child in group.children {
+        if child.kind == kind_t.RADIO && !child.disabled {
+            out.push(i)
+        }
+        i += 1
+    }
+    return out
+}
+
+pub fn radio_group_active_index(node_t group):int {
+    var i = 0
+    for child in group.children {
+        if child.kind == kind_t.RADIO && child.checked && !child.disabled {
+            return i
+        }
+        i += 1
+    }
+    for child in group.children {
+        if child.kind == kind_t.RADIO && !child.disabled {
+            return child.value
+        }
+    }
+    return -1
+}
+
+fn refresh_radio_tab_stops(node_t group):node_t {
+    var active = radio_group_active_index(group)
+    var kids = group.children
+    var i = 0
+    for kid in kids {
+        var item = kid
+        if item.kind == kind_t.RADIO {
+            item.tab_stop = i == active
+        }
+        kids[i] = item
+        i += 1
+    }
+    group.children = kids
+    return group
+}
+
+pub fn radio_group_step_index(node_t group, int current, int delta):int {
+    var enabled = radio_group_enabled_indices(group)
+    if enabled.len() == 0 {
+        return -1
+    }
+    var at = -1
+    var i = 0
+    for value in enabled {
+        if value == current {
+            at = i
+            break
+        }
+        i += 1
+    }
+    if at < 0 {
+        at = 0
+    } else {
+        at = (at + delta + enabled.len()) % enabled.len()
+    }
+    return enabled[at]
+}
+
+pub fn radio_group_edge_index(node_t group, bool first):int {
+    var enabled = radio_group_enabled_indices(group)
+    if enabled.len() == 0 {
+        return -1
+    }
+    if first {
+        return enabled[0]
+    }
+    return enabled[enabled.len() - 1]
 }
 
 pub fn switch(string label, bool on):node_t {
@@ -1029,6 +1149,149 @@ pub fn select_menu([string] options, int selected_index):node_t {
     n.style.border_color = line_color()
     n.style.border_token = color_token_t.LINE
     return n
+}
+
+pub fn multi_select_menu([string] options, [int] selected_indices):node_t {
+    var n = select_menu(options, 0)
+    n.multi = true
+    n.value = -1
+    n.selected_indices = normalize_multi_indices(selected_indices, options.len())
+    return n
+}
+
+fn normalize_multi_indices([int] indices, int option_count):[int] {
+    var out = vec<int>.cap_of(indices.len())
+    for value in indices {
+        if value < 0 || value >= option_count {
+            continue
+        }
+        var exists = false
+        for kept in out {
+            if kept == value {
+                exists = true
+                break
+            }
+        }
+        if !exists {
+            out.push(value)
+        }
+    }
+    var i = 1
+    for i < out.len() {
+        var j = i
+        for j > 0 && out[j] < out[j - 1] {
+            var swap = out[j]
+            out[j] = out[j - 1]
+            out[j - 1] = swap
+            j -= 1
+        }
+        i += 1
+    }
+    return out
+}
+
+pub fn multi_toggle_indices([int] selected_indices, int index, int option_count):[int] {
+    if index < 0 || index >= option_count {
+        return normalize_multi_indices(selected_indices, option_count)
+    }
+    var out = vec<int>.cap_of(selected_indices.len() + 1)
+    var removed = false
+    for value in selected_indices {
+        if value == index {
+            removed = true
+        } else {
+            out.push(value)
+        }
+    }
+    if !removed {
+        out.push(index)
+    }
+    return normalize_multi_indices(out, option_count)
+}
+
+pub fn multi_selected(node_t n, int index):bool {
+    for value in n.selected_indices {
+        if value == index {
+            return true
+        }
+    }
+    return false
+}
+
+pub fn select_matches(node_t n, string query):[int] {
+    var out = vec<int>.cap_of(n.options.len())
+    var lowered = query.to_lower()
+    var i = 0
+    for option in n.options {
+        if lowered.len() == 0 || option.to_lower().contains(lowered) {
+            out.push(i)
+        }
+        i += 1
+    }
+    return out
+}
+
+pub fn select_cursor_step(node_t n, string query, int current, int delta):int {
+    var matches = select_matches(n, query)
+    if matches.len() == 0 {
+        return -1
+    }
+    var at = -1
+    var i = 0
+    for value in matches {
+        if value == current {
+            at = i
+            break
+        }
+        i += 1
+    }
+    if at < 0 {
+        at = 0
+    } else {
+        at += delta
+    }
+    if at < 0 {
+        at = 0
+    }
+    if at >= matches.len() {
+        at = matches.len() - 1
+    }
+    return matches[at]
+}
+
+pub fn select_cursor_edge(node_t n, string query, bool first):int {
+    var matches = select_matches(n, query)
+    if matches.len() == 0 {
+        return -1
+    }
+    if first {
+        return matches[0]
+    }
+    return matches[matches.len() - 1]
+}
+
+pub fn select_option_index_at(node_t n, string query, int position):int {
+    var matches = select_matches(n, query)
+    if position < 0 || position >= matches.len() {
+        return -1
+    }
+    return matches[position]
+}
+
+pub fn select_display_text(node_t n):string {
+    if n.kind != kind_t.SELECT {
+        return n.text
+    }
+    if n.multi {
+        if n.selected_indices.len() == 0 {
+            return 'Select...'
+        }
+        return fmt.sprintf('%d selected', n.selected_indices.len())
+    }
+    if n.value >= 0 && n.value < n.options.len() {
+        return n.options[n.value]
+    }
+    return 'Select...'
 }
 
 // Composable tree input. A tree_node_t wraps the immediate-mode node so the
@@ -1690,7 +1953,7 @@ pub fn node_t.selected(self, int index):node_t {
             i += 1
         }
         self.children = kids
-        return self
+        return refresh_radio_tab_stops(self)
     }
     if self.kind == kind_t.SELECT {
         var selected = index
@@ -1882,6 +2145,21 @@ pub fn node_t.set_disabled(self, bool v):node_t {
     return self
 }
 
+pub fn node_t.item_disabled(self, int index, bool v):node_t {
+    if index < 0 || index >= self.children.len() {
+        return self
+    }
+    var kids = self.children
+    var item = kids[index]
+    item.disabled = v
+    kids[index] = item
+    self.children = kids
+    if self.kind == kind_t.RADIO_GROUP {
+        return refresh_radio_tab_stops(self)
+    }
+    return self
+}
+
 fn disable_nodes([node_t] nodes, bool value) {
     var i = 0
     for node in nodes {
@@ -1912,6 +2190,11 @@ pub fn node_t.label(self, string s):node_t {
 
 pub fn node_t.hint(self, string s):node_t {
     self.a11y_hint = s
+    return self
+}
+
+pub fn node_t.searchable(self, bool value):node_t {
+    self.search_enabled = value
     return self
 }
 
@@ -1997,6 +2280,50 @@ pub fn node_t.placement(self, align_t horizontal, align_t vertical):node_t {
     self.style.align_set = true
     self.vertical_align = vertical
     self.vertical_align_set = true
+    return self
+}
+
+pub fn node_t.popover_placement(self, popover_placement_t value):node_t {
+    self.popover_preference = value
+    self.popover_preference_set = true
+    return self
+}
+
+pub fn node_t.popover_flip(self, bool value):node_t {
+    self.popover_allow_flip = value
+    return self
+}
+
+pub fn node_t.popover_margin(self, int value):node_t {
+    if value < 0 { value = 0 }
+    self.popover_margin = value
+    return self
+}
+
+pub fn node_t.popover_panel_label(self, string value):node_t {
+    if self.kind == kind_t.POPOVER && self.children.len() > 1 {
+        var kids = self.children
+        var panel = kids[1]
+        panel.a11y_label = value
+        kids[1] = panel
+        self.children = kids
+    }
+    return self
+}
+
+pub fn node_t.max_visible(self, int value):node_t {
+    if value < 0 { value = 0 }
+    self.toast_max_visible = value
+    return self
+}
+
+pub fn node_t.overflow_policy(self, toast_overflow_t value):node_t {
+    self.toast_overflow = value
+    return self
+}
+
+pub fn node_t.pause_on_hover(self, bool value):node_t {
+    self.toast_pause_on_hover = value
     return self
 }
 
@@ -2150,6 +2477,14 @@ pub fn node_t.on_select(self, fn(int) f):node_t {
     return self
 }
 
+pub fn node_t.on_multi_select(self, fn([int]) f):node_t {
+    var fs = self.multi_selects
+    fs.push(f)
+    self.multi_selects = fs
+    self.multi = true
+    return self
+}
+
 fn attach_tree_selects([node_t] nodes, fn(int) f) {
     var i = 0
     for node in nodes {
@@ -2298,6 +2633,11 @@ pub type select_value_ev_t = struct {
     int value
 }
 
+pub type multi_toggle_ev_t = struct {
+    string path
+    int value
+}
+
 pub type toggle_ev_t = struct {
     string path
     int value
@@ -2318,6 +2658,7 @@ pub type event_t = union {
     range_value_ev_t range_value
     scroll_ev_t scroll
     select_value_ev_t select_value
+    multi_toggle_ev_t multi_toggle
     toggle_ev_t toggle
     dismiss_ev_t dismiss
 }
@@ -2333,6 +2674,7 @@ pub fn event_path(event_t ev):string {
         is event_t.range_value r -> r.path
         is event_t.scroll s -> s.path
         is event_t.select_value s -> s.path
+        is event_t.multi_toggle s -> s.path
         is event_t.toggle t -> t.path
         is event_t.dismiss d -> d.path
     }
@@ -2400,6 +2742,35 @@ pub fn style_at(node_t root, string path):style_t {
         return root.style_at(parts, 1)
     }
     return base_style()
+}
+
+pub type scroll_offset_t = struct {
+    string path
+    int y
+}
+
+fn node_t.with_scroll_y_at(self, [int] path, int depth, int y):node_t {
+    var n = self
+    if depth >= path.len() {
+        n.style.scroll_y = y
+        return n
+    }
+    var idx = path[depth]
+    if idx >= 0 && idx < n.children.len() {
+        var kids = n.children
+        var child = kids[idx]
+        kids[idx] = child.with_scroll_y_at(path, depth + 1, y)
+        n.children = kids
+    }
+    return n
+}
+
+pub fn with_scroll_y(node_t root, string path, int y):node_t {
+    var parts = parse_path(path)
+    if parts.len() > 0 && parts[0] == 0 {
+        return root.with_scroll_y_at(parts, 1, y)
+    }
+    return root
 }
 
 pub fn style_bg_at(style_t s, int at_ms):color_t {
@@ -2601,6 +2972,14 @@ fn node_t.fire(self, event_t ev) {
             if self.disabled { return }
             for f in self.selects {
                 f(s.value)
+            }
+        }
+        is event_t.multi_toggle s -> {
+            if self.disabled { return }
+            if s.value < 0 || s.value >= self.options.len() { return }
+            var next = multi_toggle_indices(self.selected_indices, s.value, self.options.len())
+            for f in self.multi_selects {
+                f(next)
             }
         }
         is event_t.toggle t -> {
@@ -2827,6 +3206,10 @@ pub fn range_value(string path, int value):event_t {
 
 pub fn select_value(string path, int value):event_t {
     return event_t.select_value(select_value_ev_t{path: path, value: value})
+}
+
+pub fn multi_toggle(string path, int value):event_t {
+    return event_t.multi_toggle(multi_toggle_ev_t{path: path, value: value})
 }
 
 pub fn toggle_value(string path, int value, bool expanded):event_t {
@@ -3165,10 +3548,341 @@ fn toast_timeout_ms(node_t node):int {
     return node.timeout_ms
 }
 
+type toast_pause_state_t = struct {
+    int episode
+    int paused_total
+    int paused_since
+    bool paused
+}
+
+// Toast timing is shared by native and Web. The scope separates windows and
+// Web sessions so equal node paths never share pause or dismissal history.
+string g_toast_scope = ''
+{string: toast_pause_state_t} g_toast_pauses = {}
+{string: int} g_toast_dismissed = {}
+
+pub fn toast_pause_scope(string scope) {
+    g_toast_scope = scope
+}
+
+pub fn toast_runtime_reset() {
+    g_toast_scope = ''
+    g_toast_pauses = {}
+    g_toast_dismissed = {}
+}
+
+fn toast_scope_key(string path):string {
+    return g_toast_scope + '|' + path
+}
+
+pub fn toast_capacity(node_t stack):int {
+    if stack.toast_max_visible <= 0 {
+        return stack.children.len()
+    }
+    return stack.toast_max_visible
+}
+
+fn toast_open_count(node_t stack):int {
+    var count = 0
+    for child in stack.children {
+        if child.kind == kind_t.TOAST && child.open {
+            count += 1
+        }
+    }
+    return count
+}
+
+fn toast_order_before(node_t left, int left_index, node_t right, int right_index):bool {
+    if left.started_at < right.started_at {
+        return true
+    }
+    if left.started_at > right.started_at {
+        return false
+    }
+    return left_index < right_index
+}
+
+fn toast_older_open_count(node_t stack, int index):int {
+    var count = 0
+    var i = 0
+    for other in stack.children {
+        if i != index && other.kind == kind_t.TOAST && other.open &&
+           toast_order_before(other, i, stack.children[index], index) {
+            count += 1
+        }
+        i += 1
+    }
+    return count
+}
+
+// REPLACE_OLDEST keeps the newest N open toasts visible. QUEUE keeps the
+// oldest N visible and leaves later open toasts waiting in the stack. Age is
+// the toast episode's started_at; equal timestamps fall back to tree order.
+pub fn toast_child_visible(node_t stack, int index):bool {
+    if index < 0 || index >= stack.children.len() {
+        return false
+    }
+    var child = stack.children[index]
+    if child.kind != kind_t.TOAST || !child.open {
+        return false
+    }
+    var capacity = toast_capacity(stack)
+    if capacity <= 0 || capacity >= toast_open_count(stack) {
+        return true
+    }
+    var older = toast_older_open_count(stack, index)
+    if stack.toast_overflow == toast_overflow_t.QUEUE {
+        return older < capacity
+    }
+    return toast_open_count(stack) - older - 1 < capacity
+}
+
+pub fn toast_visible_count(node_t stack):int {
+    var count = 0
+    var idx = 0
+    for child in stack.children {
+        if toast_child_visible(stack, idx) {
+            count += 1
+        }
+        idx += 1
+    }
+    return count
+}
+
+fn path_list_contains([string] paths, string path):bool {
+    for item in paths {
+        if item == path {
+            return true
+        }
+    }
+    return false
+}
+
+fn path_list_contains_descendant([string] paths, string ancestor):bool {
+    for item in paths {
+        if path_within(item, ancestor) {
+            return true
+        }
+    }
+    return false
+}
+
+fn toast_pause_update(string path, int episode, bool should_pause, int at_ms):bool {
+    var key = toast_scope_key(path)
+    var state = toast_pause_state_t{
+        episode: episode,
+        paused_total: 0,
+        paused_since: 0,
+        paused: false,
+    }
+    if g_toast_pauses.contains(key) {
+        state = g_toast_pauses[key]
+    }
+    if state.episode != episode {
+        state.episode = episode
+        state.paused_total = 0
+        state.paused_since = 0
+        state.paused = false
+    }
+    var changed = false
+    if should_pause && !state.paused {
+        state.paused = true
+        state.paused_since = at_ms
+        changed = true
+    } else if !should_pause && state.paused {
+        var elapsed = at_ms - state.paused_since
+        if elapsed < 0 { elapsed = 0 }
+        state.paused_total += elapsed
+        state.paused_since = 0
+        state.paused = false
+        changed = true
+    }
+    g_toast_pauses[key] = state
+    return changed
+}
+
+fn node_t.pause_toasts_at(self, string path, [string] chain, int at_ms,
+                          [int] changes):[int] {
+    if self.kind == kind_t.TOAST_STACK && self.toast_pause_on_hover {
+        var stack_hovered = path_list_contains_descendant(chain, path)
+        var idx = 0
+        for child in self.children {
+            if child.kind == kind_t.TOAST && child.open {
+                var child_path = path + '.' + fmt.sprintf('%d', idx)
+                var hovered = stack_hovered || path_list_contains(chain, child_path)
+                if toast_pause_update(child_path, child.started_at, hovered, at_ms) {
+                    changes.push(1)
+                }
+            }
+            idx += 1
+        }
+    }
+    var idx = 0
+    for child in self.children {
+        changes = child.pause_toasts_at(
+            path + '.' + fmt.sprintf('%d', idx), chain, at_ms, changes,
+        )
+        idx += 1
+    }
+    return changes
+}
+
+// Update toast pause state from the current hover chain. Entering a stack or
+// any of its visible children pauses the whole stack when pause_on_hover is on.
+pub fn toast_pause_hover(node_t root, [string] chain, int at_ms):int {
+    return root.pause_toasts_at('0', chain, at_ms, vec<int>.cap_of(4)).len()
+}
+
+fn node_t.collect_open_toast_keys(self, string path, [string] out):[string] {
+    if self.kind == kind_t.TOAST && self.open {
+        out.push(toast_scope_key(path))
+    }
+    var idx = 0
+    for child in self.children {
+        out = child.collect_open_toast_keys(path + '.' + fmt.sprintf('%d', idx), out)
+        idx += 1
+    }
+    return out
+}
+
+fn toast_runtime_sync(node_t root) {
+    var open = root.collect_open_toast_keys('0', vec<string>.cap_of(8))
+    var stale = vec<string>.cap_of(g_toast_dismissed.len() + g_toast_pauses.len())
+    for key, _episode in g_toast_dismissed {
+        if !path_list_contains(open, key) {
+            stale.push(key)
+        }
+    }
+    for key in stale {
+        g_toast_dismissed.del(key)
+    }
+    stale = vec<string>.cap_of(g_toast_pauses.len())
+    for key, _state in g_toast_pauses {
+        if !path_list_contains(open, key) {
+            stale.push(key)
+        }
+    }
+    for key in stale {
+        g_toast_pauses.del(key)
+    }
+}
+
+fn toast_episode_dismissed(string path, int episode):bool {
+    var key = toast_scope_key(path)
+    if !g_toast_dismissed.contains(key) {
+        return false
+    }
+    return g_toast_dismissed[key] == episode
+}
+
+fn toast_mark_dismissed(string path, int episode) {
+    g_toast_dismissed[toast_scope_key(path)] = episode
+}
+
+fn node_t.collect_overflow_toasts(self, string path, [string] out):[string] {
+    if self.kind == kind_t.TOAST_STACK &&
+       self.toast_overflow == toast_overflow_t.REPLACE_OLDEST {
+        var capacity = toast_capacity(self)
+        var open_count = toast_open_count(self)
+        var overflow = open_count - capacity
+        if overflow > 0 {
+            var rank = 0
+            for rank < overflow {
+                var target = -1
+                var idx = 0
+                for child in self.children {
+                    if child.kind == kind_t.TOAST && child.open &&
+                       toast_older_open_count(self, idx) == rank {
+                        target = idx
+                        break
+                    }
+                    idx += 1
+                }
+                if target < 0 {
+                    break
+                }
+                var child = self.children[target]
+                var child_path = path + '.' + fmt.sprintf('%d', target)
+                if !toast_episode_dismissed(child_path, child.started_at) {
+                    toast_mark_dismissed(child_path, child.started_at)
+                    out.push(child_path)
+                }
+                rank += 1
+            }
+        }
+    }
+    var idx = 0
+    for child in self.children {
+        out = child.collect_overflow_toasts(
+            path + '.' + fmt.sprintf('%d', idx), out,
+        )
+        idx += 1
+    }
+    return out
+}
+
+// Enforce the visible cap. REPLACE_OLDEST dismisses the oldest open episodes
+// exactly once; QUEUE leaves overflow open but hidden from layout/paint/Web.
+pub fn enforce_toast_stacks(node_t root, int at_ms):int {
+    toast_runtime_sync(root)
+    var paths = root.collect_overflow_toasts('0', vec<string>.cap_of(4))
+    for path in paths {
+        dispatch(root, dismiss(path))
+    }
+    return paths.len()
+}
+
+fn toast_pause_penalty(string path, int episode, int at_ms):int {
+    var key = toast_scope_key(path)
+    if !g_toast_pauses.contains(key) {
+        return 0
+    }
+    var state = g_toast_pauses[key]
+    if state.episode != episode {
+        return 0
+    }
+    var penalty = state.paused_total
+    if state.paused {
+        var current = at_ms - state.paused_since
+        if current < 0 { current = 0 }
+        penalty += current
+    }
+    return penalty
+}
+
+pub fn toast_remaining_ms(node_t toast, string path, int at_ms):int {
+    if toast.kind != kind_t.TOAST {
+        return -1
+    }
+    var timeout = toast_timeout_ms(toast)
+    if timeout < 0 || toast.started_at <= 0 {
+        return -1
+    }
+    var elapsed = at_ms - toast.started_at
+    if elapsed < 0 { elapsed = 0 }
+    elapsed -= toast_pause_penalty(path, toast.started_at, at_ms)
+    if elapsed < 0 { elapsed = 0 }
+    var remaining = timeout - elapsed
+    if remaining < 0 { remaining = 0 }
+    return remaining
+}
+
+pub fn toast_remaining_for_path(node_t root, string path, int at_ms):int {
+    match node_at_path(root, path) {
+        is node_t node -> {
+            return toast_remaining_ms(node, path, at_ms)
+        }
+        is null -> {
+            return -1
+        }
+    }
+}
+
 fn node_t.collect_expired_toasts(self, string path, int at_ms, [string] out):[string] {
     if self.kind == kind_t.TOAST && self.open && self.started_at > 0 {
-        var timeout = toast_timeout_ms(self)
-        if timeout > 0 && at_ms >= self.started_at + timeout {
+        var remaining = toast_remaining_ms(self, path, at_ms)
+        if remaining == 0 && !toast_episode_dismissed(path, self.started_at) {
+            toast_mark_dismissed(path, self.started_at)
             out.push(path)
         }
     }
@@ -3181,6 +3895,7 @@ fn node_t.collect_expired_toasts(self, string path, int at_ms, [string] out):[st
 }
 
 pub fn expire_toasts(node_t root, int at_ms):int {
+    toast_runtime_sync(root)
     var expired = root.collect_expired_toasts('0', at_ms, vec<string>.cap_of(4))
     for path in expired {
         dispatch(root, dismiss(path))
@@ -3265,6 +3980,9 @@ pub fn default_label(node_t n):string {
         return n.a11y_label
     }
     if n.kind == kind_t.SELECT {
+        if n.multi {
+            return select_display_text(n)
+        }
         if n.value >= 0 && n.value < n.options.len() {
             return n.options[n.value]
         }
@@ -3321,7 +4039,9 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
         current_max = self.max_value
         current_range = true
     } else if self.kind == kind_t.SELECT {
-        if self.value >= 0 && self.value < self.options.len() {
+        if self.multi {
+            current_value = select_display_text(self)
+        } else if self.value >= 0 && self.value < self.options.len() {
             current_value = self.options[self.value]
         }
     } else if self.kind == kind_t.TREE_ITEM {
@@ -3354,7 +4074,13 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
     var kids = vec<a11y_node_t>.cap_of(self.children.len())
     var idx = 0
     for c in self.children {
-        kids.push(c.a11y_build(path + '.' + fmt.sprintf('%d', idx)))
+        var visible = true
+        if self.kind == kind_t.TOAST_STACK {
+            visible = toast_child_visible(self, idx)
+        }
+        if visible {
+            kids.push(c.a11y_build(path + '.' + fmt.sprintf('%d', idx)))
+        }
         idx += 1
     }
     out.children = kids
@@ -3629,6 +4355,26 @@ pub fn clear_rich_text_hooks() {
 
 pub fn rich_text_draw_available():bool {
     return g_rich_text_draw is rich_text_draw_fn_t
+}
+
+// Text may be queued by a native backend and rasterized after shape commands.
+// Overlay surfaces call this before painting a new stacking layer so queued
+// text cannot appear above an opaque modal, popover, layer, or toast surface.
+pub type paint_flush_fn_t = fn():void
+paint_flush_fn_t? g_paint_flush = null
+
+pub fn set_paint_flush(fn():void flush) {
+    g_paint_flush = flush as paint_flush_fn_t
+}
+
+pub fn clear_paint_flush() {
+    g_paint_flush = null
+}
+
+pub fn flush_paint_text() {
+    if g_paint_flush is paint_flush_fn_t {
+        (g_paint_flush as paint_flush_fn_t)()
+    }
 }
 
 // The canvas_t ABI has no italic slot.  When a backend owns no

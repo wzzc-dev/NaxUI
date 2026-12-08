@@ -5,11 +5,20 @@ import naxui.core as ui
 import naxui.web.html
 import testing
 
+type rect_record_t = struct {
+    int x
+    int y
+    int w
+    int h
+    int alpha
+}
+
 type overlay_canvas_t:ui.canvas_t = struct {
     int rects
     int texts
     int backdrop_rects
     [string] text_log
+    [rect_record_t] rect_log
 }
 
 fn overlay_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
@@ -17,6 +26,7 @@ fn overlay_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
 
 fn overlay_canvas_t.rect(&self, int x, int y, int w, int h, int radius, ui.color_t c) {
     self.rects += 1
+    self.rect_log.push(rect_record_t{x: x, y: y, w: w, h: h, alpha: c.a as int})
     if c.a == 116 {
         self.backdrop_rects += 1
     }
@@ -52,6 +62,38 @@ fn has_box(ui.box_t root, string path):bool {
         is ui.box_t box -> { return true }
         is null -> { return false }
     }
+}
+
+fn has_rect([rect_record_t] rects, int x, int y, int w, int h, int alpha):bool {
+    for r in rects {
+        if r.x == x && r.y == y && r.w == w && r.h == h && r.alpha == alpha {
+            return true
+        }
+    }
+    return false
+}
+
+fn popover_at(int x, int y):ui.node_t {
+    return ui.popover(
+        ui.button('Open menu').on_click(fn() {}),
+        ui.column().gap(6).with_children([
+            ui.button('First item').on_click(fn() {}),
+            ui.button('Second item').on_click(fn() {}),
+        ]),
+    ).absolute(x, y).set_open(true)
+}
+
+fn popover_box(ui.box_t root, string path):ui.box_t {
+    match ui.box_at_path(root, path) {
+        is ui.box_t box -> { return box }
+        is null -> { return ui.box_t{path: '', x: 0, y: 0, w: 0, h: 0, children: []} }
+    }
+}
+
+fn tracked_toast(string title, int started_at, ref<ui.signal_t<int>> dismissals):ui.node_t {
+    return ui.toast(title).set_open(true).set_started_at(started_at).timeout(-1).on_dismiss(fn() {
+        dismissals.set(dismissals.get() + 1)
+    })
 }
 
 fn underlay():ui.node_t {
@@ -166,7 +208,8 @@ test 'popover anchors to its trigger and only open panels hit-test' {
     var trigger_box = open_box.children[0]
     var panel_box = open_box.children[1]
     testing.assert(panel_box.y == trigger_box.y + trigger_box.h + open.overlay_gap)
-    testing.assert(panel_box.x == trigger_box.x)
+    testing.assert(panel_box.x >= open.popover_margin)
+    testing.assert(panel_box.x + panel_box.w <= 400 - open.popover_margin)
     testing.assert(panel_box.w >= trigger_box.w)
     var open_hits = ui.hit_test(open, open_box)
     match ui.box_at_path(open_box, '0.1.0.0') {
@@ -182,6 +225,132 @@ test 'popover anchors to its trigger and only open panels hit-test' {
     testing.assert(!ui.path_within('0.10.0', '0.1'))
     ui.tap(open, '0.1.0.0')
     testing.assert(item_clicks.get() == 1)
+}
+
+test 'popover flips above near the bottom edge' {
+    var popover = popover_at(40, 230)
+    var root = ui.overlay([popover])
+    var box = ui.layout_viewport(root, 0, 0, 400, 300)
+    var trigger = popover_box(box, '0.0.0')
+    var panel = popover_box(box, '0.0.1')
+    testing.assert(panel.w > 0)
+    testing.assert(panel.h > 0)
+    testing.assert(panel.y + panel.h <= trigger.y)
+    testing.assert(panel.y >= 8)
+    testing.assert(panel.y + panel.h <= 300 - 8)
+}
+
+test 'popover honors an explicit top placement and can disable flip' {
+    var top = ui.overlay([
+        ui.popover(
+            ui.button('Open menu').on_click(fn() {}),
+            ui.column().gap(6).with_children([
+                ui.button('First item').on_click(fn() {}),
+                ui.button('Second item').on_click(fn() {}),
+            ]),
+        ).absolute(40, 180).popover_placement(ui.popover_placement_t.TOP_START).set_open(true),
+    ])
+    var top_box = ui.layout_viewport(top, 0, 0, 400, 300)
+    var top_trigger = popover_box(top_box, '0.0.0')
+    var top_panel = popover_box(top_box, '0.0.1')
+    testing.assert(top_panel.y + top_panel.h <= top_trigger.y)
+    testing.assert(top_panel.y >= 8)
+
+    var no_flip = ui.overlay([
+        ui.popover(
+            ui.button('Open menu').on_click(fn() {}),
+            ui.column().gap(6).with_children([
+                ui.button('First item').on_click(fn() {}),
+                ui.button('Second item').on_click(fn() {}),
+            ]),
+        ).absolute(40, 20)
+            .popover_placement(ui.popover_placement_t.TOP_START)
+            .popover_flip(false)
+            .set_open(true),
+    ])
+    var no_flip_box = ui.layout_viewport(no_flip, 0, 0, 400, 300)
+    var no_flip_panel = popover_box(no_flip_box, '0.0.1')
+    testing.assert(no_flip_panel.y == 8)
+    testing.assert(no_flip_panel.y < 20)
+}
+
+test 'popover clamps horizontally at both viewport edges' {
+    var left = ui.overlay([popover_at(0, 20)])
+    var left_box = ui.layout_viewport(left, 0, 0, 400, 300)
+    var left_panel = popover_box(left_box, '0.0.1')
+    testing.assert(left_panel.x >= 8)
+    testing.assert(left_panel.x + left_panel.w <= 400 - 8)
+
+    var right = ui.overlay([popover_at(400 - 80, 20)])
+    var right_box = ui.layout_viewport(right, 0, 0, 400, 300)
+    var right_panel = popover_box(right_box, '0.0.1')
+    testing.assert(right_panel.x >= 8)
+    testing.assert(right_panel.x + right_panel.w <= 400 - 8)
+}
+
+test 'popover keeps every corner inside the viewport safe area' {
+    var xs = [0, 400 - 80]
+    var ys = [0, 300 - 65]
+    for x in xs {
+        for y in ys {
+            var root = ui.overlay([popover_at(x, y)])
+            var box = ui.layout_viewport(root, 0, 0, 400, 300)
+            var panel = popover_box(box, '0.0.1')
+            testing.assert(panel.w > 0)
+            testing.assert(panel.h > 0)
+            testing.assert(panel.x >= 8)
+            testing.assert(panel.y >= 8)
+            testing.assert(panel.x + panel.w <= 400 - 8)
+            testing.assert(panel.y + panel.h <= 300 - 8)
+        }
+    }
+}
+
+fn scrolled_popover_root(int scroll_y):ui.node_t {
+    return ui.overlay([
+        ui.column().w(300).h(260).scroll().scroll_to(scroll_y).with_children([
+            ui.spacer(60),
+            ui.popover(
+                ui.button('Open menu').on_click(fn() {}),
+                ui.column().gap(6).with_children([
+                    ui.button('First item').on_click(fn() {}),
+                ]),
+            ).set_open(true),
+        ]),
+    ])
+}
+
+test 'popover follows a trigger inside a scrolling container' {
+    var top_root = scrolled_popover_root(0)
+    var top_box = ui.layout_viewport(top_root, 0, 0, 400, 300)
+    var top_trigger = popover_box(top_box, '0.0.1.0')
+    var top_panel = popover_box(top_box, '0.0.1.1')
+    testing.assert(top_panel.y > top_trigger.y + top_trigger.h)
+
+    var moved_root = scrolled_popover_root(40)
+    var moved_box = ui.layout_viewport(moved_root, 0, 0, 400, 300)
+    var moved_trigger = popover_box(moved_box, '0.0.1.0')
+    var moved_panel = popover_box(moved_box, '0.0.1.1')
+    testing.assert(moved_trigger.y == top_trigger.y - 40)
+    testing.assert(moved_panel.y == top_panel.y - 40)
+    testing.assert(moved_panel.x == top_panel.x)
+}
+
+test 'fully clipped trigger does not leave a dangling popover panel' {
+    var root = ui.overlay([
+        ui.column().w(300).h(100).scroll().scroll_to(0).with_children([
+            ui.spacer(200),
+            ui.popover(
+                ui.button('Open menu').on_click(fn() {}),
+                ui.column().gap(6).with_children([
+                    ui.button('First item').on_click(fn() {}),
+                ]),
+            ).set_open(true),
+        ]),
+    ])
+    var box = ui.layout_viewport(root, 0, 0, 400, 300)
+    testing.assert(!has_box(box, '0.0.1.1'))
+    testing.assert(ui.hit_test(root, box).len() > 0)
 }
 
 test 'toast expiry uses a deterministic clock and default timeout' {
@@ -306,6 +475,96 @@ test 'overlay paint orders floating layers last and paints the modal backdrop' {
     ui.clear_clock()
 }
 
+test 'paint keeps popover surfaces opaque and modal scrim full-viewport' {
+    ui.set_theme(ui.light_theme())
+    var open_popover = popover_at(40, 40)
+    var popover_root = ui.overlay([ui.column().pad(24).with_children([open_popover])])
+    var popover_box_root = ui.layout_viewport(popover_root, 0, 0, 800, 600)
+    var popover_canvas = new overlay_canvas_t()
+    ui.canvas_t popover_surface = popover_canvas
+    ui.paint_root(popover_root, popover_box_root, popover_surface, 800, 600)
+    var panel = popover_box(popover_box_root, '0.0.0.1')
+    testing.assert(panel.w > 0)
+    testing.assert(panel.h > 0)
+    testing.assert(has_rect(popover_canvas.rect_log, panel.x, panel.y, panel.w, panel.h, 255))
+
+    var modal_root = ui.overlay([
+        underlay(),
+        ui.dialog('Paint dialog', ui.text('Opaque body')).set_open(true),
+    ])
+    var modal_box_root = ui.layout_viewport(modal_root, 0, 0, 800, 600)
+    var modal_canvas = new overlay_canvas_t()
+    ui.canvas_t modal_surface = modal_canvas
+    ui.paint_root(modal_root, modal_box_root, modal_surface, 800, 600)
+    testing.assert(has_rect(modal_canvas.rect_log, 0, 0, 800, 600, 116))
+    var dialog = popover_box(modal_box_root, '0.1.0')
+    testing.assert(has_rect(modal_canvas.rect_log, dialog.x, dialog.y, dialog.w, dialog.h, 255))
+}
+
+test 'toast stack enforces default cap and once-only oldest dismissal' {
+    ui.toast_runtime_reset()
+    ui.toast_pause_scope('core-cap')
+    var first = ui.signal<int>(0)
+    var second = ui.signal<int>(0)
+    var third = ui.signal<int>(0)
+    var fourth = ui.signal<int>(0)
+    var stack = ui.toast_stack([
+        tracked_toast('one', 1004, first),
+        tracked_toast('two', 1000, second),
+        tracked_toast('three', 1002, third),
+        tracked_toast('four', 1003, fourth),
+    ])
+    testing.assert(ui.toast_capacity(stack) == 3)
+    testing.assert(ui.toast_child_visible(stack, 0))
+    testing.assert(!ui.toast_child_visible(stack, 1))
+    testing.assert(ui.toast_child_visible(stack, 2))
+    testing.assert(ui.toast_child_visible(stack, 3))
+    var root = ui.overlay([stack])
+    testing.assert(ui.enforce_toast_stacks(root, 2000) == 1)
+    testing.assert(first.get() == 0)
+    testing.assert(second.get() == 1)
+    testing.assert(third.get() == 0)
+    testing.assert(fourth.get() == 0)
+    testing.assert(ui.enforce_toast_stacks(root, 2001) == 0)
+    testing.assert(second.get() == 1)
+}
+
+test 'toast queue keeps overflow hidden without dismissing it' {
+    ui.toast_runtime_reset()
+    ui.toast_pause_scope('core-queue')
+    var stack = ui.toast_stack([
+        ui.toast('one').set_open(true).set_started_at(1003),
+        ui.toast('two').set_open(true).set_started_at(1001),
+        ui.toast('three').set_open(true).set_started_at(1002),
+        ui.toast('four').set_open(true).set_started_at(1000),
+    ]).max_visible(3).overflow_policy(ui.toast_overflow_t.QUEUE)
+    testing.assert(!ui.toast_child_visible(stack, 0))
+    testing.assert(ui.toast_child_visible(stack, 1))
+    testing.assert(ui.toast_child_visible(stack, 2))
+    testing.assert(ui.toast_child_visible(stack, 3))
+    testing.assert(ui.toast_visible_count(stack) == 3)
+    var root = ui.overlay([stack])
+    testing.assert(ui.enforce_toast_stacks(root, 2000) == 0)
+}
+
+test 'toast hover pause resumes from remaining time and dismisses once' {
+    ui.toast_runtime_reset()
+    ui.toast_pause_scope('core-pause')
+    var dismissals = ui.signal<int>(0)
+    var toast = ui.toast('Paused').set_open(true).set_started_at(1000).timeout(500).on_dismiss(fn() {
+        dismissals.set(dismissals.get() + 1)
+    })
+    var root = ui.overlay([ui.toast_stack([toast])])
+    testing.assert(ui.toast_pause_hover(root, ['0', '0.0', '0.0.0'], 1200) == 1)
+    testing.assert(ui.expire_toasts(root, 1999) == 0)
+    testing.assert(ui.toast_pause_hover(root, ['0'], 1700) == 1)
+    testing.assert(ui.expire_toasts(root, 1999) == 0)
+    testing.assert(ui.expire_toasts(root, 2000) == 1)
+    testing.assert(dismissals.get() == 1)
+    testing.assert(ui.expire_toasts(root, 2001) == 0)
+    testing.assert(dismissals.get() == 1)
+}
+
 test 'web overlay markup exposes dialog popup status and stack semantics' {
     var popover = ui.popover(ui.button('Options'), ui.text('Popover body')).set_open(true)
     var modal = ui.dialog('Settings', ui.text('Dialog body')).set_open(true)
@@ -331,6 +590,15 @@ test 'web overlay markup exposes dialog popup status and stack semantics' {
     testing.assert(out.contains('role="alert" aria-live="assertive"'))
     testing.assert(out.contains('data-toast-timeout="'))
     testing.assert(out.contains('data-overlay-dismiss='))
+    var auto_aligned = ui.overlay([
+        ui.popover(ui.button('Auto trigger'), ui.text('Auto body'))
+            .popover_placement(ui.popover_placement_t.AUTO)
+            .align(ui.align_t.CENTER)
+            .set_open(true),
+    ])
+    var auto_html = html.render_root(auto_aligned)
+    testing.assert(auto_html.contains('data-popover-placement="auto"'))
+    testing.assert(auto_html.contains('data-popover-align="center"'))
     var layer = ui.layer(ui.text('Layer content'))
     var layer_html = html.render_root(layer)
     testing.assert(layer_html.contains('class="nax-layer"'))

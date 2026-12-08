@@ -9,7 +9,7 @@ fi
 OUTDIR="${NAXUI_SMOKE_OUTDIR:-$ROOT/build-macos/smoke/overlays}"
 TITLE="${NAXUI_SMOKE_TITLE:-NaxUI Overlays}"
 INITIAL_W=820
-INITIAL_H=760
+INITIAL_H=900
 CLOCK_MS=100000
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -184,7 +184,7 @@ echo "== launch real Cocoa overlay window =="
 APP_PID=$!
 
 wait_log "macOS window id=" 20
-WINDOW_ID="$(sed -n 's/.*macOS window id=\([0-9][0-9]*\).*/\1/p' "$LOG" |
+WINDOW_ID="$(sed -n 's/.*cocoa-window=\([0-9][0-9]*\).*/\1/p' "$LOG" |
     tail -n 1)"
 if [[ -z "$WINDOW_ID" ]]; then
     fail "backend did not report a window id"
@@ -250,11 +250,16 @@ echo "PASS native accessibility root and dialog label"
 
 read -r OPEN_X OPEN_Y OPEN_W OPEN_H <<<"$(bounds_of button 'Open dialog' "$INITIAL_JSON")"
 read -r SHOW_X SHOW_Y SHOW_W SHOW_H <<<"$(bounds_of button 'Show toast' "$INITIAL_JSON")"
+read -r BURST_X BURST_Y BURST_W BURST_H <<<"$(bounds_of button 'Burst 4 toasts' "$INITIAL_JSON")"
+read -r QUEUE_X QUEUE_Y QUEUE_W QUEUE_H <<<"$(bounds_of button 'Toggle queue' "$INITIAL_JSON")"
 read -r MENU_X MENU_Y MENU_W MENU_H <<<"$(bounds_of button 'Open menu' "$INITIAL_JSON")"
+read -r SCROLL_MENU_X SCROLL_MENU_Y SCROLL_MENU_W SCROLL_MENU_H <<<"$(bounds_of button 'Scrolled menu' "$INITIAL_JSON")"
+read -r EDGE_X EDGE_Y EDGE_W EDGE_H <<<"$(bounds_of button 'Edge menu' "$INITIAL_JSON")"
 read -r CLOCK_X CLOCK_Y CLOCK_W CLOCK_H <<<"$(bounds_of button 'Test clock +6s' "$INITIAL_JSON")"
 for dimensions in \
-    "$OPEN_W $OPEN_H" "$SHOW_W $SHOW_H" "$MENU_W $MENU_H" \
-    "$CLOCK_W $CLOCK_H"; do
+    "$OPEN_W $OPEN_H" "$SHOW_W $SHOW_H" "$BURST_W $BURST_H" \
+    "$QUEUE_W $QUEUE_H" "$MENU_W $MENU_H" \
+    "$SCROLL_MENU_W $SCROLL_MENU_H" "$EDGE_W $EDGE_H" "$CLOCK_W $CLOCK_H"; do
     set -- $dimensions
     if [[ "$1" -le 0 || "$2" -le 0 ]]; then
         fail "accessibility bounds are empty: $dimensions"
@@ -411,6 +416,201 @@ model_is popover open "$TOAST_STACK_JSON"
 POPOVER_TOAST_SHOT="$(shot after-popover-toast)"
 echo "PASS popover and toast stack share one painted overlay pass shot=$POPOVER_TOAST_SHOT"
 
+press_key escape
+read -r CLEAN_DISMISS_X CLEAN_DISMISS_Y CLEAN_DISMISS_W CLEAN_DISMISS_H <<<"$(bounds_of button Dismiss "$TOAST_STACK_JSON")"
+click_at "$((CLEAN_DISMISS_X + CLEAN_DISMISS_W / 2))" "$((CLEAN_DISMISS_Y + CLEAN_DISMISS_H / 2))"
+state_after after-overlay-cleanup
+OVERLAY_CLEANUP_JSON="$(a11y_after after-overlay-cleanup)"
+model_is popover closed "$OVERLAY_CLEANUP_JSON"
+model_is toast closed "$OVERLAY_CLEANUP_JSON"
+echo "PASS ordinary popover and toast were dismissed before edge/queue probes"
+
+click_at "$((EDGE_X + EDGE_W / 2))" "$((EDGE_Y + EDGE_H / 2))"
+state_after after-edge-popover
+EDGE_OPEN_JSON="$(a11y_after after-edge-popover)"
+model_is edge open "$EDGE_OPEN_JSON"
+read -r EDGE_TRIGGER_X EDGE_TRIGGER_Y EDGE_TRIGGER_W EDGE_TRIGGER_H <<<"$(bounds_of button 'Edge menu' "$EDGE_OPEN_JSON")"
+read -r EDGE_PANEL_X EDGE_PANEL_Y EDGE_PANEL_W EDGE_PANEL_H <<<"$(bounds_of dialog 'Edge menu panel' "$EDGE_OPEN_JSON")"
+if [[ "$EDGE_PANEL_W" -le 0 || "$EDGE_PANEL_H" -le 0 ]]; then
+    fail "edge popover panel has empty bounds"
+fi
+if [[ "$EDGE_PANEL_X" -lt 8 || "$EDGE_PANEL_Y" -lt 8 ||
+      $((EDGE_PANEL_X + EDGE_PANEL_W)) -gt $((INITIAL_W - 8)) ||
+      $((EDGE_PANEL_Y + EDGE_PANEL_H)) -gt $((INITIAL_H - 8)) ]]; then
+    fail "edge popover escaped the 8px safe area: panel=$EDGE_PANEL_X,$EDGE_PANEL_Y,$EDGE_PANEL_W,$EDGE_PANEL_H"
+fi
+if [[ "$EDGE_PANEL_Y" -ge "$EDGE_TRIGGER_Y" ||
+      $((EDGE_PANEL_Y + EDGE_PANEL_H)) -gt "$EDGE_TRIGGER_Y" ]]; then
+    fail "edge popover did not flip above its trigger: panel=$EDGE_PANEL_X,$EDGE_PANEL_Y,$EDGE_PANEL_W,$EDGE_PANEL_H trigger=$EDGE_TRIGGER_X,$EDGE_TRIGGER_Y,$EDGE_TRIGGER_W,$EDGE_TRIGGER_H"
+fi
+if [[ "$EDGE_PANEL_X" -ge "$EDGE_TRIGGER_X" ]]; then
+    fail "edge popover was not left-clamped: panel-x=$EDGE_PANEL_X trigger-x=$EDGE_TRIGGER_X"
+fi
+EDGE_SHOT="$(shot after-edge-popover)"
+echo "PASS edge popover flips above and clamps inside viewport panel=$EDGE_PANEL_X,$EDGE_PANEL_Y,$EDGE_PANEL_W,$EDGE_PANEL_H shot=$EDGE_SHOT"
+
+read -r EDGE_ITEM_X EDGE_ITEM_Y EDGE_ITEM_W EDGE_ITEM_H <<<"$(bounds_of button 'Duplicate edge item' "$EDGE_OPEN_JSON")"
+click_at "$((EDGE_ITEM_X + EDGE_ITEM_W / 2))" "$((EDGE_ITEM_Y + EDGE_ITEM_H / 2))"
+state_after after-edge-item
+EDGE_ITEM_JSON="$(a11y_after after-edge-item)"
+model_is edge closed "$EDGE_ITEM_JSON"
+model_is duplicate 2 "$EDGE_ITEM_JSON"
+echo "PASS flipped/clamped edge panel remained hit-testable"
+
+click_at "$((SCROLL_MENU_X + SCROLL_MENU_W / 2))" "$((SCROLL_MENU_Y + SCROLL_MENU_H / 2))"
+state_after after-scroll-open
+SCROLL_OPEN_JSON="$(a11y_after after-scroll-open)"
+read -r SCROLL_TRIGGER_X SCROLL_TRIGGER_Y SCROLL_TRIGGER_W SCROLL_TRIGGER_H <<<"$(bounds_of button 'Scrolled menu' "$SCROLL_OPEN_JSON")"
+read -r SCROLL_PANEL_X SCROLL_PANEL_Y SCROLL_PANEL_W SCROLL_PANEL_H <<<"$(bounds_of dialog 'Scrolled menu panel' "$SCROLL_OPEN_JSON")"
+read -r SCROLL_ITEM_X SCROLL_ITEM_Y SCROLL_ITEM_W SCROLL_ITEM_H <<<"$(bounds_of button 'Scrolled item' "$SCROLL_OPEN_JSON")"
+if [[ "$SCROLL_PANEL_W" -le 0 || "$SCROLL_ITEM_W" -le 0 ]]; then
+    fail "scrolled popover panel/item has empty bounds before scrolling"
+fi
+if [[ "$SCROLL_PANEL_Y" -le $((SCROLL_TRIGGER_Y + SCROLL_TRIGGER_H)) ]]; then
+    fail "scrolled popover did not start below its trigger: panel-y=$SCROLL_PANEL_Y trigger-bottom=$((SCROLL_TRIGGER_Y + SCROLL_TRIGGER_H))"
+fi
+
+control "scroll 450 480 -40"
+wait_log "SMOKE action=scroll x=450 y=480 amount=-40"
+sleep 0.5
+state_after after-scroll-40
+SCROLL_40_JSON="$(a11y_after after-scroll-40)"
+model_is scroll 40 "$SCROLL_40_JSON"
+read -r SCROLL40_TRIGGER_X SCROLL40_TRIGGER_Y SCROLL40_TRIGGER_W SCROLL40_TRIGGER_H <<<"$(bounds_of button 'Scrolled menu' "$SCROLL_40_JSON")"
+read -r SCROLL40_PANEL_X SCROLL40_PANEL_Y SCROLL40_PANEL_W SCROLL40_PANEL_H <<<"$(bounds_of dialog 'Scrolled menu panel' "$SCROLL_40_JSON")"
+if [[ "$SCROLL40_TRIGGER_Y" -ne $((SCROLL_TRIGGER_Y - 40)) ]]; then
+    fail "scrolled trigger moved to y=$SCROLL40_TRIGGER_Y, expected $((SCROLL_TRIGGER_Y - 40))"
+fi
+if [[ "$SCROLL40_PANEL_Y" -ne $((SCROLL_PANEL_Y - 40)) ]]; then
+    fail "scrolled panel moved to y=$SCROLL40_PANEL_Y, expected $((SCROLL_PANEL_Y - 40))"
+fi
+SCROLL_SHOT="$(shot after-scroll-popover)"
+echo "PASS scrolled popover follows trigger by 40px trigger-y=$SCROLL40_TRIGGER_Y panel-y=$SCROLL40_PANEL_Y shot=$SCROLL_SHOT"
+
+control "scroll 450 480 -80"
+wait_log "SMOKE action=scroll x=450 y=480 amount=-80"
+sleep 0.5
+state_after after-scroll-clipped
+SCROLL_CLIPPED_JSON="$(a11y_after after-scroll-clipped)"
+model_is scroll 120 "$SCROLL_CLIPPED_JSON"
+read -r CLIPPED_ITEM_X CLIPPED_ITEM_Y CLIPPED_ITEM_W CLIPPED_ITEM_H <<<"$(bounds_of button 'Scrolled item' "$SCROLL_CLIPPED_JSON")"
+read -r CLIPPED_PANEL_X CLIPPED_PANEL_Y CLIPPED_PANEL_W CLIPPED_PANEL_H <<<"$(bounds_of dialog 'Scrolled menu panel' "$SCROLL_CLIPPED_JSON")"
+if [[ "$CLIPPED_ITEM_W" -ne 0 || "$CLIPPED_ITEM_H" -ne 0 ||
+      "$CLIPPED_PANEL_W" -ne 0 || "$CLIPPED_PANEL_H" -ne 0 ]]; then
+    fail "clipped trigger left a dangling scrolled popover: item=$CLIPPED_ITEM_X,$CLIPPED_ITEM_Y,$CLIPPED_ITEM_W,$CLIPPED_ITEM_H panel=$CLIPPED_PANEL_X,$CLIPPED_PANEL_Y,$CLIPPED_PANEL_W,$CLIPPED_PANEL_H"
+fi
+CLIPPED_SHOT="$(shot after-scroll-clipped)"
+echo "PASS fully clipped trigger removed its popover panel shot=$CLIPPED_SHOT"
+press_key escape
+
+click_at "$((BURST_X + BURST_W / 2))" "$((BURST_Y + BURST_H / 2))"
+state_after after-burst-replace
+BURST_REPLACE_JSON="$(a11y_after after-burst-replace)"
+model_is queue closed "$BURST_REPLACE_JSON"
+model_is burst 3 "$BURST_REPLACE_JSON"
+model_is burst-dismiss 1 "$BURST_REPLACE_JSON"
+read -r REPLACE_A_X REPLACE_A_Y REPLACE_A_W REPLACE_A_H <<<"$(bounds_of status 'Burst A' "$BURST_REPLACE_JSON")"
+read -r REPLACE_B_X REPLACE_B_Y REPLACE_B_W REPLACE_B_H <<<"$(bounds_of status 'Burst B' "$BURST_REPLACE_JSON")"
+read -r REPLACE_C_X REPLACE_C_Y REPLACE_C_W REPLACE_C_H <<<"$(bounds_of alert 'Burst C' "$BURST_REPLACE_JSON")"
+read -r REPLACE_D_X REPLACE_D_Y REPLACE_D_W REPLACE_D_H <<<"$(bounds_of alert 'Burst D' "$BURST_REPLACE_JSON")"
+if [[ "$REPLACE_A_W" -ne 0 || "$REPLACE_A_H" -ne 0 ]]; then
+    fail "replace-oldest left the oldest Burst A visible"
+fi
+for dimensions in \
+    "$REPLACE_B_W $REPLACE_B_H" "$REPLACE_C_W $REPLACE_C_H" \
+    "$REPLACE_D_W $REPLACE_D_H"; do
+    set -- $dimensions
+    if [[ "$1" -le 0 || "$2" -le 0 ]]; then
+        fail "replace-oldest dropped a newer toast: $dimensions"
+    fi
+done
+if [[ "$REPLACE_B_Y" -ge "$REPLACE_C_Y" || "$REPLACE_C_Y" -ge "$REPLACE_D_Y" ]]; then
+    fail "replace-oldest toast order is not B,C,D: y=$REPLACE_B_Y,$REPLACE_C_Y,$REPLACE_D_Y"
+fi
+BURST_REPLACE_SHOT="$(shot after-burst-replace)"
+echo "PASS replace-oldest dismissed A exactly once and kept B,C,D shot=$BURST_REPLACE_SHOT"
+
+click_at "$((CLOCK_X + CLOCK_W / 2))" "$((CLOCK_Y + CLOCK_H / 2))"
+state_after after-burst-clock
+model_is clock 112000 "$(a11y_after after-burst-clock)"
+click_at "$((QUEUE_X + QUEUE_W / 2))" "$((QUEUE_Y + QUEUE_H / 2))"
+state_after after-queue-mode
+QUEUE_MODE_JSON="$(a11y_after after-queue-mode)"
+model_is queue open "$QUEUE_MODE_JSON"
+model_is burst 3 "$QUEUE_MODE_JSON"
+
+click_at "$((BURST_X + BURST_W / 2))" "$((BURST_Y + BURST_H / 2))"
+state_after after-queue-burst
+QUEUE_BURST_JSON="$(a11y_after after-queue-burst)"
+model_is queue open "$QUEUE_BURST_JSON"
+model_is burst 4 "$QUEUE_BURST_JSON"
+model_is burst-dismiss 1 "$QUEUE_BURST_JSON"
+model_is burst-b-remaining 1000 "$QUEUE_BURST_JSON"
+read -r QUEUE_A_X QUEUE_A_Y QUEUE_A_W QUEUE_A_H <<<"$(bounds_of status 'Burst A' "$QUEUE_BURST_JSON")"
+read -r QUEUE_B_X QUEUE_B_Y QUEUE_B_W QUEUE_B_H <<<"$(bounds_of status 'Burst B' "$QUEUE_BURST_JSON")"
+read -r QUEUE_C_X QUEUE_C_Y QUEUE_C_W QUEUE_C_H <<<"$(bounds_of alert 'Burst C' "$QUEUE_BURST_JSON")"
+read -r QUEUE_D_X QUEUE_D_Y QUEUE_D_W QUEUE_D_H <<<"$(bounds_of alert 'Burst D' "$QUEUE_BURST_JSON")"
+if [[ "$QUEUE_A_W" -ne 0 || "$QUEUE_A_H" -ne 0 ]]; then
+    fail "queue overflow exposed the newest Burst A instead of hiding it"
+fi
+for dimensions in \
+    "$QUEUE_B_W $QUEUE_B_H" "$QUEUE_C_W $QUEUE_C_H" \
+    "$QUEUE_D_W $QUEUE_D_H"; do
+    set -- $dimensions
+    if [[ "$1" -le 0 || "$2" -le 0 ]]; then
+        fail "queue overflow hid an oldest toast: $dimensions"
+    fi
+done
+QUEUE_BURST_SHOT="$(shot after-queue-burst)"
+echo "PASS queue kept oldest B,C,D visible and hid newest A without dismissal shot=$QUEUE_BURST_SHOT"
+
+control "move $((QUEUE_B_X + QUEUE_B_W / 2)) $((QUEUE_B_Y + QUEUE_B_H / 2))"
+wait_log "SMOKE action=move x=$((QUEUE_B_X + QUEUE_B_W / 2)) y=$((QUEUE_B_Y + QUEUE_B_H / 2))"
+sleep 0.5
+state_after after-toast-hover
+HOVER_JSON="$(a11y_after after-toast-hover)"
+model_is burst 4 "$HOVER_JSON"
+model_is burst-b-remaining 1000 "$HOVER_JSON"
+
+click_at "$((CLOCK_X + CLOCK_W / 2))" "$((CLOCK_Y + CLOCK_H / 2))"
+state_after after-toast-hover-clock
+HOVER_CLOCK_JSON="$(a11y_after after-toast-hover-clock)"
+model_is clock 118000 "$HOVER_CLOCK_JSON"
+model_is burst 4 "$HOVER_CLOCK_JSON"
+model_is burst-b-remaining 1000 "$HOVER_CLOCK_JSON"
+HOVER_SHOT="$(shot after-toast-hover)"
+echo "PASS hover paused Burst B at 1000ms while the shared clock advanced to 118000 shot=$HOVER_SHOT"
+
+control leave
+wait_log "SMOKE action=leave"
+sleep 0.5
+state_after after-hover-leave
+HOVER_LEAVE_JSON="$(a11y_after after-hover-leave)"
+model_is burst 4 "$HOVER_LEAVE_JSON"
+model_is burst-b-remaining 1000 "$HOVER_LEAVE_JSON"
+
+click_at "$((CLOCK_X + CLOCK_W / 2))" "$((CLOCK_Y + CLOCK_H / 2))"
+state_after after-paused-expiry-1
+PAUSED_EXPIRY_1_JSON="$(a11y_after after-paused-expiry-1)"
+model_is clock 124000 "$PAUSED_EXPIRY_1_JSON"
+model_is burst 1 "$PAUSED_EXPIRY_1_JSON"
+model_is burst-dismiss 4 "$PAUSED_EXPIRY_1_JSON"
+
+click_at "$((CLOCK_X + CLOCK_W / 2))" "$((CLOCK_Y + CLOCK_H / 2))"
+state_after after-paused-expiry-2
+PAUSED_EXPIRY_2_JSON="$(a11y_after after-paused-expiry-2)"
+model_is clock 130000 "$PAUSED_EXPIRY_2_JSON"
+model_is burst 0 "$PAUSED_EXPIRY_2_JSON"
+model_is burst-dismiss 5 "$PAUSED_EXPIRY_2_JSON"
+
+click_at "$((CLOCK_X + CLOCK_W / 2))" "$((CLOCK_Y + CLOCK_H / 2))"
+state_after after-paused-expiry-idempotent
+IDEMPOTENT_JSON="$(a11y_after after-paused-expiry-idempotent)"
+model_is clock 136000 "$IDEMPOTENT_JSON"
+model_is burst 0 "$IDEMPOTENT_JSON"
+model_is burst-dismiss 5 "$IDEMPOTENT_JSON"
+echo "PASS pause released from remaining time; expiry dismissed each toast once (5 total)"
+
 INITIAL_PREFIX="$OUTDIR/initial"
 MODAL_PREFIX="$OUTDIR/after-modal-open"
 POPOVER_TOAST_PREFIX="$OUTDIR/after-popover-toast"
@@ -449,4 +649,4 @@ echo "PASS close event-loop exit=0 window-removed"
 
 echo "SUMMARY PASS"
 echo "macos-overlays-smoke artifact-dir=$OUTDIR"
-echo "macos-overlays-smoke screenshots: initial.png after-modal-open.png after-popover-open.png after-toast-open.png after-popover-toast.png"
+echo "macos-overlays-smoke screenshots: initial.png after-modal-open.png after-popover-open.png after-toast-open.png after-popover-toast.png after-edge-popover.png after-scroll-popover.png after-scroll-clipped.png after-burst-replace.png after-queue-burst.png after-toast-hover.png"

@@ -14,18 +14,39 @@ fn open_closed(bool value):string {
     return 'closed'
 }
 
-fn make_view(ref<ui.signal_t<int>> radio, ref<ui.signal_t<bool>> notifications, ref<ui.signal_t<int>> volume, ref<ui.signal_t<int>> fruit, ref<ui.signal_t<int>> tree_selected, ref<ui.signal_t<bool>> tree_open):fn():ui.node_t {
-    var fruits = ['Apple', 'Banana', 'Cherry']
+fn join_indices([int] indices):string {
+    var out = ''
+    var first = true
+    for index in indices {
+        if !first {
+            out += ','
+        }
+        out += fmt.sprintf('%d', index)
+        first = false
+    }
+    if out.len() == 0 {
+        return 'none'
+    }
+    return out
+}
+
+fn make_view(ref<ui.signal_t<int>> radio, ref<ui.signal_t<bool>> notifications, ref<ui.signal_t<int>> volume, ref<ui.signal_t<int>> fruit, ref<ui.signal_t<int>> search_fruit, ref<ui.signal_t<[int]>> multi, ref<ui.signal_t<int>> tree_selected, ref<ui.signal_t<bool>> tree_open):fn():ui.node_t {
+    var fruits = ['Apple', 'Banana', 'Cherry', 'Apricot']
     return fn():ui.node_t {
         var fruit_index = fruit.get()
         if fruit_index < 0 { fruit_index = 0 }
         if fruit_index >= fruits.len() { fruit_index = fruits.len() - 1 }
+        var search_index = search_fruit.get()
+        if search_index < 0 { search_index = 0 }
+        if search_index >= fruits.len() { search_index = fruits.len() - 1 }
         var status = fmt.sprintf(
-            'state radio=%d switch=%s slider=%d select=%s tree=%d open=%s',
+            'state radio=%d switch=%s slider=%d select=%s search=%s multi=%s tree=%d open=%s',
             radio.get(),
             on_off(notifications.get()),
             volume.get(),
             fruits[fruit_index],
+            fruits[search_index],
+            join_indices(multi.get()),
             tree_selected.get(),
             open_closed(tree_open.get()),
         )
@@ -33,8 +54,9 @@ fn make_view(ref<ui.signal_t<int>> radio, ref<ui.signal_t<bool>> notifications, 
             ui.heading('NaxUI Form Widgets'),
             ui.muted_text('Native radio, switch, slider, select, and tree share one immediate-mode value tree with the Web backend.'),
             ui.text(status).font(13).fg(ui.muted()),
-            ui.radio_group(['Alpha', 'Bravo', 'Charlie'], radio.get())
+            ui.radio_group(['Alpha', 'Bravo', 'Charlie', 'Delta'], radio.get())
                 .label('Plan')
+                .item_disabled(3, true)
                 .on_select(fn(int index) {
                     radio.set(index)
                 }),
@@ -47,6 +69,17 @@ fn make_view(ref<ui.signal_t<int>> radio, ref<ui.signal_t<bool>> notifications, 
             ui.select_menu(fruits, fruit.get()).label('Fruit').on_select(fn(int index) {
                 fruit.set(index)
             }),
+            ui.select_menu(fruits, search_fruit.get())
+                .label('Search fruit')
+                .searchable(true)
+                .on_select(fn(int index) {
+                    search_fruit.set(index)
+                }),
+            ui.multi_select_menu(fruits, multi.get())
+                .label('Fruit picks')
+                .on_multi_select(fn([int] indices) {
+                    multi.set(indices)
+                }),
             ui.tree([
                 ui.tree_node('Root', [
                     ui.tree_node('Leaf A', []),
@@ -62,7 +95,7 @@ fn make_view(ref<ui.signal_t<int>> radio, ref<ui.signal_t<bool>> notifications, 
                 .on_toggle(fn(int index, bool expanded) {
                     tree_open.set(expanded)
                 }),
-            ui.muted_text('Click rows, drag the slider, open the select list, and use tree arrow keys.'),
+            ui.muted_text('Click rows, search the select, toggle multiple fruits, and use radio/tree arrow keys.'),
         ])
     }
 }
@@ -72,9 +105,20 @@ fn main() {
     var notifications = ui.signal<bool>(false)
     var volume = ui.signal<int>(40)
     var fruit = ui.signal<int>(0)
+    var search_fruit = ui.signal<int>(0)
+    var multi = ui.signal<[int]>([0, 2])
     var tree_selected = ui.signal<int>(1)
     var tree_open = ui.signal<bool>(true)
-    var view = make_view(radio, notifications, volume, fruit, tree_selected, tree_open)
+    var view = make_view(
+        radio,
+        notifications,
+        volume,
+        fruit,
+        search_fruit,
+        multi,
+        tree_selected,
+        tree_open,
+    )
     var ok = native.snapshot_view(view, 720, 920, './naxui-form-widgets.png')
     if ok {
         println('[NaxUI] wrote ./naxui-form-widgets.png')

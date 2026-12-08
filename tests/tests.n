@@ -420,9 +420,18 @@ test 'scroll hit testing clips outside children' {
     ])
     var b = ui.layout(root, 0, 0, 200)
     var hits = ui.hit_test(root, b)
-    testing.assert(hits.len() == 4)
+    testing.assert(hits.len() == 5)
     testing.assert(ui.scroll_at(hits, 10, 90) == '0')
     testing.assert(ui.scroll_at(hits, 10, 150) == '')
+    match ui.hit_node_at(hits, 195, 10) {
+        is ui.hit_t sb -> {
+            testing.assert(sb.scrollbar)
+            testing.assert(sb.path == '0')
+        }
+        is null -> {
+            testing.assert(false)
+        }
+    }
 }
 
 test 'scroll event reaches the container' {

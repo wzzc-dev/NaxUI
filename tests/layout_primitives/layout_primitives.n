@@ -129,7 +129,7 @@ test 'absolute hit testing respects clipping and child order' {
     var chits = ui.hit_test(clipped, cb)
     testing.assert(ui.hit_at(chits, 5, 5) == '0.0')
     testing.assert(ui.hit_at(chits, 5, 105) == '')
-    testing.assert(chits.len() == 2)
+    testing.assert(chits.len() == 3)
 
     var first_abs = ui.column().w(100).h(100).with_children([
         ui.column().absolute(10, 10).w(50).h(50).on_click(fn() {}),
@@ -205,6 +205,204 @@ test 'scrollbar thumb geometry is deterministic' {
     testing.assert(ui.scrollbar_thumb_y(100, 300, 100, 100) == 33)
     testing.assert(ui.scrollbar_thumb_y(100, 300, 100, 200) == 67)
     testing.assert(ui.scrollbar_thumb_h(100, 50, 100) == 100)
+}
+
+test 'scrollbar geometry drives paint, hit blocking, page, and thumb drag' {
+    var root = ui.column().w(200).h(100).scroll().with_children([
+        ui.button('content').w(200).h(300).on_click(fn() {}),
+    ])
+    var b = ui.layout(root, 0, 0, 200)
+    var g = ui.scrollbar_geometry_at(root, b, '0')
+    testing.assert(g.visible)
+    testing.assert(g.track_x == 190)
+    testing.assert(g.track_y == 2)
+    testing.assert(g.track_w == 10)
+    testing.assert(g.track_h == 96)
+    testing.assert(g.thumb_x == 192)
+    testing.assert(g.thumb_y == 2)
+    testing.assert(g.thumb_w == 6)
+    testing.assert(g.thumb_h == 32)
+    testing.assert(g.extent == 300)
+    testing.assert(g.viewport == 100)
+    testing.assert(g.limit == 200)
+    testing.assert(ui.scrollbar_part_at(root, b, '0', 195, 10) == ui.scrollbar_part_t.THUMB)
+    testing.assert(ui.scrollbar_part_at(root, b, '0', 195, 50) == ui.scrollbar_part_t.TRACK_AFTER)
+    testing.assert(ui.scrollbar_part_at(root, b, '0', 185, 10) == ui.scrollbar_part_t.NONE)
+    testing.assert(ui.scrollbar_track_delta(g, 50) == 100)
+    testing.assert(ui.scrollbar_track_delta(g, 10) == 0)
+    testing.assert(ui.scrollbar_scroll_for_thumb_y(g, 66) == 200)
+
+    var mid = ui.column().w(200).h(100).scroll().scroll_to(100).with_children([
+        ui.button('content').w(200).h(300).on_click(fn() {}),
+    ])
+    var mb = ui.layout(mid, 0, 0, 200)
+    var mg = ui.scrollbar_geometry_at(mid, mb, '0')
+    testing.assert(mg.thumb_y == 34)
+    testing.assert(ui.scrollbar_part_at(mid, mb, '0', 195, 10) == ui.scrollbar_part_t.TRACK_BEFORE)
+    testing.assert(ui.scrollbar_track_delta(mg, 10) == -100)
+
+    var hits = ui.hit_test(root, b)
+    match ui.hit_node_at(hits, 195, 10) {
+        is ui.hit_t sb -> {
+            testing.assert(sb.scrollbar)
+            testing.assert(sb.path == '0')
+        }
+        is null -> {
+            testing.assert(false)
+        }
+    }
+    match ui.hit_node_at(hits, 100, 10) {
+        is ui.hit_t content -> {
+            testing.assert(!content.scrollbar)
+            testing.assert(content.path == '0.0')
+        }
+        is null -> {
+            testing.assert(false)
+        }
+    }
+}
+
+fn keyboard_fixture(int inner_scroll, int outer_scroll):ui.node_t {
+    return ui.column().w(240).with_children([
+        ui.column().w(200).h(150).scroll().scroll_to(outer_scroll).with_children([
+            ui.column().w(180).h(100).scroll().scroll_to(inner_scroll).with_children([
+                ui.button('focus').h(30).on_click(fn() {}),
+                solid(180, 40),
+                solid(180, 40),
+                solid(180, 40),
+                solid(180, 40),
+            ]),
+            solid(200, 200),
+        ]),
+    ])
+}
+
+test 'nested keyboard scroll consumes inner first and passes the remainder' {
+    var root = keyboard_fixture(80, 0)
+    var b = ui.layout(root, 0, 0, 240)
+    testing.assert(ui.path_parent('0.0.0.0') == '0.0.0')
+    testing.assert(ui.scroll_viewport_at(root, b, '0.0.0') == 100)
+    var chain = ui.scroll_chain_for_focus(root, b, '0.0.0.0')
+    testing.assert(chain.len() == 2)
+    testing.assert(chain[0] == '0.0.0')
+    testing.assert(chain[1] == '0.0')
+
+    var steps = ui.scroll_steps_for_key(root, b, '0.0.0.0', 1006, 200, 0, 100)
+    var inner_applied = 0
+    var outer_applied = 0
+    var root_applied = 0
+    for step in steps {
+        if step.path == '0.0.0' { inner_applied = step.applied }
+        if step.path == '0.0' { outer_applied = step.applied }
+        if step.root { root_applied = step.applied }
+    }
+    testing.assert(inner_applied == 10)
+    testing.assert(outer_applied == 30)
+    testing.assert(root_applied == 0)
+
+    var top = keyboard_fixture(0, 0)
+    var tb = ui.layout(top, 0, 0, 240)
+    var top_steps = ui.scroll_steps_for_key(top, tb, '0.0.0.0', 1006, 200, 0, 100)
+    testing.assert(top_steps[0].path == '0.0.0')
+    testing.assert(top_steps[0].applied == 40)
+    var top_root_applied = 0
+    for step in top_steps {
+        if step.root { top_root_applied = step.applied }
+    }
+    testing.assert(top_root_applied == 0)
+
+    var bottom = keyboard_fixture(90, 150)
+    var bb = ui.layout(bottom, 0, 0, 240)
+    var bottom_steps = ui.scroll_steps_for_key(bottom, bb, '0.0.0.0', 1006, 200, 0, 100)
+    var bottom_root_applied = 0
+    for step in bottom_steps {
+        if step.path == '0.0.0' { testing.assert(step.applied == 0) }
+        if step.path == '0.0' { testing.assert(step.applied == 0) }
+        if step.root {
+            bottom_root_applied = step.applied
+            testing.assert(step.path == '')
+        }
+    }
+    testing.assert(bottom_root_applied == 40)
+}
+
+test 'keyboard page, home, end, and non-overflow containers follow the chain' {
+    testing.assert(ui.scroll_key_delta(1009, 100, 0, 90) == 60)
+    testing.assert(ui.scroll_key_delta(1008, 40, 10, 50) == -40)
+    testing.assert(ui.scroll_key_delta(1003, 100, 30, 90) == -30)
+    testing.assert(ui.scroll_key_delta(1004, 100, 30, 90) == 60)
+
+    var home = keyboard_fixture(0, 100)
+    var hb = ui.layout(home, 0, 0, 240)
+    var home_steps = ui.scroll_steps_for_key(home, hb, '0.0.0.0', 1003, 200, 0, 100)
+    testing.assert(home_steps[0].path == '0.0.0')
+    testing.assert(home_steps[0].applied == 0)
+    testing.assert(home_steps[1].path == '0.0')
+    testing.assert(home_steps[1].applied == -100)
+
+    var end = keyboard_fixture(50, 20)
+    var eb = ui.layout(end, 0, 0, 240)
+    var end_steps = ui.scroll_steps_for_key(end, eb, '0.0.0.0', 1004, 200, 0, 100)
+    testing.assert(end_steps[0].path == '0.0.0')
+    testing.assert(end_steps[0].applied == 40)
+
+    var short = ui.column().w(240).with_children([
+        ui.column().w(200).h(150).scroll().with_children([
+            ui.column().w(180).h(100).scroll().with_children([
+                ui.button('focus').h(30).on_click(fn() {}),
+            ]),
+            solid(200, 200),
+        ]),
+    ])
+    var sb = ui.layout(short, 0, 0, 240)
+    var short_steps = ui.scroll_steps_for_key(short, sb, '0.0.0.0', 1006, 200, 0, 100)
+    testing.assert(short_steps.len() == 2)
+    testing.assert(short_steps[0].path == '0.0')
+    testing.assert(short_steps[0].applied == 40)
+
+    var disabled_inner = ui.column().w(180).h(100).scroll().set_disabled(true).with_children([
+        ui.button('focus').h(30).on_click(fn() {}),
+        solid(180, 200),
+    ])
+    var disabled_root = ui.column().w(240).with_children([
+        ui.column().w(200).h(150).scroll().with_children([
+            disabled_inner,
+            solid(200, 200),
+        ]),
+    ])
+    var db = ui.layout(disabled_root, 0, 0, 240)
+    var disabled_steps = ui.scroll_steps_for_key(disabled_root, db, '0.0.0.0', 1006, 200, 0, 100)
+    testing.assert(disabled_steps[0].path == '0.0')
+}
+
+test 'keyboard scroll callbacks receive each container actual delta' {
+    var inner_got = ui.signal<int>(0)
+    var outer_got = ui.signal<int>(0)
+    var root = ui.column().w(240).with_children([
+        ui.column().w(200).h(150).scroll().on_scroll(fn(int delta) {
+            outer_got.set(outer_got.get() + delta)
+        }).with_children([
+            ui.column().w(180).h(100).scroll().scroll_to(90).on_scroll(fn(int delta) {
+                inner_got.set(inner_got.get() + delta)
+            }).with_children([
+                ui.button('focus').h(30).on_click(fn() {}),
+                solid(180, 40),
+                solid(180, 40),
+                solid(180, 40),
+                solid(180, 40),
+            ]),
+            solid(200, 200),
+        ]),
+    ])
+    var b = ui.layout(root, 0, 0, 240)
+    var steps = ui.scroll_steps_for_key(root, b, '0.0.0.0', 1006, 200, 0, 100)
+    for step in steps {
+        if !step.root && step.applied != 0 {
+            ui.dispatch(root, ui.scroll(step.path, step.applied))
+        }
+    }
+    testing.assert(inner_got.get() == 0)
+    testing.assert(outer_got.get() == 40)
 }
 
 test 'baseline alignment uses injected ascent metrics' {

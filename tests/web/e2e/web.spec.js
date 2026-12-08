@@ -740,7 +740,7 @@ test("form widgets: radio, switch, slider, select, and tree interactions", async
   await expect(page.locator("body")).toContainText("slider 100");
   await expect(disabledSlider).toBeDisabled();
 
-  const select = page.getByRole("combobox", { name: "Fruit" });
+  const select = page.getByRole("combobox", { name: "Fruit", exact: true });
   await expect(select.locator("option")).toHaveCount(3);
   await expect(select).toHaveValue("0");
   await select.selectOption("1");
@@ -791,6 +791,214 @@ test("form widgets: radio, switch, slider, select, and tree interactions", async
   await expect(page.locator("body")).toContainText("tree-selected 1");
 
   await capture(page, testInfo, "form-widgets");
+});
+
+test("searchable select filters, reports no matches, and preserves original indices", async ({
+  page,
+}, testInfo) => {
+  await page.goto(urls.widgets, { waitUntil: "networkidle" });
+  const body = await expectRendered(page, "NaxUI Widget E2E");
+  expect(body).toContain("search Apple");
+
+  const search = page.getByRole("combobox", {
+    name: "Search fruit",
+    exact: true,
+  });
+  const root = page.locator("[data-select-root]").filter({ has: search });
+  const listbox = root.getByRole("listbox");
+  const options = root.locator("[data-select-option]");
+  const visibleOptions = root.locator("[data-select-option]:not([hidden])");
+  const empty = root.locator("[data-select-empty]");
+
+  await expect(search).toHaveAttribute("aria-expanded", "false");
+  await search.click();
+  await expect(search).toHaveAttribute("aria-expanded", "true");
+  await expect(search).toHaveAttribute("aria-autocomplete", "list");
+  await expect(listbox).toBeVisible();
+  const controlledId = await search.getAttribute("aria-controls");
+  expect(controlledId).toBeTruthy();
+  await expect(listbox).toHaveAttribute("id", controlledId);
+  await expect(visibleOptions).toHaveCount(4);
+
+  await search.fill("ap");
+  await expect(visibleOptions).toHaveCount(2);
+  await expect(visibleOptions.nth(0)).toHaveText("Apple");
+  await expect(visibleOptions.nth(1)).toHaveText("Apricot");
+  await expect(empty).toBeHidden();
+
+  await search.fill("zz");
+  await expect(visibleOptions).toHaveCount(0);
+  await expect(empty).toBeVisible();
+  await expect(empty).toHaveText("No matches");
+  await expect(search).toHaveAttribute("aria-expanded", "true");
+  await expect(options).toHaveCount(4);
+
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveAttribute("aria-expanded", "false");
+  await expect(listbox).toBeHidden();
+  await expect(search).toHaveValue("Apple");
+  await expect(search).toBeFocused();
+
+  await search.click();
+  await search.fill("AP");
+  await expect(visibleOptions).toHaveCount(2);
+  await page.keyboard.press("ArrowDown");
+  const activeId = await search.getAttribute("aria-activedescendant");
+  expect(activeId).toBeTruthy();
+  await expect(root.locator(`#${activeId}`)).toHaveAttribute(
+    "data-option-index",
+    "3",
+  );
+  await expect(root.locator(`#${activeId}`)).toHaveAttribute(
+    "data-select-active",
+    "1",
+  );
+  await page.keyboard.press("Enter");
+  await expect(page.locator("body")).toContainText("search Apricot");
+  await expect(search).toHaveAttribute("aria-expanded", "false");
+  await expect(search).toHaveValue("Apricot");
+  await expect(search).toBeFocused();
+  await expect(
+    root.locator('[data-select-option][aria-selected="true"]'),
+  ).toHaveCount(1);
+  await expect(
+    root.locator('[data-select-option][aria-selected="true"]'),
+  ).toHaveAttribute("data-option-index", "3");
+
+  await search.click();
+  await search.fill("apx");
+  await expect(visibleOptions).toHaveCount(0);
+  await expect(empty).toHaveText("No matches");
+  await page.keyboard.press("Backspace");
+  await expect(visibleOptions).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await capture(page, testInfo, "searchable-select");
+});
+
+test("multi select exposes ARIA state, toggles with pointer and keyboard, and preserves selection", async ({
+  page,
+}, testInfo) => {
+  await page.goto(urls.widgets, { waitUntil: "networkidle" });
+  const body = await expectRendered(page, "NaxUI Widget E2E");
+  expect(body).toContain("multi 0,2");
+
+  const multi = page.getByRole("combobox", {
+    name: "Fruit picks",
+    exact: true,
+  });
+  const root = page.locator("[data-select-root]").filter({ has: multi });
+  const listbox = root.getByRole("listbox");
+  const apple = root.locator('[data-select-option][data-option-index="0"]');
+  const banana = root.locator('[data-select-option][data-option-index="1"]');
+  const cherry = root.locator('[data-select-option][data-option-index="2"]');
+  const apricot = root.locator('[data-select-option][data-option-index="3"]');
+
+  await multi.click();
+  await expect(multi).toHaveAttribute("aria-expanded", "true");
+  await expect(listbox).toHaveAttribute("aria-multiselectable", "true");
+  await expect(apple).toHaveAttribute("aria-selected", "true");
+  await expect(banana).toHaveAttribute("aria-selected", "false");
+  await expect(cherry).toHaveAttribute("aria-selected", "true");
+
+  await banana.click();
+  await expect(page.locator("body")).toContainText("multi 0,1,2");
+  await expect(banana).toHaveAttribute("aria-selected", "true");
+  await expect(multi).toBeFocused();
+  await expect(multi).toHaveAttribute("aria-expanded", "true");
+
+  await multi.press("Enter");
+  await expect(multi).toHaveAttribute("aria-expanded", "false");
+  await expect(listbox).toBeHidden();
+  await expect(multi).toBeFocused();
+
+  await multi.click();
+  await expect(banana).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowDown");
+  await expect(banana).toHaveAttribute("data-select-active", "1");
+  await page.keyboard.press("Space");
+  await expect(page.locator("body")).toContainText("multi 0,2");
+  await expect(banana).toHaveAttribute("aria-selected", "false");
+  await expect(multi).toHaveAttribute("aria-expanded", "true");
+  await multi.press("Enter");
+  await expect(multi).toHaveAttribute("aria-expanded", "false");
+
+  await multi.click();
+  await apricot.click();
+  await expect(page.locator("body")).toContainText("multi 0,2,3");
+  await apple.click();
+  await expect(page.locator("body")).toContainText("multi 2,3");
+  await expect(apple).toHaveAttribute("aria-selected", "false");
+  await expect(apricot).toHaveAttribute("aria-selected", "true");
+  await expect(multi).toBeFocused();
+  await multi.press("Enter");
+
+  await multi.click();
+  await expect(apple).toHaveAttribute("aria-selected", "false");
+  await expect(cherry).toHaveAttribute("aria-selected", "true");
+  await expect(apricot).toHaveAttribute("aria-selected", "true");
+  await multi.press("Enter");
+  await capture(page, testInfo, "multi-select");
+});
+
+test("radio group has one tab stop and roving keyboard selection skips disabled items", async ({
+  page,
+}, testInfo) => {
+  await page.goto(urls.widgets, { waitUntil: "networkidle" });
+  const body = await expectRendered(page, "NaxUI Widget E2E");
+  expect(body).toContain("radio-selected 0");
+
+  const group = page.getByRole("radiogroup", { name: "Plan", exact: true });
+  const alpha = group.getByRole("radio", { name: "Alpha", exact: true });
+  const bravo = group.getByRole("radio", { name: "Bravo", exact: true });
+  const charlie = group.getByRole("radio", { name: "Charlie", exact: true });
+  const delta = group.getByRole("radio", { name: "Delta", exact: true });
+
+  await expect(alpha).toHaveAttribute("tabindex", "0");
+  await expect(bravo).toHaveAttribute("tabindex", "-1");
+  await expect(charlie).toHaveAttribute("tabindex", "-1");
+  await expect(delta).toHaveAttribute("tabindex", "-1");
+  await expect(delta).toBeDisabled();
+  await expect(alpha).toHaveAttribute("aria-checked", "true");
+
+  await alpha.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(bravo).toBeFocused();
+  await expect(bravo).toHaveAttribute("aria-checked", "true");
+  await expect(bravo).toHaveAttribute("tabindex", "0");
+  await expect(alpha).toHaveAttribute("tabindex", "-1");
+  await expect(page.locator("body")).toContainText("radio-selected 1");
+
+  await page.keyboard.press("ArrowDown");
+  await expect(charlie).toBeFocused();
+  await expect(page.locator("body")).toContainText("radio-selected 2");
+  await page.keyboard.press("ArrowDown");
+  await expect(alpha).toBeFocused();
+  await expect(page.locator("body")).toContainText("radio-selected 0");
+
+  await page.keyboard.press("End");
+  await expect(charlie).toBeFocused();
+  await expect(page.locator("body")).toContainText("radio-selected 2");
+  await page.keyboard.press("Home");
+  await expect(alpha).toBeFocused();
+  await expect(page.locator("body")).toContainText("radio-selected 0");
+
+  await bravo.focus();
+  await expect(page.locator("body")).toContainText("radio-selected 0");
+  await page.keyboard.press("Space");
+  await expect(bravo).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("body")).toContainText("radio-selected 1");
+  await expect(bravo).toBeFocused();
+
+  await charlie.click();
+  await expect(charlie).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("body")).toContainText("radio-selected 2");
+  await expect(charlie).toBeFocused();
+
+  await delta.evaluate((el) => el.click());
+  await expect(page.locator("body")).toContainText("radio-selected 2");
+  await expect(delta).not.toBeChecked();
+  await expect(delta).toHaveAttribute("aria-checked", "false");
+  await capture(page, testInfo, "radio-roving-focus");
 });
 
 test("session: independent clients, reload persistence, reset, expiry", async ({

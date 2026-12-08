@@ -1,0 +1,79 @@
+mod scroll_interaction
+
+import fmt
+import naxui.core as ui
+import naxui.native as native
+
+fn block(string label, ui.color_t color, int height):ui.node_t {
+    return ui.column()
+        .w(500)
+        .h(height)
+        .bg(color)
+        .center()
+        .with_children([
+            ui.text(label).font(13).fg(ui.muted()),
+        ])
+}
+
+fn make_view(ref<ui.signal_t<int>> inner, ref<ui.signal_t<int>> outer, ref<ui.signal_t<int>> tree_selected):fn():ui.node_t {
+    return fn():ui.node_t {
+        var status = fmt.sprintf(
+            'state inner=%d outer=%d tree=%d',
+            inner.get(),
+            outer.get(),
+            tree_selected.get(),
+        )
+        return ui.column().pad(24).gap(12).fill().with_children([
+            ui.heading('NaxUI Scroll Interaction'),
+            ui.text(status).font(13).fg(ui.muted()),
+            ui.text('Drag the custom thumb, click the track, then focus the inner button and use Up/Down/PageUp/PageDown/Home/End.').font(13),
+            ui.column().w(560).h(320).bg(ui.white()).radius(12).border(ui.line_color(), 1).scroll()
+                .on_scroll(fn(int delta) {
+                    outer.set(outer.get() + delta)
+                })
+                .with_children([
+                    ui.column().w(520).h(100).scroll()
+                        .on_scroll(fn(int delta) {
+                            inner.set(inner.get() + delta)
+                        })
+                        .with_children([
+                            ui.button('focus target').h(30).on_click(fn() {}),
+                            block('inner 1', ui.track_color(), 40),
+                            block('inner 2', ui.accent_soft(), 40),
+                            block('inner 3', ui.track_color(), 40),
+                            block('inner 4', ui.accent_soft(), 40),
+                        ]),
+                    ui.input('text target'),
+                    ui.select_menu(['one', 'two', 'three'], 0).label('Nested select'),
+                    ui.tree([
+                        ui.tree_node('Root', [
+                            ui.tree_node('Leaf A', []),
+                            ui.tree_node('Leaf B', []),
+                        ]).expanded(true),
+                    ])
+                        .label('Nested tree')
+                        .selected(tree_selected.get())
+                        .on_select(fn(int index) {
+                            tree_selected.set(index)
+                        }),
+                    block('outer filler', ui.accent_soft(), 220),
+                ]),
+            ui.text('The input, select, slider-like controls, and tree keep their own key handling; the scroll chain only consumes unclaimed navigation keys.').font(12).fg(ui.muted()),
+            ui.column().w(560).h(900).bg(ui.track_color()).center().with_children([
+                ui.text('root scroll filler: focus the inner button, reach the nested bounds, then press PageDown/End to fall back here.').font(13).fg(ui.muted()),
+            ]),
+        ])
+    }
+}
+
+fn main() {
+    var inner = ui.signal<int>(0)
+    var outer = ui.signal<int>(0)
+    var tree_selected = ui.signal<int>(0)
+    native.run(
+        'NaxUI Scroll Interaction',
+        860,
+        700,
+        make_view(inner, outer, tree_selected),
+    )
+}

@@ -10,6 +10,21 @@ fn open_label(bool value):string {
     return 'closed'
 }
 
+fn count_open(bool a, bool b, bool c, bool d):int {
+    var count = 0
+    if a { count += 1 }
+    if b { count += 1 }
+    if c { count += 1 }
+    if d { count += 1 }
+    return count
+}
+
+fn remaining_probe(bool open, int started_at, int timeout_ms, string path):int {
+    if !open { return -1 }
+    var probe = ui.toast('probe').set_started_at(started_at).timeout(timeout_ms)
+    return ui.toast_remaining_ms(probe, path, ui.now_ms())
+}
+
 fn layer_badge():ui.node_t {
     return ui.layer(ui.column().pad(24).align(ui.align_t.END).with_children([
         ui.text('layer · pinned').font(12).bold().fg(ui.primary_color())
@@ -18,9 +33,22 @@ fn layer_badge():ui.node_t {
 }
 
 fn make_view(ref<ui.signal_t<bool>> modal_open, ref<ui.signal_t<bool>> popover_open, ref<ui.signal_t<bool>> toast_open, ref<ui.signal_t<int>> toast_started, ref<ui.signal_t<int>> toast_actions, ref<ui.signal_t<int>> saved, ref<ui.signal_t<int>> canceled, ref<ui.signal_t<int>> duplicated, ref<ui.signal_t<int>> clock_ms, bool deterministic):fn():ui.node_t {
+    var scroll_open = ui.signal<bool>(false)
+    var scroll_y = ui.signal<int>(0)
+    var edge_open = ui.signal<bool>(false)
+    var queue_mode = ui.signal<bool>(false)
+    var burst_a = ui.signal<bool>(false)
+    var burst_b = ui.signal<bool>(false)
+    var burst_c = ui.signal<bool>(false)
+    var burst_d = ui.signal<bool>(false)
+    var burst_a_started = ui.signal<int>(0)
+    var burst_b_started = ui.signal<int>(0)
+    var burst_c_started = ui.signal<int>(0)
+    var burst_d_started = ui.signal<int>(0)
+    var toast_dismissals = ui.signal<int>(0)
     return fn():ui.node_t {
         var status = fmt.sprintf(
-            'state modal=%s popover=%s toast=%s started=%d clock=%d toast-action=%d saved=%d canceled=%d duplicate=%d',
+            'state modal=%s popover=%s toast=%s started=%d clock=%d toast-action=%d saved=%d canceled=%d duplicate=%d scroll=%d edge=%s queue=%s burst=%d burst-dismiss=%d burst-b-remaining=%d',
             open_label(modal_open.get()),
             open_label(popover_open.get()),
             open_label(toast_open.get()),
@@ -30,7 +58,17 @@ fn make_view(ref<ui.signal_t<bool>> modal_open, ref<ui.signal_t<bool>> popover_o
             saved.get(),
             canceled.get(),
             duplicated.get(),
+            scroll_y.get(),
+            open_label(edge_open.get()),
+            open_label(queue_mode.get()),
+            count_open(burst_a.get(), burst_b.get(), burst_c.get(), burst_d.get()),
+            toast_dismissals.get(),
+            remaining_probe(burst_b.get(), burst_b_started.get(), 7000, '0.3.2'),
         )
+        var overflow = ui.toast_overflow_t.REPLACE_OLDEST
+        if queue_mode.get() {
+            overflow = ui.toast_overflow_t.QUEUE
+        }
         var controls = ui.column().gap(8).with_children([
             ui.row().gap(10).with_children([
                 ui.primary_button('Open dialog')
@@ -43,6 +81,32 @@ fn make_view(ref<ui.signal_t<bool>> modal_open, ref<ui.signal_t<bool>> popover_o
                     .on_click(fn() {
                         toast_open.set(true)
                         toast_started.set(ui.now_ms())
+                    }),
+                ui.button('Burst 4 toasts')
+                    .named('overlay-burst-toasts')
+                    .on_click(fn() {
+                        var started = ui.now_ms()
+                        if !burst_a.get() {
+                            burst_a_started.set(started)
+                        }
+                        if !burst_b.get() {
+                            burst_b_started.set(started)
+                        }
+                        if !burst_c.get() {
+                            burst_c_started.set(started)
+                        }
+                        if !burst_d.get() {
+                            burst_d_started.set(started)
+                        }
+                        burst_a.set(true)
+                        burst_b.set(true)
+                        burst_c.set(true)
+                        burst_d.set(true)
+                    }),
+                ui.button('Toggle queue')
+                    .named('overlay-toggle-queue')
+                    .on_click(fn() {
+                        queue_mode.set(!queue_mode.get())
                     }),
             ]),
             ui.muted_text('Escape dismisses the top overlay; a modal backdrop or an outside click dismisses the popover.'),
@@ -69,24 +133,80 @@ fn make_view(ref<ui.signal_t<bool>> modal_open, ref<ui.signal_t<bool>> popover_o
                 ui.card().gap(10).with_children([
                     ui.text('Anchored popover').bold().font(18),
                     ui.muted_text('The panel follows its trigger and is included in topmost hit testing only while open.'),
-                    ui.popover(
-                        ui.button('Open menu').named('overlay-open-menu'),
-                        ui.column().gap(6).with_children([
-                            ui.button('Duplicate item').on_click(fn() {
-                                duplicated.set(duplicated.get() + 1)
+                    ui.row().gap(16).with_children([
+                        ui.popover(
+                            ui.button('Open menu').named('overlay-open-menu'),
+                            ui.column().gap(6).with_children([
+                                ui.button('Duplicate item').on_click(fn() {
+                                    duplicated.set(duplicated.get() + 1)
+                                    popover_open.set(false)
+                                }),
+                                ui.button('Close menu').on_click(fn() {
+                                    popover_open.set(false)
+                                }),
+                            ]),
+                        )
+                            .set_open(popover_open.get())
+                            .on_open_change(fn(bool open) {
+                                popover_open.set(open)
+                            })
+                            .on_dismiss(fn() {
                                 popover_open.set(false)
                             }),
-                            ui.button('Close menu').on_click(fn() {
-                                popover_open.set(false)
+                        ui.column().w(300).h(124).scroll()
+                            .scroll_to(scroll_y.get())
+                            .on_scroll(fn(int delta) {
+                                var next = scroll_y.get() + delta
+                                if next < 0 { next = 0 }
+                                if next > 120 { next = 120 }
+                                scroll_y.set(next)
+                            })
+                            .with_children([
+                                ui.spacer(76),
+                                ui.popover(
+                                    ui.button('Scrolled menu').named('overlay-scrolled-menu'),
+                                    ui.column().gap(6).with_children([
+                                        ui.button('Scrolled item').on_click(fn() {
+                                            scroll_open.set(false)
+                                        }),
+                                    ]),
+                                )
+                                    .set_open(scroll_open.get())
+                                    .popover_panel_label('Scrolled menu panel')
+                                    .on_open_change(fn(bool open) {
+                                        scroll_open.set(open)
+                                    })
+                                    .on_dismiss(fn() {
+                                        scroll_open.set(false)
+                                    }),
+                                ui.spacer(124),
+                            ]),
+                    ]),
+                ]),
+                ui.card().fill().gap(10).align(ui.align_t.END).with_children([
+                    ui.text('Viewport collision').bold().font(18),
+                    ui.muted_text('A wide panel starts below the trigger, then flips above and clamps inside the viewport safe area.'),
+                    ui.popover(
+                        ui.button('Edge menu').named('overlay-edge-menu'),
+                        ui.column().gap(6).with_children([
+                            ui.text('This panel is intentionally wider than its trigger to exercise horizontal clamping.').font(13),
+                            ui.button('Duplicate edge item').on_click(fn() {
+                                duplicated.set(duplicated.get() + 1)
+                                edge_open.set(false)
+                            }),
+                            ui.button('Close edge menu').on_click(fn() {
+                                edge_open.set(false)
                             }),
                         ]),
                     )
-                        .set_open(popover_open.get())
+                        .popover_placement(ui.popover_placement_t.BOTTOM_START)
+                        .popover_panel_label('Edge menu panel')
+                        .set_open(edge_open.get())
                         .on_open_change(fn(bool open) {
-                            popover_open.set(open)
+                            edge_open.set(open)
                         })
                         .on_dismiss(fn() {
-                            popover_open.set(false)
+                            edge_open.set(false)
                         }),
                 ]),
             ]),
@@ -122,7 +242,44 @@ fn make_view(ref<ui.signal_t<bool>> modal_open, ref<ui.signal_t<bool>> popover_o
                     .on_dismiss(fn() {
                         toast_open.set(false)
                     }),
-            ]).placement(ui.align_t.END, ui.align_t.END),
+                ui.toast('Burst A')
+                    .set_open(burst_a.get())
+                    .set_started_at(burst_a_started.get())
+                    .timeout(7000)
+                    .level(ui.toast_level_t.INFO)
+                    .on_dismiss(fn() {
+                        burst_a.set(false)
+                        toast_dismissals.set(toast_dismissals.get() + 1)
+                    }),
+                ui.toast('Burst B')
+                    .set_open(burst_b.get())
+                    .set_started_at(burst_b_started.get())
+                    .timeout(7000)
+                    .level(ui.toast_level_t.SUCCESS)
+                    .on_dismiss(fn() {
+                        burst_b.set(false)
+                        toast_dismissals.set(toast_dismissals.get() + 1)
+                    }),
+                ui.toast('Burst C')
+                    .set_open(burst_c.get())
+                    .set_started_at(burst_c_started.get())
+                    .timeout(7000)
+                    .level(ui.toast_level_t.WARNING)
+                    .on_dismiss(fn() {
+                        burst_c.set(false)
+                        toast_dismissals.set(toast_dismissals.get() + 1)
+                    }),
+                ui.toast('Burst D')
+                    .set_open(burst_d.get())
+                    .set_started_at(burst_d_started.get())
+                    .timeout(7000)
+                    .level(ui.toast_level_t.ERROR)
+                    .on_dismiss(fn() {
+                        burst_d.set(false)
+                        toast_dismissals.set(toast_dismissals.get() + 1)
+                    }),
+            ]).max_visible(3).overflow_policy(overflow)
+                .placement(ui.align_t.END, ui.align_t.END),
         ])
     }
 }
@@ -160,5 +317,5 @@ fn main() {
         clock_ms,
         deterministic,
     )
-    native.run('NaxUI Overlays', 820, 760, view)
+    native.run('NaxUI Overlays', 820, 900, view)
 }

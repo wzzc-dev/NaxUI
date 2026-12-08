@@ -68,10 +68,7 @@ fn paint_progress(node_t n, box_t b, canvas_t c, int alpha, color_t track, color
 }
 
 fn select_text(node_t n):string {
-    if n.value >= 0 && n.value < n.options.len() {
-        return n.options[n.value]
-    }
-    return 'Select...'
+    return select_display_text(n)
 }
 
 fn fg_for_tree(node_t n, int at_ms):color_t {
@@ -225,7 +222,39 @@ fn paint_missing_svg(node_t n, int x, int y, int w, int h, canvas_t c, int alpha
     c.text(tx, ty, label, 13, false, scaled(muted(), alpha))
 }
 
-fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int offset_x, int offset_y) {
+fn paint_scrollbar(node_t n, box_t b, canvas_t c, int alpha, int offset_x, int offset_y,
+                   string scrollbar_hover, string scrollbar_drag) {
+    if !scrollbar_visible_for_node(n, b) {
+        return
+    }
+    var g = scrollbar_geometry_node(n, b)
+    if !g.visible {
+        return
+    }
+    var track = scaled(track_color(), alpha)
+    var thumb = scaled(muted(), alpha * 130 / 255)
+    if scrollbar_hover == b.path {
+        track = scaled(line_color(), alpha)
+        thumb = scaled(primary_color(), alpha)
+    }
+    if scrollbar_drag == b.path {
+        track = scaled(line_color(), alpha)
+        thumb = scaled(primary_hover(), alpha)
+    }
+    c.rect(g.track_x + offset_x, g.track_y + offset_y, g.track_w, g.track_h, g.track_w / 2, track)
+    c.rect(g.thumb_x + offset_x, g.thumb_y + offset_y, g.thumb_w, g.thumb_h, g.thumb_w / 2, thumb)
+}
+
+fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int offset_x, int offset_y,
+               string scrollbar_hover, string scrollbar_drag) {
+    if n.kind == kind_t.TOAST && (b.w <= 0 || b.h <= 0) {
+        return
+    }
+    if n.kind == kind_t.LAYER || n.kind == kind_t.MODAL ||
+       n.kind == kind_t.POPOVER || n.kind == kind_t.POPOVER_PANEL ||
+       n.kind == kind_t.TOAST_STACK || n.kind == kind_t.TOAST {
+        flush_paint_text()
+    }
     var opacity = style_opacity_at(n.style, at_ms)
     var alpha = parent_alpha * opacity / 255
     var own_x = offset_x + style_offset_x_at(n.style, at_ms)
@@ -510,8 +539,13 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
         }
     }
 
+    var scroll_clip_w = b.w
+    if n.style.scroll && scrollbar_visible_for_node(n, b) {
+        scroll_clip_w -= scrollbar_width()
+        if scroll_clip_w < 0 { scroll_clip_w = 0 }
+    }
     if n.style.scroll {
-        c.push_clip(x, y, b.w, b.h)
+        c.push_clip(x, y, scroll_clip_w, b.h)
     }
     var hidden = (n.kind == kind_t.MODAL || n.kind == kind_t.TOAST) && !n.open
     if !hidden {
@@ -521,7 +555,8 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                 if idx < b.children.len() {
                     var floating = child.style.floating
                     if (pass == 0 && !floating) || (pass == 1 && floating) {
-                        paint_alpha(child, b.children[idx], c, at_ms, alpha, own_x, own_y)
+                        paint_alpha(child, b.children[idx], c, at_ms, alpha, own_x, own_y,
+                                    scrollbar_hover, scrollbar_drag)
                     }
                 }
                 idx += 1
@@ -530,22 +565,37 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
     }
     if n.style.scroll {
         c.pop_clip()
+        paint_scrollbar(n, b, c, alpha, own_x, own_y, scrollbar_hover, scrollbar_drag)
     }
 }
 
 pub fn paint(node_t n, box_t b, canvas_t c) {
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0)
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0, '', '')
 }
 
 pub fn paint_root(node_t n, box_t b, canvas_t c, int w, int h) {
     c.clear(w, h, paper())
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0)
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0, '', '')
 }
 
 pub fn paint_root_viewport(node_t n, box_t b, canvas_t c, int w, int h, int x, int y, int vw, int vh) {
     c.clear(w, h, paper())
     c.push_clip(x, y, vw, vh)
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0)
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0, '', '')
+    c.pop_clip()
+}
+
+pub type scrollbar_paint_state_t = struct {
+    string hover
+    string drag
+}
+
+pub fn paint_root_viewport_state(node_t n, box_t b, canvas_t c, int w, int h,
+                                 int x, int y, int vw, int vh,
+                                 scrollbar_paint_state_t scrollbar) {
+    c.clear(w, h, paper())
+    c.push_clip(x, y, vw, vh)
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0, scrollbar.hover, scrollbar.drag)
     c.pop_clip()
 }
 
@@ -554,7 +604,7 @@ pub fn paint_tooltip(string text, box_t trigger, canvas_t c, int w, int h, int v
     c.push_clip(vx, vy, vw, vh)
     c.rect(layout.box.x + 1, layout.box.y + 3, layout.box.w, layout.box.h,
            layout.node.style.radius, rgba(0, 0, 0, 55))
-    paint_alpha(layout.node, layout.box, c, now_ms(), 255, 0, 0)
+    paint_alpha(layout.node, layout.box, c, now_ms(), 255, 0, 0, '', '')
     c.pop_clip()
 }
 
