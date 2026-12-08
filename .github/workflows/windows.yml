@@ -99,6 +99,20 @@ jobs:
       - name: Windows headless snapshot smoke
         run: pwsh -NoProfile -File tests/smoke/native_smoke.ps1
 
+      - name: Windows DirectWrite/D2D color emoji pixel smoke
+        run: pwsh -NoProfile -File tests/smoke/color_emoji_windows_smoke.ps1
+
+      - name: Upload Windows color-emoji evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-color-emoji-evidence
+          path: |
+            build-win/smoke/color-emoji
+            docs/screenshots/windows/native-color-emoji-windows.png
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Web HTTP smoke (Windows)
         shell: pwsh
         run: ./tests/smoke/web_smoke.ps1
@@ -128,6 +142,10 @@ jobs:
           $markers = @('windows-d3d11', 'windows-d3d11-warp', 'windows-win32-gdi',
                        'NAXUI_WINDOWS_BACKEND', 'flip-model', 'no GDI fallback',
                        'windows-uia', 'UiaReturnRawElementProvider', 'UIAutomationCore.dll',
+                       'directwrite-d2d-color', 'D2D1CreateFactory',
+                       'DWriteCreateFactory',
+                       'D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT',
+                       'using GDI text fallback',
                        'ITextProvider', 'ITextRangeProvider', 'IToggleProvider',
                        'IRangeValueProvider', 'UiaRaiseAutomationEvent',
                        'UiaRaiseStructureChangedEvent', 'SVG unsupported by backend')
@@ -136,7 +154,7 @@ jobs:
           }
           $wide = [System.Text.Encoding]::Unicode.GetString($bytes, 0, ($bytes.Length - ($bytes.Length % 2)))
           if (-not $wide.Contains('UIAutomationCore.dll')) { throw 'UIA loader wide-string marker is missing' }
-          Write-Host "PE $($bytes.Length) bytes with D3D11/GDI backend markers, fail-closed diagnostics, and UIA provider markers"
+          Write-Host "PE $($bytes.Length) bytes with D3D11/DirectWrite/D2D/GDI backend markers, fail-closed diagnostics, and UIA provider markers"
           $desktop = 'build-win/desktop.exe'
           if (-not (Test-Path $desktop)) { throw "missing $desktop" }
           $desktopBytes = [System.IO.File]::ReadAllBytes($desktop)

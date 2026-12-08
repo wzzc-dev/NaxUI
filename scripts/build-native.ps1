@@ -72,6 +72,17 @@ if (-not (Test-Path $runtime)) {
     throw "Nax Windows runtime not found at $runtime. Run scripts/bootstrap-nax.ps1 first."
 }
 
+function Invoke-NaxBuild([string[]]$Arguments) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & $nax @Arguments 2>&1
+        return @{ ExitCode = $LASTEXITCODE; Output = $output }
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+}
+
 $zig = Resolve-Zig
 $env:NAX_ROOT = (Resolve-Path $NaxSrc).Path
 $msys = 'C:\msys64\ucrt64\bin'
@@ -102,6 +113,7 @@ if ([System.IO.Path]::GetFullPath($shell32Source) -ne [System.IO.Path]::GetFullP
 
 $flags = @('-target', 'x86_64-windows-gnu', '-O2', '-c')
 if ($Configuration -eq 'Debug') { $flags = @('-target', 'x86_64-windows-gnu', '-O0', '-g', '-c') }
+$cxxFlags = $flags + @('-fno-exceptions', '-fno-rtti')
 
 Write-Host "== zig =="
 & $zig version
@@ -112,18 +124,25 @@ foreach ($source in @('native\win32.c', 'native\image.c', 'native\platform.c')) 
     & $zig cc @flags $source -o $obj
     if ($LASTEXITCODE -ne 0) { throw "zig failed to compile $source" }
 }
+Write-Host "== compile native/windows_text.cpp =="
+$windowsTextObj = Join-Path $objDir 'windows_text.obj'
+& $zig c++ @cxxFlags 'native\windows_text.cpp' -o $windowsTextObj
+if ($LASTEXITCODE -ne 0) { throw 'zig failed to compile native/windows_text.cpp' }
 
 New-Item -ItemType Directory -Force -Path (Join-Path $Root $OutDir) | Out-Null
 $runDir = Join-Path $Root (Join-Path $OutDir 'run')
 New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 $exe = Join-Path (Join-Path $Root $OutDir) 'native_counter.exe'
 
-$ldflags = 'native/lib/win32/gnu/win32.obj native/lib/win32/gnu/image.obj native/lib/win32/gnu/platform.obj .toolchain/sdk/gdi32.lib .toolchain/sdk/comdlg32.lib .toolchain/sdk/shell32.lib'
+$ldflags = 'native/lib/win32/gnu/win32.obj native/lib/win32/gnu/image.obj native/lib/win32/gnu/platform.obj native/lib/win32/gnu/windows_text.obj .toolchain/sdk/gdi32.lib .toolchain/sdk/comdlg32.lib .toolchain/sdk/shell32.lib'
 Write-Host "== link native_counter =="
 $nativeLog = Join-Path $runDir 'native_counter-build.log'
-$nativeOutput = & $nax build --target windows_amd64 -o $exe --verbose --ldflags $ldflags `
-    examples/native_counter/native_counter.n 2>&1
-$nativeExit = $LASTEXITCODE
+$nativeResult = Invoke-NaxBuild @(
+    'build', '--target', 'windows_amd64', '-o', $exe, '--verbose',
+    '--ldflags', $ldflags, 'examples/native_counter/native_counter.n'
+)
+$nativeOutput = $nativeResult.Output
+$nativeExit = $nativeResult.ExitCode
 $nativeOutput | Set-Content -LiteralPath $nativeLog
 if ($nativeExit -ne 0) {
     Get-Content -LiteralPath $nativeLog | Write-Host
@@ -141,24 +160,52 @@ Write-Host "run copy at $(Join-Path $runDir 'native_counter.exe')"
 
 $desktopExe = Join-Path (Join-Path $Root $OutDir) 'desktop.exe'
 Write-Host "== link desktop services example =="
-& $nax build --target windows_amd64 -o $desktopExe --verbose --ldflags $ldflags `
-    examples/desktop/desktop.n
-if ($LASTEXITCODE -ne 0) { throw 'nax build failed for examples/desktop/desktop.n' }
+$desktopResult = Invoke-NaxBuild @(
+    'build', '--target', 'windows_amd64', '-o', $desktopExe, '--verbose',
+    '--ldflags', $ldflags, 'examples/desktop/desktop.n'
+)
+if ($desktopResult.ExitCode -ne 0) {
+    $desktopResult.Output | Write-Host
+    throw 'nax build failed for examples/desktop/desktop.n'
+}
 Copy-Item -LiteralPath $desktopExe -Destination (Join-Path $runDir 'desktop.exe') -Force
-Write-Host "built $desktopExe ($(Get-Item $desktopExe).Length bytes)"
+Write-Host ("built {0} ({1} bytes)" -f $desktopExe, (Get-Item -LiteralPath $desktopExe).Length)
 
 $multiwindowExe = Join-Path (Join-Path $Root $OutDir) 'multiwindow.exe'
 Write-Host "== link multiwindow example =="
-& $nax build --target windows_amd64 -o $multiwindowExe --verbose --ldflags $ldflags `
-    examples/multiwindow/multiwindow.n
-if ($LASTEXITCODE -ne 0) { throw 'nax build failed for examples/multiwindow/multiwindow.n' }
+$multiwindowResult = Invoke-NaxBuild @(
+    'build', '--target', 'windows_amd64', '-o', $multiwindowExe, '--verbose',
+    '--ldflags', $ldflags, 'examples/multiwindow/multiwindow.n'
+)
+if ($multiwindowResult.ExitCode -ne 0) {
+    $multiwindowResult.Output | Write-Host
+    throw 'nax build failed for examples/multiwindow/multiwindow.n'
+}
 Copy-Item -LiteralPath $multiwindowExe -Destination (Join-Path $runDir 'multiwindow.exe') -Force
-Write-Host "built $multiwindowExe ($(Get-Item $multiwindowExe).Length bytes)"
+Write-Host ("built {0} ({1} bytes)" -f $multiwindowExe, (Get-Item -LiteralPath $multiwindowExe).Length)
 
 $desktopShellExe = Join-Path (Join-Path $Root $OutDir) 'desktop_shell.exe'
 Write-Host "== link desktop-shell example =="
-& $nax build --target windows_amd64 -o $desktopShellExe --verbose --ldflags $ldflags `
-    examples/desktop_shell/desktop_shell.n
-if ($LASTEXITCODE -ne 0) { throw 'nax build failed for examples/desktop_shell/desktop_shell.n' }
+$desktopShellResult = Invoke-NaxBuild @(
+    'build', '--target', 'windows_amd64', '-o', $desktopShellExe, '--verbose',
+    '--ldflags', $ldflags, 'examples/desktop_shell/desktop_shell.n'
+)
+if ($desktopShellResult.ExitCode -ne 0) {
+    $desktopShellResult.Output | Write-Host
+    throw 'nax build failed for examples/desktop_shell/desktop_shell.n'
+}
 Copy-Item -LiteralPath $desktopShellExe -Destination (Join-Path $runDir 'desktop_shell.exe') -Force
-Write-Host "built $desktopShellExe ($(Get-Item $desktopShellExe).Length bytes)"
+Write-Host ("built {0} ({1} bytes)" -f $desktopShellExe, (Get-Item -LiteralPath $desktopShellExe).Length)
+
+$colorEmojiExe = Join-Path (Join-Path $Root $OutDir) 'color_emoji_windows.exe'
+Write-Host "== link Windows color-emoji snapshot example =="
+$colorEmojiResult = Invoke-NaxBuild @(
+    'build', '--target', 'windows_amd64', '-o', $colorEmojiExe, '--verbose',
+    '--ldflags', $ldflags, 'examples/color_emoji_windows/color_emoji_windows.n'
+)
+if ($colorEmojiResult.ExitCode -ne 0) {
+    $colorEmojiResult.Output | Write-Host
+    throw 'nax build failed for examples/color_emoji_windows/color_emoji_windows.n'
+}
+Copy-Item -LiteralPath $colorEmojiExe -Destination (Join-Path $runDir 'color_emoji_windows.exe') -Force
+Write-Host ("built {0} ({1} bytes)" -f $colorEmojiExe, (Get-Item -LiteralPath $colorEmojiExe).Length)

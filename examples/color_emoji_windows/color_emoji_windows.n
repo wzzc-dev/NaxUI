@@ -1,0 +1,42 @@
+mod color_emoji_windows
+
+import fmt
+import naxui.core as ui
+import naxui.native as native
+
+fn color_card():ui.node_t {
+    return ui.card().w(700).gap(12).with_children([
+        ui.text('Simple emoji: 😀   VS16: ❤️').font(32).bold(),
+        ui.text('ZWJ family: 👨‍👩‍👧‍👦').font(32).bold(),
+        ui.text('Surrounding text: 中文 A 😀 B 👨‍👩‍👧‍👦 C латиница').font(20),
+        ui.text('Wrapped line: before 😀👨‍👩‍👧‍👦 after').font(18).w(250),
+    ])
+}
+
+fn fallback_card():ui.node_t {
+    return ui.card().w(700).gap(8).with_children([
+        ui.text('Missing-glyph fallback: ▯ / ').font(20),
+        ui.muted_text('A missing glyph is left to the platform font. NaxUI does not paint a fake colored box.'),
+    ])
+}
+
+fn main() {
+    var view = fn():ui.node_t {
+        return ui.column().pad(28).gap(16).fill().bg(ui.paper()).with_children([
+            ui.heading('NaxUI Windows Color Emoji'),
+            ui.muted_text('DirectWrite/D2D draws the real Windows color-glyph path; GDI remains the fallback.'),
+            color_card(),
+            fallback_card(),
+            ui.row().gap(10).with_children([
+                ui.primary_button('Color path').on_click(fn() {}),
+                ui.button('No emoji picker').on_click(fn() {}),
+            ]),
+        ])
+    }
+    var path = './naxui-color-emoji-windows.png'
+    if native.snapshot(view(), 760, 600, path) {
+        println(fmt.sprintf('[NaxUI] wrote %s', path))
+    } else {
+        println('[NaxUI] failed to write color emoji snapshot')
+    }
+}

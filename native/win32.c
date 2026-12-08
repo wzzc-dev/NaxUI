@@ -7,9 +7,10 @@
 // Nax node tree is still painted by core/paint.n; this file only implements the
 // nu_* primitive boundary.
 //
-// Rendering path: GDI text plus software alpha-blended rectangles/lines into a
-// DIB section, a full-frame BGRA texture upload, and a full-screen GPU pass.
-// No WSL or cross-compiled Linux binary is used here.
+// Rendering path: DirectWrite/D2D color-glyph text when available, with GDI
+// text as a fail-safe fallback, plus software alpha-blended rectangles/lines
+// into a DIB section, a full-frame BGRA texture upload, and a full-screen GPU
+// pass. No WSL or cross-compiled Linux binary is used here.
 
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
@@ -32,6 +33,7 @@
 
 #include "image.h"
 #include "platform.h"
+#include "windows_text.h"
 
 #define NU_EVENT_MAX_TEXT 1024
 #define NU_EVENT_QUEUE 64
@@ -6311,22 +6313,30 @@ static int nui_draw_text(int x, int y, const char *text, int size, int bold,
     HFONT font;
     RECT clip;
     int saved;
+    int r;
+    int g;
+    int b;
     nu_dib_t *dib = active_dib();
-    (void) alpha; // GDI text is drawn opaque; UI text colors are opaque.
     if (!dib || !dib->dc || !text || !*text) return 0;
+    if (alpha <= 0) return 1;
+    clip = current_clip();
+    if (nu_dw_draw_text(dib->dc, dib->width, dib->height, x, y, text,
+                        size, bold, italic, utf8_has_wide(text), rgb, alpha,
+                        clip.left, clip.top, clip.right, clip.bottom)) {
+        return 1;
+    }
     length = utf8_to_utf16(text, wide, 8192);
     if (length <= 0) return 0;
     font = font_for(size, bold, italic, utf8_has_wide(text));
     if (!font) return 0;
     dc = dib->dc;
-    clip = current_clip();
     saved = SaveDC(dc);
     IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
     SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT);
-    int r = (rgb >> 16) & 0xff;
-    int g = (rgb >> 8) & 0xff;
-    int b = rgb & 0xff;
+    r = (rgb >> 16) & 0xff;
+    g = (rgb >> 8) & 0xff;
+    b = rgb & 0xff;
     SetTextColor(dc, RGB(r, g, b));
     TextOutW(dc, x, y, wide, length);
     RestoreDC(dc, saved);
@@ -6393,7 +6403,12 @@ int nu_measure_text(const char *text, int size, int bold) {
     HFONT font;
     SIZE extent;
     int saved;
+    int dw_width;
     if (!text || !*text || size <= 0) return 0;
+    if (nu_dw_text_metrics(text, size, bold, 0, utf8_has_wide(text),
+                           &dw_width, NULL, NULL)) {
+        return dw_width;
+    }
     length = utf8_to_utf16(text, wide, 8192);
     if (length <= 0) return 0;
     dc = metrics_dc();
@@ -6414,9 +6429,15 @@ int nu_measure_text_metric(const char *text, int size, int bold, int selector) {
     HFONT font;
     TEXTMETRICW metrics;
     int saved;
+    int dw_ascent;
+    int dw_descent;
     if (selector == 0) return nu_measure_text(text, size, bold);
     if (selector != 1 && selector != 2) return -1;
     if (!text || !*text || size <= 0) return -1;
+    if (nu_dw_text_metrics(text, size, bold, 0, utf8_has_wide(text), NULL,
+                           &dw_ascent, &dw_descent)) {
+        return selector == 1 ? dw_ascent : dw_descent;
+    }
     length = utf8_to_utf16(text, wide, 8192);
     if (length <= 0) return -1;
     dc = metrics_dc();
@@ -6443,8 +6464,16 @@ int nu_measure_text_styled(const char *text, int size, int bold, int italic,
     SIZE extent;
     TEXTMETRICW metrics;
     int saved;
+    int dw_width;
+    int dw_ascent;
+    int dw_descent;
     if (selector < 0 || selector > 2) return -1;
     if (!text || !*text || size <= 0) return selector == 0 ? 0 : -1;
+    if (nu_dw_text_metrics(text, size, bold, italic, utf8_has_wide(text),
+                           &dw_width, &dw_ascent, &dw_descent)) {
+        if (selector == 0) return dw_width;
+        return selector == 1 ? dw_ascent : dw_descent;
+    }
     length = utf8_to_utf16(text, wide, 8192);
     if (length <= 0) return selector == 0 ? 0 : -1;
     dc = metrics_dc();
@@ -6793,6 +6822,7 @@ void nu_close(void) {
     }
     d3d_release();
     g_backend_d3d = 0;
+    nu_dw_shutdown();
     dib_free(&g_back);
     dib_free(&g_snap);
     g_snapshot = 0;

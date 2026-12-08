@@ -92,11 +92,17 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\smoke\native_smoke
 
 `scripts/build-native.ps1` 会：
 
-1. 用 `zig cc -target x86_64-windows-gnu` 编译 `native/win32.c` 和 `native/platform.c`；
-2. 复用或从已安装 Windows SDK 复制 `Gdi32.Lib` 到空格无关的 `.toolchain/sdk/gdi32.lib`；
-3. 调用 `nax build --target windows_amd64`，把两个 `.obj`、`gdi32.lib` 和
+1. 用 `zig cc -target x86_64-windows-gnu` 编译 `native/win32.c`、`native/image.c`
+   和 `native/platform.c`；
+2. 用 `zig c++ -target x86_64-windows-gnu -fno-exceptions -fno-rtti` 编译
+   `native/windows_text.cpp`，生成 `windows_text.obj`；
+3. 复用或从已安装 Windows SDK 复制 `Gdi32.Lib`、`ComDlg32.Lib` 和
+   `Shell32.Lib` 到空格无关的 `.toolchain/sdk/`；
+4. 调用 `nax build --target windows_amd64`，把四个 `.obj`、import libraries 和
    `examples/native_counter/native_counter.n` 链接成 `build-win/native_counter.exe`；
-4. 在 `build-win/run/native_counter.exe` 留一份便于直接运行的副本。
+5. 在 `build-win/run/native_counter.exe` 留一份便于直接运行的副本，并继续构建
+   `desktop.exe`、`desktop_shell.exe`、`multiwindow.exe` 和
+   `color_emoji_windows.exe`。
 
 本机曾观察到 `zig` 缓存警告让脚本以非零状态结束、但已经打印 `built ...exe` 的情况；
 判断构建是否成功应以 `build-win/native_counter.exe` 的时间戳和非零大小为准。
@@ -105,9 +111,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\smoke\native_smoke
 
 `native/win32.c` 继续实现现有 `nu_*` primitive 边界，没有另建 UI 模型。共享的
 `core/paint.n` 先把整棵 NaxUI 节点树（包括矩形、圆角、线段和文字）绘制到
-32bpp top-down DIB；Windows 后端再把这个真实帧上传到 GPU 并 present。文字仍是
-GDI 栅格化到 DIB，再由 GPU 合成/显示；这不是 glyph atlas，但屏幕上的文字确实
-经过 D3D11 纹理上传和全屏 GPU pass。
+32bpp top-down DIB；Windows 后端再把这个真实帧上传到 GPU 并 present。文本优先
+走 `native/windows_text.cpp` 的 DirectWrite/D2D color-glyph 路径写入 DIB；
+DirectWrite/D2D 初始化或绘制失败时回退 GDI `TextOutW`。这不是 glyph atlas，
+但屏幕上的文字确实经过 D3D11 纹理上传和全屏 GPU pass。
 
 初始化顺序：
 
@@ -165,6 +172,8 @@ present 结果的处理是 fail-closed 的：
 
 - `NAXUI_WINDOWS_BACKEND=d3d11`：要求 D3D11，任何初始化/present 失败都失败关闭；
 - `NAXUI_WINDOWS_BACKEND=gdi`：跳过 D3D11，强制 GDI/DIB；
+- `NAXUI_WINDOWS_TEXT=gdi`：跳过 DirectWrite/D2D 文本路径，强制 GDI `TextOutW`
+  回退；该模式只用于回退检查，不能当作 color emoji 证据；
 - `NAXUI_TEST_HOOKS=1`：启用确定性 IME `WM_COPYDATA` 测试钩子；
 - `NAXUI_D3D_FAIL_INIT=1`：仅测试钩子开启时注入 D3D11 初始化失败；
 - `NAXUI_TRACE_IME=1`：打印 IME/preedit 测试钩子诊断。
@@ -455,9 +464,10 @@ Viewer 文本与 `nvda.log` 一起归档。该流程没有新增 NVDA add-on 或
 | 命令 | Windows 环境 | 实际结果 | 验证类型 |
 | --- | --- | --- | --- |
 | `powershell.exe -File scripts\test-nax.ps1` | Win11 原生进程 | `tests/tests.n` 42/42；`tests/alignment/alignment.n` 9/9；`tests/widgets/widgets.n` 7/7；`tests/visuals/visuals.n` 9/9；accessibility labels 1/1 | 运行 |
-| `powershell.exe -File scripts\build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成 2,473,472 字节 x64 PE；含 D3D11/GDI marker、UIA pattern/event marker 和 fail-closed 诊断 | 构建 |
+| `powershell.exe -File scripts\build-native.ps1` | Win11 + Zig + Nax 内部 COFF linker | 生成 x64 PE；含 D3D11/GDI/DirectWrite marker、UIA pattern/event marker 和 fail-closed 诊断；同时构建 `color_emoji_windows.exe` | 构建 |
 | `native_counter.exe`（无桌面） | Win11 | 写出 `naxui-native.png`，PNG 480×620、1,191,178 字节 | 运行 + 截图 |
 | `powershell.exe -File tests\smoke\native_smoke.ps1` | Win11，无桌面分支 | PASS，含 D3D11/GDI/UIA marker 和注入式 fail-closed 检查；GUI/IME/MSAA/真实 UIA tree 明确 SKIP | 运行 |
+| `powershell.exe -File tests\smoke\color_emoji_windows_smoke.ps1` | Win11，无桌面分支 | PASS，DirectWrite/D2D color-glyph 与 GDI 回退两路 760×600 PNG；颜色区域像素和 missing-glyph 检查通过 | 运行 + 像素 |
 | `powershell.exe -File tests\smoke\native_smoke.ps1 -Interactive -RequireD3D -RequireUIA` | Win11 Console Session 1 真实桌面 | D3D11 首帧、resize、点击、键盘、IME preedit/commit、MSAA、UIA probe、UIA event client、WM_CLOSE 全部 PASS | 窗口运行 + 截图 + 输入 + MSAA + UIA |
 | `powershell.exe -File tests\smoke\native_uia_probe.ps1 -DriveInput -RequireUIA` | Win11 Console Session 1 真实桌面 | 8 children、Edit/ProgressBar/Button、TextPattern/TextRange、Toggle Off→On、RangeValue 0..100/SetValue(70)、Invoke `12 -> 13` 全部 PASS | 真实 UIA 客户端 |
 | `powershell.exe -File tests\smoke\native_uia_events.ps1 -RequireEvents` | Win11 Console Session 1 真实桌面 | 28 个事件；StructureChanged/PropertyChanged/Invoke/TextChanged/Selection/Toggle/RangeValue 全部非零，退出 0 | 真实 UIA 事件客户端 |
@@ -573,6 +583,11 @@ All 9 tests passed.
   静态 provider marker；还检查 `ITextProvider`、`ITextRangeProvider`、
   `IToggleProvider`、`IRangeValueProvider`、`UiaRaiseAutomationEvent` 和
   `UiaRaiseStructureChangedEvent` 的静态 marker。
+- 运行 `tests/smoke/color_emoji_windows_smoke.ps1`，要求 DirectWrite/D2D
+  诊断、完整 760×600 PNG、各颜色区域像素和 `NAXUI_WINDOWS_TEXT=gdi` 回退；
+  同时静态检查 `directwrite-d2d-color`、`D2D1CreateFactory`、
+  `DWriteCreateFactory`、`D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT` 和
+  `using GDI text fallback` marker。
 
 CI 是服务会话，不跑 `-Interactive`，因此 CI 的绿勾只代表构建、无桌面渲染和
 静态 marker，**不代表** D3D11 present、IME、MSAA、真实 UIA tree、UIA 事件
@@ -582,8 +597,9 @@ Console Session 1 桌面结果为准；工作流里也显式打印了这一限�
 
 ## 10. 已知限制与交接
 
-- D3D11 路径是“GDI 栅格化整帧 → GPU 纹理上传 → flip-model present”，不是
-  glyph atlas、逐图元 GPU 批处理或 GPU 文本 shaping；没有动画和图片管线。
+- D3D11 路径是“DirectWrite/D2D 或 GDI 文本写入 DIB → 整帧 GPU 纹理上传 →
+  flip-model present”，不是 glyph atlas、逐图元 GPU 批处理或 GPU 文本
+  shaping；没有动画和图片管线。
 - IME 已接 IMM32 composition/result/spot/candidate；确定性钩子能证明 preedit
   和 commit，但真实中文输入法仍建议在交互桌面手工复验。`WM_IME_CHAR` 被消费，
   依赖 `GCS_RESULTSTR` 提供最终文本。
@@ -951,3 +967,89 @@ pre-existing unused-symbol warnings (`codepoint`, `utf8_char_width`,
   recent-store integration; the current backend does not claim that store.
 - Start-at-login requires a per-user `HKCU\Run` entry with a tested
   disable/cleanup path; no registry entry is written by this branch.
+
+## 16. Windows DirectWrite/D2D color-glyph text path (2026-12-08)
+
+This addendum supersedes the earlier statement that Windows text is always
+GDI-rasterized. It is based on `origin/main`
+`1154db708f1f32c823565960df9e1831ba04105a` and records a real DirectWrite/D2D
+color-glyph path on the matching Windows host. The D3D11 present path is
+unchanged: it still uploads the complete DIB as one frame texture.
+
+### 16.1 Implementation
+
+`native/windows_text.h` / `native/windows_text.cpp` add a small C++ text module
+behind the existing C ABI. It dynamically loads `d2d1.dll` and `dwrite.dll`
+(`D2D1CreateFactory` / `DWriteCreateFactory`) and creates a GDI-compatible
+`ID2D1DCRenderTarget` bound to the backend's 32bpp top-down DIB. Text is laid
+out with `IDWriteTextLayout` and drawn with
+`ID2D1DCRenderTarget::DrawTextLayout` using
+`D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT`; this is the flag that keeps Segoe
+UI Emoji color glyphs instead of flattening them through GDI.
+
+`native/win32.c` now tries the DirectWrite/D2D drawing path before its existing
+GDI `TextOutW` path, and asks DirectWrite for width/ascent/descent before
+falling back to `TEXTMETRICW`. `nu_close` releases the D2D/DirectWrite
+interfaces and the dynamically loaded modules. The fallback is automatic when
+the DLLs, factories, render target, text format/layout, or `EndDraw` fail.
+`NAXUI_WINDOWS_TEXT=gdi` forces the fallback for diagnosis; that mode is never
+accepted as color evidence.
+
+The Windows build compiles the C++ module with
+`zig c++ -target x86_64-windows-gnu -fno-exceptions -fno-rtti` and links
+`native/lib/win32/gnu/windows_text.obj` into all native examples, including the
+new `examples/color_emoji_windows/color_emoji_windows.n` snapshot example.
+Plain text, CJK/Latin surrounding text, wrapping, caret/accessibility plain
+text, and missing glyphs continue to use the same Nax tree and layout path.
+Missing glyphs are left to the platform font; the backend does not synthesize
+colored boxes.
+
+### 16.2 Reproduction
+
+```powershell
+$env:NAX_SRC = '<pinned Nax checkout>'
+$env:ZIG = '<zig 0.14.1>\zig.exe'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build-native.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File tests\smoke\color_emoji_windows_smoke.ps1 `
+  -Screenshot docs\screenshots\windows\native-color-emoji-windows.png
+```
+
+The smoke is fail-closed: it requires the DirectWrite/D2D diagnostic and a
+complete 760×600 PNG, classifies the simple-emoji, VS16, ZWJ-family,
+surrounding-text, wrapped-line, and missing-glyph crops, and separately runs
+the `NAXUI_WINDOWS_TEXT=gdi` path only to prove that the fallback still works.
+A GDI fallback image is never counted as color evidence.
+
+### 16.3 Evidence on this host
+
+| Item | Observed result |
+| --- | --- |
+| Host / OS | `LAPTOP-9MQ4MLTN`, Windows 11 Pro `10.0.26300` x86_64 |
+| Session | Worker shell in Session 0; this is a real offscreen D2D DIB snapshot, not a D3D11 visible-window run |
+| Text diagnostic | `native: Windows text path directwrite-d2d-color active (D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT)` |
+| Evidence PNG | `docs/screenshots/windows/native-color-emoji-windows.png`, 760×600, 1,824,803 bytes, SHA-256 `98698FF572F4D7F23522D196F48C460EC2C532BAF806949CFE7A6C1D98E81511` |
+| Simple / VS16 | `simple saturated=679 yellow=394`; `VS16 saturated=686 red=682` |
+| ZWJ family / surrounding / wrapped | `ZWJ saturated=883 blue=133`; `surrounding saturated=632`; `wrapped saturated=500` |
+| Missing glyph | `saturated=0`, no invented colored box |
+| GDI fallback | `NAXUI_WINDOWS_TEXT=gdi selected; DirectWrite/D2D not attempted`, complete PNG, not counted as color evidence |
+
+The screenshot and smoke logs are generated from the actual example binary;
+the pixel crops are not a mock or a static marker assertion.
+
+### 16.4 Honest limits
+
+- This evidence proves a DirectWrite/D2D color-glyph path into the Windows DIB
+  for the tested host and font set. It is not a claim of exhaustive emoji,
+  VS16, ZWJ, skin-tone, flag, keycap, DPI, locale, font-fallback, or future
+  Windows-version coverage.
+- D3D11 still receives a complete DIB frame and has no GPU text shaping or
+  glyph atlas. The visible interactive D3D11/IMM32/UIA evidence remains the
+  separate Console Session 1 run described above.
+- DirectWrite/D2D availability and color output depend on the installed
+  `dwrite.dll`/`d2d1.dll` and Windows fonts. If they are unavailable, the
+  backend falls back to GDI and may show monochrome/tofu; that is not color
+  parity.
+- CI runs the headless DirectWrite/D2D pixel smoke plus static markers in a
+  service session. It does not claim an interactive D3D11 window, a real UIA
+  client, NVDA, Narrator, or other screen-reader runtime from this job.

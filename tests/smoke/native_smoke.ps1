@@ -5,7 +5,8 @@
 .DESCRIPTION
     Without -Interactive this verifies the headless part that also runs on a
     CI service session: the example renders the shared Nax node tree through
-    the real Win32/GDI backend into a non-empty PNG.
+    the real Win32/DIB backend (DirectWrite/D2D text with GDI fallback) into a
+    non-empty PNG.
 
     With -Interactive it additionally drives a real window on the current
     desktop: it finds the NaxUIWin32 window, captures the client area, types
@@ -82,7 +83,7 @@ function Test-CompletePng([string]$path) {
     return $sigOk -and $iendOk
 }
 
-# ---- Headless snapshot: real GDI rendering written straight to a PNG. ----
+# ---- Headless snapshot: real Win32/DIB rendering written straight to a PNG. ----
 $snapDir = Join-Path $OutDir 'snapshot'
 New-Item -ItemType Directory -Force -Path $snapDir | Out-Null
 $png = Join-Path $snapDir 'naxui-native.png'
@@ -133,7 +134,11 @@ if (-not $complete) {
 $exeBytes = [System.IO.File]::ReadAllBytes($Exe)
 $exeText = [System.Text.Encoding]::ASCII.GetString($exeBytes)
 foreach ($marker in @('windows-d3d11', 'windows-d3d11-warp', 'windows-win32-gdi',
-                      'NAXUI_WINDOWS_BACKEND', 'flip-model', 'windows-uia',
+                      'NAXUI_WINDOWS_BACKEND', 'flip-model',
+                      'directwrite-d2d-color', 'D2D1CreateFactory',
+                      'DWriteCreateFactory',
+                      'D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT',
+                      'using GDI text fallback', 'windows-uia',
                       'UiaReturnRawElementProvider', 'UIAutomationCore.dll')) {
     if ($exeText.Contains($marker)) {
         Pass "backend marker present: $marker"
