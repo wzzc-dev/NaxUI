@@ -1953,20 +1953,23 @@ fn node_t.arrange_dispatch(self, string path, int x, int y, int w, int h):box_t 
 }
 
 fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
-    var saved_clip_x = g_layout_clip_x
-    var saved_clip_y = g_layout_clip_y
-    var saved_clip_w = g_layout_clip_w
-    var saved_clip_h = g_layout_clip_h
-    var saved_clip_active = g_layout_clip_active
-    if self.style.scroll {
-        layout_clip_intersect(x, y, w, h)
+    if !self.style.scroll {
+        return self.arrange_dispatch(path, x, y, w, h)
     }
+    var saved = clip_t{
+        x: g_layout_clip_x,
+        y: g_layout_clip_y,
+        w: g_layout_clip_w,
+        h: g_layout_clip_h,
+        active: g_layout_clip_active,
+    }
+    layout_clip_intersect(x, y, w, h)
     var b = self.arrange_dispatch(path, x, y, w, h)
-    g_layout_clip_x = saved_clip_x
-    g_layout_clip_y = saved_clip_y
-    g_layout_clip_w = saved_clip_w
-    g_layout_clip_h = saved_clip_h
-    g_layout_clip_active = saved_clip_active
+    g_layout_clip_x = saved.x
+    g_layout_clip_y = saved.y
+    g_layout_clip_w = saved.w
+    g_layout_clip_h = saved.h
+    g_layout_clip_active = saved.active
     return b
 }
 
