@@ -255,10 +255,12 @@ Windows CI 会：
 hosted Windows runner 是 service session；这条测试证明安装器布局、静默路径、
 版本和 headless native smoke，不证明交互式 D3D11/UIA/IME 窗口。
 
-## 7. 更新清单与验证器基础
+## 7. 更新清单与运行时更新器
 
-更新清单是**签名清单/验证器基础**，不是运行时自更新器，也不是 delta 系统。
-它只描述一个已存在的归档，供未来的 updater 或发布系统读取。
+更新清单本身仍是发布清单：它描述一个已存在的归档，供发布系统、验证器和
+运行时更新器读取。`scripts/naxui-update.sh` 已经消费该清单实现 POSIX
+运行时 `check`/`stage`/`apply`/`rollback`/`status`，但不是 delta、后台轮询
+或自动重启系统；完整命令和两阶段语义见 [`updater.md`](updater.md)。
 
 schema 位于 [`docs/update-manifest.schema.json`](update-manifest.schema.json)，
 核心字段为：
@@ -288,8 +290,9 @@ schema 位于 [`docs/update-manifest.schema.json`](update-manifest.schema.json)�
 }
 ```
 
-`archive.path` 或 `archive.url` 至少需要一个；`signature` 可省略。签名覆盖
-删除 `signature` 后的 canonical JSON（`jq -cS`，稳定键序）。
+`archive.path` 或 `archive.url` 至少需要一个；发布验证器允许 `signature`
+可省略，但运行时更新器始终要求签名。签名覆盖删除 `signature` 后的 canonical
+JSON（`jq -cS`，稳定键序）。
 
 生成与验证：
 
@@ -336,9 +339,12 @@ SHA-256 tamper、错误 platform/arch、unsigned 但 `--require-signature`、
 - `--require-signature` 但无签名/public key，或签名对象不完整/不是 Ed25519；
 - 签名 base64 解码失败或 Ed25519 验证失败。
 
-本轮没有实现：公钥分发/信任根、key 轮换/吊销、版本回滚策略、下载器、
-运行时 updater、delta 补丁、安装器内自动更新或崩溃回滚。发布清单的
-`signature` 字段只是可验证基础，不能被描述成“已经自动更新”。
+运行时更新器额外的 fail-closed 规则、keyring 多 key 选择、稳定 semver
+（拒绝 pre-release/build metadata 和降级）、HTTPS 证书校验/超时/重定向/
+大小限制、tar.gz 路径/traversal/symlink/hardlink 检查、staging、apply
+backup/rollback 和 Windows blocker 见 [`updater.md`](updater.md)。本轮没有
+实现：公钥分发/信任根、key 轮换/吊销、delta 补丁、后台调度、自动重启或
+Windows updater。
 
 ## 8. 本地测试与 CI
 
@@ -348,10 +354,13 @@ SHA-256 tamper、错误 platform/arch、unsigned 但 `--require-signature`、
 ./scripts/test-native-signing.sh
 ./scripts/test-macos-app-bundle.sh
 ./scripts/test-update-manifest.sh
+./tests/updater/test-naxui-update.sh
 bash -n scripts/package-macos-app.sh \
   scripts/package-linux-packages.sh \
   scripts/make-update-manifest.sh \
-  scripts/verify-update-manifest.sh
+  scripts/verify-update-manifest.sh \
+  scripts/naxui-update.sh \
+  tests/updater/test-naxui-update.sh
 ```
 
 Linux 和 Windows 的安装器测试需要在对应 CI runner 执行：
@@ -365,8 +374,8 @@ pwsh -NoProfile -File scripts/test-windows-installer.ps1  # Windows
 
 | Workflow | 新增覆盖 |
 | --- | --- |
-| `linux.yml` | 构建 deb/rpm，校验包内容/checksum，安装 deb/rpm 并在 Xvfb 下运行 native smoke。 |
-| `macos.yml` | ad-hoc app/DMG 构建、挂载、Applications symlink、卷名、strict codesign；缺少身份/公证凭据 fail-closed。 |
+| `linux.yml` | 构建 deb/rpm，校验包内容/checksum，安装 deb/rpm 并在 Xvfb 下运行 native smoke；运行与 macOS 相同的 POSIX updater shell 测试并上传 `test-results/updater/`。 |
+| `macos.yml` | ad-hoc app/DMG 构建、挂载、Applications symlink、卷名、strict codesign；缺少身份/公证凭据 fail-closed；运行 POSIX updater 测试并上传 `test-results/updater/`。 |
 | `windows.yml` | NSIS 构建、静默安装到临时目录、版本/hash/文档/快捷方式检查、native smoke、静默卸载。 |
 | `web.yml` | 原有 browser-e2e，不受 packaging 改动影响。 |
 
@@ -417,9 +426,9 @@ unsigned/skipped。任何一组 secrets 只配置一部分都会在配置步骤�
 - Windows 交付 NSIS per-user 安装器，不是 MSI/MSIX；默认 unsigned。CI 的
   service session 只验证静默安装和 headless native smoke，不证明交互式
   D3D11/UIA/IME 窗口。
-- 更新清单是签名/验证基础，不是运行时自更新器，也没有 delta、版本回退、
-  下载器、撤销列表或公钥分发。没有 AppImage、Linux arm64、Windows arm64
-  或 macOS universal 产物。
+- POSIX 运行时 updater 已实现显式 check/stage/apply/rollback/status，但
+  没有 Windows updater、delta、后台调度、自动重启、撤销列表或公钥分发。
+  没有 AppImage、Linux arm64、Windows arm64 或 macOS universal 产物。
 - 所有构建仍是各平台原生构建；Windows 打包必须在 Windows 主机/CI 上执行。
 - pinned Nax 编译链目前不保证二进制字节级可复现；同一源码/工具链重复构建
   的 `naxui-native` 可能不同。每次产物仍应使用同目录 `.sha256` 校验对应

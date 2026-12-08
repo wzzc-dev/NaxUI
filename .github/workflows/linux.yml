@@ -32,7 +32,7 @@ jobs:
             libgtk-3-dev libatk1.0-dev libatk-bridge2.0-0t64 \
             at-spi2-core libatspi2.0-0t64 python3-pyatspi python3-gi \
             gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 xdotool jq \
-            iso-codes dpkg-dev rpm cpio
+            iso-codes dpkg-dev rpm cpio openssl
 
       - name: Bootstrap pinned Nax
         run: ./scripts/bootstrap-nax.sh
@@ -57,6 +57,9 @@ jobs:
 
       - name: Nax test suites
         run: ./scripts/test-nax.sh
+
+      - name: POSIX runtime updater tests
+        run: ./tests/updater/test-naxui-update.sh
 
       - name: Build Linux targets
         run: |
@@ -193,5 +196,6 @@ jobs:
           path: |
             test-results/linux-runtime/
             test-results/linux-color-emoji/
+            test-results/updater/
             naxui-native.png
           if-no-files-found: warn

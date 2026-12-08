@@ -246,7 +246,7 @@ Web 不经过 core 的贪婪换行，而是把同一棵 run 树序列化为 `.na
 - `native/platform.c` 记录编译期目标：Linux 是已运行的 `linux-gtk3`，macOS/Windows 在这一轮分别标成 `macos-metal-scaffold` / `windows-d3d11-scaffold` 且 `nu_backend_runtime_verified()` 为 0；`native.backend_name()`/`native.backend_verified()` 让调用方看到真实状态。（Windows 已在 2026-12-05 升级为下面所述的 `windows-win32-gdi`；macOS 已升级为 `macos-cocoa-metal-coregraphics`，见 `docs/macos-bringup.md`。）
 - `native/portable.c` 把全部 `nu_*` ABI 落成无窗口脚手架，`scripts/build-portable.sh` 可以在没有 X11/Cairo/GTK/EGL 的环境里构建同一个示例。它验证的是 ABI 和构建边界，不是窗口能力。
 - `scripts/package-native.sh` 在 Linux/macOS 上把二进制、README/DESIGN、`package.toml`、`BUILD_INFO` 打成 tar.gz，`scripts/package-native.ps1` 在 Windows 上生成 zip；两者都写出 SHA-256。macOS 默认 ad-hoc `codesign`，只有显式提供 Developer ID 和公证凭据时才执行真实签名与 `notarytool --wait`；Windows `signtool` 签名带 RFC 3161 时间戳。要求签名但材料不可用时 fail-closed，不产出归档。
-- 在原始归档之外，0.2.6 增加真正的安装交付：`package-macos-app.sh` 生成可验证的 `NaxUI.app` 和带 `/Applications` symlink 的 DMG，`package-linux-packages.sh` 生成 deb/rpm，`package-windows-installer.ps1` 生成 per-user NSIS 安装器。`make-update-manifest.sh`/`verify-update-manifest.sh` 只提供签名清单和 fail-closed 校验基础，不包含运行时下载器、delta 或自动更新。
+- 在原始归档之外，0.2.6 增加真正的安装交付：`package-macos-app.sh` 生成可验证的 `NaxUI.app` 和带 `/Applications` symlink 的 DMG，`package-linux-packages.sh` 生成 deb/rpm，`package-windows-installer.ps1` 生成 per-user NSIS 安装器。`make-update-manifest.sh`/`verify-update-manifest.sh` 提供发布清单生成/验证；`naxui-update.sh` 在同一 schema/签名约定上增加 POSIX 运行时 `check`/`stage`/`apply`/`rollback`/`status`、keyring、受控 staging、backup 和原子/可恢复替换，不包含 delta、后台调度或 Windows updater。
 
 没有在 Linux 上伪造 Cocoa/Metal 或 Win32/D3D11 实现：这两个后端必须在目标系统上编译、运行、截图和输入法测试，否则“支持”只是文字声明。随后 Windows 侧没有用 WSL/交叉编译充数，而是在 Windows 11 主机上用 `native/win32.c` 实现真实 Win32 窗口、D3D11/DXGI present 与 GDI/DIB 回退，并完成窗口、截图、点击/键盘和 resize 验证；2026-12-08 又在该主机上用 `native/windows_text.cpp` 接入 DirectWrite/D2D color-glyph 文本路径，仍保留 GDI 回退。macOS 侧同样没有用跨平台构建充数：在 macOS 26.3 arm64 主机上用 `native/macos.m` 实现 Cocoa + Metal present（CoreGraphics/CoreText 光栅与回退）、`NSTextInputClient` IME 和最小 `NSAccessibility` 桥接，并完成 Metal first-frame、真实窗口截图、点击、IME、键盘、resize、forced fallback 和关闭验证。2026-12-06 又把 macOS Metal 窗口文本升级为 CoreText 逐字形 R8 glyph atlas + textured quads：`nu_text` 只排队文本命令，字形按 `(font, size, weight, glyph)` 缓存并采用 shelf 装箱，Metal 只上传 atlas 脏矩形；非文字图元仍由 CoreGraphics 软件帧缓冲生成。`canvas_t`、`surface_t`、`nu_*` ABI 与 portable 构建已经把插入点固定下来，窗口层不需要改 `core`。
 
@@ -264,7 +264,7 @@ macOS `.app` 由现有 `build-macos/native_counter` 复制到 `Contents/MacOS/na
 
 Linux deb/rpm 采用同一 rootfs：`/opt/naxui/naxui-native` 是真实二进制，`/usr/bin/naxui` 是指向它的 symlink，desktop entry 和项目自有图标安装到标准目录，版本/架构来自宿主和 `package.toml`；两个包各有 `.sha256`，CI 会安装并运行 Xvfb smoke。Windows NSIS 是 per-user 安装器，默认装到 `%LOCALAPPDATA%\Programs\NaxUI`，支持 `/S`/`/D=`、Start menu、uninstaller 和 HKCU 卸载项；没有证书时明确写 unsigned/skipped，不借用自签测试证书冒充发布签名。
 
-更新清单只是**签名清单/验证器基础**：一个 JSON 描述 version/platform/arch/archive path 或 URL/size/SHA-256，可选 Ed25519 签名覆盖删除 `signature` 后的 canonical JSON。`--require-signature` 在缺 key、缺签名或验证失败时 fail-closed。它没有下载器、运行时 updater、delta、回滚/撤销或公钥分发，因此不能被文档或发布说明描述成自动更新系统。
+更新清单是发布方和运行时 updater 共用的签名契约：一个 JSON 描述 version/platform/arch/archive path 或 URL/size/SHA-256，Ed25519 签名覆盖删除 `signature` 后的 canonical JSON。`verify-update-manifest.sh` 的 `--require-signature` 对缺 key、缺签名或验证失败 fail-closed；`naxui-update.sh` 始终要求签名，并按 manifest 的 keyId 从本地多 key keyring 选择公钥。运行时路径还实现了稳定 semver 比较、HTTPS/本地 manifest、size/SHA-256、tar.gz 安全解包、目录/单文件 staging、backup、apply、rollback 和 status，目标必须显式 stage 后 apply；没有后台调度、delta、Windows updater、撤销列表或公钥分发，不能被描述成自动更新服务。
 
 release workflow 仍然由 `workflow_dispatch` 或 `v*` tag 手动/标签触发；普通 PR 只构建并验证安装器，不接触 release secrets。CI 的 Linux 包安装、Windows 静默安装和 macOS ad-hoc DMG 都是可复现证据，但 hosted Windows service session 不证明交互式窗口，构建 Mac 没有 Developer ID，Fedora/SUSE 依赖求解也未在本轮验证。
 
@@ -584,7 +584,7 @@ native modal 仍是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog，Web 也
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；
 - 没有并发渲染锁；Native 多窗口单线程，每窗口状态隔离但没有跨窗口同步/批处理；Web 由 `std/http` 协程调度；
 - `signal_t<T>` 的订阅是同步调用，没有批处理/去重。
-- 安装交付覆盖 macOS `.app`/DMG、Linux deb/rpm 和 Windows per-user NSIS，但没有 MSI/MSIX/AppImage；更新清单只是签名验证基础，不含运行时 updater/delta；macOS 本机只有 ad-hoc，Linux rpm 在 Ubuntu 上以 `--nodeps` 验证且未做真实 Fedora/SUSE 依赖求解。
+- 安装交付覆盖 macOS `.app`/DMG、Linux deb/rpm 和 Windows per-user NSIS，但没有 MSI/MSIX/AppImage；POSIX 运行时 updater 已实现 check/stage/apply/rollback/status，但没有 delta、后台调度、自动重启或 Windows updater；macOS 本机只有 ad-hoc，Linux rpm 在 Ubuntu 上以 `--nodeps` 验证且未做真实 Fedora/SUSE 依赖求解。
 
 这些取舍在 0.2.6 是刻意选择：先把“Nax 写 UI 是什么样”跑通，再逐项替换成更复杂的实现。
 

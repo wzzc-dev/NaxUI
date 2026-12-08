@@ -620,7 +620,8 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 - `scripts/package-macos-app.sh` 生成可运行 `NaxUI.app` 和带 Applications symlink 的 DMG；`scripts/package-linux-packages.sh` 生成 deb/rpm；`scripts/package-windows-installer.ps1` 生成 per-user NSIS 安装器。
-- `scripts/make-update-manifest.sh` / `verify-update-manifest.sh` 提供带 size/SHA-256/可选 Ed25519 签名的更新清单基础；它不是运行时自更新器或 delta 系统。
+- `scripts/naxui-update.sh` 提供 POSIX 运行时更新器：`check`、`stage`、`apply`、`rollback`、`status`；验证 manifest Ed25519 签名、keyring 多 key、size/SHA-256、稳定 semver、tar.gz 安全解包、staging、backup 和原子/可恢复替换。它不包含后台调度、delta 或 Windows updater；详见 [`docs/updater.md`](docs/updater.md)。
+- `scripts/make-update-manifest.sh` / `verify-update-manifest.sh` 保留为发布清单生成/验证器，与运行时 updater 使用同一 schema 和签名约定。
 
 ### 示例
 
@@ -1120,7 +1121,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
   --platform linux --arch x86_64 --kind deb
 ```
 
-详细签名开关、fail-closed 规则、安装器和更新清单边界见 [`docs/packaging.md`](docs/packaging.md)。当前构建 Mac 没有 Developer ID 身份，ad-hoc 不会被称为 Developer ID 或公证产物。
+详细签名开关、fail-closed 规则、安装器和更新清单边界见 [`docs/packaging.md`](docs/packaging.md)；运行时 `check/stage/apply/rollback/status`、keyring 和两阶段 apply 见 [`docs/updater.md`](docs/updater.md)。当前构建 Mac 没有 Developer ID 身份，ad-hoc 不会被称为 Developer ID 或公证产物。
 
 ## 测试与 CI
 
@@ -1152,6 +1153,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | macOS WKWebView smoke | `./tests/smoke/webview_smoke_macos.sh -Require` | 真实 WKWebView 窗口、eval、双向消息、截图 |
 | macOS app/DMG packaging | `./scripts/test-macos-app-bundle.sh` | ad-hoc app/DMG 构建、挂载、Applications symlink、卷名、strict codesign、fail-closed |
 | Update manifest verifier | `./scripts/test-update-manifest.sh` | 临时 Ed25519 key、签名成功、size/SHA tamper、错误 platform/arch、unsigned-when-required |
+| Runtime updater (POSIX) | `./tests/updater/test-naxui-update.sh` | macOS arm64 本地真实执行；临时 Ed25519 key、目录/单文件 apply/backup/rollback、file/local HTTP、多 key、size/SHA/signature/version 和 archive 安全负例；证据写入 `test-results/updater/` |
 | Linux deb/rpm install smoke | `./scripts/test-linux-packages.sh` | 包内容、安装、`/usr/bin/naxui`、Xvfb native smoke、卸载 |
 | Windows NSIS install smoke | `pwsh -NoProfile -File scripts/test-windows-installer.ps1` | `/S` 静默安装、hash/version/docs/shortcut、native smoke、静默卸载 |
 
@@ -1161,8 +1163,8 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 | Workflow | Runner | 覆盖内容 |
 | --- | --- | --- |
-| [`linux.yml`](.github/workflows/linux.yml) | `ubuntu-24.04` | C shim 语法检查、Nax 测试（含 SVG 17/17、rich text 15/15、core emoji cluster 用例）、native/portable/GPU/Web/WebView/headless 和 desktop/desktop_shell/multiwindow example 构建、SVG unsupported placeholder marker、desktop ELF/blocker marker、desktop_shell 精确 fail-closed marker、multiwindow ELF/GTK fail-closed marker、headless 与 GPU 快照、Web HTTP、Xvfb native、Linux native color emoji（Noto Color Emoji + 像素/连通域检查，并上传截图/session）、WebView、GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Weston Wayland、tar.gz 打包、deb/rpm 内容校验与安装/Xvfb smoke |
-| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试（含 SVG 17/17、rich text 15/15、core emoji cluster 用例）、Objective-C 语法、macOS native/portable/headless/Web/WebView/desktop/desktop_shell/multiwindow/SVG/rich-text/color emoji example 构建、SVG Mach-O/`NAXSVG`/CoreGraphics `CGPath`/clip/fill/stroke 符号、desktop 与 desktop_shell Mach-O 和 NSMenu/NSOpenPanel/NSAlert/Carbon/UserNotifications/NSStatusItem/`application:openURLs:`/NSDocumentController/SMAppService/ServiceManagement marker、multiwindow Mach-O/test-control marker、ad-hoc tar.gz 打包测试、app/DMG 构建与挂载/URL scheme/strict codesign/fail-closed 测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal/color emoji 协议和 800×160 PNG、headless 快照、Web HTTP；不运行 Aqua SVG/rich-text/color-emoji/desktop-shell smoke |
+| [`linux.yml`](.github/workflows/linux.yml) | `ubuntu-24.04` | C shim 语法检查、Nax 测试（含 SVG 17/17、rich text 15/15、core emoji cluster 用例）、POSIX updater 测试并上传 `test-results/updater/`、native/portable/GPU/Web/WebView/headless 和 desktop/desktop_shell/multiwindow example 构建、SVG unsupported placeholder marker、desktop ELF/blocker marker、desktop_shell 精确 fail-closed marker、multiwindow ELF/GTK fail-closed marker、headless 与 GPU 快照、Web HTTP、Xvfb native、Linux native color emoji（Noto Color Emoji + 像素/连通域检查，并上传截图/session）、WebView、GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Weston Wayland、tar.gz 打包、deb/rpm 内容校验与安装/Xvfb smoke |
+| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试（含 SVG 17/17、rich text 15/15、core emoji cluster 用例）、POSIX updater 测试并上传 `test-results/updater/`、Objective-C 语法、macOS native/portable/headless/Web/WebView/desktop/desktop_shell/multiwindow/SVG/rich-text/color emoji example 构建、SVG Mach-O/`NAXSVG`/CoreGraphics `CGPath`/clip/fill/stroke 符号、desktop 与 desktop_shell Mach-O 和 NSMenu/NSOpenPanel/NSAlert/Carbon/UserNotifications/NSStatusItem/`application:openURLs:`/NSDocumentController/SMAppService/ServiceManagement marker、multiwindow Mach-O/test-control marker、ad-hoc tar.gz 打包测试、app/DMG 构建与挂载/URL scheme/strict codesign/fail-closed 测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal/color emoji 协议和 800×160 PNG、headless 快照、Web HTTP；不运行 Aqua SVG/rich-text/color-emoji/desktop-shell smoke |
 | [`windows.yml`](.github/workflows/windows.yml) | `windows-latest` | MSYS2 UCRT64 + Zig + Node、Nax 测试（含 SVG 17/17、rich text 15/15、core emoji cluster 用例）、native/desktop/desktop_shell/multiwindow/color-emoji 构建、SVG unsupported placeholder marker、desktop PE/菜单/对话框/hotkey marker、desktop_shell `Shell_NotifyIconW` 与精确 deep-link/recent/login blocker marker、multiwindow PE/D3D11/GDI marker、DirectWrite/D2D color-emoji 像素 smoke 与 PE marker、signtool 自签测试、NSIS 安装器构建、静默安装/hash/版本/native smoke/卸载、无桌面快照、Web HTTP、已安装 Edge E2E（含 `web_svg.exe`、`rich_text.exe` 与 `web_color_emoji.exe` spec）、WebView2 构建与 unverified-runtime probe、PE/后端/静态 marker 校验 |
 | [`web.yml`](.github/workflows/web.yml) | `ubuntu-24.04` | Node 22、pinned Playwright、Web HTTP smoke、Chromium/Firefox/WebKit E2E（含 SVG 6/6、rich-text 6/6、emoji 9/9、overlay 焦点/ARIA/dismissal 和 tooltip hover/focus/clamp/dismissal）、HTTPS 终止与 curl/Chromium E2E、artifact 上传 |
 
@@ -1209,7 +1211,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 - 动画/主题/图片是 v1：动画只支持数值和颜色补间，可做 opacity、offset、背景/前景/边框颜色，不能动画布局尺寸，也没有完整 CSS timeline/keyframes 作者 API；主题是进程全局 `theme_t`，不会按 Web 会话保存；图片 fixture/测试只验证 PNG，JPEG 解码和资源 MIME 路径已接通但没有独立 fixture，也没有远程认证图片、图标系统或纹理图集。SVG 是独立受限渲染节点，不能当作通用 SVG DOM/CSS 或跨平台光栅；富文本是 paragraph runs，不是通用文本布局。Web 动画由浏览器 CSS keyframes 执行，Native 由现有 16 ms 事件/呈现循环重绘，两者不共享逐帧时钟。
 - glyph atlas 目前只在 macOS Metal 窗口普通文本路径落地；color emoji 走独立 RGBA texture cache，不进入 R8 atlas。Linux native 仍走 Pango/Cairo per-string RGBA 纹理，并已加入 fontconfig 彩色字体探测/选择和 Xvfb 像素证据；Windows DirectWrite/D2D color-glyph 直接写入 DIB，不是 glyph atlas；离屏 GPU、macOS CoreGraphics/headless 回退和浏览器文本仍走各自的软件/平台路径。
 - macOS Metal 的非文字图元（矩形、圆角、描边、线段）仍由 CoreGraphics 生成 RGBA 软件帧缓冲，Metal 只上传变化的背景纹理；文本本身已由 atlas glyph quads 绘制。Windows D3D11 路径是 DirectWrite/D2D 或 GDI 文本写入 DIB → 整帧 GPU 纹理上传 → flip-model present，尚无 GPU 文本或 glyph atlas。
-- 桌面服务按 key/focused 窗口工作：macOS 的 `NSMenu`/右键菜单、`NSOpenPanel`/`NSSavePanel`/`NSAlert`、Carbon 全局快捷键和上述桌面 shell 服务，Windows 的 Win32 菜单/文件对话框/`RegisterHotKey` 与 `Shell_NotifyIconW` 托盘，以及 Linux GTK 文件/消息对话框和 X11 `XGrabKey` 已提供。macOS desktop shell 有真实 Aqua 运行时证据；Windows 托盘只有编译/PE/marker 证据；Windows 的 deep-link/recent/start-at-login 与 Linux 的四个 shell 服务明确 blocked，Linux GTK 菜单/通知 unsupported，Wayland 全局快捷键 blocked；Windows 通知 unsupported；macOS raw 非 bundle 二进制通知与 deep-link/recent/start-at-login fail-closed。热重载或运行时自动更新仍未实现。已交付原生 tar.gz/zip、macOS `.app`/DMG、Linux deb/rpm 和 Windows per-user NSIS，未提供 MSI/MSIX/AppImage。更新清单只是签名/验证基础，不包含下载器、delta、版本回退或 key 轮换。
+- 桌面服务按 key/focused 窗口工作：macOS 的 `NSMenu`/右键菜单、`NSOpenPanel`/`NSSavePanel`/`NSAlert`、Carbon 全局快捷键和上述桌面 shell 服务，Windows 的 Win32 菜单/文件对话框/`RegisterHotKey` 与 `Shell_NotifyIconW` 托盘，以及 Linux GTK 文件/消息对话框和 X11 `XGrabKey` 已提供。macOS desktop shell 有真实 Aqua 运行时证据；Windows 托盘只有编译/PE/marker 证据；Windows 的 deep-link/recent/start-at-login 与 Linux 的四个 shell 服务明确 blocked，Linux GTK 菜单/通知 unsupported，Wayland 全局快捷键 blocked；Windows 通知 unsupported；macOS raw 非 bundle 二进制通知与 deep-link/recent/start-at-login fail-closed。热重载仍未实现；POSIX updater 已实现显式 check/stage/apply/rollback/status，但没有后台调度、Windows updater、delta、key 轮换/吊销或自动重启。已交付原生 tar.gz/zip、macOS `.app`/DMG、Linux deb/rpm 和 Windows per-user NSIS，未提供 MSI/MSIX/AppImage。
 - Overlay 仍是 NaxUI 自绘层，不是 OS modal/panel：Native modal 没有 `NSModalPanel`/GTK dialog 窗口级 modality，Web 也没有使用原生 `<dialog>.showModal()`。Popover 已实现 viewport collision、flip、8 px clamp、显式 placement 和滚动跟随；toast stack 已实现默认上限 3、`REPLACE_OLDEST`/`QUEUE` 溢出策略、共享时钟和 hover 暂停。尚未实现按 key/level 的 toast 分组/合并，也没有跨窗口/跨会话队列协调；交互式 native 证据只在 macOS arm64 Aqua 捕获，Windows/Linux 只证明编译/static 和共享 core，不声称 GUI parity。
 - Web 没有外部 IdP/OIDC/SAML、MFA、密码重置、登录限速、审计日志或多租户；CSRF 不是认证。真实 Safari 只在当前 macOS Aqua 会话验证，Playwright WebKit 不能替代 Safari。mobile/PWA 在 390×844 有三引擎真实触控 tap 和 Chromium 触控拖动/safe-area 证据，但仍不是真实移动设备矩阵，也没有软键盘、IME、横竖屏/缩放覆盖和 offline 缓存；原生 iOS/Android 仍被 pinned Nax target/toolchain 阻断。
 - Linux/Windows 只支持 x86_64，macOS 只支持 arm64；`naxui-native` 不保证字节级可复现，校验应使用同目录的 `.sha256`。

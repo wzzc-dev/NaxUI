@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/wzzc-dev/NaxUI/docs/update-manifest.schema.json",
   "title": "NaxUI update manifest",
-  "description": "A signed, fail-closed update-manifest foundation. One manifest may describe one or more platform artifacts; this repository currently emits one artifact per manifest.",
+  "description": "A signed, fail-closed update-manifest contract shared by the packaging verifier and the POSIX runtime updater. One manifest may describe one or more platform artifacts; this repository currently emits one artifact per manifest.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "version", "artifacts"],
