@@ -78,7 +78,8 @@ Write-Host '== zig cc web/win32_entropy.c =='
 if ($LASTEXITCODE -ne 0) { throw 'zig failed to compile web/win32_entropy.c' }
 
 Write-Host "== nax build $Source =="
-& $nax build --target windows_amd64 -o $Output --ldflags $entropyObj $Source
+$entropyLinkFlag = $entropyObj.Replace('\', '/')
+& $nax build --target windows_amd64 -o $Output --ldflags $entropyLinkFlag $Source
 if ($LASTEXITCODE -ne 0) { throw "nax build failed for $Source" }
 if (-not (Test-Path -LiteralPath $Output)) { throw "nax build did not produce $Output" }
 Write-Host "built $Output ($((Get-Item -LiteralPath $Output).Length) bytes)"

@@ -280,7 +280,7 @@ try {
     $missingRoot = Join-Path $Temp 'missing-naxui-root'
     $manifestPath = Join-Path $badDependency 'package.toml'
     $manifest = Get-Content -LiteralPath $manifestPath -Raw
-    $manifest = $manifest -replace '(?m)^path\s*=\s*".*"$', ("path = `"$($missingRoot.Replace('\', '/'))`"")
+    $manifest = $manifest -replace '(?m)^path\s*=\s*".*"\r?$', ("path = `"$($missingRoot.Replace('\', '/'))`"")
     Set-Content -LiteralPath $manifestPath -Value $manifest
     $rc = Invoke-Cli 'doctor-bad-dependency' @('doctor', '--project', $badDependency)
     Assert-Exit $rc 1 'doctor unreachable local dependency'
@@ -334,6 +334,12 @@ try {
     exit 0
 } finally {
     if (Test-Path -LiteralPath $Temp) {
-        [IO.Directory]::Delete($Temp, $true)
+        Get-ChildItem -LiteralPath $Temp -Recurse -Force -ErrorAction SilentlyContinue |
+            Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 } |
+            Sort-Object { $_.FullName.Length } -Descending |
+            ForEach-Object {
+                try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } catch {}
+            }
+        Remove-Item -LiteralPath $Temp -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

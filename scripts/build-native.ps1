@@ -131,12 +131,12 @@ $cxxFlags = $flags + @('-fno-exceptions', '-fno-rtti')
 
 Write-Host "== zig =="
 & $zig version
-foreach ($source in @('native\win32.c', 'native\image.c', 'native\platform.c')) {
-    $name = [System.IO.Path]::GetFileNameWithoutExtension($source)
+foreach ($shimSource in @('native\win32.c', 'native\image.c', 'native\platform.c')) {
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($shimSource)
     $obj = Join-Path $objDir "$name.obj"
-    Write-Host "== compile $source =="
-    & $zig cc @flags (Join-Path $Root $source) -o $obj
-    if ($LASTEXITCODE -ne 0) { throw "zig failed to compile $source" }
+    Write-Host "== compile $shimSource =="
+    & $zig cc @flags (Join-Path $Root $shimSource) -o $obj
+    if ($LASTEXITCODE -ne 0) { throw "zig failed to compile $shimSource" }
 }
 Write-Host "== compile native/windows_text.cpp =="
 $windowsTextObj = Join-Path $objDir 'windows_text.obj'
@@ -159,6 +159,7 @@ $ldflags = @(
     (Join-Path $sdkDir 'comdlg32.lib'),
     (Join-Path $sdkDir 'shell32.lib')
 ) -join ' '
+$ldflags = $ldflags.Replace('\', '/')
 
 if ($SingleTarget) {
     if (-not $Source) { throw '-SingleTarget requires -Source.' }

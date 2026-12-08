@@ -1053,8 +1053,14 @@ function New-TestJson {
         [object[]]$Tests,
         [string[]]$Blockers
     )
-    $testArray = if ($null -eq $Tests) { @() } else { @($Tests) }
-    $blockerArray = if ($null -eq $Blockers) { @() } else { @($Blockers) }
+    $testArray = [object[]]@()
+    if ($null -ne $Tests) {
+        $testArray = [object[]]@($Tests)
+    }
+    $blockerArray = [string[]]@()
+    if ($null -ne $Blockers) {
+        $blockerArray = [string[]]@($Blockers)
+    }
     $payload = [ordered]@{
         ok = $Ok
         mode = $Mode
@@ -1303,7 +1309,7 @@ function Invoke-NativeBuild {
     $builder = Join-Path $Root 'scripts/build-native.ps1'
     try {
         & $builder -NaxSrc $NaxRootPath -ProjectDir $Project -Source $Source `
-            -Output $Output -SingleTarget
+            -Output $Output -SingleTarget | ForEach-Object { Write-Host $_ }
         return 0
     } catch {
         Write-CliError $_.Exception.Message
@@ -1322,7 +1328,8 @@ function Invoke-WebBuild {
     Set-DependencyEnvironment $DependencyHome
     $builder = Join-Path $Root 'scripts/build-web.ps1'
     try {
-        & $builder -NaxSrc $NaxRootPath -ProjectDir $Project -Source $Source -Output $Output
+        & $builder -NaxSrc $NaxRootPath -ProjectDir $Project -Source $Source -Output $Output |
+            ForEach-Object { Write-Host $_ }
         return 0
     } catch {
         Write-CliError $_.Exception.Message
