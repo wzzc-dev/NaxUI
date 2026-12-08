@@ -247,6 +247,14 @@ fn paint_scrollbar(node_t n, box_t b, canvas_t c, int alpha, int offset_x, int o
 
 fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int offset_x, int offset_y,
                string scrollbar_hover, string scrollbar_drag) {
+    if n.kind == kind_t.TOAST && (b.w <= 0 || b.h <= 0) {
+        return
+    }
+    if n.kind == kind_t.LAYER || n.kind == kind_t.MODAL ||
+       n.kind == kind_t.POPOVER || n.kind == kind_t.POPOVER_PANEL ||
+       n.kind == kind_t.TOAST_STACK || n.kind == kind_t.TOAST {
+        flush_paint_text()
+    }
     var opacity = style_opacity_at(n.style, at_ms)
     var alpha = parent_alpha * opacity / 255
     var own_x = offset_x + style_offset_x_at(n.style, at_ms)

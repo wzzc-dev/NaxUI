@@ -30,6 +30,57 @@ fn min_int(int a, int b):int {
     return b
 }
 
+// Popover collision is resolved against the real backend viewport. Layout is
+// single-threaded, so the top-level entry point publishes this context and
+// scroll containers publish their clip for dangling-panel suppression.
+int g_layout_viewport_x = 0
+int g_layout_viewport_y = 0
+int g_layout_viewport_w = 0
+int g_layout_viewport_h = 0
+bool g_layout_viewport_active = false
+int g_layout_clip_x = 0
+int g_layout_clip_y = 0
+int g_layout_clip_w = 0
+int g_layout_clip_h = 0
+bool g_layout_clip_active = false
+
+fn layout_set_viewport(int x, int y, int w, int h) {
+    g_layout_viewport_x = x
+    g_layout_viewport_y = y
+    g_layout_viewport_w = w
+    g_layout_viewport_h = h
+    g_layout_viewport_active = true
+    g_layout_clip_x = x
+    g_layout_clip_y = y
+    g_layout_clip_w = w
+    g_layout_clip_h = h
+    g_layout_clip_active = true
+}
+
+fn layout_clear_viewport() {
+    g_layout_viewport_active = false
+    g_layout_clip_active = false
+}
+
+fn layout_clip_intersect(int x, int y, int w, int h) {
+    if !g_layout_clip_active {
+        g_layout_clip_x = x
+        g_layout_clip_y = y
+        g_layout_clip_w = w
+        g_layout_clip_h = h
+        g_layout_clip_active = true
+        return
+    }
+    var lx = max_int(g_layout_clip_x, x)
+    var ly = max_int(g_layout_clip_y, y)
+    var rx = min_int(g_layout_clip_x + g_layout_clip_w, x + w)
+    var ry = min_int(g_layout_clip_y + g_layout_clip_h, y + h)
+    g_layout_clip_x = lx
+    g_layout_clip_y = ly
+    g_layout_clip_w = max_int(0, rx - lx)
+    g_layout_clip_h = max_int(0, ry - ly)
+}
+
 // Scalar-only overlap helpers: returning a small int stays reliable in the
 // current Nax optimizer, while returning an aggregate here does not.
 fn overlap_w(int ax, int aw, int bx, int bw):int {
@@ -1664,22 +1715,105 @@ fn node_t.arrange_popover(self, string path, int x, int y, int w, int h):box_t {
     var kids = vec<box_t>.cap_of(self.children.len())
     kids.push(trigger_box)
     if self.open && self.children.len() > 1 {
+        var trigger_visible = true
+        if g_layout_clip_active {
+            var visible_w = overlap_w(g_layout_clip_x, g_layout_clip_w,
+                                      trigger_box.x, trigger_box.w)
+            var visible_h = overlap_h(g_layout_clip_y, g_layout_clip_h,
+                                      trigger_box.y, trigger_box.h)
+            trigger_visible = visible_w > 0 && visible_h > 0
+        }
+        if !trigger_visible {
+            b.children = kids
+            return b
+        }
         var panel = self.children[1]
-        var panel_ms = panel.measure(w)
-        var panel_w = panel_ms.w
+        var natural = panel.measure(w)
+        var panel_w = natural.w
         if panel_w < trigger_box.w {
             panel_w = trigger_box.w
         }
-        if panel_w > w {
+        var margin = self.popover_margin
+        if margin < 0 { margin = 0 }
+        var vx = x
+        var vy = y
+        var vw = w
+        var vh = h
+        var collision = g_layout_viewport_active
+        if collision {
+            vx = g_layout_viewport_x
+            vy = g_layout_viewport_y
+            vw = g_layout_viewport_w
+            vh = g_layout_viewport_h
+            var max_w = vw - margin * 2
+            if max_w < 1 { max_w = 1 }
+            if panel_w > max_w { panel_w = max_w }
+        } else if panel_w > w {
             panel_w = w
         }
+        var panel_ms = panel.measure(panel_w)
+        var panel_h = panel_ms.h
+        if collision {
+            var max_h = vh - margin * 2
+            if max_h < 1 { max_h = 1 }
+            if panel_h > max_h { panel_h = max_h }
+        }
+
+        var preference = self.popover_preference
         var align = align_t.START
-        if self.style.align_set {
+        var prefer_top = false
+        if self.popover_preference_set {
+            if preference == popover_placement_t.TOP_START ||
+               preference == popover_placement_t.TOP_CENTER ||
+               preference == popover_placement_t.TOP_END {
+                prefer_top = true
+            }
+            if preference == popover_placement_t.BOTTOM_CENTER ||
+               preference == popover_placement_t.TOP_CENTER {
+                align = align_t.CENTER
+            } else if preference == popover_placement_t.BOTTOM_END ||
+                      preference == popover_placement_t.TOP_END {
+                align = align_t.END
+            }
+        } else if self.style.align_set {
             align = self.style.align
         }
         var panel_x = align_x(align, trigger_box.x, trigger_box.w, panel_w)
-        var panel_y = trigger_box.y + trigger_box.h + self.overlay_gap
-        kids.push(panel.arrange(path + '.1', panel_x, panel_y, panel_w, panel_ms.h))
+        var gap = self.overlay_gap
+        var panel_y = trigger_box.y + trigger_box.h + gap
+        if collision {
+            var min_x = vx + margin
+            var max_x = vx + vw - panel_w - margin
+            if max_x < min_x { max_x = min_x }
+            if panel_x < min_x { panel_x = min_x }
+            if panel_x > max_x { panel_x = max_x }
+
+            var min_y = vy + margin
+            var max_y = vy + vh - panel_h - margin
+            if max_y < min_y { max_y = min_y }
+            var below_room = vh - margin - panel_y
+            var above_room = trigger_box.y - gap - min_y
+            var use_top = prefer_top
+            if self.popover_allow_flip {
+                if prefer_top && above_room < panel_h && below_room >= panel_h {
+                    use_top = false
+                } else if !prefer_top && below_room < panel_h && above_room >= panel_h {
+                    use_top = true
+                } else if prefer_top && above_room < panel_h && below_room > above_room {
+                    use_top = false
+                } else if !prefer_top && below_room < panel_h && above_room > below_room {
+                    use_top = true
+                }
+            }
+            if use_top {
+                panel_y = trigger_box.y - gap - panel_h
+            } else {
+                panel_y = trigger_box.y + trigger_box.h + gap
+            }
+            if panel_y < min_y { panel_y = min_y }
+            if panel_y > max_y { panel_y = max_y }
+        }
+        kids.push(panel.arrange(path + '.1', panel_x, panel_y, panel_w, panel_h))
     }
     b.children = kids
     return b
@@ -1744,12 +1878,14 @@ fn node_t.arrange_toast_stack(self, string path, int x, int y, int w, int h):box
     if avail_w < 1 { avail_w = 1 }
     var total_h = 0
     var gaps = 0
+    var idx = 0
     for c in self.children {
-        if c.open {
+        if toast_child_visible(self, idx) {
             var ms = c.measure(avail_w)
             total_h += ms.h
             gaps += 1
         }
+        idx += 1
     }
     if gaps > 1 {
         total_h += self.style.gap * (gaps - 1)
@@ -1760,14 +1896,14 @@ fn node_t.arrange_toast_stack(self, string path, int x, int y, int w, int h):box
     } else if self.vertical_align == align_t.CENTER {
         cursor_y = y + (h - total_h) / 2
     }
-    var idx = 0
+    idx = 0
     for c in self.children {
         var child_path = path + '.' + fmt.sprintf('%d', idx)
         var ms = c.measure(avail_w)
         var child_w = ms.w
         if child_w > avail_w { child_w = avail_w }
         var child_x = align_x(self.style.align, x + inset, avail_w, child_w)
-        if !c.open {
+        if !toast_child_visible(self, idx) {
             kids.push(box_t{path: child_path, x: child_x, y: cursor_y, w: child_w, h: 0, children: []})
         } else {
             kids.push(c.arrange(child_path, child_x, cursor_y, child_w, ms.h))
@@ -1779,7 +1915,7 @@ fn node_t.arrange_toast_stack(self, string path, int x, int y, int w, int h):box
     return b
 }
 
-fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
+fn node_t.arrange_dispatch(self, string path, int x, int y, int w, int h):box_t {
     if self.kind == kind_t.COLUMN || self.kind == kind_t.CARD || self.kind == kind_t.RADIO_GROUP {
         return self.arrange_column(path, x, y, w, h)
     } else if self.kind == kind_t.ROW {
@@ -1816,21 +1952,43 @@ fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
     return box_t{path: path, x: x, y: y, w: w, h: h, children: []}
 }
 
+fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
+    var saved_clip_x = g_layout_clip_x
+    var saved_clip_y = g_layout_clip_y
+    var saved_clip_w = g_layout_clip_w
+    var saved_clip_h = g_layout_clip_h
+    var saved_clip_active = g_layout_clip_active
+    if self.style.scroll {
+        layout_clip_intersect(x, y, w, h)
+    }
+    var b = self.arrange_dispatch(path, x, y, w, h)
+    g_layout_clip_x = saved_clip_x
+    g_layout_clip_y = saved_clip_y
+    g_layout_clip_w = saved_clip_w
+    g_layout_clip_h = saved_clip_h
+    g_layout_clip_active = saved_clip_active
+    return b
+}
+
 pub fn layout(node_t root, int x, int y, int avail):box_t {
+    layout_clear_viewport()
     var ms = root.measure(avail)
     return root.arrange('0', x, y, ms.w, ms.h)
 }
 
 pub fn layout_scrolled(node_t root, int x, int y, int avail, int scroll_y):box_t {
+    layout_clear_viewport()
     var ms = root.measure(avail)
     return root.arrange('0', x, y - scroll_y, ms.w, ms.h)
 }
 
 pub fn layout_width(node_t root, int avail):box_t {
+    layout_clear_viewport()
     return layout(root, 0, 0, avail)
 }
 
 pub fn layout_viewport(node_t root, int x, int y, int w, int h):box_t {
+    layout_set_viewport(x, y, w, h)
     var bh = h
     if aspect_on(root) && root.style.width < 0 && root.style.height < 0 {
         bh = aspect_height_for(root, w, h)
@@ -1839,6 +1997,7 @@ pub fn layout_viewport(node_t root, int x, int y, int w, int h):box_t {
 }
 
 pub fn layout_scrolled_in_viewport(node_t root, int x, int y, int avail, int scroll_y, int viewport_h):box_t {
+    layout_set_viewport(x, y, avail, viewport_h)
     if root.kind == kind_t.OVERLAY || root.kind == kind_t.LAYER {
         return layout_viewport(root, x, y, avail, viewport_h)
     }

@@ -71,7 +71,7 @@ type canvas_t = interface {
 }
 ```
 
-九个原语足够画出当前组件，`push_clip`/`pop_clip` 让滚动视口裁剪不泄漏到后端实现里。`native.surface_t`、`gpu.surface_t` 把它们转发给各自的 C shim，测试里的 `fake_canvas_t` 只计数。未来加终端后端，不需要改 `core.paint`。文本批处理是后端内部细节：Native overlay 在绘制 select 弹层前调用 `nu_flush_text`，macOS 将已排队 glyph 落到软件帧缓冲，Linux GL 立即绘制当前 shape/image/text 批次，Cairo 和 Windows GDI 本身已顺序绘制；这不增加 `canvas_t` 公共原语。
+九个原语足够画出当前组件，`push_clip`/`pop_clip` 让滚动视口裁剪不泄漏到后端实现里。`native.surface_t`、`gpu.surface_t` 把它们转发给各自的 C shim，测试里的 `fake_canvas_t` 只计数。未来加终端后端，不需要改 `core.paint`。文本批处理是后端内部细节：Native 在 select 弹层和 floating overlay surface 边界调用 `nu_flush_text`，macOS 将已排队 glyph 落到软件帧缓冲，Linux GL 立即绘制当前 shape/image/text 批次，Cairo 和 Windows GDI 本身已顺序绘制；这不增加 `canvas_t` 公共原语。
 
 ### 4.1 SVG：受限图形子集，不是 XML/CSS 浏览器
 
@@ -461,27 +461,55 @@ MyGo 的 layer/modal/popover/toast 能力被收敛成同一棵 `node_t` 值树�
   `collect_floating_hits` 把 floating 子树追加到命中列表末尾，`hit_at` 的
   last-win 语义因此与绘制顺序一致。overlay/layer 根使用窗口 viewport，滚动
   内容仍由 `push_clip`/`hit_test_viewport` 裁剪；关闭的 modal/toast 子树既不
-  绘制也不产生子命中目标。
+  绘制也不产生子命中目标。Native 在每个 floating surface 边界调用
+  `flush_paint_text`，让后端已排队的 underlay glyph 先落盘；modal/popover/toast
+  再绘制自己的不透明 surface，modal scrim 是覆盖整个 viewport 的首个层，
+  因此不会出现 underlay 文本越过 panel 或 scrim alpha 二次混合。
 - `ui.dialog` 是带标题的 modal；打开时 backdrop 由 NaxUI paint，初始焦点进入
   scope 内第一个可聚焦 hit，Tab/Shift+Tab 用 `next_focusable_in`/
   `previous_focusable_in` 在 scope 内循环。native 的 `settle_run_view` 在每次
   click/key/expiry 后重新计算 hit/focus，并在 modal 关闭时把焦点恢复到打开前
   的路径；Web 的 `modalReturnFocus` 保存 `data-path`/`data-key`，对 WebKit
-  点击按钮不自动聚焦的行为使用点击目标路径作为 fallback。
-- popover 把 trigger 与 panel 放在同一个节点里；panel 位于 trigger 下方，
-  `overlay_gap`/水平 alignment 控制位置，只有 open 时才布局/绘制/命中。
+  点击按钮不自动聚焦的行为使用点击目标路径作为 fallback。Native modal 仍是
+  NaxUI 自绘层，不是 `NSModalPanel`/GTK dialog；Web 也没有使用
+  `<dialog>.showModal()` 的 top-layer。
+- popover 把 trigger 与 panel 放在同一个节点里，公开
+  `popover_placement_t.AUTO/BOTTOM_* /TOP_*`、`.popover_flip(bool)` 和
+  `.popover_margin(px)`。默认 `AUTO` 从 trigger 下方、按 `.placement` 的
+  alignment 开始；每帧用实际 viewport 和 panel 测量做 collision：下方空间
+  不足时尝试上方，上方不足时尝试下方，再在水平/垂直方向夹到默认 8 px 安全
+  边距。显式 placement 仍参与同一 flip 决策；`.popover_flip(false)` 只夹紧
+  不反向。trigger 在滚动容器里时，Native 的 arrange 会使用滚动裁剪后的
+  trigger box 重新放置 panel，Web 在 scroll/resize 后根据真实
+  trigger/panel rect 重定位；trigger 完全被裁剪/隐藏时 panel 不布局/不渲染。
   trigger 点击发 toggle，Escape/outside 发 dismiss，`on_open_change` 把
   expanded 状态写回视图 signal。
-- toast 的 expiry 由 `started_at + timeout_ms` 和共享时钟计算；native 事件循环
-  每轮调用 `expire_toasts`，Web 在请求处理时过期并把剩余毫秒下发为浏览器
-  timer。`ui.set_clock` 让 core/native/Web 测试使用同一确定性时钟。action 和
-  dismiss 都是普通 Nax callback，不把闭包指针塞进 DOM 或平台对象。
+- toast stack 的默认可见上限是 **3**；`.max_visible(n)` 改变上限，`n=0`
+  表示不设上限。`.overflow_policy(REPLACE_OLDEST)` 是默认策略，会按 episode
+  的 `started_at` dismiss 最旧项（相同时按树中顺序），并保证每个 episode
+  `on_dismiss` 只触发一次；`.overflow_policy(QUEUE)` 保留超出项为 open 但
+  不布局、不绘制、不产生 a11y/点击命中，也不调用 dismiss。Native 事件循环
+  每轮执行 `enforce_toast_stacks` 和 `expire_toasts`，Web 在 GET/POST 时执行
+  同样逻辑，并把剩余毫秒下发为浏览器 timer。`pause_on_hover` 默认开启：进入
+  stack 或任一 toast 时记录 stack 内 toast 的暂停区间，离开后从
+  `timeout - elapsed - paused_total` 继续；暂停状态按 native window/Web
+  session scope 隔离。timeout 仍由共享 `ui.now_ms`/`ui.set_clock` 驱动。
+  action/dismiss 都是普通 Nax callback，不把闭包指针塞进 DOM 或平台对象。
+- **未实现**：不支持按 key/level 的分组或合并，也不做跨窗口/跨会话队列协调；
+  toast 的 `started_at` 是 episode 身份，若上层视图用同一个时间戳重新打开同路径
+  episode，调用方仍需按语义区分新旧 episode。
 - Web 层使用语义 markup：modal 是 `role="dialog"` + `aria-modal="true"`，
   popover trigger 是 `aria-haspopup="dialog"`/`aria-expanded`，panel 是 dialog，
   toast 按 level 输出 `role="status"` 或 `role="alert"` 加 `aria-live`/
   `aria-atomic`。layer/modal/popover/toast 的 CSS `z-index` 分别固定为
   30/80/70/90；inert layer 根使用 `pointer-events:none`，只有实际内容
-  恢复 pointer event，避免满屏透明层挡住 underlay。
+  恢复 pointer event，避免满屏透明层挡住 underlay。popover wrapper 输出
+  `data-popover-placement`/`data-popover-align`/`data-popover-gap`/
+  `data-popover-margin` 和 `data-popover-flip`，浏览器用
+  `getBoundingClientRect()`/`ResizeObserver`/scroll/resize 做与 core 等价的
+  flip/clamp；trigger 被裁剪时给 panel 设置 `hidden` 和
+  `data-panel-clipped="1"`。Web modal 是普通 NaxUI HTML 层，不是原生
+  `<dialog>.showModal()`。
 
 ### 8.3 Hover/pointer-move 与 tooltip
 
@@ -532,8 +560,10 @@ MyGo 的 layer/modal/popover/toast 能力被收敛成同一棵 `node_t` 值树�
   验证。Windows/Linux 的 mouse-move 代码路径已接通并由 CI 编译/static + 共享 core
   测试覆盖，但当前没有交互式 GUI 截图或 parity 声明。
 
-popover 仍只有 trigger 下方基本 placement，没有 collision/flip/滚动跟随；native
-modal 是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog/`<dialog>.showModal()`。
+popover placement 已走 viewport collision/flip/clamp 和滚动跟随，toast stack
+已有默认上限 3、REPLACE_OLDEST/QUEUE、hover pause 和 once-only dismissal；
+native modal 仍是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog，Web 也没有
+`<dialog>.showModal()` 的 top-layer。
 
 ## 9. 已知取舍
 
@@ -548,7 +578,7 @@ modal 是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog/`<dialog>.showModal
 - macOS 已提供 Cocoa + Metal present、CoreText 逐字形 R8 glyph atlas 普通文本、独立 RGBA color-glyph 路径、CoreGraphics 非文字图元与强制回退、`NSTextInputClient` IME、最小 NSAccessibility 桥接和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 图元和 VoiceOver 审计仍未实现。Windows 已提供真实 Win32 + GDI 窗口后端、WebView2 载体并在目标机验证，GPU 文本和 color emoji 保证仍未实现；Linux color emoji 取决于 Pango/fontconfig 选择的字体；分别见 `docs/macos-bringup.md`、`docs/windows-bringup.md` 与 README 的平台边界；
 - 表单控件没有平台原生主题/弹层：select 是 NaxUI 绘制的紧凑按钮/搜索输入 + option list，支持受控多选，但不支持异步/远程 options、fuzzy ranking、逐 option disabled 多选或虚拟化；slider 在 macOS/Windows 有连续拖动，Linux shim 只支持点击和键盘；tree 没有虚拟化、多选、typeahead 或拖放；radio group 的 NaxUI 自绘路径已有 roving focus 和 disabled skip；
 - 桌面服务按 key/focused 窗口工作：macOS 有真实 NSMenu/panel/alert/Carbon hotkey、`NSStatusItem`、LaunchServices URL、NSDocumentController 和 SMAppService，Windows 有 Win32 menu/dialog/hotkey 与 `Shell_NotifyIconW` tray，Linux 有 GTK dialog/X11 hotkey；Linux GTK 菜单/通知、Windows 通知和 raw macOS 二进制通知均显式 unsupported，Wayland 全局快捷键 blocked。macOS desktop shell 有 Aqua 运行时证据；Windows tray 和 Linux/Windows 的其余 shell 服务只有编译/static marker 或精确 blocker，不声称 GUI parity。macOS 的自动化菜单选择不作为通过证据，真实右键和物理全局快捷键仍需 bring-up runbook 手测；
-- overlay v1 复用单一值树和共享 hit/paint/focus 契约，但 popover 只支持 trigger 下方基本 placement，toast 没有 hover 暂停/队列上限，Web 也没有原生 dialog top-layer；tooltip 已使用真实 pointer/hover 链和共享时钟，native 交互式证据只限 macOS Aqua，Windows/Linux 只证明编译/static 与共享 core，不声称 GUI parity；
+- overlay 复用单一值树和共享 hit/paint/focus 契约；popover 已支持 viewport collision、flip、8 px clamp、显式 placement 和滚动跟随，toast stack 已支持默认上限 3、REPLACE_OLDEST/QUEUE、hover pause、剩余时间恢复和 once-only dismissal。仍未实现按 key/level 的 toast 分组/合并、OS 原生 modal/panel、Web `<dialog>.showModal()` top-layer、跨窗口/跨会话队列协调；tooltip 已使用真实 pointer/hover 链和共享时钟，native 交互式证据只限 macOS Aqua，Windows/Linux 只证明编译/static 与共享 core，不声称 GUI parity；
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；
 - 没有并发渲染锁；Native 多窗口单线程，每窗口状态隔离但没有跨窗口同步/批处理；Web 由 `std/http` 协程调度；
 - `signal_t<T>` 的订阅是同步调用，没有批处理/去重。

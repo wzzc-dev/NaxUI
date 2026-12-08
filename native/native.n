@@ -683,6 +683,7 @@ fn use_native_metrics() {
     ui.set_text_metrics(native_measure_metric)
     ui.set_rich_text_metrics(native_measure_rich)
     ui.set_rich_text_draw(native_draw_rich)
+    ui.set_paint_flush(nu_flush_text)
 }
 
 type select_ui_state_t = struct {
@@ -818,6 +819,7 @@ pub fn snapshot(ui.node_t node, int w, int h, string path):bool {
     ui.clear_text_measure()
     ui.clear_text_metrics()
     ui.clear_rich_text_hooks()
+    ui.clear_paint_flush()
     return status == 0
 }
 
@@ -1378,6 +1380,11 @@ fn run_open_windows([window_spec_t] specs):bool {
             if !w.state.open {
                 continue
             }
+            ui.toast_pause_scope(fmt.sprintf('native:%d', w.state.id))
+            ui.toast_pause_hover(w.root, w.hover, now)
+            if ui.enforce_toast_stacks(w.root, now) > 0 {
+                w.view_epoch_ms = now
+            }
             if ui.expire_toasts(w.root, now) > 0 {
                 w.view_epoch_ms = now
             }
@@ -1533,6 +1540,7 @@ fn run_open_windows([window_spec_t] specs):bool {
     ui.clear_text_measure()
     ui.clear_text_metrics()
     ui.clear_rich_text_hooks()
+    ui.clear_paint_flush()
     if installed_clock {
         ui.clear_clock()
     }
@@ -1547,6 +1555,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         w.state.open = false
         return
     }
+    ui.toast_pause_scope(fmt.sprintf('native:%d', w.state.id))
     if ev == 9 {
         var range_path = nu_event_text().to_string()
         if range_path.len() > 0 {
@@ -1677,6 +1686,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
             w.state.dirty = true
         }
         var next_chain = ui.hover_chain(w.hits, px, py)
+        ui.toast_pause_hover(w.root, next_chain, ui.now_ms())
         var next_tooltip = ui.tooltip_path_for_chain(w.root, next_chain)
         var next_delay = 500
         if next_tooltip.len() > 0 {
@@ -1702,6 +1712,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         return
     }
     if ev == 17 {
+        ui.toast_pause_hover(w.root, [], ui.now_ms())
         dispatch_hover_transition(w.root, w.hover, [], w.pointer_x, w.pointer_y)
         w.hover = []
         w.pointer_inside = false
@@ -1713,6 +1724,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         return
     }
     if ev == 18 {
+        ui.toast_pause_hover(w.root, [], ui.now_ms())
         dispatch_hover_transition(w.root, w.hover, [], w.pointer_x, w.pointer_y)
         w.hover = []
         w.pointer_inside = false

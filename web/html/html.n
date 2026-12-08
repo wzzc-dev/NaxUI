@@ -1234,16 +1234,8 @@ fn toast_timeout_value(ui.node_t n):int {
     return n.timeout_ms
 }
 
-fn toast_remaining(ui.node_t n):int {
-    var timeout = toast_timeout_value(n)
-    if timeout < 0 || n.started_at <= 0 {
-        return -1
-    }
-    var elapsed = ui.now_ms() - n.started_at
-    if elapsed < 0 { elapsed = 0 }
-    var remaining = timeout - elapsed
-    if remaining < 0 { remaining = 0 }
-    return remaining
+fn toast_remaining(ui.node_t n, string path):int {
+    return ui.toast_remaining_ms(n, path, ui.now_ms())
 }
 
 fn popover_trigger_markup(ui.node_t trigger, string path, ref<style_buffer_t> styles, string popover_path, bool open, string panel_id):string {
@@ -1271,6 +1263,41 @@ fn popover_trigger_markup(ui.node_t trigger, string path, ref<style_buffer_t> st
     return wrapper
 }
 
+fn popover_placement_name(ui.node_t n):string {
+    if !n.popover_preference_set {
+        return 'auto'
+    }
+    match n.popover_preference {
+        ui.popover_placement_t.BOTTOM_START -> { return 'bottom-start' }
+        ui.popover_placement_t.BOTTOM_CENTER -> { return 'bottom-center' }
+        ui.popover_placement_t.BOTTOM_END -> { return 'bottom-end' }
+        ui.popover_placement_t.TOP_START -> { return 'top-start' }
+        ui.popover_placement_t.TOP_CENTER -> { return 'top-center' }
+        ui.popover_placement_t.TOP_END -> { return 'top-end' }
+        ui.popover_placement_t.AUTO -> { return 'auto' }
+    }
+    return 'auto'
+}
+
+fn popover_align_name(ui.node_t n):string {
+    var align = ui.align_t.START
+    if n.style.align_set { align = n.style.align }
+    if n.popover_preference_set && n.popover_preference != ui.popover_placement_t.AUTO {
+        if n.popover_preference == ui.popover_placement_t.BOTTOM_CENTER ||
+           n.popover_preference == ui.popover_placement_t.TOP_CENTER {
+            align = ui.align_t.CENTER
+        } else if n.popover_preference == ui.popover_placement_t.BOTTOM_END ||
+                  n.popover_preference == ui.popover_placement_t.TOP_END {
+            align = ui.align_t.END
+        } else {
+            align = ui.align_t.START
+        }
+    }
+    if align == ui.align_t.CENTER { return 'center' }
+    if align == ui.align_t.END { return 'end' }
+    return 'start'
+}
+
 fn render_popover(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     if n.children.len() == 0 {
         return ''
@@ -1279,6 +1306,13 @@ fn render_popover(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     var open = n.open
     var out = '<div class="nax-popover"' + data_attrs(n, path) + ' data-overlay="popover"'
     out += ' data-overlay-path="' + path + '"'
+    out += ' data-popover-placement="' + popover_placement_name(n) + '"'
+    out += ' data-popover-align="' + popover_align_name(n) + '"'
+    out += ' data-popover-gap="' + fmt.sprintf('%d', n.overlay_gap) + '"'
+    out += ' data-popover-margin="' + fmt.sprintf('%d', n.popover_margin) + '"'
+    if n.popover_allow_flip {
+        out += ' data-popover-flip="1"'
+    }
     if open { out += ' data-open="1"' }
     out += ' style="position:relative;display:inline-block;max-width:100%;'
     out += motion_css(n, path, styles) + '">'
@@ -1363,8 +1397,8 @@ fn render_toast(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     var role = toast_role(n)
     var live = 'polite'
     if role == 'alert' { live = 'assertive' }
-    var remaining = toast_remaining(n)
-    var out = '<div class="nax-toast"' + data_attrs(n, path) + ' data-toast="1"'
+    var remaining = toast_remaining(n, path)
+    var out = '<div class="nax-toast"' + data_attrs(n, path) + ' data-toast="1" data-hover-target="1"'
     out += ' role="' + escape(role) + '" aria-live="' + live + '" aria-atomic="true"'
     out += ' aria-label="' + escape(n.text) + '"'
     if n.description.len() > 0 {
@@ -1406,6 +1440,13 @@ fn render_toast(ui.node_t n, string path, ref<style_buffer_t> styles):string {
 
 fn render_toast_stack(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     var out = '<div class="nax-toast-stack"' + data_attrs(n, path) + ' role="region" aria-label="Notifications"'
+    out += ' data-hover-target="1"'
+    out += ' data-toast-max-visible="' + fmt.sprintf('%d', ui.toast_capacity(n)) + '"'
+    var overflow = 'replace-oldest'
+    if n.toast_overflow == ui.toast_overflow_t.QUEUE {
+        overflow = 'queue'
+    }
+    out += ' data-toast-overflow="' + overflow + '"'
     out += ' style="position:fixed;z-index:90;display:flex;flex-direction:column;'
     out += 'gap:' + px(n.style.gap) + ';max-width:calc(100vw - 48px);pointer-events:none;'
     out += toast_alignment_css(n) + motion_css(n, path, styles) + '">'
@@ -1414,7 +1455,9 @@ fn render_toast_stack(ui.node_t n, string path, ref<style_buffer_t> styles):stri
         for child in n.children {
             var floating = child.style.floating
             if (pass == 0 && !floating) || (pass == 1 && floating) {
-                out += render(child, path + '.' + fmt.sprintf('%d', idx), styles)
+                if ui.toast_child_visible(n, idx) {
+                    out += render(child, path + '.' + fmt.sprintf('%d', idx), styles)
+                }
             }
             idx += 1
         }
@@ -1845,10 +1888,11 @@ body{min-height:100vh;min-height:100dvh;padding:32px;padding:max(32px,env(safe-a
 .nax-layer>*{pointer-events:auto;}
 .nax-modal-layer{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:24px;}
 .nax-modal-backdrop{position:absolute;inset:0;background:rgba(15,23,42,.46);}
-.nax-dialog{position:relative;z-index:1;width:min(440px,100%);max-height:calc(100vh - 48px);overflow:auto;outline:none;}
+.nax-dialog{position:relative;z-index:1;width:min(440px,100%);max-height:calc(100vh - 48px);overflow:auto;outline:none;background:var(--nax-color-card,#fff);border:1px solid var(--nax-color-line,#dfe3ea);border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.28);}
 .nax-dialog:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:2px;}
 .nax-popover{position:relative;display:inline-block;max-width:100%;}
 .nax-popover-panel{position:absolute;top:calc(100% + 6px);z-index:70;min-width:100%;max-width:calc(100vw - 32px);background:var(--nax-color-card,#fff);border:1px solid var(--nax-color-line,#dfe3ea);border-radius:12px;box-shadow:0 14px 36px rgba(15,23,42,.18);}
+.nax-popover-panel[hidden]{display:none!important;}
 .nax-popover-panel:focus-within{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:2px;}
 .nax-popover-trigger{outline:none;}
 .nax-popover-trigger:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:2px;}
@@ -1899,6 +1943,9 @@ const BASE_JS = `(function(){
 let seq=0;
 let sendQueue=Promise.resolve();
 let toastTimers={};
+let toastDeadlines={};
+let toastPausedRemaining={};
+let toastScheduleTimer=0;
 let modalReturnFocus=null;
 let hoveredChain=[];
 let postedHoverChain=[];
@@ -2277,19 +2324,82 @@ Object.keys(toastTimers).forEach(function(path){
 clearTimeout(toastTimers[path]);
 });
 toastTimers={};
+toastDeadlines={};
 }
-function scheduleToastTimers(){
-clearToastTimers();
-document.querySelectorAll("[data-toast]").forEach(function(el){
+function pauseToastTimers(){
+clearTimeout(toastScheduleTimer);
+toastScheduleTimer=0;
+document.querySelectorAll("[data-toast][data-path]").forEach(function(el){
+const path=el.getAttribute("data-path");
+if(!path){return;}
+if(toastTimers[path]){
+const deadline=toastDeadlines[path]||performance.now();
+toastPausedRemaining[path]=Math.max(0,Math.ceil(deadline-performance.now()));
+clearTimeout(toastTimers[path]);
+delete toastTimers[path];
+delete toastDeadlines[path];
+return;
+}
+if(Object.prototype.hasOwnProperty.call(toastPausedRemaining,path)){return;}
 const timeout=el.querySelector("[data-toast-timeout]");
 if(!timeout){return;}
 const ms=parseInt(timeout.getAttribute("data-toast-timeout"),10);
+if(!isNaN(ms)&&ms>=0){toastPausedRemaining[path]=ms;}
+});
+}
+function toastElementHovered(el){
+if(!el||!el.matches){return false;}
+if(el.matches(":hover")){return true;}
+const stack=el.closest?el.closest(".nax-toast-stack"):null;
+return !!(stack&&stack.matches&&stack.matches(":hover"));
+}
+function scheduleToastTimers(){
+clearTimeout(toastScheduleTimer);
+toastScheduleTimer=0;
+clearToastTimers();
+const present={};
+document.querySelectorAll("[data-toast]").forEach(function(el){
 const path=el.getAttribute("data-path");
-if(!path||isNaN(ms)||ms<0){return;}
+if(path){present[path]=1;}
+if(toastElementHovered(el)){return;}
+const timeout=el.querySelector("[data-toast-timeout]");
+if(!path){return;}
+let ms=-1;
+if(Object.prototype.hasOwnProperty.call(toastPausedRemaining,path)){
+ms=toastPausedRemaining[path];
+delete toastPausedRemaining[path];
+} else if(timeout){
+ms=parseInt(timeout.getAttribute("data-toast-timeout"),10);
+}
+if(isNaN(ms)||ms<0){return;}
+toastDeadlines[path]=performance.now()+ms;
 toastTimers[path]=setTimeout(function(){
 delete toastTimers[path];
+delete toastDeadlines[path];
 send(path,"dismiss","");
 },ms);
+});
+Object.keys(toastPausedRemaining).forEach(function(path){
+if(!present[path]){delete toastPausedRemaining[path];}
+});
+}
+function scheduleToastTimersSoon(){
+clearTimeout(toastScheduleTimer);
+toastScheduleTimer=setTimeout(function(){
+toastScheduleTimer=0;
+scheduleToastTimers();
+},30);
+}
+function bindToastHover(){
+document.querySelectorAll(".nax-toast,.nax-toast-stack").forEach(function(el){
+if(el.getAttribute("data-toast-hover-bound")==="1"){return;}
+el.setAttribute("data-toast-hover-bound","1");
+el.addEventListener("pointerenter",function(){
+pauseToastTimers();
+});
+el.addEventListener("pointerleave",function(){
+scheduleToastTimersSoon();
+});
 });
 }
 function pathDepth(path){
@@ -2402,6 +2512,131 @@ return;
 }
 placeTooltip(tip,target);
 });
+}
+let popoverResizeObserver=null;
+function clippedElementRect(el){
+if(!el||!el.isConnected||el.getClientRects().length===0){return null;}
+const style=getComputedStyle(el);
+if(style.display==="none"||style.visibility==="hidden"){return null;}
+const rect=el.getBoundingClientRect();
+if(rect.width<=0||rect.height<=0){return null;}
+const clip={left:0,top:0,right:window.innerWidth,bottom:window.innerHeight};
+let parent=el.parentElement;
+while(parent&&parent!==document.body){
+const parentStyle=getComputedStyle(parent);
+if(parentStyle.display==="none"||parentStyle.visibility==="hidden"){return null;}
+const overflow=parentStyle.overflow+parentStyle.overflowX+parentStyle.overflowY;
+if(overflow.indexOf("auto")>=0||overflow.indexOf("scroll")>=0||overflow.indexOf("hidden")>=0||overflow.indexOf("clip")>=0){
+const pr=parent.getBoundingClientRect();
+clip.left=Math.max(clip.left,pr.left);
+clip.top=Math.max(clip.top,pr.top);
+clip.right=Math.min(clip.right,pr.right);
+clip.bottom=Math.min(clip.bottom,pr.bottom);
+}
+parent=parent.parentElement;
+}
+const left=Math.max(rect.left,clip.left);
+const top=Math.max(rect.top,clip.top);
+const right=Math.min(rect.right,clip.right);
+const bottom=Math.min(rect.bottom,clip.bottom);
+if(right<=left||bottom<=top){return null;}
+return {left:left,top:top,right:right,bottom:bottom,width:right-left,height:bottom-top};
+}
+function positionPopoverPanels(){
+const vw=window.innerWidth;
+const vh=window.innerHeight;
+document.querySelectorAll('[data-overlay="popover"][data-open]').forEach(function(wrapper){
+const trigger=wrapper.querySelector("[data-popover-toggle]");
+if(!trigger){return;}
+const panel=wrapper.querySelector("[data-popover-panel]");
+if(!panel){return;}
+const triggerRect=clippedElementRect(trigger);
+if(!triggerRect){
+panel.hidden=true;
+wrapper.setAttribute("data-panel-clipped","1");
+return;
+}
+panel.hidden=false;
+wrapper.removeAttribute("data-panel-clipped");
+let margin=parseInt(wrapper.getAttribute("data-popover-margin")||"8",10);
+if(isNaN(margin)||margin<0){margin=8;}
+let gap=parseInt(wrapper.getAttribute("data-popover-gap")||"6",10);
+if(isNaN(gap)||gap<0){gap=6;}
+const pref=wrapper.getAttribute("data-popover-placement")||"auto";
+const align=wrapper.getAttribute("data-popover-align")||"start";
+const allowFlip=wrapper.getAttribute("data-popover-flip")==="1";
+const availW=Math.max(1,vw-margin*2);
+const availH=Math.max(1,vh-margin*2);
+panel.style.right="auto";
+panel.style.transform="none";
+panel.style.left="0px";
+panel.style.top="0px";
+panel.style.maxWidth=availW+"px";
+panel.style.minWidth=Math.min(triggerRect.width,availW)+"px";
+let pw=Math.ceil(panel.offsetWidth);
+let ph=Math.ceil(panel.offsetHeight);
+if(pw>availW){
+panel.style.width=availW+"px";
+pw=availW;
+}
+if(ph>availH){
+panel.style.maxHeight=availH+"px";
+panel.style.overflow="auto";
+ph=Math.ceil(panel.offsetHeight);
+} else {
+panel.style.maxHeight="";
+panel.style.overflow="";
+}
+const preferTop=pref.indexOf("top-")===0;
+let x=triggerRect.left;
+if(align==="center"){
+x=triggerRect.left+triggerRect.width/2-pw/2;
+} else if(align==="end"){
+x=triggerRect.right-pw;
+}
+x=Math.max(margin,Math.min(x,vw-pw-margin));
+const below=triggerRect.bottom+gap;
+const above=triggerRect.top-gap-ph;
+const fitsBelow=below+ph<=vh-margin;
+const fitsAbove=above>=margin;
+let useTop=preferTop;
+if(allowFlip){
+if(preferTop&&!fitsAbove&&fitsBelow){
+useTop=false;
+} else if(!preferTop&&!fitsBelow&&fitsAbove){
+useTop=true;
+} else if(!fitsBelow&&!fitsAbove){
+const roomBelow=vh-margin-triggerRect.bottom-gap;
+const roomAbove=triggerRect.top-gap-margin;
+if(preferTop&&roomBelow>roomAbove){useTop=false;}
+else if(!preferTop&&roomAbove>roomBelow){useTop=true;}
+}
+}
+let y=useTop?above:below;
+y=Math.max(margin,Math.min(y,vh-ph-margin));
+const wrapperRect=wrapper.getBoundingClientRect();
+panel.style.left=Math.round(x-wrapperRect.left)+"px";
+panel.style.top=Math.round(y-wrapperRect.top)+"px";
+panel.setAttribute("data-placement",useTop?"above":"below");
+panel.setAttribute("data-collision",useTop===preferTop?"clamped":"flipped");
+});
+}
+function observePopoverSizes(){
+if(!window.ResizeObserver){return;}
+if(!popoverResizeObserver){
+popoverResizeObserver=new ResizeObserver(function(){positionPopoverPanels();});
+}
+popoverResizeObserver.disconnect();
+document.querySelectorAll('[data-overlay="popover"][data-open]').forEach(function(wrapper){
+const trigger=wrapper.querySelector("[data-popover-toggle]");
+const panel=wrapper.querySelector("[data-popover-panel]");
+if(trigger){popoverResizeObserver.observe(trigger);}
+if(panel){popoverResizeObserver.observe(panel);}
+});
+}
+function refreshPopoverLayout(){
+positionPopoverPanels();
+observePopoverSizes();
 }
 function armPointerTooltip(){
 if(!pointerTooltipPath||pointerTooltipShown){return;}
@@ -2627,6 +2862,7 @@ if(root){root.outerHTML=await res.text();}
 restoreScrolling(scrolls);
 syncAllSelects();
 bindHoverTargets();
+bindToastHover();
 const modal=topModal();
 if(modal){
 if(!hadModal){modalReturnFocus=focusBefore;}
@@ -2647,6 +2883,7 @@ el.setSelectionRange(start,end);
 }
 }
 refreshTooltipsAfterRender();
+refreshPopoverLayout();
 scheduleToastTimers();
 }).catch(function(err){console.error("NaxUI event failed: "+err);});
 return sendQueue;
@@ -2975,6 +3212,7 @@ if(parent){e.preventDefault();parent.focus();}
 document.addEventListener("scroll",function(e){
 const el=e.target;
 if(!consumeProgrammaticScroll(el)){hideAllTooltips(true);}
+refreshPopoverLayout();
 if(!el||!el.matches||!el.matches("[data-scroll]")){return;}
 const prev=parseInt(el.getAttribute("data-scroll-top")||"0",10)||0;
 const current=Math.round(el.scrollTop);
@@ -2982,6 +3220,7 @@ el.setAttribute("data-scroll-top",String(current));
 const delta=current-prev;
 if(delta!==0&&el.getAttribute("data-scroll-handler")==="1"){send(el.getAttribute("data-path"),"scroll",String(delta));}
 },true);
+window.addEventListener("scroll",function(){refreshPopoverLayout();},{passive:true});
 document.addEventListener("wheel",function(e){
 let dy=Number(e.deltaY)||0;
 if(dy===0){return;}
@@ -2999,6 +3238,7 @@ scheduleHoverTransition();
 });
 window.addEventListener("resize",function(){
 renderTooltipState();
+refreshPopoverLayout();
 });
 document.addEventListener("visibilitychange",function(){
 if(document.visibilityState==="hidden"){
@@ -3010,7 +3250,9 @@ scheduleHoverTransition();
 });
 syncAllSelects();
 bindHoverTargets();
+bindToastHover();
 restoreScrolling({});
+refreshPopoverLayout();
 const initialModal=topModal();
 if(initialModal){
 const active=document.activeElement;
@@ -3019,6 +3261,7 @@ if(!active||!initialModal.contains(active)){focusModal(initialModal,null);}
 scheduleToastTimers();
 window.__naxuiOverlays={
 dismissTop:dismissTopOverlay,
+positionPopovers:function(){refreshPopoverLayout();},
 flushToastTimers:function(){
 document.querySelectorAll("[data-toast][data-path]").forEach(function(el){
 send(el.getAttribute("data-path"),"dismiss","");

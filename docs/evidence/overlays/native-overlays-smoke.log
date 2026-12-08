@@ -1,0 +1,38 @@
+NaxUI native overlays smoke evidence
+date=2026-12-08
+host=macOS arm64 Aqua/Metal
+command=NAX_ROOT=/Volumes/Data/Code/NaxUI/.toolchain/nax-src NAXUI_SMOKE_BIN="$PWD/build-macos/overlays_smoke" ./tests/smoke/overlays_macos_smoke.sh
+binary=build-macos/overlays_smoke (Mach-O 64-bit executable arm64)
+
+PASS render RENDER backend=metal first-frame=1 frames=1 drawable=1640x1800 device=Apple M4 text=glyph-atlas+color-textures glyphs=0 quads=0 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=0
+PASS window id=22715 onscreen=1 window=22715 onscreen=1 pid=6197 bounds=128,54,820,932 owner=overlays_smoke title=NaxUI Overlays
+PASS initial state SMOKE state label=initial window-id=0 content=820x900 pixels=1640x1800 scale=2 framebuffer=72af1eb6e286cc33 framehash=c52a9e289241e810 colors=108 render=metal present-frames=7 metal-frames=7 reason=-
+PASS native accessibility root and dialog label
+PASS initial screenshot bytes=255924 width=1640 height=1864 colors=485 hash=dbf22545ae6cefa426cfbb33260e92e6d4fd50a71b8e92228ef9e00347e3afad
+PASS modal open framebuffer=4c9a58a90f639f6c shot=bytes=308627 width=1640 height=1864 colors=556 hash=3911672970ea85614a2df23b4a5e35f2168003f7f0eb01cb63d4173f5cc11388
+PASS modal Tab wraps from Save through Cancel back to Save; Enter saved and closed
+PASS modal close restored focus to the opener; Enter reopened it
+PASS Escape dismissed the modal
+PASS backdrop click dismissed the modal without activating the underlay
+PASS popover anchored panel is open and hit-testable shot=bytes=269732 width=1640 height=1864 colors=495 hash=8bd5a97b5061bfe211d8ca4e796ec145c36362c81c0ab34b4c0ab4dca4a6fa06
+PASS topmost popover item click dispatched its callback
+PASS Escape dismissed the popover
+PASS outside click and trigger toggle dismissed the popover
+PASS toast stack paints action, dismiss, and status role shot=bytes=280375 width=1640 height=1864 colors=505 hash=75bd534dfa813005f6ad79b34dda26529fb91f885f8018445b34e4a647940f36
+PASS toast optional action stayed open and ran its callback
+PASS toast dismiss action closed the notification
+PASS deterministic clock expiration closed the toast
+PASS popover and toast stack share one painted overlay pass shot=bytes=293999 width=1640 height=1864 colors=507 hash=706b25c544ff3b6e87f18b59e57c1913c8817a60e322577e6f77c6fdca50ebb9
+PASS ordinary popover and toast were dismissed before edge/queue probes
+PASS edge popover flips above and clamps inside viewport panel=597,499,215,202 shot=bytes=280265 width=1640 height=1864 colors=500 hash=cce30909ccae408df56dc9eb76eb27916637ac5fd893964f2e0657e4ea1f6f7b
+PASS flipped/clamped edge panel remained hit-testable
+PASS scrolled popover follows trigger by 40px trigger-y=501 panel-y=551 shot=bytes=262132 width=1640 height=1864 colors=494 hash=4691e137b23fb73a4959a4a19cb235f26fdba129600afe9a77f834fb44116b70
+PASS fully clipped trigger removed its popover panel shot=bytes=250035 width=1640 height=1864 colors=487 hash=6ca5997bd3cc36a79292e28de55bbbc29bab581ba99c789e93059ba245c58815
+PASS replace-oldest dismissed A exactly once and kept B,C,D shot=bytes=261987 width=1640 height=1864 colors=501 hash=3dcc72e9b3839531b0233b6e50fec3980f267983ae8029e4a0dd5fbfa1e504f2
+PASS queue kept oldest B,C,D visible and hid newest A without dismissal shot=bytes=261903 width=1640 height=1864 colors=507 hash=071b20f7e8664554e41dc8278a1e1094b2739e63670c6fb0fcf34ef148dcd85b
+PASS hover paused Burst B at 1000ms while the shared clock advanced to 118000 shot=bytes=261086 width=1640 height=1864 colors=504 hash=1da1756323ea5c4de122ea3d79edb1be2cf353b046f612967dd3631a38ab07f6
+PASS pause released from remaining time; expiry dismissed each toast once (5 total)
+PASS close event-loop exit=0 window-removed
+SUMMARY PASS
+artifact-dir=/Users/zc/orca/workspaces/NaxUI/naxui-overlay-interaction/build-macos/smoke/overlays
+screenshots=initial.png after-modal-open.png after-popover-open.png after-toast-open.png after-popover-toast.png after-edge-popover.png after-scroll-popover.png after-scroll-clipped.png after-burst-replace.png after-queue-burst.png after-toast-hover.png

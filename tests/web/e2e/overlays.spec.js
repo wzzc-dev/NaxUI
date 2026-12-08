@@ -60,6 +60,20 @@ async function capture(page, testInfo, name, fullPage = true) {
   });
 }
 
+function colorAlpha(value) {
+  const match = String(value).match(/rgba?\(([^)]+)\)/);
+  if (!match) return value === "transparent" ? 0 : 1;
+  const parts = match[1].split(",").map((part) => Number(part.trim()));
+  return parts.length === 4 ? parts[3] : 1;
+}
+
+async function backgroundAlpha(locator) {
+  const color = await locator.evaluate((el) =>
+    getComputedStyle(el).backgroundColor,
+  );
+  return colorAlpha(color);
+}
+
 async function openFixture(page) {
   await page.goto(server.url, { waitUntil: "networkidle" });
   await expect(page).toHaveTitle("NaxUI Overlays E2E");
@@ -82,6 +96,17 @@ test("overlays: modal focus containment, Escape, backdrop, and restoration", asy
   await expect(modal).toBeVisible();
   await expect(modal).toHaveAttribute("aria-modal", "true");
   await expect(save).toBeFocused();
+  const viewport = page.viewportSize();
+  const backdrop = page.locator(".nax-modal-backdrop");
+  const backdropBox = await backdrop.boundingBox();
+  expect(backdropBox.x).toBeCloseTo(0, 1);
+  expect(backdropBox.y).toBeCloseTo(0, 1);
+  expect(backdropBox.width).toBeCloseTo(viewport.width, 1);
+  expect(backdropBox.height).toBeCloseTo(viewport.height, 1);
+  const scrimAlpha = await backgroundAlpha(backdrop);
+  expect(scrimAlpha).toBeGreaterThan(0);
+  expect(scrimAlpha).toBeLessThan(1);
+  expect(await backgroundAlpha(modal)).toBeCloseTo(1, 2);
 
   await page.keyboard.press("Tab");
   await expect(cancel).toBeFocused();
@@ -131,6 +156,7 @@ test("overlays: popover popup semantics, outside click, Escape, and toggling", a
   await expect(panel).toBeVisible();
   await expect(panel).toHaveAttribute("data-popover-panel", "1");
   await expect(page.getByRole("button", { name: "Duplicate item" })).toBeVisible();
+  expect(await backgroundAlpha(panel)).toBeCloseTo(1, 2);
   const panelZ = await panel.evaluate((el) => Number(getComputedStyle(el).zIndex));
   expect(panelZ).toBe(70);
 
@@ -157,6 +183,170 @@ test("overlays: popover popup semantics, outside click, Escape, and toggling", a
   await trigger.click();
   await expect(panel).toHaveCount(0);
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
+});
+
+test("overlays: edge popover flips, clamps, and follows page scroll", async ({
+  page,
+}, testInfo) => {
+  await openFixture(page);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const trigger = page.getByRole("button", { name: "Edge menu", exact: true });
+  const panel = page.getByRole("dialog", { name: "Edge menu panel" });
+  await trigger.click();
+  await expect(panel).toBeVisible();
+  await expect(panel).toHaveAttribute("data-placement", "above");
+  await expect(panel).toHaveAttribute("data-collision", "flipped");
+  const wrapper = trigger.locator("xpath=..");
+  await expect(wrapper).toHaveAttribute(
+    "data-popover-placement",
+    "bottom-start",
+  );
+  await expect(wrapper).toHaveAttribute("data-popover-align", "start");
+
+  const viewport = page.viewportSize();
+  const firstTriggerBox = await trigger.boundingBox();
+  const firstPanelBox = await panel.boundingBox();
+  expect(firstPanelBox.x).toBeGreaterThanOrEqual(7.5);
+  expect(firstPanelBox.y).toBeGreaterThanOrEqual(7.5);
+  expect(firstPanelBox.x + firstPanelBox.width).toBeLessThanOrEqual(
+    viewport.width - 7.5,
+  );
+  expect(firstPanelBox.y + firstPanelBox.height).toBeLessThanOrEqual(
+    viewport.height - 7.5,
+  );
+  expect(firstPanelBox.y + firstPanelBox.height).toBeLessThanOrEqual(
+    firstTriggerBox.y + 0.5,
+  );
+  expect(firstPanelBox.x).toBeLessThan(firstTriggerBox.x);
+  expect(await backgroundAlpha(panel)).toBeCloseTo(1, 2);
+  await capture(page, testInfo, "overlays-edge-popover");
+
+  await page.evaluate(() => window.scrollBy(0, -80));
+  await page.waitForTimeout(100);
+  const scrolledTriggerBox = await trigger.boundingBox();
+  const scrolledPanelBox = await panel.boundingBox();
+  expect(scrolledTriggerBox.y - firstTriggerBox.y).toBeCloseTo(80, 0);
+  expect(scrolledPanelBox.y - firstPanelBox.y).toBeCloseTo(
+    scrolledTriggerBox.y - firstTriggerBox.y,
+    0,
+  );
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+});
+
+test("overlays: popover follows an in-container scroll and hides when clipped", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const region = page.locator('[data-key="overlay-scroll-region"]');
+  const trigger = page.getByRole("button", { name: "Scrolled menu", exact: true });
+  const panel = page.getByRole("dialog", { name: "Scrolled menu panel" });
+  await region.scrollIntoViewIfNeeded();
+  await trigger.click();
+  await expect(panel).toBeVisible();
+  const wrapper = trigger.locator("xpath=..");
+  const firstTriggerBox = await trigger.boundingBox();
+  const firstPanelBox = await panel.boundingBox();
+  const regionBox = await region.boundingBox();
+  expect(firstPanelBox.y).toBeGreaterThan(firstTriggerBox.y);
+  expect(firstPanelBox.x).toBeGreaterThanOrEqual(regionBox.x - 0.5);
+  expect(firstPanelBox.y).toBeGreaterThanOrEqual(regionBox.y - 0.5);
+  expect(firstPanelBox.x + firstPanelBox.width).toBeLessThanOrEqual(
+    regionBox.x + regionBox.width + 0.5,
+  );
+  expect(firstPanelBox.y + firstPanelBox.height).toBeLessThanOrEqual(
+    regionBox.y + regionBox.height + 0.5,
+  );
+
+  await region.evaluate((el) => {
+    el.scrollTop = 40;
+  });
+  await page.waitForTimeout(100);
+  const scrolledTriggerBox = await trigger.boundingBox();
+  const scrolledPanelBox = await panel.boundingBox();
+  expect(firstTriggerBox.y - scrolledTriggerBox.y).toBeCloseTo(40, 0);
+  expect(firstPanelBox.y - scrolledPanelBox.y).toBeCloseTo(
+    firstTriggerBox.y - scrolledTriggerBox.y,
+    0,
+  );
+
+  await region.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await page.waitForTimeout(100);
+  await expect(panel).toBeHidden();
+  await expect(wrapper).toHaveAttribute("data-panel-clipped", "1");
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+});
+
+test("overlays: toast queue caps overflow and preserves oldest visible", async ({
+  page,
+}, testInfo) => {
+  await openFixture(page);
+  const stack = page.locator(".nax-toast-stack");
+  await expect(stack).toHaveAttribute("data-toast-max-visible", "3");
+  await expect(stack).toHaveAttribute("data-toast-overflow", "replace-oldest");
+
+  await page.getByRole("button", { name: "Burst 4 toasts" }).click();
+  await expect(page.locator('[data-path="0.0.2"]')).toContainText("burst=3");
+  await expect(page.locator('[data-path="0.0.2"]')).toContainText(
+    "burst-dismiss=1",
+  );
+  const burstA = page.getByRole("status", { name: "Burst A" });
+  const burstB = page.getByRole("status", { name: "Burst B" });
+  const burstC = page.getByRole("alert", { name: "Burst C" });
+  const burstD = page.getByRole("alert", { name: "Burst D" });
+  await expect(burstA).toHaveCount(0);
+  await expect(burstB).toBeVisible();
+  await expect(burstC).toBeVisible();
+  await expect(burstD).toBeVisible();
+  const replaceB = await burstB.boundingBox();
+  const replaceC = await burstC.boundingBox();
+  const replaceD = await burstD.boundingBox();
+  expect(replaceB.y).toBeLessThan(replaceC.y);
+  expect(replaceC.y).toBeLessThan(replaceD.y);
+
+  await page.getByRole("button", { name: "Toggle queue" }).click();
+  await expect(stack).toHaveAttribute("data-toast-overflow", "queue");
+  await page.getByRole("button", { name: "Burst 4 toasts" }).click();
+  await expect(page.locator('[data-path="0.0.2"]')).toContainText("burst=4");
+  await expect(page.locator('[data-path="0.0.2"]')).toContainText(
+    "burst-dismiss=1",
+  );
+  await expect(burstA).toHaveCount(0);
+  await expect(burstB).toBeVisible();
+  await expect(burstC).toBeVisible();
+  await expect(burstD).toBeVisible();
+  await expect(page.locator(".nax-toast")).toHaveCount(3);
+  await page.waitForTimeout(200);
+  await expect(page.locator('[data-path="0.0.2"]')).toContainText(
+    "burst-dismiss=1",
+  );
+  await capture(page, testInfo, "overlays-queue");
+});
+
+test("overlays: toast hover pauses and resumes from the remaining time", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const alert = page.getByRole("alert", { name: "Upload failed" });
+  await page.getByRole("button", { name: "Show alert" }).click();
+  await expect(alert).toBeVisible();
+  await page.waitForTimeout(1200);
+  await alert.hover();
+  await page.waitForTimeout(2200);
+  await expect(alert).toBeVisible();
+  await page.mouse.move(4, 4);
+  await expect(alert).toHaveCount(0, { timeout: 2600 });
+  await expect(page.locator('[data-path="0.0.2"]')).toContainText("alert=closed");
+  await expect(page.locator('[data-path="0.0.2"]')).toContainText(
+    "alert-dismiss=1",
+  );
+  await page.waitForTimeout(500);
+  await expect(page.locator('[data-path="0.0.2"]')).toContainText(
+    "alert-dismiss=1",
+  );
 });
 
 test("overlays: toast stack status/alert semantics, action, dismiss, timeout", async ({

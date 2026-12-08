@@ -164,6 +164,7 @@ fn dispatch_form_event(ui.node_t root, string body, string kind, string path, st
         var next = csv_paths(form_value(body, 'next'))
         var x = ui.int_value(form_value(body, 'x'))
         var y = ui.int_value(form_value(body, 'y'))
+        ui.toast_pause_hover(root, next, ui.now_ms())
         for ev in ui.hover_transition(previous, next, x, y) {
             ui.dispatch(root, ev)
         }
@@ -952,8 +953,13 @@ fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, 
             res.headers['Set-Cookie'] = session_cookie(session.token, idle_ttl, secure_cookie)
         }
         no_store_headers(res)
+        ui.toast_pause_scope(session.token)
         var root = session.view()
-        ui.expire_toasts(root, ui.now_ms())
+        ui.enforce_toast_stacks(root, ui.now_ms())
+        root = session.view()
+        if ui.expire_toasts(root, ui.now_ms()) > 0 {
+            root = session.view()
+        }
         var body = html.page_with_csrf(title, root, session.csrf_token)
         lock.unlock()
         content_html(res, body)
@@ -999,11 +1005,15 @@ fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, 
         var state = sessions[token]
         state.last_seen = now_seconds()
         sessions[token] = state
+        ui.toast_pause_scope(token)
         var root = state.view()
-        ui.expire_toasts(root, ui.now_ms())
         dispatch_form_event(root, req.body, kind, path, value)
         var next = state.view()
-        ui.expire_toasts(next, ui.now_ms())
+        ui.enforce_toast_stacks(next, ui.now_ms())
+        next = state.view()
+        if ui.expire_toasts(next, ui.now_ms()) > 0 {
+            next = state.view()
+        }
         var body = html.render_root(next)
         lock.unlock()
         no_store_headers(res)
@@ -1024,6 +1034,7 @@ fn serve_sessions_config(fn():fn():ui.node_t make_view, int port, string title, 
             sessions.del(old_token)
         }
         var session = create_session()
+        ui.toast_pause_scope(session.token)
         var body = html.render_root(session.view())
         lock.unlock()
 
@@ -1313,8 +1324,13 @@ fn serve_auth_sessions_config(fn():fn():ui.node_t make_view, int port, string ti
         var session = acquire_session(req)
         var body = ''
         if session.username.len() > 0 {
+            ui.toast_pause_scope(session.token)
             var root = session.view()
-            ui.expire_toasts(root, ui.now_ms())
+            ui.enforce_toast_stacks(root, ui.now_ms())
+            root = session.view()
+            if ui.expire_toasts(root, ui.now_ms()) > 0 {
+                root = session.view()
+            }
             body = html.page_with_auth(title, root, session.csrf_token, session.username)
         } else {
             body = html.login_page(title, session.csrf_token, '')
@@ -1423,12 +1439,16 @@ fn serve_auth_sessions_config(fn():fn():ui.node_t make_view, int port, string ti
         var state = sessions[auth.token]
         state.last_seen = wall_now_seconds()
         sessions[auth.token] = state
+        ui.toast_pause_scope(auth.token)
         var root = state.view()
-        ui.expire_toasts(root, ui.now_ms())
         dispatch_form_event(root, req.body, kind, path, value)
         persist_sessions()
         var next = state.view()
-        ui.expire_toasts(next, ui.now_ms())
+        ui.enforce_toast_stacks(next, ui.now_ms())
+        next = state.view()
+        if ui.expire_toasts(next, ui.now_ms()) > 0 {
+            next = state.view()
+        }
         var body = html.render_root(next)
         lock.unlock()
         auth_security_headers(res)
