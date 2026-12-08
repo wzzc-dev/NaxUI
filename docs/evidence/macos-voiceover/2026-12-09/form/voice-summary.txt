@@ -2,7 +2,7 @@ VOICE form-initial [none] form_widgets_smoke NaxUI Form Widgets 窗口 Click row
 VOICE form-radio-alpha [Tab] Alpha 已选择 radio button，第1项（共4项）
 VOICE form-radio-bravo [Right] Bravo 已选择 radio button，第2项（共4项）
 VOICE form-switch [Tab] Notifications 关 开关
-VOICE form-switch-space [Space] Notifications 开 开关
+VOICE form-switch-space [Space] form_widgets_smoke NaxUI Form Widgets 窗口 Notifications 开 开关
 VOICE form-switch-enter [Enter] Notifications 关 开关
 VOICE form-slider [Tab] 40% Volume slider
 VOICE form-slider-right [Right] 45% Volume slider

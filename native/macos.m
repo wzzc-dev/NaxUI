@@ -3354,6 +3354,10 @@ static NSAccessibilityElement *nui_a11y_build_node(
     hint = [node[@"hint"] isKindOfClass:[NSString class]] ? node[@"hint"] : nil;
     path = [node[@"path"] isKindOfClass:[NSString class]] ? node[@"path"] : @"";
     value = [node[@"value"] isKindOfClass:[NSString class]] ? node[@"value"] : nil;
+    if (!value &&
+        ([role isEqualToString:@"textbox"] || [role isEqualToString:@"progressbar"])) {
+        value = label;
+    }
     checked = [node[@"checked"] isKindOfClass:[NSNumber class]] ? node[@"checked"] : nil;
     expanded = [node[@"expanded"] isKindOfClass:[NSNumber class]] ? node[@"expanded"] : nil;
     selected = [node[@"selected"] isKindOfClass:[NSNumber class]] ? node[@"selected"] : nil;
@@ -3425,8 +3429,8 @@ static NSAccessibilityElement *nui_a11y_build_node(
          [role isEqualToString:@"tree"])) {
         element.accessibilityTitle = label;
     }
-    if (element.naxValueRelevant) {
-        element.accessibilityValue = value.length > 0 ? value : @"";
+    if (element.naxValueRelevant && value != nil) {
+        element.accessibilityValue = value;
     }
     if (([role isEqualToString:@"textbox"] ||
          [role isEqualToString:@"textarea"]) &&
