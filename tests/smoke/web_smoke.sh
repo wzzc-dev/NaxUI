@@ -39,7 +39,7 @@ if ! curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null; then
     exit 1
 fi
 
-headers="$(curl -si -c "${COOKIE_JAR}" "http://127.0.0.1:${PORT}/")"
+headers="$(curl -sD - -o /dev/null -c "${COOKIE_JAR}" "http://127.0.0.1:${PORT}/")"
 content_type_count="$(printf '%s\n' "${headers}" | awk 'BEGIN{IGNORECASE=1} /^Content-Type:/{n++} END{print n+0}')"
 content_type_value="$(printf '%s\n' "${headers}" | awk 'BEGIN{IGNORECASE=1} /^Content-Type:/{sub(/^[^:]*:[ ]*/, ""); gsub(/\r/, ""); print; exit}')"
 if [[ "${content_type_count}" != "1" || "${content_type_value}" != "text/html; charset=utf-8" ]]; then
@@ -228,7 +228,7 @@ if ! curl -sf "http://127.0.0.1:${SECURE_PORT}/health" >/dev/null; then
     cat "${TMPDIR_SMOKE}/secure.log" >&2
     exit 1
 fi
-secure_headers="$(curl -si "http://127.0.0.1:${SECURE_PORT}/")"
+secure_headers="$(curl -sD - -o /dev/null "http://127.0.0.1:${SECURE_PORT}/")"
 if ! printf '%s\n' "${secure_headers}" | grep -Eqi '^Set-Cookie: naxui_session=[0-9a-f]{64}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=1800'; then
     echo "error: secure mode did not emit the expected Secure cookie attributes" >&2
     printf '%s\n' "${secure_headers}" | grep -i '^Set-Cookie:' >&2 || true

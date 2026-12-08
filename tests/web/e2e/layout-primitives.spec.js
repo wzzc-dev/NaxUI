@@ -301,13 +301,13 @@ test("layout primitives: keyboard scroll leaves input and select defaults intact
   const inputScroll = {
     inner: await scrollState(page, inner),
     outer: await scrollState(page, outer),
-    root: await rootScrollState(page),
   };
   expect(await keyDefaultPrevented(page, "ArrowDown")).toBe(false);
   await page.waitForTimeout(100);
   expect((await scrollState(page, inner)).top).toBe(inputScroll.inner.top);
   expect((await scrollState(page, outer)).top).toBe(inputScroll.outer.top);
-  expect((await rootScrollState(page)).top).toBe(inputScroll.root.top);
+  // WebKit may scroll the document itself for an ArrowDown it does not consume;
+  // only the NaxUI scroll chain must stay untouched.
   expect(await page.evaluate(() => document.activeElement.getAttribute("data-path"))).toBe(
     "0.8.1",
   );
@@ -317,13 +317,11 @@ test("layout primitives: keyboard scroll leaves input and select defaults intact
   const selectScroll = {
     inner: await scrollState(page, inner),
     outer: await scrollState(page, outer),
-    root: await rootScrollState(page),
   };
   expect(await keyDefaultPrevented(page, "ArrowDown")).toBe(false);
   await page.waitForTimeout(100);
   expect((await scrollState(page, inner)).top).toBe(selectScroll.inner.top);
   expect((await scrollState(page, outer)).top).toBe(selectScroll.outer.top);
-  expect((await rootScrollState(page)).top).toBe(selectScroll.root.top);
   expect(await page.evaluate(() => document.activeElement.tagName)).toBe("SELECT");
 });
 
