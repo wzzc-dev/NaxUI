@@ -755,7 +755,11 @@ selected font and Pango/Cairo path produce color for the probe. The smoke does
 not claim ZWJ family color parity for this font version.
 
 The Linux CI runs the same smoke and uploads `test-results/linux-color-emoji/`.
-CI has no system color emoji font, so it exercises the `apt-get download` plus
-local extraction path. The monochrome control also proves an environment
-without a color font is reported explicitly instead of being silently claimed
-as color.
+The Ubuntu 24.04 runner image already provides
+`/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf`, so the recorded CI session
+uses the system font (`fontconfig_file=<system default>`) and the same
+color/monochrome checks. On a host without a system color font, the script
+exercises the `apt-get download` plus local extraction path; that path was
+verified separately on this host. The monochrome control also proves an
+environment without a color font is reported explicitly instead of being
+silently claimed as color.

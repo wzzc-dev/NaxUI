@@ -123,7 +123,7 @@ jobs:
       - name: Native Xvfb smoke (resize and expose)
         run: ./tests/smoke/native_smoke.sh
 
-      - name: Linux native color emoji smoke (Xvfb + local Noto Color Emoji)
+      - name: Linux native color emoji smoke (Xvfb + Noto Color Emoji)
         env:
           NAXUI_EMOJI_OUTDIR: test-results/linux-color-emoji
           NAXUI_EMOJI_SCREENSHOT: test-results/linux-color-emoji/linux-color-emoji.png
