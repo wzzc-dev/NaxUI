@@ -459,6 +459,48 @@ cat > "$APP/Contents/Info.plist" <<EOF
             </array>
         </dict>
     </array>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>NaxUI Document</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>dev.naxui.naxdoc</string>
+            </array>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>naxdoc</string>
+            </array>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>dev.naxui.naxdoc</string>
+            <key>UTTypeDescription</key>
+            <string>NaxUI Document</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.json</string>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>naxdoc</string>
+                </array>
+                <key>public.mime-type</key>
+                <array>
+                    <string>application/vnd.naxui.naxdoc+json</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.developer-tools</string>
     <key>LSMinimumSystemVersion</key>

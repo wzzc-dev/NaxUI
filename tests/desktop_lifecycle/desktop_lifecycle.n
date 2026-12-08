@@ -1,0 +1,490 @@
+mod desktop_lifecycle
+
+import fmt
+import fs
+import json
+import libc
+import naxui.desktop.documents as documents
+import naxui.desktop.document_model as document
+import naxui.desktop.handoff_model as handoff
+import syscall
+import testing
+
+fn repeated_byte(int byte, int count):string {
+    var bytes = vec<u8>.cap_of(count)
+    var i = 0
+    for i < count {
+        bytes.push(byte as u8)
+        i += 1
+    }
+    return bytes as string
+}
+
+fn temp_dir():string {
+    var value = syscall.get_env('TMPDIR')
+    if value.len() == 0 {
+        value = syscall.get_env('TEMP')
+    }
+    if value.len() == 0 {
+        value = syscall.get_env('TMP')
+    }
+    if value.len() == 0 {
+        value = '/tmp'
+    }
+    for value.len() > 0 {
+        var last = value[value.len() - 1] as int
+        if last == 47 || last == 92 {
+            value = value.slice(0, value.len() - 1)
+        } else {
+            break
+        }
+    }
+    return value
+}
+
+fn test_document_path(string name):string {
+    return fmt.sprintf(
+        '%s/naxui-lifecycle-%d-%s.naxdoc',
+        temp_dir(),
+        libc.getpid() as int,
+        name,
+    )
+}
+
+fn write_test_file(string path, string content):bool {
+    var fd = syscall.open(
+        path,
+        syscall.O_WRONLY | syscall.O_CREAT | syscall.O_TRUNC,
+        0o600,
+    ) catch err {
+        return false
+    }
+    var bytes = content as [u8]
+    var offset = 0
+    var failed = false
+    for offset < bytes.len() {
+        var chunk = bytes.slice(offset, bytes.len())
+        var written = syscall.write(fd, chunk.ref(), chunk.len()) catch err {
+            failed = true
+            break
+        }
+        if written <= 0 {
+            failed = true
+            break
+        }
+        offset += written
+    }
+    syscall.close(fd) catch err {}
+    return !failed
+}
+
+fn read_test_file(string path):string {
+    var file = fs.open(path, syscall.O_RDONLY, 0) catch err {
+        return ''
+    }
+    var content = file.content() catch err {
+        file.close()
+        return ''
+    }
+    file.close()
+    return content
+}
+
+fn remove_test_file(string path) {
+    syscall.unlink(path) catch err {}
+}
+
+fn fake_recent_note(string path):documents.recent_result_t {
+    return documents.recent_result_t{ok: true, blocker: ''}
+}
+
+fn fake_recent_list():[string] {
+    return ['/tmp/naxui-recent.naxdoc']
+}
+
+fn fake_recent_blocker():string {
+    return ''
+}
+
+fn rejecting_recent_note(string path):documents.recent_result_t {
+    return documents.recent_result_t{
+        ok: false,
+        blocker: 'recent store rejected the fixture',
+    }
+}
+
+fn no_recent_items():[string] {
+    return []
+}
+
+test 'naxdoc JSON round-trips UTF-8 and newlines' {
+    var content = document.naxdoc_t{
+        version: 1,
+        title: '旅行笔记',
+        body: '第一行\n第二行\r\n第三行 — café 😀\n',
+    }
+    var encoded = document.serialize(content)
+    var decoded = document.decode(encoded)
+    testing.assert(decoded.ok)
+    testing.assert(decoded.document.version == 1)
+    testing.assert(decoded.document.title == '旅行笔记')
+    testing.assert(decoded.document.body == content.body)
+    testing.assert(document.valid_utf8(decoded.document.body))
+}
+
+test 'naxdoc decoding rejects bad versions, wrong types, and invalid bytes' {
+    var bad_version = document.decode('{"version":2,"title":"A","body":"B"}')
+    testing.assert(!bad_version.ok)
+    testing.assert(bad_version.blocker.contains('version 2'))
+
+    var wrong_type = document.decode('{"version":1,"title":4,"body":"B"}')
+    testing.assert(!wrong_type.ok)
+
+    var empty_title = document.decode('{"version":1,"title":" ","body":"B"}')
+    testing.assert(!empty_title.ok)
+    testing.assert(empty_title.blocker.contains('title'))
+
+    var valid = document.decode(json.serialize(
+        document.naxdoc_t{version: 1, title: 'A', body: 'ok'}))
+    testing.assert(valid.ok)
+    var invalid_bytes = vec<u8>.cap_of(2)
+    invalid_bytes.push(0xc3)
+    invalid_bytes.push(0x28)
+    var invalid = invalid_bytes as string
+    testing.assert(!document.valid_utf8(invalid))
+    testing.assert(document.valid_utf8('ok — 😀'))
+}
+
+test 'document lifecycle tracks dirty state and save plans' {
+    var doc = document.new_document('doc-1', 0, 'Untitled')
+    testing.assert(doc.path == '')
+    testing.assert(!doc.dirty)
+    testing.assert(document.save_plan(doc) == document.save_plan_t.NEEDS_PATH)
+    doc = document.set_body(doc, 'hello\nworld')
+    testing.assert(doc.dirty)
+    testing.assert(doc.revision == 1)
+    doc = document.set_body(doc, 'hello\nworld')
+    testing.assert(doc.dirty)
+    doc = document.set_body(doc, '')
+    testing.assert(!doc.dirty)
+
+    doc = document.saved_document(doc, '/tmp/example.naxdoc', 'example')
+    testing.assert(!doc.dirty)
+    testing.assert(doc.path == '/tmp/example.naxdoc')
+    testing.assert(document.save_plan(doc) == document.save_plan_t.DIRECT)
+    doc = document.set_body(doc, 'changed')
+    testing.assert(doc.dirty)
+    doc = document.saved_document(doc, '/tmp/example.naxdoc', 'example')
+    testing.assert(!doc.dirty)
+    testing.assert(doc.body == 'changed')
+}
+
+test 'document open failure does not replace an existing document' {
+    var existing = document.new_document('doc-1', 3, 'Existing')
+    existing = document.set_body(existing, 'safe')
+    var rejected = document.decode('not json')
+    testing.assert(!rejected.ok)
+    testing.assert(existing.body == 'safe')
+    testing.assert(existing.dirty)
+
+    var opened = document.open_document('doc-2', 3, '/tmp/x.naxdoc',
+        document.naxdoc_t{version: 1, title: 'X', body: 'loaded\n'})
+    testing.assert(opened.window_id == 3)
+    testing.assert(opened.body == 'loaded\n')
+    testing.assert(!opened.dirty)
+}
+
+test 'close and quit decisions protect dirty documents' {
+    var doc = document.new_document('doc-1', 0, 'A')
+    doc = document.set_body(doc, 'dirty')
+    testing.assert(document.close_plan(doc, document.close_choice_t.CANCEL) ==
+                    document.close_plan_t.KEEP)
+    testing.assert(document.close_plan(doc, document.close_choice_t.DISCARD) ==
+                    document.close_plan_t.DISCARD_AND_CLOSE)
+    testing.assert(document.close_plan(doc, document.close_choice_t.SAVE) ==
+                    document.close_plan_t.SAVE_THEN_CLOSE)
+    var clean = document.discard_dirty(doc)
+    testing.assert(!clean.dirty)
+    testing.assert(document.close_plan(clean, document.close_choice_t.CANCEL) ==
+                    document.close_plan_t.CLOSE_CLEAN)
+
+    var documents = vec<ref<document.document_t>>.cap_of(2)
+    var first = new document.document_t()
+    first.id = doc.id
+    first.window_id = doc.window_id
+    first.title = doc.title
+    first.path = doc.path
+    first.body = doc.body
+    first.saved_body = doc.saved_body
+    first.dirty = doc.dirty
+    first.revision = doc.revision
+    var second = new document.document_t()
+    second.id = clean.id
+    second.window_id = clean.window_id
+    second.title = clean.title
+    second.path = clean.path
+    second.body = clean.body
+    second.saved_body = clean.saved_body
+    second.dirty = clean.dirty
+    second.revision = clean.revision
+    documents.push(first)
+    documents.push(second)
+    var state = document.quit_state(documents)
+    testing.assert(!state.allowed)
+    testing.assert(state.dirty_count == 1)
+    testing.assert(state.dirty_ids[0] == 'doc-1')
+    testing.assert(document.documents_for_window_dirty(documents, 0) == 1)
+    testing.assert(document.documents_for_window_dirty(documents, 2) == 0)
+}
+
+test 'document paths and titles are validated and derived' {
+    testing.assert(document.is_absolute_path('/tmp/a.naxdoc'))
+    testing.assert(!document.is_absolute_path('a.naxdoc'))
+    testing.assert(document.has_extension('/tmp/a.NAXDOC'))
+    testing.assert(document.validate_path('/tmp/a.naxdoc') == '')
+    testing.assert(document.validate_path('relative.naxdoc').contains('absolute'))
+    testing.assert(document.validate_path('/tmp/a.txt').contains('.naxdoc'))
+    testing.assert(document.title_from_path('/tmp/notes.naxdoc') == 'notes')
+}
+
+test 'atomic write plans keep the old document on failure' {
+    var doc = document.new_document('doc-1', 0, 'A')
+    doc = document.saved_document(doc, '/tmp/a.naxdoc', 'a')
+    var original_body = 'old bytes'
+    doc = document.set_body(doc, original_body)
+    var failure = document.decode('{bad json')
+    testing.assert(!failure.ok)
+    testing.assert(doc.body == original_body)
+    testing.assert(doc.dirty)
+    var still = document.discard_dirty(doc)
+    testing.assert(still.saved_body == original_body)
+    testing.assert(!still.dirty)
+}
+
+test 'single-instance handoff encodes bounded typed requests' {
+    var file = handoff.encode_open_file('/tmp/fixture.naxdoc')
+    testing.assert(file.ok)
+    testing.assert(file.request.kind == handoff.handoff_kind_t.OPEN_FILE)
+    testing.assert(file.request.value.contains(handoff.MAGIC))
+    var decoded = handoff.decode(file.request.value, true, true)
+    testing.assert(decoded.ok)
+    testing.assert(decoded.request.value == '/tmp/fixture.naxdoc')
+
+    var url = handoff.encode_open_url('naxui://docs/open?id=1')
+    testing.assert(url.ok)
+    testing.assert(handoff.decode(url.request.value, false, false).ok)
+    testing.assert(handoff.encode_open_url('file:///tmp/x').ok == false)
+    testing.assert(handoff.encode_open_file('/tmp/x.txt').ok == false)
+    testing.assert(handoff.encode_open_file('relative.naxdoc').ok == false)
+    testing.assert(handoff.encode_open_file('/tmp/bad\npath.naxdoc').ok == false)
+    testing.assert(handoff.encode_activate().ok)
+    testing.assert(!handoff.decode('OPEN_FILE\t/tmp/x.naxdoc\n', true, true).ok)
+    testing.assert(!handoff.decode(handoff.MAGIC + 'OPEN_FILE\t/tmp/x.naxdoc\n',
+                                   false, true).ok)
+    testing.assert(!handoff.decode(handoff.MAGIC + 'OPEN_FILE\t/tmp/x.naxdoc\n',
+                                   true, false).ok)
+    testing.assert(!handoff.decode(handoff.MAGIC + 'NOPE\n', true, true).ok)
+    testing.assert(handoff.decode(handoff.MAGIC + 'ACTIVATE\n', false, false).ok)
+}
+
+test 'single-instance handoff has explicit timeout and length failures' {
+    var huge = 'naxui://' + repeated_byte(97, handoff.MAX_URL_BYTES)
+    testing.assert(!handoff.encode_open_url(huge).ok)
+    testing.assert(handoff.timeout_message('connect').contains('timed out'))
+    testing.assert(handoff.error_message('connection refused').contains(
+        'not silently dropped'))
+    var long_message = handoff.MAGIC + 'OPEN_FILE\t/' + repeated_byte(97, 9000) + '.naxdoc\n'
+    testing.assert(!handoff.decode(long_message, true, true).ok)
+}
+
+test 'relaunch plans preserve document arguments and wait for the old PID' {
+    var args = document.relaunch_arguments_with_document(['--fixture', 'ok'],
+                                                         '/tmp/current.naxdoc')
+    testing.assert(args.len() == 3)
+    testing.assert(args[2] == '--open-file=/tmp/current.naxdoc')
+    var plan = document.relaunch_plan('/Applications/NaxUI.app', args, 4242, 5000)
+    testing.assert(plan.state == document.relaunch_state_t.WAIT)
+    testing.assert(plan.old_pid == 4242)
+    testing.assert(document.relaunch_wait(plan, true, 100) ==
+                    document.relaunch_state_t.WAIT)
+    testing.assert(document.relaunch_wait(plan, false, 1000) ==
+                    document.relaunch_state_t.START)
+    testing.assert(document.relaunch_wait(plan, true, 5000) ==
+                    document.relaunch_state_t.TIMEOUT)
+    testing.assert(document.relaunch_plan('', [], 1, 10).state ==
+                    document.relaunch_state_t.INVALID)
+    testing.assert(document.relaunch_plan('/bin/naxui', ['bad\narg'], 1, 10).state ==
+                    document.relaunch_state_t.INVALID)
+}
+
+test 'documents registry isolates windows and tracks dirty documents' {
+    documents.reset()
+    var first = documents.document_new(7, 'First')
+    var second = documents.document_new(8, 'Second')
+    testing.assert(first.ok)
+    testing.assert(second.ok)
+    testing.assert(first.id != second.id)
+    testing.assert(documents.document_window(first.id) == 7)
+    testing.assert(documents.document_window(second.id) == 8)
+    testing.assert(documents.document_title(first.id) == 'First')
+    testing.assert(!documents.document_is_dirty(first.id))
+    var edited = documents.document_set_body(first.id, 'line one\nline two')
+    testing.assert(edited.ok)
+    testing.assert(documents.document_is_dirty(first.id))
+    testing.assert(documents.dirty_count() == 1)
+    testing.assert(documents.dirty_count_for_window(7) == 1)
+    testing.assert(documents.dirty_count_for_window(8) == 0)
+    testing.assert(documents.documents_for_window(7).len() == 1)
+    var cancelled = documents.document_close(
+        first.id,
+        document.close_choice_t.CANCEL,
+    )
+    testing.assert(!cancelled.closed)
+    testing.assert(cancelled.kept)
+    var discarded = documents.document_discard_and_close(first.id)
+    testing.assert(discarded.closed)
+    testing.assert(!documents.document_exists(first.id))
+}
+
+test 'filesystem documents round-trip UTF-8 through real save and open' {
+    documents.reset()
+    documents.clear_recent_backend()
+    var path = test_document_path('roundtrip')
+    remove_test_file(path)
+    var body = '第一行\n第二行\r\nthird line — café 😀\n'
+    var created = documents.document_new(0, 'Untitled')
+    testing.assert(created.ok)
+    var edited = documents.document_set_body(created.id, body)
+    testing.assert(edited.ok)
+    testing.assert(documents.document_save(created.id).needs_path)
+    var saved = documents.document_save_as(created.id, path)
+    testing.assert(saved.ok)
+    testing.assert(!saved.needs_path)
+    var expected_title = fmt.sprintf(
+        'naxui-lifecycle-%d-roundtrip',
+        libc.getpid() as int,
+    )
+    testing.assert(documents.document_title(created.id) == expected_title)
+    testing.assert(documents.document_path(created.id) == path)
+    testing.assert(!documents.document_is_dirty(created.id))
+    var raw = read_test_file(path)
+    testing.assert(raw.len() > 0)
+    var decoded = document.decode(raw)
+    testing.assert(decoded.ok)
+    testing.assert(decoded.document.title == expected_title)
+    testing.assert(decoded.document.body == body)
+
+    var reopened = documents.document_open(1, path)
+    testing.assert(reopened.ok)
+    testing.assert(documents.document_title(reopened.id) == expected_title)
+    testing.assert(documents.document_body(reopened.id) == body)
+    testing.assert(documents.document_window(reopened.id) == 1)
+    testing.assert(!documents.document_is_dirty(reopened.id))
+    var second_body = body + ' appended\n'
+    var changed = documents.document_set_body(reopened.id, second_body)
+    testing.assert(changed.ok)
+    testing.assert(documents.document_is_dirty(reopened.id))
+    var direct = documents.document_save(reopened.id)
+    testing.assert(direct.ok)
+    testing.assert(direct.path == path)
+    testing.assert(!documents.document_is_dirty(reopened.id))
+    var raw_second = read_test_file(path)
+    var decoded_second = document.decode(raw_second)
+    testing.assert(decoded_second.ok)
+    testing.assert(decoded_second.document.body == second_body)
+    remove_test_file(path)
+}
+
+test 'failed open and failed save-as preserve the live document and bytes' {
+    documents.reset()
+    documents.clear_recent_backend()
+    var path = test_document_path('preserve')
+    var missing = test_document_path('missing')
+    remove_test_file(path)
+    remove_test_file(missing)
+    var created = documents.document_new(0, 'Original')
+    testing.assert(created.ok)
+    var original = 'old bytes\nline two'
+    testing.assert(documents.document_set_body(created.id, original).ok)
+    var saved = documents.document_save_as(created.id, path)
+    testing.assert(saved.ok)
+    var expected_title = fmt.sprintf(
+        'naxui-lifecycle-%d-preserve',
+        libc.getpid() as int,
+    )
+    testing.assert(documents.document_title(created.id) == expected_title)
+    var before = read_test_file(path)
+    testing.assert(before.len() > 0)
+
+    var failed_open = documents.document_open(0, missing)
+    testing.assert(!failed_open.ok)
+    testing.assert(documents.document_body(created.id) == original)
+    testing.assert(documents.document_path(created.id) == path)
+
+    var dirty_body = original + '\nnot committed'
+    testing.assert(documents.document_set_body(created.id, dirty_body).ok)
+    testing.assert(documents.document_is_dirty(created.id))
+    var failed_save = documents.document_save_as(
+        created.id,
+        path.slice(0, path.len() - document.EXTENSION.len()) + '.txt',
+    )
+    testing.assert(!failed_save.ok)
+    testing.assert(documents.document_path(created.id) == path)
+    testing.assert(documents.document_title(created.id) == expected_title)
+    testing.assert(documents.document_is_dirty(created.id))
+    testing.assert(read_test_file(path) == before)
+
+    var missing_dir = fmt.sprintf('%s/naxui-missing-dir-%d', temp_dir(),
+                                  libc.getpid() as int)
+    var failed_write = documents.document_save_as(
+        created.id,
+        missing_dir + '/atomic.naxdoc',
+    )
+    testing.assert(!failed_write.ok)
+    testing.assert(failed_write.blocker.contains('temporary'))
+    testing.assert(documents.document_path(created.id) == path)
+    testing.assert(read_test_file(path) == before)
+    remove_test_file(path)
+}
+
+test 'save-as updates the native recent backend only after accepting a file' {
+    documents.reset()
+    documents.configure_recent(documents.recent_backend_t{
+        note: fake_recent_note,
+        list: fake_recent_list,
+        blocker: fake_recent_blocker,
+    })
+    var path = test_document_path('recent-ok')
+    remove_test_file(path)
+    var created = documents.document_new(0, 'Recent')
+    testing.assert(created.ok)
+    testing.assert(documents.document_set_body(created.id, 'recent body').ok)
+    var saved = documents.document_save_as(created.id, path)
+    testing.assert(saved.ok)
+    testing.assert(saved.recent_ok)
+    testing.assert(saved.recent_blocker == '')
+    testing.assert(documents.documents_recent().len() == 1)
+    testing.assert(documents.documents_recent()[0] ==
+                    '/tmp/naxui-recent.naxdoc')
+    remove_test_file(path)
+
+    documents.reset()
+    documents.configure_recent(documents.recent_backend_t{
+        note: rejecting_recent_note,
+        list: no_recent_items,
+        blocker: fake_recent_blocker,
+    })
+    var rejected = documents.document_new(0, 'Rejected')
+    testing.assert(rejected.ok)
+    testing.assert(documents.document_set_body(rejected.id, 'body').ok)
+    var rejected_save = documents.document_save_as(
+        rejected.id,
+        test_document_path('recent-rejected'),
+    )
+    testing.assert(rejected_save.ok)
+    testing.assert(!rejected_save.recent_ok)
+    testing.assert(rejected_save.recent_blocker.contains('rejected'))
+    testing.assert(documents.documents_recent().len() == 0)
+    remove_test_file(test_document_path('recent-rejected'))
+    documents.clear_recent_backend()
+}

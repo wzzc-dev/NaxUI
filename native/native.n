@@ -1873,8 +1873,27 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         }
         return
     }
-    if ev == 14 {
+    if ev == 14 || ev == desktop.OPEN_URL_EVENT {
         if desktop.handle_deep_link_event() {
+            rebuild_window(w)
+        }
+        return
+    }
+    if ev == desktop.OPEN_FILE_EVENT {
+        if desktop.handle_open_file_event() {
+            rebuild_window(w)
+        }
+        return
+    }
+    if ev == desktop.ACTIVATE_EVENT {
+        nu_window_focus(w.state.id)
+        if desktop.handle_activate_event() {
+            rebuild_window(w)
+        }
+        return
+    }
+    if ev == desktop.QUIT_CANCEL_EVENT {
+        if desktop.handle_quit_cancel_event() {
             rebuild_window(w)
         }
         return

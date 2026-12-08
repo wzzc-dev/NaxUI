@@ -43,11 +43,15 @@ void nu_quit(void);
 #define NU_DESKTOP_SERVICE_DEEP_LINK 5
 #define NU_DESKTOP_SERVICE_RECENT_DOCUMENTS 6
 #define NU_DESKTOP_SERVICE_START_AT_LOGIN 7
+#define NU_DESKTOP_SERVICE_SINGLE_INSTANCE 8
+#define NU_DESKTOP_SERVICE_RELAUNCH 9
+#define NU_DESKTOP_SERVICE_DOCK_MENU 10
 
 // Menu kinds.
 #define NU_DESKTOP_MENU_BAR 0
 #define NU_DESKTOP_MENU_CONTEXT 1
 #define NU_DESKTOP_MENU_TRAY 2
+#define NU_DESKTOP_MENU_DOCK 3
 
 int nu_desktop_supported(int service);
 const char *nu_desktop_blocker(int service);
@@ -112,12 +116,63 @@ const char *nu_desktop_start_at_login_blocker(void);
 int nu_desktop_start_at_login_enabled(void);
 int nu_desktop_set_start_at_login(int enabled);
 
+// Single instance and launch handoff. `nu_desktop_single_instance_start`
+// returns error, primary, or secondary. The identity argument is optional;
+// when empty the backend derives a bundle identifier, or a hash of the raw
+// executable path. Secondary processes must forward every pending launch
+// request with nu_desktop_single_instance_handoff, wait for the bounded ACK,
+// and then exit 0. Open-file payloads are always absolute .naxdoc paths.
+#define NU_DESKTOP_SINGLE_INSTANCE_ERROR 0
+#define NU_DESKTOP_SINGLE_INSTANCE_PRIMARY 1
+#define NU_DESKTOP_SINGLE_INSTANCE_SECONDARY 2
+#define NU_DESKTOP_HANDOFF_ACTIVATE 0
+#define NU_DESKTOP_HANDOFF_OPEN_FILE 1
+#define NU_DESKTOP_HANDOFF_OPEN_URL 2
+
+int nu_desktop_single_instance_supported(void);
+const char *nu_desktop_single_instance_blocker(void);
+int nu_desktop_single_instance_start(const char *identity);
+const char *nu_desktop_single_instance_state(void);
+int nu_desktop_single_instance_handoff(int kind, const char *value);
+const char *nu_desktop_take_open_file(void);
+const char *nu_desktop_open_file_error(void);
+int nu_desktop_open_file_pending(void);
+const char *nu_desktop_take_activate(void);
+int nu_desktop_activate_pending(void);
+
+// Quit interception. The Nax layer arms the guard only while documents are
+// dirty. A guarded terminate returns NSTerminateCancel, queues event 22 once,
+// and stays alive until the Nax layer explicitly allows or cancels the pending
+// request. Force-kill and system forced termination cannot be intercepted.
+int nu_desktop_set_quit_guard(int armed);
+int nu_desktop_quit_guard_armed(void);
+int nu_desktop_quit_request(void);
+int nu_desktop_quit_pending(void);
+int nu_desktop_quit_allow(void);
+int nu_desktop_quit_cancel_pending(void);
+
+// Relaunch accepts a newline-separated argument list. The backend waits for
+// the current PID to exit before starting the replacement and must not leave
+// two primary instances running. Returns 1 after the helper is scheduled and
+// termination is requested; 0 fails closed with relaunch_blocker().
+int nu_desktop_relaunch(const char *arguments);
+const char *nu_desktop_relaunch_blocker(void);
+
+// Native Dock menu. The model uses the same tab-separated format and callback
+// tokens as other menus. macOS exposes it through applicationDockMenu:.
+int nu_desktop_dock_menu_supported(void);
+const char *nu_desktop_dock_menu_blocker(void);
+
 // Native event codes shared with the Nax event loop.
 #define NU_EVENT_DEEP_LINK 14
 #define NU_EVENT_QUIT 15
 #define NU_EVENT_POINTER_MOVE 16
 #define NU_EVENT_POINTER_LEAVE 17
 #define NU_EVENT_POINTER_BLUR 18
+#define NU_EVENT_OPEN_FILE 19
+#define NU_EVENT_OPEN_URL 20
+#define NU_EVENT_ACTIVATE 21
+#define NU_EVENT_QUIT_CANCEL 22
 
 #ifdef __cplusplus
 }

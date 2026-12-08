@@ -27,12 +27,25 @@
 #import <ServiceManagement/ServiceManagement.h>
 #import <UserNotifications/UserNotifications.h>
 
+#include <errno.h>
+#include <fcntl.h>
+#include <mach-o/dyld.h>
 #include <math.h>
+#include <poll.h>
+#include <signal.h>
 #include <dispatch/dispatch.h>
 #include <stdint.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/file.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "glyph_atlas.h"
@@ -60,6 +73,14 @@
 #define NU_DEEP_LINK_URL_MAX 2048
 #define NU_RECENT_DOCUMENTS_MAX 12
 #define NU_RECENT_DOCUMENTS_BUFFER 16384
+#define NU_OPEN_FILE_MAX 8
+#define NU_HANDOFF_MESSAGE_MAX 8192
+#define NU_HANDOFF_ACK_MAX 512
+#define NU_SINGLE_INSTANCE_PATH_MAX 192
+#define NU_SINGLE_INSTANCE_CONNECT_MS 500
+#define NU_SINGLE_INSTANCE_ACK_MS 1500
+#define NU_RELAUNCH_WAIT_MS 10000
+#define NU_RELAUNCH_ARG_MAX 64
 #define NU_MAX_WINDOWS 16
 
 typedef struct {
@@ -312,6 +333,7 @@ static NSApplication *g_app;
 static NaxUIDelegate *g_delegate;
 
 static NSMenu *g_context_menu;
+static NSMenu *g_dock_menu;
 static char g_desktop_last_path[NU_DESKTOP_PATH_MAX];
 static int g_desktop_message_result = -1;
 static int g_notification_auth_checked;
@@ -329,6 +351,29 @@ static char g_deep_link_blocker[512];
 static char g_recent_documents_blocker[512];
 static char g_recent_documents_buffer[NU_RECENT_DOCUMENTS_BUFFER];
 static char g_start_at_login_blocker[2048];
+static int g_open_file_pending_error;
+static char g_open_file_error[512];
+static char g_open_files[NU_OPEN_FILE_MAX][NU_DESKTOP_PATH_MAX];
+static int g_open_file_head;
+static int g_open_file_tail;
+static int g_open_file_count;
+static char g_open_file_take_buffer[NU_DESKTOP_PATH_MAX];
+static int g_activate_pending;
+static char g_activate_take_buffer[256];
+static int g_quit_guard_armed;
+static int g_quit_allowed;
+static int g_quit_pending;
+static int g_single_instance_role;
+static char g_single_instance_identity[256];
+static char g_single_instance_state[1024];
+static char g_single_instance_error[512];
+static char g_single_instance_socket_path[NU_SINGLE_INSTANCE_PATH_MAX];
+static char g_single_instance_lock_path[NU_SINGLE_INSTANCE_PATH_MAX];
+static int g_single_instance_lock_fd = -1;
+static int g_single_instance_listen_fd = -1;
+static int g_single_instance_started;
+static int g_launch_args_captured;
+static char g_relaunch_blocker[512];
 
 typedef struct {
     EventHotKeyRef ref;
@@ -342,6 +387,10 @@ static nu_hotkey_t g_hotkeys[NU_DESKTOP_HOTKEY_MAX];
 static FILE *g_control;
 static unsigned long g_test_event_number = 1;
 static int g_test_alert_button = -1;
+static int g_test_open_override;
+static int g_test_save_override;
+static char g_test_open_path[NU_DESKTOP_PATH_MAX];
+static char g_test_save_path[NU_DESKTOP_PATH_MAX];
 #endif
 
 static void nui_event_push(const nu_event_t *event);
@@ -357,8 +406,8 @@ static void nui_event_push_scroll(int window_id, int x, int y, int amount,
 static void nui_event_push_paste(int window_id, const char *text);
 static void nui_event_push_redraw(int window_id);
 static void nui_event_push_desktop(int window_id, int token, int kind);
-static void nui_event_push_deep_link(int window_id);
 static void nui_event_push_quit(void);
+static void nui_event_push_lifecycle(int code, int window_id);
 static void nui_pump_events(void);
 static void nui_event_push_pointer_move(int window_id, int x, int y);
 static void nui_event_push_pointer_leave(int window_id);
@@ -389,6 +438,11 @@ static int nui_content_height(void);
 static void nui_test_init(void);
 static void nui_test_pump(void);
 static int nui_deep_link_accept(NSURL *url, int running);
+static void nui_prepare_app(void);
+static int nui_open_file_accept(NSString *path, int running);
+static int nui_open_url_accept(NSURL *url, int running);
+static int nui_activate_request(int running);
+static int nui_single_instance_pump(void);
 static int nui_sm_main_service_status(void);
 static int nui_launch_agent_loaded(void);
 static NSString *nui_launch_agent_path(void);
@@ -1334,10 +1388,10 @@ static void nui_event_push_desktop(int window_id, int token, int kind) {
     nui_event_push(&event);
 }
 
-static void nui_event_push_deep_link(int window_id) {
+static void nui_event_push_lifecycle(int code, int window_id) {
     nu_event_t event;
     nui_event_clear(&event);
-    event.code = NU_EVENT_DEEP_LINK;
+    event.code = code;
     event.window_id = window_id;
     nui_event_push(&event);
 }
@@ -3833,6 +3887,10 @@ static void nui_publish_frame(void) {
     (void) sender;
     printf("[NaxUI] macOS tray quit requested\n");
     fflush(stdout);
+    if (g_quit_guard_armed && !g_quit_allowed) {
+        nu_desktop_quit_request();
+        return;
+    }
     nui_event_push_quit();
 }
 
@@ -3841,7 +3899,75 @@ static void nui_publish_frame(void) {
     NSInteger i;
     (void) application;
     for (i = 0; i < (NSInteger) urls.count; i++) {
-        nui_deep_link_accept(urls[(NSUInteger) i], nu_window_count() > 0);
+        nui_open_url_accept(urls[(NSUInteger) i], nu_window_count() > 0);
+    }
+}
+
+- (BOOL)application:(NSApplication *)application
+           openFile:(NSString *)filename {
+    (void) application;
+    return nui_open_file_accept(filename, nu_window_count() > 0) ? YES : NO;
+}
+
+- (void)application:(NSApplication *)application
+          openFiles:(NSArray<NSString *> *)filenames {
+    (void) application;
+    for (NSString *filename in filenames) {
+        nui_open_file_accept(filename, nu_window_count() > 0);
+    }
+    [application replyToOpenOrPrint:NSApplicationDelegateReplySuccess];
+}
+
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)application
+                    hasVisibleWindows:(BOOL)hasVisibleWindows {
+    int window_id;
+    (void) application;
+    window_id = nui_focused_window_id();
+    if (hasVisibleWindows && window_id >= 0) {
+        nu_window_focus(window_id);
+        return NO;
+    }
+    nui_activate_request(nu_window_count() > 0);
+    return YES;
+}
+
+- (NSMenu *)applicationDockMenu:(NSApplication *)sender {
+    (void) sender;
+    return g_dock_menu;
+}
+
+- (NSApplicationTerminateReply)applicationShouldTerminate:
+    (NSApplication *)sender {
+    int window_id;
+    (void) sender;
+    if (g_quit_allowed || !g_quit_guard_armed) return NSTerminateNow;
+    g_quit_pending = 1;
+    window_id = nui_focused_window_id();
+    if (window_id >= 0) {
+        nu_window_focus(window_id);
+        nui_event_push_lifecycle(NU_EVENT_QUIT_CANCEL, window_id);
+    }
+    printf("[NaxUI] macOS terminate intercepted pid=%d window-id=%d "
+           "guard=%d target=-1\n",
+           (int) getpid(), window_id, g_quit_guard_armed);
+    fflush(stdout);
+    return NSTerminateCancel;
+}
+
+- (void)applicationWillTerminate:(NSNotification *)notification {
+    (void) notification;
+    if (g_single_instance_listen_fd >= 0) {
+        close(g_single_instance_listen_fd);
+        g_single_instance_listen_fd = -1;
+    }
+    if (g_single_instance_socket_path[0]) {
+        unlink(g_single_instance_socket_path);
+        g_single_instance_socket_path[0] = 0;
+    }
+    if (g_single_instance_lock_fd >= 0) {
+        flock(g_single_instance_lock_fd, LOCK_UN);
+        close(g_single_instance_lock_fd);
+        g_single_instance_lock_fd = -1;
     }
 }
 
@@ -3852,6 +3978,15 @@ static void nui_publish_frame(void) {
         printf("[NaxUI] macOS tray kept last window alive: id=%d hidden\n",
                window_id);
         fflush(stdout);
+        return NO;
+    }
+    if (!g_tray_status_item && g_quit_guard_armed &&
+        nu_window_count() <= 1) {
+        printf("[NaxUI] macOS last-window close intercepted: id=%d "
+               "guard=1 target=-1\n",
+               window_id);
+        fflush(stdout);
+        [NSApp terminate:nil];
         return NO;
     }
     if (window_id >= 0) nui_event_push_close(window_id);
@@ -3985,6 +4120,7 @@ static NSMenu *nui_test_menu_root(const char *kind) {
     if (strcmp(kind, "context") == 0) return g_context_menu;
     if (strcmp(kind, "bar") == 0) return g_app ? g_app.mainMenu : nil;
     if (strcmp(kind, "tray") == 0) return g_tray_menu;
+    if (strcmp(kind, "dock") == 0) return g_dock_menu;
     return nil;
 }
 
@@ -4108,6 +4244,89 @@ static void nui_test_emit_desktop_shell_state(void) {
     printf("SMOKE blocker service=start-at-login text=%s\n",
            nu_desktop_start_at_login_blocker());
     fflush(stdout);
+}
+
+static void nui_test_emit_lifecycle_state(void) {
+    printf("SMOKE lifecycle single-instance-supported=%d relaunch-supported=%d "
+           "dock-menu-supported=%d role=%d started=%d pending-files=%d "
+           "pending-activate=%d open-file-error=%s quit-guard=%d "
+           "quit-pending=%d quit-allowed=%d pid=%d\n",
+           nu_desktop_single_instance_supported(),
+           nu_desktop_supported(NU_DESKTOP_SERVICE_RELAUNCH),
+           nu_desktop_dock_menu_supported(),
+           g_single_instance_role, g_single_instance_started,
+           g_open_file_count, g_activate_pending,
+           nu_desktop_open_file_error(), g_quit_guard_armed,
+           g_quit_pending, g_quit_allowed, (int) getpid());
+    printf("SMOKE lifecycle state=%s\n",
+           nu_desktop_single_instance_state());
+    printf("SMOKE lifecycle blocker=single-instance:%s relaunch:%s dock:%s\n",
+           nu_desktop_single_instance_blocker(),
+           nu_desktop_relaunch_blocker(),
+           nu_desktop_dock_menu_blocker());
+    fflush(stdout);
+}
+
+static void nui_test_emit_dock_items(void) {
+    printf("SMOKE dock-menu present=%d items=%lu\n",
+           g_dock_menu ? 1 : 0,
+           (unsigned long) (g_dock_menu ? g_dock_menu.numberOfItems : 0));
+    if (g_dock_menu) {
+        for (NSInteger i = 0; i < (NSInteger) g_dock_menu.numberOfItems; i++) {
+            NSMenuItem *item = [g_dock_menu itemAtIndex:(NSUInteger) i];
+            printf("SMOKE dock-item index=%ld separator=%d enabled=%d "
+                   "token=%d id=%s title=%s\n",
+                   (long) i,
+                   item.isSeparatorItem ? 1 : 0,
+                   item.isEnabled ? 1 : 0,
+                   (int) item.tag,
+                   [item.representedObject isKindOfClass:[NSString class]]
+                       ? ((NSString *) item.representedObject).UTF8String
+                       : "-",
+                   item.title.UTF8String ?: "-");
+        }
+    }
+    fflush(stdout);
+}
+
+static void nui_test_schedule_dock_cancel(NSMenu *menu, int delay_ms) {
+    NSTimer *timer;
+    if (!menu) return;
+    timer = [NSTimer timerWithTimeInterval:(NSTimeInterval) delay_ms / 1000.0
+                                   repeats:NO
+                                     block:^(NSTimer *unused) {
+        (void) unused;
+        printf("SMOKE action=dock-menu-cancel\n");
+        fflush(stdout);
+        [menu cancelTracking];
+    }];
+    if (!timer) return;
+    [[NSRunLoop mainRunLoop] addTimer:timer
+                              forMode:NSRunLoopCommonModes];
+    [[NSRunLoop mainRunLoop] addTimer:timer
+                              forMode:NSEventTrackingRunLoopMode];
+}
+
+static int nui_test_popup_dock_menu(void) {
+    NSMenu *menu;
+    NSPoint point;
+    const char *delay_env = getenv("NAXUI_MACOS_TEST_DELAY_MS");
+    int delay_ms = delay_env && delay_env[0] ? atoi(delay_env) : 1500;
+    if (!g_delegate || ![g_delegate respondsToSelector:
+            @selector(applicationDockMenu:)]) {
+        return 0;
+    }
+    menu = [g_delegate applicationDockMenu:g_app];
+    if (!menu || menu.numberOfItems == 0) return 0;
+    point = NSMakePoint(NSMidX([NSScreen mainScreen].frame) - 140.0, 90.0);
+    nui_test_schedule_dock_cancel(menu, delay_ms);
+    printf("SMOKE action=dock-open-menu opening=1 source=applicationDockMenu "
+           "items=%lu\n",
+           (unsigned long) menu.numberOfItems);
+    fflush(stdout);
+    [g_app activateIgnoringOtherApps:YES];
+    [menu popUpMenuPositioningItem:nil atLocation:point inView:nil];
+    return 1;
 }
 
 static void nui_test_emit_recent_documents(void) {
@@ -4468,7 +4687,7 @@ static int nui_deep_link_accept(NSURL *url, int running) {
     target = deliver ? nui_focused_window_id() : -1;
     if (target >= 0) {
         nu_window_focus(target);
-        nui_event_push_deep_link(target);
+        nui_event_push_lifecycle(NU_EVENT_OPEN_URL, target);
     }
     printf("[NaxUI] macOS deep-link received pid=%d url=%s target=%d "
            "running=%d queued=%lu\n",
@@ -4476,6 +4695,483 @@ static int nui_deep_link_accept(NSURL *url, int running) {
            (unsigned long) g_deep_link_queue.count);
     fflush(stdout);
     return 1;
+}
+
+static int nui_path_is_absolute(const char *path) {
+    if (!path || path[0] != '/') return 0;
+    return strlen(path) < NU_DESKTOP_PATH_MAX;
+}
+
+static int nui_path_has_naxdoc_extension(const char *path) {
+    size_t length;
+    const char *extension = ".naxdoc";
+    size_t extension_length = strlen(extension);
+    if (!path) return 0;
+    length = strlen(path);
+    if (length <= extension_length) return 0;
+    return strcasecmp(path + length - extension_length, extension) == 0;
+}
+
+static int nui_path_has_control(const char *path) {
+    const unsigned char *at;
+    if (!path) return 1;
+    for (at = (const unsigned char *) path; *at; at++) {
+        if (*at < 32 || *at == 127) return 1;
+    }
+    return 0;
+}
+
+static void nui_open_file_set_error(const char *format, ...) {
+    va_list args;
+    g_open_file_pending_error = 1;
+    va_start(args, format);
+    vsnprintf(g_open_file_error, sizeof(g_open_file_error), format, args);
+    va_end(args);
+}
+
+static int nui_open_file_enqueue(const char *path, int running) {
+    struct stat info;
+    int target = -1;
+    int i;
+    if (!path || !path[0]) {
+        nui_open_file_set_error("cannot open an empty document path");
+        return 0;
+    }
+    if (strlen(path) >= NU_DESKTOP_PATH_MAX || nui_path_has_control(path)) {
+        nui_open_file_set_error(
+            "the open-file path is empty, too long, or contains control bytes");
+        return 0;
+    }
+    if (!nui_path_is_absolute(path)) {
+        nui_open_file_set_error(
+            "cannot open %s: the document path must be absolute", path);
+        return 0;
+    }
+    if (!nui_path_has_naxdoc_extension(path)) {
+        nui_open_file_set_error(
+            "cannot open %s: only .naxdoc documents are supported", path);
+        return 0;
+    }
+    for (i = 0; i < g_open_file_count; i++) {
+        int index = (g_open_file_head + i) % NU_OPEN_FILE_MAX;
+        if (strcmp(g_open_files[index], path) == 0) {
+            return 1;
+        }
+    }
+    if (g_open_file_count >= NU_OPEN_FILE_MAX) {
+        nui_open_file_set_error(
+            "the open-file queue is full; the document was not accepted");
+        return 0;
+    }
+    g_open_file_pending_error = 0;
+    g_open_file_error[0] = 0;
+    if (stat(path, &info) != 0) {
+        nui_open_file_set_error(
+            "cannot open %s: the file does not exist", path);
+    } else if (!S_ISREG(info.st_mode)) {
+        nui_open_file_set_error(
+            "cannot open %s: the path is not a regular file", path);
+    }
+    snprintf(g_open_files[g_open_file_tail], NU_DESKTOP_PATH_MAX, "%s", path);
+    g_open_file_tail = (g_open_file_tail + 1) % NU_OPEN_FILE_MAX;
+    g_open_file_count++;
+    if (running) {
+        target = nui_focused_window_id();
+        if (target >= 0) {
+            nu_window_focus(target);
+            nui_event_push_lifecycle(NU_EVENT_OPEN_FILE, target);
+        }
+    }
+    printf("[NaxUI] macOS open-file received pid=%d path=%s pending=%d "
+           "target=%d error=%s\n",
+           (int) getpid(), path, g_open_file_count, target,
+           g_open_file_pending_error ? g_open_file_error : "");
+    fflush(stdout);
+    return 1;
+}
+
+static int nui_open_file_accept(NSString *path, int running) {
+    NSString *normalized;
+    if (!path) return 0;
+    normalized = path.stringByStandardizingPath ?: path;
+    return nui_open_file_enqueue(normalized.UTF8String ?: "", running);
+}
+
+static int nui_open_url_accept(NSURL *url, int running) {
+    NSString *path;
+    if (!url) return 0;
+    if (url.isFileURL) {
+        path = url.path;
+        return path.length > 0
+            ? nui_open_file_enqueue(path.UTF8String, running)
+            : 0;
+    }
+    return nui_deep_link_accept(url, running);
+}
+
+static int nui_activate_request(int running) {
+    int target = -1;
+    g_activate_pending = 1;
+    snprintf(g_activate_take_buffer, sizeof(g_activate_take_buffer), "%s",
+             "activate");
+    if (running) {
+        target = nui_focused_window_id();
+        if (target >= 0) {
+            nu_window_focus(target);
+            nui_event_push_lifecycle(NU_EVENT_ACTIVATE, target);
+        }
+    }
+    printf("[NaxUI] macOS activate received pid=%d pending=1 target=%d\n",
+           (int) getpid(), target);
+    fflush(stdout);
+    return 1;
+}
+
+static void nui_single_instance_set_error(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    vsnprintf(g_single_instance_error, sizeof(g_single_instance_error),
+              format, args);
+    va_end(args);
+}
+
+static void nui_hash_hex(const char *text, char output[17]) {
+    uint64_t hash = 1469598103934665603ULL;
+    const unsigned char *at = (const unsigned char *) (text ? text : "");
+    while (*at) {
+        hash ^= *at++;
+        hash *= 1099511628211ULL;
+    }
+    snprintf(output, 17, "%016llx", (unsigned long long) hash);
+}
+
+static NSString *nui_application_support_directory(void) {
+    NSFileManager *manager = [NSFileManager defaultManager];
+    NSURL *base = [manager URLForDirectory:NSApplicationSupportDirectory
+                                  inDomain:NSUserDomainMask
+                         appropriateForURL:nil
+                                    create:YES
+                                     error:NULL];
+    NSString *directory;
+    if (!base) {
+        base = [NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES];
+    }
+    directory = [[base.path stringByAppendingPathComponent:@"NaxUI"]
+        stringByAppendingPathComponent:@"SingleInstance"];
+    if (![manager createDirectoryAtPath:directory
+            withIntermediateDirectories:YES
+                             attributes:@{NSFilePosixPermissions: @0700}
+                                  error:NULL]) {
+        directory = [NSTemporaryDirectory()
+            stringByAppendingPathComponent:@"NaxUI-SingleInstance"];
+        [manager createDirectoryAtPath:directory
+            withIntermediateDirectories:YES
+                             attributes:@{NSFilePosixPermissions: @0700}
+                                  error:NULL];
+    }
+    return directory;
+}
+
+static NSString *nui_single_instance_identity(const char *provided) {
+    NSString *identity = nil;
+    NSString *executable;
+    char resolved[PATH_MAX];
+    if (provided && provided[0]) {
+        identity = [NSString stringWithUTF8String:provided];
+    }
+    if (!identity || identity.length == 0) {
+        identity = nui_bundle_identifier();
+    }
+    if (identity.length == 0) {
+        executable = [NSBundle mainBundle].executablePath;
+        if (executable.length == 0) {
+            NSArray<NSString *> *arguments = [NSProcessInfo processInfo].arguments;
+            if (arguments.count > 0) executable = arguments[0];
+        }
+        if (executable.length > 0 &&
+            realpath(executable.UTF8String, resolved)) {
+            identity = [NSString stringWithUTF8String:resolved];
+        } else {
+            identity = executable ?: @"naxui-unknown-executable";
+        }
+    }
+    return identity;
+}
+
+static void nui_single_instance_paths(const char *provided) {
+    NSString *identity = nui_single_instance_identity(provided);
+    char hash[17];
+    NSString *directory;
+    NSString *lock_path;
+    NSString *socket_path;
+    if (!identity) identity = @"naxui-unknown-executable";
+    snprintf(g_single_instance_identity, sizeof(g_single_instance_identity),
+             "%s", identity.UTF8String ?: "unknown");
+    directory = nui_application_support_directory();
+    nui_hash_hex(identity.UTF8String ?: "unknown", hash);
+    lock_path = [directory stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"naxui-%u-%s.lock", getuid(), hash]];
+    socket_path = [directory stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"naxui-%u-%s.sock", getuid(), hash]];
+    if (socket_path.length >= sizeof(((struct sockaddr_un *) 0)->sun_path) - 1) {
+        socket_path = [NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSString stringWithFormat:@"naxui-%u-%s.sock", getuid(), hash]];
+    }
+    snprintf(g_single_instance_lock_path, sizeof(g_single_instance_lock_path),
+             "%s", lock_path.UTF8String ?: "");
+    snprintf(g_single_instance_socket_path,
+             sizeof(g_single_instance_socket_path), "%s",
+             socket_path.UTF8String ?: "");
+}
+
+static void nui_single_instance_capture_arguments(void) {
+    NSArray<NSString *> *arguments;
+    NSInteger i;
+    if (g_launch_args_captured) return;
+    g_launch_args_captured = 1;
+    arguments = [NSProcessInfo processInfo].arguments;
+    for (i = 1; i < (NSInteger) arguments.count; i++) {
+        NSString *argument = arguments[(NSUInteger) i];
+        NSString *value = nil;
+        NSURL *url;
+        if ([argument hasPrefix:@"--open-file="]) {
+            value = [argument substringFromIndex:12];
+        } else if ([argument isEqualToString:@"--open-file"] &&
+                   i + 1 < (NSInteger) arguments.count) {
+            value = arguments[(NSUInteger) ++i];
+        } else if ([argument hasPrefix:@"-psn_"]) {
+            continue;
+        } else if (nui_path_has_naxdoc_extension(argument.UTF8String)) {
+            value = argument;
+        } else if ([argument.lowercaseString hasPrefix:@"naxui:"]) {
+            url = [NSURL URLWithString:argument];
+            if (url) nui_deep_link_accept(url, 0);
+            continue;
+        }
+        if (value.length > 0) {
+            nui_open_file_enqueue(value.stringByStandardizingPath.UTF8String,
+                                  0);
+        }
+    }
+}
+
+static void nui_secondary_wait_for_launch(void) {
+    int waited_ms = 0;
+    if (g_open_file_count > 0 ||
+        (g_deep_link_queue && g_deep_link_queue.count > 0)) {
+        return;
+    }
+    while (waited_ms < 1200) {
+        nui_pump_events();
+        if (g_open_file_count > 0 ||
+            (g_deep_link_queue && g_deep_link_queue.count > 0)) {
+            return;
+        }
+        usleep(20000);
+        waited_ms += 20;
+    }
+}
+
+static int nui_socket_connect_timeout(const char *path, int timeout_ms) {
+    struct sockaddr_un address;
+    struct pollfd poll_fd;
+    int fd;
+    int flags;
+    int error = 0;
+    socklen_t error_length = sizeof(error);
+    if (!path || !path[0]) return -1;
+    fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    {
+        int one = 1;
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+    }
+    flags = fcntl(fd, F_GETFL, 0);
+    if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    memset(&address, 0, sizeof(address));
+    address.sun_family = AF_UNIX;
+    snprintf(address.sun_path, sizeof(address.sun_path), "%s", path);
+    if (connect(fd, (struct sockaddr *) &address, sizeof(address)) == 0) {
+        return fd;
+    }
+    if (errno != EINPROGRESS && errno != EALREADY) {
+        close(fd);
+        return -1;
+    }
+    memset(&poll_fd, 0, sizeof(poll_fd));
+    poll_fd.fd = fd;
+    poll_fd.events = POLLOUT;
+    if (poll(&poll_fd, 1, timeout_ms) <= 0) {
+        close(fd);
+        errno = ETIMEDOUT;
+        return -1;
+    }
+    if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &error_length) != 0 ||
+        error != 0) {
+        close(fd);
+        errno = error ? error : ECONNREFUSED;
+        return -1;
+    }
+    return fd;
+}
+
+static int nui_socket_write_all(int fd, const char *data, size_t length) {
+    size_t offset = 0;
+    while (offset < length) {
+        ssize_t written = write(fd, data + offset, length - offset);
+        if (written < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+        if (written <= 0) return 0;
+        offset += (size_t) written;
+    }
+    return 1;
+}
+
+static int nui_socket_read_line(int fd, char *buffer, int capacity,
+                                int timeout_ms) {
+    int used = 0;
+    int elapsed = 0;
+    while (used + 1 < capacity) {
+        struct pollfd poll_fd;
+        ssize_t count;
+        memset(&poll_fd, 0, sizeof(poll_fd));
+        poll_fd.fd = fd;
+        poll_fd.events = POLLIN;
+        int ready = poll(&poll_fd, 1, timeout_ms - elapsed > 10
+            ? 10
+            : (timeout_ms - elapsed));
+        if (ready < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (ready == 0) {
+            elapsed += 10;
+            if (elapsed >= timeout_ms) {
+                buffer[used] = 0;
+                return -2;
+            }
+            continue;
+        }
+        count = read(fd, buffer + used, (size_t) (capacity - used - 1));
+        if (count < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+        if (count <= 0) {
+            buffer[used] = 0;
+            return used > 0 ? used : 0;
+        }
+        used += (int) count;
+        if (memchr(buffer, '\n', (size_t) used)) {
+            buffer[used] = 0;
+            return used;
+        }
+        elapsed += 10;
+        if (elapsed >= timeout_ms) {
+            buffer[used] = 0;
+            return -2;
+        }
+    }
+    buffer[used] = 0;
+    return -3;
+}
+
+static int nui_handoff_process_message(char *message) {
+    static const char magic[] = "NAXUI-HANDOFF/1\n";
+    char *body;
+    char *newline;
+    size_t length;
+    if (!message) return 0;
+    length = strlen(message);
+    if (length == 0 || length > NU_HANDOFF_MESSAGE_MAX ||
+        strncmp(message, magic, sizeof(magic) - 1) != 0) {
+        return 0;
+    }
+    body = message + sizeof(magic) - 1;
+    newline = strchr(body, '\n');
+    if (newline) *newline = 0;
+    if (strchr(body, '\r')) return 0;
+    if (strcmp(body, "ACTIVATE") == 0) {
+        return nui_activate_request(nu_window_count() > 0);
+    }
+    if (strncmp(body, "OPEN_FILE\t", 10) == 0) {
+        const char *path = body + 10;
+        struct stat info;
+        if (!nui_path_is_absolute(path) || !nui_path_has_naxdoc_extension(path) ||
+            nui_path_has_control(path)) {
+            return -2;
+        }
+        if (stat(path, &info) != 0 || !S_ISREG(info.st_mode)) {
+            return -3;
+        }
+        return nui_open_file_enqueue(path, nu_window_count() > 0) ? 1 : -4;
+    }
+    if (strncmp(body, "OPEN_URL\t", 9) == 0) {
+        const char *raw = body + 9;
+        NSString *value;
+        NSURL *url;
+        if (!raw[0] || strlen(raw) >= NU_DEEP_LINK_URL_MAX ||
+            nui_path_has_control(raw) ||
+            strncasecmp(raw, "naxui:", 6) != 0) {
+            return -5;
+        }
+        value = [NSString stringWithUTF8String:raw];
+        url = value ? [NSURL URLWithString:value] : nil;
+        return nui_open_url_accept(url, nu_window_count() > 0) ? 1 : -6;
+    }
+    return -7;
+}
+
+static void nui_handoff_send_ack(int fd, int result) {
+    char ack[NU_HANDOFF_ACK_MAX];
+    if (result == 1) {
+        snprintf(ack, sizeof(ack), "OK\n");
+    } else if (result == -3) {
+        snprintf(ack, sizeof(ack),
+                 "ERR\tthe handoff file does not exist or is not a regular file\n");
+    } else if (result == -2) {
+        snprintf(ack, sizeof(ack),
+                 "ERR\tthe handoff OPEN_FILE path is invalid or not a .naxdoc\n");
+    } else if (result == -5 || result == -6) {
+        snprintf(ack, sizeof(ack),
+                 "ERR\tthe handoff OPEN_URL value is not a valid naxui: URL\n");
+    } else if (result == -4) {
+        snprintf(ack, sizeof(ack),
+                 "ERR\tthe primary open-file queue is full\n");
+    } else {
+        snprintf(ack, sizeof(ack),
+                 "ERR\tthe handoff message has an unknown or invalid request kind\n");
+    }
+    nui_socket_write_all(fd, ack, strlen(ack));
+}
+
+static int nui_single_instance_pump(void) {
+    int accepted = 0;
+    if (g_single_instance_listen_fd < 0 ||
+        g_single_instance_role != NU_DESKTOP_SINGLE_INSTANCE_PRIMARY) {
+        return 0;
+    }
+    while (accepted < 4) {
+        char message[NU_HANDOFF_MESSAGE_MAX + 2];
+        int client;
+        int received;
+        int result;
+        client = accept(g_single_instance_listen_fd, NULL, NULL);
+        if (client < 0) break;
+        accepted++;
+        {
+            int one = 1;
+            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+        }
+        int flags = fcntl(client, F_GETFL, 0);
+        if (flags >= 0) fcntl(client, F_SETFL, flags | O_NONBLOCK);
+        received = nui_socket_read_line(client, message, sizeof(message), 400);
+        result = received > 0 ? nui_handoff_process_message(message) : -1;
+        nui_handoff_send_ack(client, result);
+        close(client);
+        printf("[NaxUI] macOS single-instance handoff pid=%d result=%d "
+               "pending-files=%d pending-activate=%d\n",
+               (int) getpid(), result, g_open_file_count, g_activate_pending);
+        fflush(stdout);
+    }
+    if (accepted > 0) [g_app activateIgnoringOtherApps:YES];
+    return accepted;
 }
 
 static NSString *nui_launch_agent_label(void) {
@@ -4625,6 +5321,12 @@ int nu_desktop_supported(int service) {
                 NSClassFromString(@"NSDocumentController") != nil;
         case NU_DESKTOP_SERVICE_START_AT_LOGIN:
             return nui_start_at_login_supported();
+        case NU_DESKTOP_SERVICE_SINGLE_INSTANCE:
+            return 1;
+        case NU_DESKTOP_SERVICE_RELAUNCH:
+            return [[NSBundle mainBundle] executablePath].length > 0;
+        case NU_DESKTOP_SERVICE_DOCK_MENU:
+            return NSClassFromString(@"NSMenu") != nil;
         case NU_DESKTOP_SERVICE_NOTIFICATION: {
             NSString *bundle_id = [[NSBundle mainBundle] bundleIdentifier];
             return bundle_id.length > 0 &&
@@ -4706,21 +5408,39 @@ const char *nu_desktop_blocker(int service) {
         if (g_start_at_login_blocker[0]) return g_start_at_login_blocker;
         return "";
     }
+    if (service == NU_DESKTOP_SERVICE_SINGLE_INSTANCE) {
+        return g_single_instance_error;
+    }
+    if (service == NU_DESKTOP_SERVICE_RELAUNCH) {
+        return g_relaunch_blocker;
+    }
+    if (service == NU_DESKTOP_SERVICE_DOCK_MENU) {
+        if (NSClassFromString(@"NSMenu") == nil) {
+            return "AppKit NSMenu is unavailable on this macOS host";
+        }
+        return "";
+    }
     return "unknown desktop service";
 }
 
 int nu_desktop_set_menu(int menu_kind, const char *model) {
     NSMenu *menu;
     if (menu_kind != NU_DESKTOP_MENU_BAR &&
-        menu_kind != NU_DESKTOP_MENU_CONTEXT) {
+        menu_kind != NU_DESKTOP_MENU_CONTEXT &&
+        menu_kind != NU_DESKTOP_MENU_DOCK) {
         return 0;
     }
     nui_prepare_app();
     menu = [[NSMenu alloc] initWithTitle:
-        menu_kind == NU_DESKTOP_MENU_BAR ? @"Main" : @"Context"];
+        menu_kind == NU_DESKTOP_MENU_BAR ? @"Main" :
+        (menu_kind == NU_DESKTOP_MENU_DOCK ? @"Dock" : @"Context")];
     if (!nui_install_menu_model(menu, model)) return 0;
     if (menu_kind == NU_DESKTOP_MENU_CONTEXT) {
         g_context_menu = menu;
+        return 1;
+    }
+    if (menu_kind == NU_DESKTOP_MENU_DOCK) {
+        g_dock_menu = menu;
         return 1;
     }
     {
@@ -4834,6 +5554,9 @@ int nu_desktop_tray_focus(int id) {
 
 int nu_desktop_tray_quit(void) {
     if (!nu_desktop_tray_supported()) return 0;
+    if (g_quit_guard_armed && !g_quit_allowed) {
+        return nu_desktop_quit_request();
+    }
     nui_event_push_quit();
     return 1;
 }
@@ -5048,6 +5771,448 @@ int nu_desktop_set_start_at_login(int enabled) {
     return 1;
 }
 
+int nu_desktop_single_instance_supported(void) {
+    return 1;
+}
+
+const char *nu_desktop_single_instance_blocker(void) {
+    if (g_single_instance_error[0]) return g_single_instance_error;
+    return "";
+}
+
+int nu_desktop_single_instance_start(const char *identity) {
+    int lock_fd;
+    int socket_fd = -1;
+    int flags;
+    struct sockaddr_un address;
+    if (g_single_instance_started) return g_single_instance_role;
+    nui_prepare_app();
+    nui_single_instance_paths(identity);
+    nui_single_instance_capture_arguments();
+    if (!g_single_instance_lock_path[0]) {
+        nui_single_instance_set_error(
+            "single-instance start failed: no per-user lock path is available");
+        g_single_instance_role = NU_DESKTOP_SINGLE_INSTANCE_ERROR;
+        g_single_instance_started = 1;
+        return g_single_instance_role;
+    }
+    lock_fd = open(g_single_instance_lock_path,
+                   O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (lock_fd < 0) {
+        nui_single_instance_set_error(
+            "single-instance lock open failed for %s: %s",
+            g_single_instance_lock_path, strerror(errno));
+        g_single_instance_role = NU_DESKTOP_SINGLE_INSTANCE_ERROR;
+        g_single_instance_started = 1;
+        return g_single_instance_role;
+    }
+    if (flock(lock_fd, LOCK_EX | LOCK_NB) != 0) {
+        int lock_error = errno;
+        close(lock_fd);
+        if (lock_error == EWOULDBLOCK || lock_error == EAGAIN) {
+            g_single_instance_role = NU_DESKTOP_SINGLE_INSTANCE_SECONDARY;
+            snprintf(g_single_instance_state,
+                     sizeof(g_single_instance_state),
+                     "secondary uid=%u identity=%s socket=%s",
+                     getuid(), g_single_instance_identity,
+                     g_single_instance_socket_path);
+            g_single_instance_started = 1;
+            printf("[NaxUI] macOS single-instance role=secondary pid=%d "
+                   "identity=%s socket=%s\n",
+                   (int) getpid(), g_single_instance_identity,
+                   g_single_instance_socket_path);
+            fflush(stdout);
+            nui_secondary_wait_for_launch();
+            return g_single_instance_role;
+        }
+        nui_single_instance_set_error(
+            "single-instance lock acquisition failed for %s: %s",
+            g_single_instance_lock_path, strerror(lock_error));
+        g_single_instance_role = NU_DESKTOP_SINGLE_INSTANCE_ERROR;
+        g_single_instance_started = 1;
+        return g_single_instance_role;
+    }
+
+    unlink(g_single_instance_socket_path);
+    socket_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (socket_fd < 0) {
+        nui_single_instance_set_error(
+            "single-instance UNIX socket creation failed: %s",
+            strerror(errno));
+        flock(lock_fd, LOCK_UN);
+        close(lock_fd);
+        g_single_instance_role = NU_DESKTOP_SINGLE_INSTANCE_ERROR;
+        g_single_instance_started = 1;
+        return g_single_instance_role;
+    }
+    memset(&address, 0, sizeof(address));
+    address.sun_family = AF_UNIX;
+    snprintf(address.sun_path, sizeof(address.sun_path), "%s",
+             g_single_instance_socket_path);
+    if (bind(socket_fd, (struct sockaddr *) &address, sizeof(address)) != 0 ||
+        listen(socket_fd, 8) != 0) {
+        nui_single_instance_set_error(
+            "single-instance socket bind/listen failed for %s: %s",
+            g_single_instance_socket_path, strerror(errno));
+        close(socket_fd);
+        unlink(g_single_instance_socket_path);
+        flock(lock_fd, LOCK_UN);
+        close(lock_fd);
+        g_single_instance_role = NU_DESKTOP_SINGLE_INSTANCE_ERROR;
+        g_single_instance_started = 1;
+        return g_single_instance_role;
+    }
+    chmod(g_single_instance_socket_path, 0600);
+    flags = fcntl(socket_fd, F_GETFL, 0);
+    if (flags >= 0) fcntl(socket_fd, F_SETFL, flags | O_NONBLOCK);
+    g_single_instance_lock_fd = lock_fd;
+    g_single_instance_listen_fd = socket_fd;
+    g_single_instance_role = NU_DESKTOP_SINGLE_INSTANCE_PRIMARY;
+    g_single_instance_started = 1;
+    snprintf(g_single_instance_state, sizeof(g_single_instance_state),
+             "primary uid=%u identity=%s socket=%s lock=%s",
+             getuid(), g_single_instance_identity,
+             g_single_instance_socket_path, g_single_instance_lock_path);
+    printf("[NaxUI] macOS single-instance role=primary pid=%d identity=%s "
+           "socket=%s\n",
+           (int) getpid(), g_single_instance_identity,
+           g_single_instance_socket_path);
+    fflush(stdout);
+    nui_pump_events();
+    return g_single_instance_role;
+}
+
+const char *nu_desktop_single_instance_state(void) {
+    return g_single_instance_state;
+}
+
+int nu_desktop_single_instance_handoff(int kind, const char *value) {
+    static const char magic[] = "NAXUI-HANDOFF/1\n";
+    char message[NU_HANDOFF_MESSAGE_MAX + 1];
+    char ack[NU_HANDOFF_ACK_MAX];
+    const char *operation;
+    int fd;
+    int received;
+    g_single_instance_error[0] = 0;
+    if (!g_single_instance_socket_path[0]) {
+        nui_single_instance_set_error(
+            "single-instance handoff failed: the primary socket path is "
+            "unavailable; the request was not silently dropped");
+        return 0;
+    }
+    if (kind == NU_DESKTOP_HANDOFF_OPEN_FILE) {
+        if (!value || !nui_path_is_absolute(value) ||
+            !nui_path_has_naxdoc_extension(value) ||
+            nui_path_has_control(value)) {
+            nui_single_instance_set_error(
+                "single-instance handoff failed: the OPEN_FILE path is not "
+                "an absolute .naxdoc path; the request was not silently dropped");
+            return 0;
+        }
+        snprintf(message, sizeof(message), "%sOPEN_FILE\t%s\n", magic, value);
+        operation = "open-file";
+    } else if (kind == NU_DESKTOP_HANDOFF_OPEN_URL) {
+        if (!value || strlen(value) >= NU_DEEP_LINK_URL_MAX ||
+            nui_path_has_control(value) ||
+            strncasecmp(value, "naxui:", 6) != 0) {
+            nui_single_instance_set_error(
+                "single-instance handoff failed: the OPEN_URL value is not "
+                "a valid naxui: URL; the request was not silently dropped");
+            return 0;
+        }
+        snprintf(message, sizeof(message), "%sOPEN_URL\t%s\n", magic, value);
+        operation = "open-url";
+    } else if (kind == NU_DESKTOP_HANDOFF_ACTIVATE) {
+        snprintf(message, sizeof(message), "%sACTIVATE\n", magic);
+        operation = "activate";
+    } else {
+        nui_single_instance_set_error(
+            "single-instance handoff failed: unknown request kind %d; the "
+            "request was not silently dropped",
+            kind);
+        return 0;
+    }
+    if (strlen(message) > NU_HANDOFF_MESSAGE_MAX) {
+        nui_single_instance_set_error(
+            "single-instance handoff failed: the request exceeds %d bytes; "
+            "the request was not silently dropped",
+            NU_HANDOFF_MESSAGE_MAX);
+        return 0;
+    }
+    fd = nui_socket_connect_timeout(g_single_instance_socket_path,
+                                    NU_SINGLE_INSTANCE_CONNECT_MS);
+    if (fd < 0) {
+        nui_single_instance_set_error(
+            "single-instance %s handoff failed: primary socket %s is "
+            "unreachable (%s); the request was not silently dropped",
+            operation, g_single_instance_socket_path, strerror(errno));
+        return 0;
+    }
+    if (!nui_socket_write_all(fd, message, strlen(message))) {
+        nui_single_instance_set_error(
+            "single-instance %s handoff failed while sending to %s: %s; "
+            "the request was not silently dropped",
+            operation, g_single_instance_socket_path, strerror(errno));
+        close(fd);
+        return 0;
+    }
+    received = nui_socket_read_line(fd, ack, sizeof(ack),
+                                    NU_SINGLE_INSTANCE_ACK_MS);
+    close(fd);
+    if (received > 0 && strncmp(ack, "OK", 2) == 0) {
+        printf("[NaxUI] macOS single-instance handoff operation=%s ack=OK "
+               "pid=%d\n",
+               operation, (int) getpid());
+        fflush(stdout);
+        return 1;
+    }
+    if (received > 0 && strncmp(ack, "ERR\t", 4) == 0) {
+        char detail[NU_HANDOFF_ACK_MAX];
+        char *newline;
+        snprintf(detail, sizeof(detail), "%s", ack + 4);
+        newline = strpbrk(detail, "\r\n");
+        if (newline) *newline = 0;
+        nui_single_instance_set_error(
+            "single-instance %s handoff was rejected: %s; the request was "
+            "not silently dropped",
+            operation, detail);
+        return 0;
+    }
+    if (received == -2) {
+        nui_single_instance_set_error(
+            "single-instance %s handoff timed out after %d ms while waiting "
+            "for %s; the request was not silently dropped",
+            operation, NU_SINGLE_INSTANCE_ACK_MS,
+            g_single_instance_socket_path);
+        return 0;
+    }
+    nui_single_instance_set_error(
+        "single-instance %s handoff received an invalid acknowledgement "
+        "from %s; the request was not silently dropped",
+        operation, g_single_instance_socket_path);
+    return 0;
+}
+
+const char *nu_desktop_take_open_file(void) {
+    g_open_file_take_buffer[0] = 0;
+    if (g_open_file_count <= 0) return g_open_file_take_buffer;
+    snprintf(g_open_file_take_buffer, sizeof(g_open_file_take_buffer), "%s",
+             g_open_files[g_open_file_head]);
+    g_open_files[g_open_file_head][0] = 0;
+    g_open_file_head = (g_open_file_head + 1) % NU_OPEN_FILE_MAX;
+    g_open_file_count--;
+    return g_open_file_take_buffer;
+}
+
+const char *nu_desktop_open_file_error(void) {
+    return g_open_file_pending_error ? g_open_file_error : "";
+}
+
+int nu_desktop_open_file_pending(void) {
+    return g_open_file_count;
+}
+
+const char *nu_desktop_take_activate(void) {
+    if (!g_activate_pending) return "";
+    g_activate_pending = 0;
+    snprintf(g_activate_take_buffer, sizeof(g_activate_take_buffer), "%s",
+             "activate");
+    return g_activate_take_buffer;
+}
+
+int nu_desktop_activate_pending(void) {
+    return g_activate_pending;
+}
+
+int nu_desktop_set_quit_guard(int armed) {
+    g_quit_guard_armed = armed ? 1 : 0;
+    if (!g_quit_guard_armed) g_quit_pending = 0;
+    return 1;
+}
+
+int nu_desktop_quit_guard_armed(void) {
+    return g_quit_guard_armed;
+}
+
+int nu_desktop_quit_request(void) {
+    nui_prepare_app();
+    printf("[NaxUI] macOS quit requested pid=%d guard=%d allowed=%d\n",
+           (int) getpid(), g_quit_guard_armed, g_quit_allowed);
+    fflush(stdout);
+    [g_app terminate:nil];
+    return 1;
+}
+
+int nu_desktop_quit_pending(void) {
+    return g_quit_pending;
+}
+
+int nu_desktop_quit_allow(void) {
+    nui_prepare_app();
+    g_quit_allowed = 1;
+    g_quit_guard_armed = 0;
+    g_quit_pending = 0;
+    printf("[NaxUI] macOS quit allowed pid=%d target=-1\n", (int) getpid());
+    fflush(stdout);
+    [g_app terminate:nil];
+    return 1;
+}
+
+int nu_desktop_quit_cancel_pending(void) {
+    if (!g_quit_pending) return 0;
+    g_quit_pending = 0;
+    g_quit_allowed = 0;
+    printf("[NaxUI] macOS quit pending request cancelled pid=%d guard=%d\n",
+           (int) getpid(), g_quit_guard_armed);
+    fflush(stdout);
+    return 1;
+}
+
+static int nui_relaunch_argument_valid(const char *argument) {
+    const unsigned char *at;
+    if (!argument || !argument[0]) return 0;
+    if (strlen(argument) >= NU_DESKTOP_PATH_MAX) return 0;
+    for (at = (const unsigned char *) argument; *at; at++) {
+        if (*at < 32 || *at == 127) return 0;
+    }
+    return 1;
+}
+
+int nu_desktop_relaunch(const char *arguments) {
+    NSString *bundle_path = [NSBundle mainBundle].bundlePath;
+    NSString *executable = [NSBundle mainBundle].executablePath;
+    int use_bundle = nui_bundle_identifier().length > 0 &&
+        [bundle_path hasSuffix:@".app"];
+    char *parsed[NU_RELAUNCH_ARG_MAX + 1];
+    int argument_count = 0;
+    char *cursor;
+    char *copy;
+    pid_t pid;
+    pid_t old_pid = getpid();
+    g_relaunch_blocker[0] = 0;
+    if (g_quit_guard_armed && !g_quit_allowed) {
+        snprintf(g_relaunch_blocker, sizeof(g_relaunch_blocker),
+                 "relaunch refused while dirty documents are protected; save "
+                 "or discard them before requesting relaunch");
+        return 0;
+    }
+    if (!use_bundle && executable.length == 0) {
+        snprintf(g_relaunch_blocker, sizeof(g_relaunch_blocker),
+                 "relaunch has no .app bundle or raw executable path");
+        return 0;
+    }
+    if (!use_bundle && access(executable.UTF8String, X_OK) != 0) {
+        snprintf(g_relaunch_blocker, sizeof(g_relaunch_blocker),
+                 "relaunch executable %s is not executable: %s",
+                 executable.UTF8String, strerror(errno));
+        return 0;
+    }
+    copy = strdup(arguments ? arguments : "");
+    if (!copy) {
+        snprintf(g_relaunch_blocker, sizeof(g_relaunch_blocker),
+                 "relaunch could not allocate its argument list");
+        return 0;
+    }
+    cursor = copy;
+    while (cursor && *cursor) {
+        char *line = cursor;
+        char *newline = strchr(cursor, '\n');
+        if (newline) {
+            *newline = 0;
+            cursor = newline + 1;
+        } else {
+            cursor = NULL;
+        }
+        if (!line[0]) continue;
+        if (argument_count >= NU_RELAUNCH_ARG_MAX ||
+            !nui_relaunch_argument_valid(line)) {
+            free(copy);
+            snprintf(g_relaunch_blocker, sizeof(g_relaunch_blocker),
+                     "relaunch arguments exceed %d entries or contain an "
+                     "empty/control-bearing value",
+                     NU_RELAUNCH_ARG_MAX);
+            return 0;
+        }
+        parsed[argument_count] = strdup(line);
+        if (!parsed[argument_count]) {
+            for (int i = 0; i < argument_count; i++) free(parsed[i]);
+            free(copy);
+            snprintf(g_relaunch_blocker, sizeof(g_relaunch_blocker),
+                     "relaunch could not copy its argument list");
+            return 0;
+        }
+        argument_count++;
+        if (!newline) break;
+    }
+    pid = fork();
+    if (pid < 0) {
+        for (int i = 0; i < argument_count; i++) free(parsed[i]);
+        free(copy);
+        snprintf(g_relaunch_blocker, sizeof(g_relaunch_blocker),
+                 "relaunch helper fork failed: %s", strerror(errno));
+        return 0;
+    }
+    if (pid == 0) {
+        int waited_ms = 0;
+        if (g_single_instance_listen_fd >= 0)
+            close(g_single_instance_listen_fd);
+        if (g_single_instance_lock_fd >= 0)
+            close(g_single_instance_lock_fd);
+        signal(SIGPIPE, SIG_IGN);
+        while (waited_ms < NU_RELAUNCH_WAIT_MS) {
+            if (kill(old_pid, 0) != 0 && errno == ESRCH) break;
+            usleep(100000);
+            waited_ms += 100;
+        }
+        if (use_bundle) {
+            char *open_args[NU_RELAUNCH_ARG_MAX + 6];
+            int at = 0;
+            open_args[at++] = (char *) "/usr/bin/open";
+            open_args[at++] = (char *) "-na";
+            open_args[at++] = (char *) bundle_path.UTF8String;
+            open_args[at++] = (char *) "--args";
+            for (int i = 0; i < argument_count; i++)
+                open_args[at++] = parsed[i];
+            open_args[at] = NULL;
+            execv("/usr/bin/open", open_args);
+        } else {
+            char *raw_args[NU_RELAUNCH_ARG_MAX + 2];
+            int at = 0;
+            raw_args[at++] = (char *) executable.UTF8String;
+            for (int i = 0; i < argument_count; i++)
+                raw_args[at++] = parsed[i];
+            raw_args[at] = NULL;
+            execv(executable.UTF8String, raw_args);
+        }
+        _exit(127);
+    }
+    for (int i = 0; i < argument_count; i++) free(parsed[i]);
+    free(copy);
+    g_quit_allowed = 1;
+    g_quit_guard_armed = 0;
+    g_quit_pending = 0;
+    printf("[NaxUI] macOS relaunch scheduled pid=%d helper=%d target=%s "
+           "arguments=%d wait-ms=%d\n",
+           (int) getpid(), (int) pid,
+           use_bundle ? bundle_path.UTF8String : executable.UTF8String,
+           argument_count, NU_RELAUNCH_WAIT_MS);
+    fflush(stdout);
+    [g_app terminate:nil];
+    return 1;
+}
+
+const char *nu_desktop_relaunch_blocker(void) {
+    return g_relaunch_blocker;
+}
+
+int nu_desktop_dock_menu_supported(void) {
+    return 1;
+}
+
+const char *nu_desktop_dock_menu_blocker(void) {
+    return "";
+}
+
 static int nui_desktop_show_context_menu(NSPoint point) {
     if (!g_context_menu || g_context_menu.numberOfItems == 0 ||
         !g_view || !g_window) {
@@ -5095,6 +6260,17 @@ int nu_desktop_open_file(const char *title, const char *extensions) {
     NSArray<NSString *> *types;
     if (![NSThread isMainThread]) return 0;
     nui_prepare_app();
+#ifdef NAXUI_MACOS_TEST_CONTROL
+    if (g_test_open_override && g_test_open_path[0]) {
+        snprintf(g_desktop_last_path, sizeof(g_desktop_last_path), "%s",
+                 g_test_open_path);
+        g_test_open_override = 0;
+        printf("SMOKE action=open-panel-override path=%s\n",
+               g_desktop_last_path);
+        fflush(stdout);
+        return 1;
+    }
+#endif
     panel = [NSOpenPanel openPanel];
     [panel setTitle:title ? [NSString stringWithUTF8String:title] : @"Open File"];
     [panel setCanChooseFiles:YES];
@@ -5121,6 +6297,17 @@ int nu_desktop_save_file(const char *title, const char *default_name,
     NSArray<NSString *> *types;
     if (![NSThread isMainThread]) return 0;
     nui_prepare_app();
+#ifdef NAXUI_MACOS_TEST_CONTROL
+    if (g_test_save_override && g_test_save_path[0]) {
+        snprintf(g_desktop_last_path, sizeof(g_desktop_last_path), "%s",
+                 g_test_save_path);
+        g_test_save_override = 0;
+        printf("SMOKE action=save-panel-override path=%s\n",
+               g_desktop_last_path);
+        fflush(stdout);
+        return 1;
+    }
+#endif
     panel = [NSSavePanel savePanel];
     [panel setTitle:title ? [NSString stringWithUTF8String:title] : @"Save File"];
     if (default_name && default_name[0]) {
@@ -5765,7 +6952,13 @@ int nu_window_open(int id, int width, int height, const char *title) {
     }
     if (g_deep_link_queue && g_deep_link_queue.count > 0 &&
         g_deep_link_first_view_taken && nu_window_count() == 1) {
-        nui_event_push_deep_link(id);
+        nui_event_push_lifecycle(NU_EVENT_OPEN_URL, id);
+    }
+    if (g_open_file_count > 0 && nu_window_count() == 1) {
+        nui_event_push_lifecycle(NU_EVENT_OPEN_FILE, id);
+    }
+    if (g_activate_pending && nu_window_count() == 1) {
+        nui_event_push_lifecycle(NU_EVENT_ACTIVATE, id);
     }
     nui_test_init();
     return 1;
@@ -6362,11 +7555,10 @@ static void nui_pump_events(void) {
 }
 
 int nu_poll(void) {
+    nui_single_instance_pump();
+    nui_test_pump();
     if (g_queue_count == 0) nui_pump_events();
-    if (g_queue_count == 0) {
-        nui_test_pump();
-        nui_pump_events();
-    }
+    if (g_queue_count == 0) nui_pump_events();
     if (g_queue_count == 0) return 0;
     g_current = g_queue[g_queue_head];
     g_queue_head = (g_queue_head + 1) % NU_EVENT_QUEUE;
@@ -7190,6 +8382,97 @@ static void nui_test_pump(void) {
         } else if (strcmp(line, "pid") == 0) {
             printf("SMOKE pid=%d\n", (int) getpid());
             fflush(stdout);
+        } else if (strcmp(line, "single-instance-state") == 0 ||
+                   strcmp(line, "lifecycle-state") == 0) {
+            nui_test_emit_lifecycle_state();
+        } else if (strcmp(line, "open-file-state") == 0) {
+            printf("SMOKE open-file pending=%d error=%s\n",
+                   nu_desktop_open_file_pending(),
+                   nu_desktop_open_file_error());
+            fflush(stdout);
+        } else if (strncmp(line, "handoff-open-file ", 18) == 0) {
+            int result = nu_desktop_single_instance_handoff(
+                NU_DESKTOP_HANDOFF_OPEN_FILE, line + 18);
+            printf("SMOKE action=handoff-open-file path=%s result=%d "
+                   "blocker=%s\n",
+                   line + 18, result,
+                   nu_desktop_single_instance_blocker());
+            fflush(stdout);
+        } else if (strncmp(line, "handoff-open-url ", 17) == 0) {
+            int result = nu_desktop_single_instance_handoff(
+                NU_DESKTOP_HANDOFF_OPEN_URL, line + 17);
+            printf("SMOKE action=handoff-open-url url=%s result=%d "
+                   "blocker=%s\n",
+                   line + 17, result,
+                   nu_desktop_single_instance_blocker());
+            fflush(stdout);
+        } else if (strcmp(line, "terminate") == 0 ||
+                   strcmp(line, "quit-request") == 0) {
+            int result = nu_desktop_quit_request();
+            printf("SMOKE action=terminate result=%d guard=%d pending=%d\n",
+                   result, nu_desktop_quit_guard_armed(),
+                   nu_desktop_quit_pending());
+            fflush(stdout);
+        } else if (strcmp(line, "quit-allow") == 0) {
+            int result = nu_desktop_quit_allow();
+            printf("SMOKE action=quit-allow result=%d\n", result);
+            fflush(stdout);
+        } else if (strcmp(line, "quit-cancel") == 0) {
+            int result = nu_desktop_quit_cancel_pending();
+            printf("SMOKE action=quit-cancel result=%d pending=%d guard=%d\n",
+                   result, nu_desktop_quit_pending(),
+                   nu_desktop_quit_guard_armed());
+            fflush(stdout);
+        } else if (strncmp(line, "open-path ", 10) == 0) {
+            if (nui_path_is_absolute(line + 10) &&
+                !nui_path_has_control(line + 10)) {
+                snprintf(g_test_open_path, sizeof(g_test_open_path), "%s",
+                         line + 10);
+                g_test_open_override = 1;
+                printf("SMOKE action=open-path-override path=%s\n", line + 10);
+            } else {
+                printf("SMOKE action=open-path-override path=%s result=0\n",
+                       line + 10);
+            }
+            fflush(stdout);
+        } else if (strncmp(line, "save-path ", 10) == 0) {
+            if (nui_path_is_absolute(line + 10) &&
+                !nui_path_has_control(line + 10)) {
+                snprintf(g_test_save_path, sizeof(g_test_save_path), "%s",
+                         line + 10);
+                g_test_save_override = 1;
+                printf("SMOKE action=save-path-override path=%s\n", line + 10);
+            } else {
+                printf("SMOKE action=save-path-override path=%s result=0\n",
+                       line + 10);
+            }
+            fflush(stdout);
+        } else if (strncmp(line, "auto-dialog ", 12) == 0) {
+            g_test_alert_button = atoi(line + 12);
+            printf("SMOKE action=auto-dialog button=%d\n",
+                   g_test_alert_button);
+            fflush(stdout);
+        } else if (strcmp(line, "dock-items") == 0) {
+            nui_test_emit_dock_items();
+        } else if (strcmp(line, "dock-open-menu") == 0 ||
+                   strcmp(line, "dock-popup-menu") == 0) {
+            int result = nui_test_popup_dock_menu();
+            printf("SMOKE action=dock-open-menu source=applicationDockMenu "
+                   "opened=%d\n",
+                   result);
+            fflush(stdout);
+        } else if (strncmp(line, "relaunch", 8) == 0 &&
+                   (line[8] == 0 || line[8] == ' ')) {
+            char relaunch_args[NU_HANDOFF_MESSAGE_MAX];
+            snprintf(relaunch_args, sizeof(relaunch_args), "%s",
+                     line[8] ? line + 9 : "");
+            for (char *at = relaunch_args; *at; at++) {
+                if (*at == '|') *at = '\n';
+            }
+            int result = nu_desktop_relaunch(relaunch_args);
+            printf("SMOKE action=relaunch result=%d blocker=%s\n",
+                   result, nu_desktop_relaunch_blocker());
+            fflush(stdout);
         } else if (strcmp(line, "deep-link-state") == 0) {
             printf("SMOKE deep-link supported=%d queued=%lu blocker=%s\n",
                    nu_desktop_deep_link_supported(),
@@ -7340,6 +8623,10 @@ static void nui_test_pump(void) {
             }
             if (!item && g_tray_menu) {
                 item = nui_test_find_menu_item_by_id(g_tray_menu,
+                    [NSString stringWithUTF8String:ident]);
+            }
+            if (!item && g_dock_menu) {
+                item = nui_test_find_menu_item_by_id(g_dock_menu,
                     [NSString stringWithUTF8String:ident]);
             }
             printf("SMOKE action=menu-id id=%s found=%d invoked=%d\n",

@@ -214,6 +214,15 @@ const char *nu_desktop_blocker(int service) {
         case NU_DESKTOP_SERVICE_START_AT_LOGIN:
             return "the portable scaffold has no per-user start-at-login "
                    "registration backend";
+        case NU_DESKTOP_SERVICE_SINGLE_INSTANCE:
+            return "the portable scaffold has no per-user instance lock or "
+                   "typed local handoff socket";
+        case NU_DESKTOP_SERVICE_RELAUNCH:
+            return "the portable scaffold has no detached relaunch helper or "
+                   "stable application identity";
+        case NU_DESKTOP_SERVICE_DOCK_MENU:
+            return "the portable scaffold has no Dock menu or launcher-actions "
+                   "backend";
         default:
             return "unknown desktop service";
     }
@@ -377,4 +386,89 @@ int nu_desktop_start_at_login_enabled(void) {
 int nu_desktop_set_start_at_login(int enabled) {
     (void) enabled;
     return 0;
+}
+
+int nu_desktop_single_instance_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_single_instance_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_SINGLE_INSTANCE);
+}
+
+int nu_desktop_single_instance_start(const char *identity) {
+    (void) identity;
+    return NU_DESKTOP_SINGLE_INSTANCE_ERROR;
+}
+
+const char *nu_desktop_single_instance_state(void) {
+    return "";
+}
+
+int nu_desktop_single_instance_handoff(int kind, const char *value) {
+    (void) kind;
+    (void) value;
+    return 0;
+}
+
+const char *nu_desktop_take_open_file(void) {
+    return "";
+}
+
+const char *nu_desktop_open_file_error(void) {
+    return "";
+}
+
+int nu_desktop_open_file_pending(void) {
+    return 0;
+}
+
+const char *nu_desktop_take_activate(void) {
+    return "";
+}
+
+int nu_desktop_activate_pending(void) {
+    return 0;
+}
+
+int nu_desktop_set_quit_guard(int armed) {
+    (void) armed;
+    return 0;
+}
+
+int nu_desktop_quit_guard_armed(void) {
+    return 0;
+}
+
+int nu_desktop_quit_request(void) {
+    return 0;
+}
+
+int nu_desktop_quit_pending(void) {
+    return 0;
+}
+
+int nu_desktop_quit_allow(void) {
+    return 0;
+}
+
+int nu_desktop_quit_cancel_pending(void) {
+    return 0;
+}
+
+int nu_desktop_relaunch(const char *arguments) {
+    (void) arguments;
+    return 0;
+}
+
+const char *nu_desktop_relaunch_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_RELAUNCH);
+}
+
+int nu_desktop_dock_menu_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_dock_menu_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_DOCK_MENU);
 }

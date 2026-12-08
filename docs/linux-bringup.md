@@ -812,3 +812,61 @@ exercises the `apt-get download` plus local extraction path; that path was
 verified separately on this host. The monochrome control also proves an
 environment without a color font is reported explicitly instead of being
 silently claimed as color.
+
+## 11. Desktop application lifecycle disposition (2026-12-09)
+
+This branch adds the shared Nax `.naxdoc` model, single-instance handoff ABI,
+quit-cancel/relaunch ABI, and Dock/launcher-action ABI. `native/shim.c` exports
+the full new `nu_desktop_*` surface so the Linux target links; lifecycle
+services that require desktop integration remain fail-closed.
+
+### 11.1 Build and static checks
+
+`scripts/build-native.sh` now links
+`build-linux/desktop_lifecycle` from
+`examples/desktop_lifecycle/desktop_lifecycle.n` in addition to the native,
+multiwindow, desktop, and desktop-shell examples. Linux CI checks that:
+
+- the output is an ELF 64-bit executable;
+- it contains the exact single-instance, relaunch, and launcher-action
+  blockers;
+- the shared document/handoff model tests pass through `scripts/test-nax.sh`.
+
+This is compile/static evidence only. The Linux job does not launch a
+file-associated GUI, register a default `.naxdoc` handler, create a desktop
+entry `%f`/`%u` handoff, write a `GtkRecentManager` entry, or claim a
+single-instance/relaunch runtime PASS.
+
+### 11.2 Exact blockers
+
+The new `nu_desktop_*` functions return `0` with these blockers:
+
+- single instance: Linux handoff requires a packaged desktop entry with
+  `%f`/`%u` file and URL arguments plus a running-instance XDG IPC path; this
+  shim has neither packaging nor a handoff channel.
+- relaunch: Linux relaunch requires a packaged desktop entry or stable
+  executable identity and a verified detached wait-then-exec helper; this shim
+  does not implement one.
+- launcher actions: Linux launcher actions require a real desktop entry
+  `Actions=` section and an XDG launcher backend; this shim does not install or
+  verify one.
+
+Recent documents remain blocked on a `GtkRecentManager` bridge; the shared
+`documents_recent` API can be exercised with a configured backend in model
+tests, but that is not a Linux system-store claim. The same applies to the
+document format and dirty/quit state machine: they are real Nax code and are
+covered by pure/model tests, while the GTK GUI lifecycle remains unverified.
+
+### 11.3 Reproduction
+
+```bash
+./scripts/test-nax.sh
+./scripts/build-native.sh
+```
+
+Expected CI accounting: the shared Nax suites include
+`tests/desktop_lifecycle/desktop_lifecycle.n` **14/14**; Linux adds only the
+ELF build and static blocker checks above. A real Linux GUI lifecycle run
+remains future work and requires a desktop entry with file/URL associations,
+default handler registration, a running-instance IPC/handoff path,
+GtkRecentManager integration, and a verified relaunch helper.

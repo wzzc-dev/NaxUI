@@ -26,12 +26,14 @@ case "$OUTPUT" in
 esac
 
 MULTIWINDOW_OUTPUT="${NAXUI_LINUX_MULTIWINDOW_OUTPUT:-$ROOT/build-linux/multiwindow}"
+LIFECYCLE_OUTPUT="${NAXUI_LINUX_LIFECYCLE_OUTPUT:-$ROOT/build-linux/desktop_lifecycle}"
 BUILD_SUPPORT="${NAXUI_BUILD_SUPPORT_BINARIES:-1}"
 NATIVE_DIR="${NAXUI_LINUX_NATIVE_DIR:-$ROOT/native/lib}"
 
 mkdir -p "$NATIVE_DIR" "$(dirname "$OUTPUT")"
 if [[ "$BUILD_SUPPORT" == "1" ]]; then
-    mkdir -p "$(dirname "$MULTIWINDOW_OUTPUT")"
+    mkdir -p "$(dirname "$MULTIWINDOW_OUTPUT")" \
+        "$(dirname "$LIFECYCLE_OUTPUT")"
 fi
 GTK_CFLAGS="$(pkg-config --cflags gtk+-3.0 atk 2>/dev/null || true)"
 GTK_LIBS="$(pkg-config --libs gtk+-3.0 atk 2>/dev/null || true)"
@@ -66,6 +68,11 @@ if [[ "$BUILD_SUPPORT" == "1" ]]; then
     echo "== link $(basename "$MULTIWINDOW_OUTPUT") =="
     NAX_ROOT="$NAX_ROOT" "$NAX_BIN" build "$ROOT/examples/multiwindow/multiwindow.n" \
       -o "$MULTIWINDOW_OUTPUT" \
+      --ld "$NAX_LD" \
+      --ldflags "-lc -ldl -lm -lX11 -lxcb $LIBX11_XCB $LIBCAIRO${LINK_GTK} $NATIVE_DIR/libnaxui_native.a -dynamic-linker $NAX_DYNAMIC_LINKER"
+    echo "== link $(basename "$LIFECYCLE_OUTPUT") =="
+    NAX_ROOT="$NAX_ROOT" "$NAX_BIN" build "$ROOT/examples/desktop_lifecycle/desktop_lifecycle.n" \
+      -o "$LIFECYCLE_OUTPUT" \
       --ld "$NAX_LD" \
       --ldflags "-lc -ldl -lm -lX11 -lxcb $LIBX11_XCB $LIBCAIRO${LINK_GTK} $NATIVE_DIR/libnaxui_native.a -dynamic-linker $NAX_DYNAMIC_LINKER"
 fi

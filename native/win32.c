@@ -1411,6 +1411,9 @@ int nu_desktop_supported(int service) {
         case NU_DESKTOP_SERVICE_DEEP_LINK:
         case NU_DESKTOP_SERVICE_RECENT_DOCUMENTS:
         case NU_DESKTOP_SERVICE_START_AT_LOGIN:
+        case NU_DESKTOP_SERVICE_SINGLE_INSTANCE:
+        case NU_DESKTOP_SERVICE_RELAUNCH:
+        case NU_DESKTOP_SERVICE_DOCK_MENU:
             return 0;
         default:
             return 0;
@@ -1445,6 +1448,20 @@ const char *nu_desktop_blocker(int service) {
             return "Win32 start-at-login requires a per-user HKCU Run entry "
                    "with a tested disable/cleanup path; this backend does not "
                    "implement a verified login-item mechanism";
+        case NU_DESKTOP_SERVICE_SINGLE_INSTANCE:
+            return "Win32 single-instance handoff requires a per-user named "
+                   "pipe or WM_COPYDATA channel plus a registered .naxdoc "
+                   "ProgID/installer app identity; this raw Win32 build has "
+                   "neither registry registration nor an IPC primary/secondary "
+                   "handoff";
+        case NU_DESKTOP_SERVICE_RELAUNCH:
+            return "Win32 relaunch requires a packaged AppUserModelID and a "
+                   "detached helper that waits for the old PID before shell "
+                   "launch; this raw Win32 build has no packaged identity";
+        case NU_DESKTOP_SERVICE_DOCK_MENU:
+            return "Windows jump lists require ICustomDestinationList, a stable "
+                   "AppUserModelID, and shell GUI verification; this backend "
+                   "does not implement them";
         default:
             return "unknown desktop service";
     }
@@ -2151,6 +2168,91 @@ int nu_desktop_start_at_login_enabled(void) {
 int nu_desktop_set_start_at_login(int enabled) {
     (void) enabled;
     return 0;
+}
+
+int nu_desktop_single_instance_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_single_instance_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_SINGLE_INSTANCE);
+}
+
+int nu_desktop_single_instance_start(const char *identity) {
+    (void) identity;
+    return NU_DESKTOP_SINGLE_INSTANCE_ERROR;
+}
+
+const char *nu_desktop_single_instance_state(void) {
+    return "";
+}
+
+int nu_desktop_single_instance_handoff(int kind, const char *value) {
+    (void) kind;
+    (void) value;
+    return 0;
+}
+
+const char *nu_desktop_take_open_file(void) {
+    return "";
+}
+
+const char *nu_desktop_open_file_error(void) {
+    return "";
+}
+
+int nu_desktop_open_file_pending(void) {
+    return 0;
+}
+
+const char *nu_desktop_take_activate(void) {
+    return "";
+}
+
+int nu_desktop_activate_pending(void) {
+    return 0;
+}
+
+int nu_desktop_set_quit_guard(int armed) {
+    (void) armed;
+    return 0;
+}
+
+int nu_desktop_quit_guard_armed(void) {
+    return 0;
+}
+
+int nu_desktop_quit_request(void) {
+    return 0;
+}
+
+int nu_desktop_quit_pending(void) {
+    return 0;
+}
+
+int nu_desktop_quit_allow(void) {
+    return 0;
+}
+
+int nu_desktop_quit_cancel_pending(void) {
+    return 0;
+}
+
+int nu_desktop_relaunch(const char *arguments) {
+    (void) arguments;
+    return 0;
+}
+
+const char *nu_desktop_relaunch_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_RELAUNCH);
+}
+
+int nu_desktop_dock_menu_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_dock_menu_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_DOCK_MENU);
 }
 
 static void event_push_preedit(int window_id) {

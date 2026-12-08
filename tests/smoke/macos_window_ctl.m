@@ -18,6 +18,7 @@ static void print_window(NSDictionary *info) {
     NSNumber *number = info[(id) kCGWindowNumber];
     NSNumber *owner_pid = info[(id) kCGWindowOwnerPID];
     NSNumber *onscreen = info[(id) kCGWindowIsOnscreen];
+    NSNumber *layer = info[(id) kCGWindowLayer];
     NSString *owner = info[(id) kCGWindowOwnerName];
     NSString *name = info[(id) kCGWindowName];
     CGRect bounds = CGRectZero;
@@ -27,11 +28,12 @@ static void print_window(NSDictionary *info) {
         CGRectMakeWithDictionaryRepresentation(
             (__bridge CFDictionaryRef) bounds_info, &bounds);
     }
-    printf("window=%lld onscreen=%d pid=%d bounds=%.0f,%.0f,%.0f,%.0f "
-           "owner=%s title=%s\n",
+    printf("window=%lld onscreen=%d pid=%d layer=%d "
+           "bounds=%.0f,%.0f,%.0f,%.0f owner=%s title=%s\n",
            (long long) [number longLongValue],
            onscreen ? [onscreen boolValue] : 0,
            owner_pid ? [owner_pid intValue] : 0,
+           layer ? [layer intValue] : 0,
            bounds.origin.x, bounds.origin.y, bounds.size.width,
            bounds.size.height,
            owner ? owner.UTF8String : "",
@@ -42,10 +44,29 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc < 3) {
             fprintf(stderr,
-                    "usage: %s <find|info|activate> <pid|window-id> "
+                    "usage: %s <find|list|info|activate> <pid|window-id> "
                     "[title-needle]\n",
                     argv[0]);
             return 2;
+        }
+        if (strcmp(argv[1], "list") == 0) {
+            int pid = atoi(argv[2]);
+            int found = 0;
+            for (NSDictionary *info in window_list(
+                     kCGWindowListOptionOnScreenOnly |
+                     kCGWindowListExcludeDesktopElements)) {
+                NSNumber *owner_pid = info[(id) kCGWindowOwnerPID];
+                if (!owner_pid || [owner_pid intValue] != pid) continue;
+                print_window(info);
+                found = 1;
+            }
+            if (!found) {
+                fprintf(stderr,
+                        "macos_window_ctl: no on-screen windows for pid %d\n",
+                        pid);
+                return 3;
+            }
+            return 0;
         }
         if (strcmp(argv[1], "find") == 0) {
             int pid = atoi(argv[2]);

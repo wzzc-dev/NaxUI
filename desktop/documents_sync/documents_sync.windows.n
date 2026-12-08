@@ -1,0 +1,8 @@
+mod documents_sync
+
+#linkid _commit
+fn _commit(i32 fd):i32
+
+pub fn sync_file(int fd):i32 {
+    return _commit(fd as i32)
+}

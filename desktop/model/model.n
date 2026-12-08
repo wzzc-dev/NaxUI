@@ -29,6 +29,7 @@ pub type menu_t = struct {
 pub const MENU_BAR = 0
 pub const MENU_CONTEXT = 1
 pub const MENU_TRAY = 2
+pub const MENU_DOCK = 3
 
 pub const TRAY_TAG_SHOW = -1
 pub const TRAY_TAG_HIDE = -2
@@ -144,6 +145,10 @@ pub fn context_menu([menu_item_t] items):menu_t {
 
 pub fn tray_menu([menu_item_t] items):menu_t {
     return menu_t{kind: MENU_TRAY, items: items}
+}
+
+pub fn dock_menu([menu_item_t] items):menu_t {
+    return menu_t{kind: MENU_DOCK, items: items}
 }
 
 pub fn tray_action(int tag):tray_action_t {
@@ -363,6 +368,7 @@ type callback_state_t = struct {
     [int] bar_tokens
     [int] context_tokens
     [int] tray_tokens
+    [int] dock_tokens
     [hotkey_registration_t] hotkeys
     string last_deep_link
 }
@@ -387,6 +393,7 @@ fn state():callback_state_t {
                 bar_tokens: [],
                 context_tokens: [],
                 tray_tokens: [],
+                dock_tokens: [],
                 hotkeys: [],
                 last_deep_link: '',
             }
@@ -435,6 +442,11 @@ fn clear_menu_tokens(int menu_kind) {
         deactivate_tokens(snapshot.tray_tokens)
         var current = state()
         current.tray_tokens = []
+        save_state(current)
+    } else if menu_kind == MENU_DOCK {
+        deactivate_tokens(snapshot.dock_tokens)
+        var current = state()
+        current.dock_tokens = []
         save_state(current)
     }
 }
@@ -513,6 +525,10 @@ pub fn menu_model(menu_t menu, bool supported, string blocker):install_result_t 
     } else if menu.kind == MENU_CONTEXT {
         var current = state()
         current.context_tokens = tokens.values
+        save_state(current)
+    } else if menu.kind == MENU_DOCK {
+        var current = state()
+        current.dock_tokens = tokens.values
         save_state(current)
     } else {
         var current = state()

@@ -492,6 +492,84 @@ start-at-login 状态迁移。真实 Aqua 证据由
 `NSStatusItem`/菜单截图、close-keeps-alive 和 tray Quit。Windows/Linux CI 只做
 构建和 static marker，不声称交互式托盘/URL/recent/login runtime parity。
 
+#### 8.1.3 桌面应用生命周期：文档、单实例、quit-cancel 与 relaunch
+
+文档层是 NaxUI 自有模型，不继承 `NSDocument`。`document_model` 定义
+`.naxdoc` 格式、校验、dirty/close/quit 决策和 relaunch plan；
+`documents` 提供进程内 registry、stable id、window id 和真实文件 I/O；
+`handoff_model` 定义单实例消息编解码、长度上限、坏路径/URL 拒绝和超时文本。
+平台 delegate 只负责把 OS 事件送入这些状态机和 Nax 事件队列。
+
+`.naxdoc` v1 是 UTF-8 JSON：
+
+```json
+{"version":1,"title":"title","body":"body"}
+```
+
+格式常量在 `desktop/document_model/document_model.n`：`MAX_DOCUMENT_BYTES=4 MiB`、
+`MAX_TITLE_BYTES=512`、`MAX_BODY_BYTES=3 MiB`、`MAX_PATH_BYTES=4096`。version、类型、
+UTF-8、title 控制字节、body 控制字节、路径绝对性和 `.naxdoc` 扩展名都显式校验。
+打开失败返回 blocker 且不替换当前文档；保存用同目录临时文件、平台 flush 和
+`rename`（POSIX 为 `fsync`，Windows 为 CRT `_commit`），失败删除临时文件并保留
+原 bytes。Save As 成功后才更新 path/title/dirty；
+recent 只在真实 backend 接受后由 `note_recent_document` 记录，不能把内存列表当作
+系统 store。
+
+公开文档 API 是 `document_new/open/save/save_as/close/discard_and_close/
+save_and_close/is_dirty/title/path/body`、`documents_for_window`、
+`document_window`、`dirty_count_for_window`、`documents_recent`。`close` 的
+`CANCEL/SAVE/DISCARD` 分别保持、写盘成功后关闭、明确丢弃后关闭；clean 文档直接
+关闭。未命名 Save 返回 `needs_path=true`，Nax 层走 Save As。关闭最后一个窗口仍
+由现有 tray 语义决定隐藏或退出，document registry 不改变 tray/多窗口契约。
+
+单实例 ABI 是 `nu_desktop_single_instance_supported/blocker/start/state` 和
+`nu_desktop_single_instance_handoff`，Nax façade 在 `desktop/desktop.n`。
+身份优先 bundle id，raw binary 使用 `realpath` 可执行文件路径；lock/socket 名称
+包含 uid 和身份哈希，默认写入
+`~/Library/Application Support/NaxUI/SingleInstance/`，不可写时落用户临时目录。
+主实例用 `flock(LOCK_EX | LOCK_NB)` 判定，只有持锁后清理 stale socket；socket
+权限 0600。协议是 `NAXUI-HANDOFF/1` + `OPEN_FILE`/`OPEN_URL`/`ACTIVATE`，
+消息上限 8192 B，connect 500 ms，ACK 1500 ms。secondary 收到 OK 才 exit 0；
+拒绝、不可达、超时、坏 ACK 都返回 `error_message` 类精确 blocker，不静默丢请求。
+主实例先在冷启动参数中捕获文件/URL，再在首个 view build 前交付；运行中请求先聚焦
+或恢复窗口，没有窗口时创建窗口后交付。handoff 只传递校验过的路径/URL，不执行
+对端命令。
+
+quit-cancel 的 ABI 是 `nu_desktop_set_quit_guard/quit_guard_armed/quit_request/
+quit_pending/quit_allow/quit_cancel_pending`；Nax 层在 dirty 文档非空时 arm。
+macOS delegate 在 `applicationShouldTerminate:` 返回 `NSTerminateCancel`，投递事件
+码 `22`，Nax 显示 Save/Discard/Cancel；Cancel 保持进程，Save 成功或 Discard 后
+`quit_allow` 才允许真正退出，保存失败保持文档。Cmd-Q、Dock Quit、菜单 Quit 和
+无 tray 的最后窗口 close 共用该路径。`SIGKILL`/系统强制退出不可拦截，未保存内容
+只在当前运行内有保护，不做崩溃恢复。
+
+`nu_desktop_relaunch` 由 detached helper 先等待旧 PID 退出，再通过 `open -na` 启动
+同一 `.app`（或直接 exec raw executable）；dirty guard 未解除时 fail-closed。
+Nax 侧 `relaunch_arguments_with_document` 保留当前文档参数。模型测试覆盖旧 PID
+仍运行→WAIT、旧 PID 消失→START、超时→TIMEOUT、坏 executable/参数→INVALID。
+测试断言旧 PID 消失后出现新 PID 和新窗口，而不是用 fork 同时留下两个主实例。
+
+macOS Dock menu 通过 `nu_desktop_dock_menu_supported/blocker` 与
+`nu_desktop_set_menu(NU_DESKTOP_MENU_DOCK, ...)` 安装真实
+`applicationDockMenu:`。`menu_item_t` 的 stable id/token 和桌面事件码 `11` 复用
+菜单/按钮路径；示例包含 New Document、Open…、运行时 Open Recent、Relaunch 和
+Quit，不替代 tray。
+
+| 平台 | 生命周期实现与证据 |
+| --- | --- |
+| macOS arm64 | 真实 POSIX lock + UNIX socket、`.app` document/UTI/URL 声明、cold/running open-file/open-url、`open -n` 同 PID、raw binary handoff、原子 `.naxdoc` round-trip、NSDocumentController recent、三选一 close、Dock/menu quit cancel/save、relaunch 新 PID/新窗口、真实 `applicationDockMenu:` 和 Aqua 截图 |
+| Windows x86_64 | 只有编译/PE/static 检查；single-instance/relaunch/dock ABI 返回精确 blocker，要求 `.naxdoc` ProgID/安装器、per-user named pipe 或 `WM_COPYDATA`、AppUserModelID、`ICustomDestinationList`；没有 GUI parity 声明 |
+| Linux x86_64 | 只有编译/static 检查；blocker 要求 desktop entry `%f`/`%u` 与默认 handler、运行实例 IPC、`GtkRecentManager`、XDG Actions 和 detached wait-then-exec helper；没有 GUI parity 声明 |
+| portable/Web | 文档模型可共享；native 单实例/relaunch/Dock 全部 unsupported + blocker |
+
+纯模型测试是 `tests/desktop_lifecycle/desktop_lifecycle.n`（14/14），macOS 真实
+证据是 `tests/smoke/desktop_lifecycle_macos_smoke.sh`，artifact 默认写入
+`build-macos/smoke/desktop_lifecycle/`，截图提交在
+`docs/screenshots/readme/native-desktop-lifecycle.png`。Aqua smoke 通过
+`lsregister` 注册并检查 `CFBundleDocumentTypes`、`UTExportedTypeDeclarations`、
+`CFBundleURLTypes` 和 `mdls` UTI；本机无 `duti`，因此不改默认 handler，精确
+blocker 写入 `summary.txt`。Windows/Linux CI 的构建 marker 不能替代 GUI 运行证据。
+
 ### 8.2 共享 overlay 原语
 
 MyGo 的 layer/modal/popover/toast 能力被收敛成同一棵 `node_t` 值树中的节点，

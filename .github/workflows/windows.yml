@@ -227,6 +227,24 @@ jobs:
             }
           }
           Write-Host "rich_editor.exe PE $($richEditorBytes.Length) bytes with shared rich-editor semantics and Win32-GDI markers"
+          $lifecycle = 'build-win/desktop_lifecycle.exe'
+          if (-not (Test-Path $lifecycle)) { throw "missing $lifecycle" }
+          $lifecycleBytes = [System.IO.File]::ReadAllBytes($lifecycle)
+          if ($lifecycleBytes.Length -lt 2 -or $lifecycleBytes[0] -ne 0x4d -or
+              $lifecycleBytes[1] -ne 0x5a) {
+            throw 'desktop_lifecycle.exe is not an MZ/PE image'
+          }
+          $lifecycleText = [System.Text.Encoding]::ASCII.GetString($lifecycleBytes)
+          foreach ($marker in @('NaxUI Document Lifecycle',
+                                'Win32 single-instance handoff requires a per-user named',
+                                'Win32 relaunch requires a packaged AppUserModelID',
+                                'Windows jump lists require ICustomDestinationList')) {
+            if (-not $lifecycleText.Contains($marker)) {
+              throw "desktop-lifecycle marker is missing: $marker"
+            }
+          }
+          Write-Host "desktop_lifecycle.exe PE $($lifecycleBytes.Length) bytes with document lifecycle markers and exact Win32 single-instance/relaunch/jump-list blockers"
+          Write-Host "This is compile/static evidence only; the Windows job does not launch a file-associated GUI or claim handoff/relaunch runtime parity."
           Write-Host "NOTE: d3d11 presentation, IMM32 preedit, MSAA, and the real UI Automation"
           Write-Host "Text/Toggle/RangeValue patterns and events require an interactive Windows desktop"
           Write-Host "Desktop menus, dialogs, and hotkeys likewise are build/static-marker checked here;"

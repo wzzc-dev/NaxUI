@@ -722,10 +722,115 @@ macOS 的 packaging 默认 ad-hoc 签名，但 `scripts/package-macos-app.sh` �
 raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；`set_tray` 可走真实
 `NSStatusItem`。
 
+### 桌面应用生命周期
+
+这一层把桌面 shell 推进到可交付应用所需的单实例、文件关联、文档、退出保护和进程内
+relaunch。Nax 文档模型是 NaxUI 自有的值模型，不是 `NSDocument` 子类；macOS 仅把
+最近文档写入系统 `NSDocumentController` store。
+
+#### 单实例与二次启动
+
+进程启动时先调用 `single_instance_start()`，其结果是 `PRIMARY`、`SECONDARY` 或
+`ERROR`。锁身份默认取 `.app` 的 bundle id；raw 二进制取 `realpath(argv[0])` 的哈希。
+锁名和本地 UNIX socket 名都带当前 uid，位于
+`~/Library/Application Support/NaxUI/SingleInstance/`（不可写时回退到用户临时目录），
+不会写入仓库。只有 `flock(LOCK_EX | LOCK_NB)` 成功的主实例可以清理 stale socket；
+锁文件本身保留，但以 flock 而不是文件存在性判断主实例。
+
+第二个进程必须把待处理请求经有界本地 socket 交给主实例：
+
+| 请求 | 编码 | 校验 |
+| --- | --- | --- |
+| open-file | `OPEN_FILE\t<absolute .naxdoc path>` | 绝对路径、`.naxdoc` 扩展名、无控制字节，主实例再次 `stat` 并要求普通文件 |
+| open-url | `OPEN_URL\t<naxui: URL>` | 仅 `naxui:` scheme、长度上限、无控制字节 |
+| activate | `ACTIVATE` | 无 payload |
+
+协议头是 `NAXUI-HANDOFF/1`，单条消息上限 8192 B；connect 上限 500 ms，ACK 上限
+1500 ms。主实例收到请求后聚焦/恢复窗口；没有窗口时先创建首帧，再把 open-file /
+open-url / activate 事件交给 Nax。secondary 只有在收到 `OK` ACK 后返回成功并退出 0；
+不可达、超时、拒绝或坏 ACK 都返回精确 blocker，不静默丢弃请求，也不无限重试。
+macOS 的 `open -n` 第二进程、cold-start 参数和 raw binary 共用同一 POSIX 锁与
+socket 路径；LaunchServices 仍只负责把 URL / file 交给已注册的 `.app`，raw 二进制
+不会被 LaunchServices 当作 document/URL handler。
+
+#### `.naxdoc` 文档格式与 Documents API
+
+`.naxdoc` 是 UTF-8 JSON，schema 为：
+
+```json
+{"version":1,"title":"Document title","body":"exact UTF-8 text"}
+```
+
+`version` 必须是 `1`；`title` 必须非空、无控制字节且不超过 512 B；`body` 最多
+3 MiB，可保留 `\n`、`\t`、`\r`；整个文件最多 4 MiB。路径必须绝对、UTF-8、无控制
+字节并以 `.naxdoc` 结尾。解码不合法时返回可见错误，不替换当前文档。保存使用同目录
+临时文件 + flush + `rename`：POSIX/macOS/Linux 使用 `fsync`，Windows 使用 CRT
+`_commit`；失败时删除临时文件并保留旧文件。
+
+`naxui.desktop.documents` 提供 `document_new(window_id,title)`、
+`document_open(window_id,path)`、`document_save(id)`、`document_save_as(id,path)`、
+`document_close(id, choice)`、`document_discard_and_close(id)`、
+`document_save_and_close(id)`、`document_is_dirty(id)`、`document_title/path/body`、
+`documents_recent()`、`documents_for_window(window_id)`。每个文档有 stable id 和
+所属 window id；未命名文档的 Save 返回 `needs_path=true`，由 Nax 走 Save As；
+Save As 成功后更新 path/title/dirty，并仅在真实 recent backend 接受后记录最近文档。
+Close 的 `CANCEL` 保持窗口和文档，`SAVE` 只有写盘成功才关闭，`DISCARD` 不写盘；
+clean 文档直接关闭。关闭最后一个窗口仍遵守 tray 语义：有 tray 时隐藏，无 tray
+时退出。
+
+纯格式/状态机在 `naxui.desktop.document_model`，注册表在
+`naxui.desktop.documents`；handoff 编解码在 `naxui.desktop.handoff_model`。
+`naxui.desktop` 只负责 native ABI 和值语义 façade，不把 Cocoa delegate 当作唯一
+状态机。
+
+#### quit-cancel 与 relaunch
+
+Nax 在任一文档 dirty 时调用 `set_quit_guard(true)`。macOS 的 Cmd-Q、Dock Quit、
+菜单 Quit 或关闭最后一个无 tray 窗口进入 `applicationShouldTerminate:` 时返回
+`NSTerminateCancel`，向 focused window 投递事件码 `22`。Nax 用
+`handle_quit_cancel_event()` 弹保存/丢弃/取消：Cancel 调
+`quit_cancel_pending()` 保持进程；Save 成功或明确 Discard 后调 `quit_allow()` 才
+真正退出；保存失败仍保持文档和进程。外部 `SIGKILL` 和系统强制终止无法拦截；
+未保存文档只在本次运行内保护。
+
+`relaunch(args)` 在 quit guard 未保护 dirty 文档时启动 detached helper；helper 先
+等待旧 PID 退出，再以同一 `.app` bundle 或 raw executable 启动一个替代实例。
+Nax 在退出前保留当前文档参数（如 `--open-file=<path>`），测试断言旧 PID 消失、
+新 PID 出现且新窗口存在，不使用 fork 同时保留两个主实例。
+
+#### Dock menu 与平台矩阵
+
+macOS `set_dock_menu()` 安装真实 `applicationDockMenu:`，复用 `menu_item_t` 和
+桌面事件码 `11`。示例包含 New Document、Open…、运行时出现的 Open Recent、
+Relaunch 和 Quit；动作与按钮/菜单走同一 Nax callback 路径，不替代 tray。
+
+| 平台 | 单实例/文件关联 | Documents | quit-cancel/relaunch | Dock/jump list/launcher |
+| --- | --- | --- | --- | --- |
+| **macOS arm64** | 真实 POSIX lock + UNIX socket；`CFBundleDocumentTypes`/`UTExportedTypeDeclarations` 声明 `dev.naxui.naxdoc`，`CFBundleURLTypes` 保留 `naxui`；Aqua smoke 验证 cold/running `open-file`、`open-url`、`open -n` 同 PID 和 raw 二进制 | 自有 `.naxdoc` 模型；Save/Save As 原子写、dirty、Close 三选一和 `NSDocumentController` recent round-trip 已真实验证 | Cocoa terminate cancel → event 22；Dock/menu quit cancel/save 和进程内 relaunch 新 PID/新窗口已真实验证 | 真实 `applicationDockMenu:`；Aqua smoke 枚举 7 项、Open Recent、New Document 和截图 |
+| **Windows x86_64** | 仅编译/PE/static 检查；`nu_desktop_*` fail-closed，精确 blocker 要求注册 `.naxdoc` ProgID/安装器、per-user named pipe 或 `WM_COPYDATA` 和 AppUserModelID | 共享 Nax model 测试与编译；没有真实 `SHAddToRecentDocs`/shell recent-store 验证 | ABI fail-closed；没有已打包 AppUserModelID 的 detached wait-then-launch helper | 未实现 `ICustomDestinationList` jump list；需要稳定 AppUserModelID 和 Win GUI 验证 |
+| **Linux x86_64** | 仅编译/静态检查；blocker 要求 desktop entry `%f`/`%u`、默认 handler 和运行实例 IPC | 共享 Nax model 测试与编译；没有 `GtkRecentManager` bridge | ABI fail-closed；没有已验证的 detached relaunch helper | 未实现/未验证 desktop entry `Actions=` launcher actions |
+| **portable/Web** | unsupported + blocker | 可用纯 Nax model，无 native recent backend | unsupported + blocker | unsupported + blocker |
+
+真实 macOS 证据由
+[`tests/smoke/desktop_lifecycle_macos_smoke.sh`](tests/smoke/desktop_lifecycle_macos_smoke.sh)
+生成，artifact 在 `build-macos/smoke/desktop_lifecycle/`，Dock menu 截图在
+[`docs/screenshots/readme/native-desktop-lifecycle.png`](docs/screenshots/readme/native-desktop-lifecycle.png)。
+smoke 会打包并 `lsregister` `.app`，检查 document type/UTI/URL scheme；本机未安装
+`duti`，因此没有修改或断言默认 `.naxdoc` handler，实际 blocker 写入 `summary.txt`。
+`NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 的纯 Nax 部分为
+**228/228**；本机 Aqua driver 在既有 overlay smoke 的
+`a11y JSON exceeded 16384 bytes` 固定上限处停止，该失败在 `origin/main` 上同样
+存在且与本轮改动无关，因此 lifecycle 证据以独立 smoke 为准。Windows/Linux 的 CI
+只做编译/静态检查，不冒充 GUI 运行时证据。
+
+明确未交付：崩溃恢复、自动保存、文件锁/外部修改冲突检测、iCloud/
+`NSDocument` 版本浏览、Windows/Linux 未验证的 GUI 路径、delta update、以及
+未保存文档跨进程恢复。
+
 ### 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、rich text、rich editor、alignment、layout primitives、widgets、控件广度 wave 1、Web 控件语义、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell 和 SVG 测试；当前结果分别为 **42/42**、**15/15**、**16/16**、**9/9**、**21/21**、**25/25**、**9/9**、**4/4**、**18/18**、**10/10**、**9/9**、**1/1**、**4/4**、**7/7**、**7/7** 和 **17/17**（共 **214/214**）。
+- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、rich text、rich editor、alignment、layout primitives、widgets、控件广度 wave 1、Web 控件语义、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell、desktop_lifecycle 和 SVG 测试；当前结果分别为 **42/42**、**15/15**、**16/16**、**9/9**、**21/21**、**25/25**、**9/9**、**4/4**、**18/18**、**10/10**、**9/9**、**1/1**、**4/4**、**7/7**、**7/7**、**14/14** 和 **17/17**（共 **228/228**）。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 - `scripts/package-macos-app.sh` 生成可运行 `NaxUI.app` 和带 Applications symlink 的 DMG；`scripts/package-linux-packages.sh` 生成 deb/rpm；`scripts/package-windows-installer.ps1` 生成 per-user NSIS 安装器。
@@ -755,6 +860,7 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 - [`examples/webview_bridge/webview_bridge.n`](examples/webview_bridge/webview_bridge.n)：WebView page ↔ native 双向消息。
 - [`examples/desktop/desktop.n`](examples/desktop/desktop.n)：真实菜单栏/右键菜单、Open/Save/Message 对话框、通知按钮和 `CmdOrCtrl+Shift+K` 全局快捷键示例。
 - [`examples/desktop_shell/desktop_shell.n`](examples/desktop_shell/desktop_shell.n)：托盘状态/动作、deep-link 日志、recent-document add/clear/query 和 start-at-login toggle，并对 unsupported host 显示 blocker。
+- [`examples/desktop_lifecycle/desktop_lifecycle.n`](examples/desktop_lifecycle/desktop_lifecycle.n)：单实例 handoff、cold/running open-file/open-url、`.naxdoc` 编辑/Save/Save As/Close、dirty quit-cancel、relaunch 和真实 Dock menu；Aqua smoke 截图见 [`docs/screenshots/readme/native-desktop-lifecycle.png`](docs/screenshots/readme/native-desktop-lifecycle.png)。
 
 ## 平台支持
 
@@ -1413,7 +1519,7 @@ Windows GUI 已通过。macOS/Linux 的 watch 语义只覆盖当前 smoke 的轮
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/rich_editor/rich_editor.n` **16/16**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/widgets/widgets.n` **25/25**；`tests/controls_wave1/controls_wave1.n` **9/9**；`tests/web_widgets/controls_wave1/controls_wave1.n` **4/4**；`tests/overlays/overlays.n` **18/18**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/svg/svg.n` **17/17**（共 214/214） |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/rich_editor/rich_editor.n` **16/16**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/widgets/widgets.n` **25/25**；`tests/controls_wave1/controls_wave1.n` **9/9**；`tests/web_widgets/controls_wave1/controls_wave1.n` **4/4**；`tests/overlays/overlays.n` **18/18**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/desktop_lifecycle/desktop_lifecycle.n` **14/14**；`tests/svg/svg.n` **17/17**（共 228/228） |
 | 开发者 CLI smoke | `./tests/cli/naxui_cli_smoke.sh --quick` 或 `--full` | quick：三个模板 init/doctor/test 发现与 fail-closed 负例；full 另含真实 native 构建、三模板 PNG snapshot、失败测试和 watch 重建/清理；evidence 在 `test-results/cli/` |
 | macOS desktop services smoke | `./tests/smoke/macos_desktop_smoke.sh` | Aqua 真实 NSMenu/右键 popup、NSOpenPanel/NSSavePanel/NSAlert、Carbon hotkey 注册/注销、callback/repaint、截图与关闭 |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
@@ -1439,6 +1545,7 @@ Windows GUI 已通过。macOS/Linux 的 watch 语义只覆盖当前 smoke 的轮
 | macOS tooltip smoke | `NAXUI_SMOKE_BIN=build-macos/tooltip_smoke ./tests/smoke/tooltip_macos_smoke.sh` | Aqua/Metal 真实窗口：hover 延时显示、leave/scroll/blur/pointer-down 隐藏、clipped trigger 不显示、edge flip/clamp、键盘焦点显示和真实截图 |
 | macOS multi-window smoke | `NAXUI_SMOKE_BIN="$PWD/build-macos/multiwindow_smoke" ./tests/smoke/multiwindow_macos_smoke.sh` | Aqua 两个真实 Cocoa/Metal 窗口：独立计数/输入/焦点/滚动/modal、两窗口截图、关闭一个后另一个仍响应、最后关闭退出 0 |
 | macOS desktop-shell smoke | `./tests/smoke/desktop_shell_macos_smoke.sh` | 真实 `NSStatusItem`/菜单、LaunchServices cold/running URL、recent-document round-trip、`SMAppService` toggle/cleanup、隐藏窗口重开和 tray Quit；截图/日志在 `build-macos/smoke/desktop_shell/` |
+| macOS desktop lifecycle smoke | `./tests/smoke/desktop_lifecycle_macos_smoke.sh` | 真实打包 `.app` 的 document/UTI/URL scheme、cold/running open-file/open-url、`open -n` 同 PID、raw 锁、`.naxdoc` 原子往返、Documents/Close/recent、dirty quit-cancel、relaunch 新 PID/新窗口、Dock menu 和截图；日志在 `build-macos/smoke/desktop_lifecycle/` |
 | macOS WKWebView smoke | `./tests/smoke/webview_smoke_macos.sh -Require` | 真实 WKWebView 窗口、eval、双向消息、截图 |
 | macOS app/DMG packaging | `./scripts/test-macos-app-bundle.sh` | ad-hoc app/DMG 构建、挂载、Applications symlink、卷名、strict codesign、fail-closed |
 | Update manifest verifier | `./scripts/test-update-manifest.sh` | 临时 Ed25519 key、签名成功、size/SHA tamper、错误 platform/arch、unsigned-when-required |

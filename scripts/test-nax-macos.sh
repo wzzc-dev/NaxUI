@@ -36,6 +36,8 @@ echo "== tests/multiwindow/multiwindow.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/multiwindow/multiwindow.n
 echo "== tests/desktop_shell/desktop_shell.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/desktop_shell/desktop_shell.n
+echo "== tests/desktop_lifecycle/desktop_lifecycle.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/desktop_lifecycle/desktop_lifecycle.n
 echo "== tests/svg/svg.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/svg/svg.n
 
@@ -117,4 +119,13 @@ if [[ "${NAXUI_MACOS_AQUA_SMOKE:-0}" == "1" ]]; then
     echo "== real Aqua controls wave 1 smoke =="
     NAX_ROOT="$NAX_ROOT" NAXUI_SMOKE_BIN="$controls_smoke_bin" \
         "$ROOT/tests/smoke/controls_wave1_macos_smoke.sh"
+
+    lifecycle_app="${NAXUI_LIFECYCLE_APP:-$ROOT/dist/NaxUIDesktopLifecycleSmoke.app}"
+    lifecycle_bin="${NAXUI_LIFECYCLE_RAW_BIN:-$ROOT/build-macos/desktop_lifecycle_smoke}"
+    echo "== real Aqua desktop lifecycle smoke =="
+    NAX_ROOT="$NAX_ROOT" \
+        NAX_BIN="$NAX_BIN" \
+        NAXUI_LIFECYCLE_APP="$lifecycle_app" \
+        NAXUI_LIFECYCLE_RAW_BIN="$lifecycle_bin" \
+        "$ROOT/tests/smoke/desktop_lifecycle_macos_smoke.sh"
 fi

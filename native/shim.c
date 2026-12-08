@@ -675,6 +675,9 @@ int nu_desktop_supported(int service) {
         case NU_DESKTOP_SERVICE_DEEP_LINK:
         case NU_DESKTOP_SERVICE_RECENT_DOCUMENTS:
         case NU_DESKTOP_SERVICE_START_AT_LOGIN:
+        case NU_DESKTOP_SERVICE_SINGLE_INSTANCE:
+        case NU_DESKTOP_SERVICE_RELAUNCH:
+        case NU_DESKTOP_SERVICE_DOCK_MENU:
             return 0;
         default:
             return 0;
@@ -713,6 +716,19 @@ const char *nu_desktop_blocker(int service) {
             return "Linux start-at-login requires a tested XDG autostart "
                    "entry with a verified disable and cleanup path; this shim "
                    "does not implement one";
+        case NU_DESKTOP_SERVICE_SINGLE_INSTANCE:
+            return "Linux single-instance handoff requires a packaged desktop "
+                   "entry with %f/%u file and URL arguments plus a running-"
+                   "instance XDG IPC path; this shim has neither packaging nor "
+                   "a handoff channel";
+        case NU_DESKTOP_SERVICE_RELAUNCH:
+            return "Linux relaunch requires a packaged desktop entry or stable "
+                   "executable identity and a verified detached wait-then-exec "
+                   "helper; this shim does not implement one";
+        case NU_DESKTOP_SERVICE_DOCK_MENU:
+            return "Linux launcher actions require a real desktop entry "
+                   "Actions= section and an XDG launcher backend; this shim "
+                   "does not install or verify one";
         default:
             return "unknown desktop service";
     }
@@ -1013,6 +1029,91 @@ int nu_desktop_start_at_login_enabled(void) {
 int nu_desktop_set_start_at_login(int enabled) {
     (void) enabled;
     return 0;
+}
+
+int nu_desktop_single_instance_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_single_instance_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_SINGLE_INSTANCE);
+}
+
+int nu_desktop_single_instance_start(const char *identity) {
+    (void) identity;
+    return NU_DESKTOP_SINGLE_INSTANCE_ERROR;
+}
+
+const char *nu_desktop_single_instance_state(void) {
+    return "";
+}
+
+int nu_desktop_single_instance_handoff(int kind, const char *value) {
+    (void) kind;
+    (void) value;
+    return 0;
+}
+
+const char *nu_desktop_take_open_file(void) {
+    return "";
+}
+
+const char *nu_desktop_open_file_error(void) {
+    return "";
+}
+
+int nu_desktop_open_file_pending(void) {
+    return 0;
+}
+
+const char *nu_desktop_take_activate(void) {
+    return "";
+}
+
+int nu_desktop_activate_pending(void) {
+    return 0;
+}
+
+int nu_desktop_set_quit_guard(int armed) {
+    (void) armed;
+    return 0;
+}
+
+int nu_desktop_quit_guard_armed(void) {
+    return 0;
+}
+
+int nu_desktop_quit_request(void) {
+    return 0;
+}
+
+int nu_desktop_quit_pending(void) {
+    return 0;
+}
+
+int nu_desktop_quit_allow(void) {
+    return 0;
+}
+
+int nu_desktop_quit_cancel_pending(void) {
+    return 0;
+}
+
+int nu_desktop_relaunch(const char *arguments) {
+    (void) arguments;
+    return 0;
+}
+
+const char *nu_desktop_relaunch_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_RELAUNCH);
+}
+
+int nu_desktop_dock_menu_supported(void) {
+    return 0;
+}
+
+const char *nu_desktop_dock_menu_blocker(void) {
+    return nu_desktop_blocker(NU_DESKTOP_SERVICE_DOCK_MENU);
 }
 
 static void gtk_copy_event_text(const char *text) {

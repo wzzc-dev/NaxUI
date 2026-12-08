@@ -1001,3 +1001,171 @@ Mach-O arm64、WebKit framework 链接和 `webview-macos-wkwebview` marker
 检查。GitHub Actions 不运行真实 WKWebView GUI、JS eval、双向消息或
 `screencapture`；这些是 matching-host local-only 证据，不写成 CI runtime
 claim。
+
+## 9. Desktop application lifecycle（2026-12-09）
+
+本轮补上单实例/二次启动交接、`.naxdoc` 文件关联、Nax 自有 Documents 生命周期、
+dirty quit-cancel、进程内 relaunch 和真实 Dock menu。文档层不是 `NSDocument`
+子类；macOS 只把最近文档写入现有 `NSDocumentController` store。
+
+### 9.1 API 与 `.naxdoc`
+
+Nax API：
+
+```nax
+shell.single_instance_supported()
+shell.single_instance_start()
+shell.handoff_open_file(path)
+shell.handoff_open_url(url)
+shell.handoff_activate()
+shell.take_open_file()
+shell.take_activate()
+shell.set_quit_guard(dirty)
+shell.quit_cancel_pending()
+shell.quit_allow()
+shell.relaunch(args)
+shell.set_dock_menu(shell.dock_menu(items))
+
+documents.document_new(window_id, title)
+documents.document_open(window_id, path)
+documents.document_save(id)
+documents.document_save_as(id, path)
+documents.document_close(id, document_model.close_choice_t.SAVE)
+documents.document_is_dirty(id)
+documents.document_title(id)
+documents.document_path(id)
+documents.documents_recent()
+```
+
+对应事件码为 `19` open-file、`20` open-url、`21` activate、`22` quit-cancel；
+它们仍按 focused/window id 路由，不把 callback 指针放进 Cocoa。`desktop/desktop.n`
+提供 `on_open_file`、`on_activate`、`on_quit_cancel` 和对应
+`handle_*_event()`。
+
+`.naxdoc` v1 是 UTF-8 JSON：
+
+```json
+{"version":1,"title":"Document title","body":"line one\nline two 😀"}
+```
+
+限制是 title 非空/无控制字节/≤512 B，body ≤3 MiB、只禁止 NUL 和其它非换行控制
+字节，整个文件 ≤4 MiB，路径必须绝对且以 `.naxdoc` 结尾。打开不存在、非普通文件、
+非 UTF-8、坏 JSON、错 version/type 都返回可见错误，不替换当前文档。保存走同目录
+临时文件 + `fsync` + `rename`，失败保留旧文件；Save As 成功后才更新 path/title
+和 dirty，recent 只在 `NSDocumentController` 接受后记录。
+
+### 9.2 Info.plist 文件关联
+
+`scripts/package-macos-app.sh` 现在始终写入：
+
+- `CFBundleDocumentTypes`：UTI `dev.naxui.naxdoc`、扩展名 `naxdoc`、role
+  `Editor`、name `NaxUI Document`；
+- `UTExportedTypeDeclarations`：`dev.naxui.naxdoc` conforms to `public.json` /
+  `public.data`，tag 包含 `naxdoc` 和
+  `application/vnd.naxui.naxdoc+json`；
+- 既有 `CFBundleURLTypes` 的 `naxui` scheme 保持。
+
+`application:openFile:`、`openFiles:` 和 `openURLs:` 同时覆盖冷启动和运行中；
+LaunchServices 注册后 `lsregister -dump` 能查到 UTI 和 bundle id，`mdls` 对 fixture
+报告 `kMDItemContentType=dev.naxui.naxdoc`。本机未安装 `duti`，因此没有修改默认
+`.naxdoc` handler，也没有伪造 handler 断言；`summary.txt` 记录
+`duti unavailable` blocker。
+
+### 9.3 单实例与 handoff
+
+锁身份默认是 bundle id；raw binary 使用 `realpath(argv[0])`。lock/socket 位于
+`~/Library/Application Support/NaxUI/SingleInstance/`（不可写时用户临时目录），
+名称包含 uid 和身份 FNV-1a hash，权限 0600，不写仓库。主实例以
+`flock(LOCK_EX|LOCK_NB)` 为准；只有持锁后才清理 stale socket。
+
+协议是 `NAXUI-HANDOFF/1` + tab 分隔的 `OPEN_FILE`/`OPEN_URL`/`ACTIVATE`；
+单条消息 ≤8192 B，connect timeout 500 ms，ACK timeout 1500 ms。OPEN_FILE 只接受
+绝对 `.naxdoc`、无控制字节且存在/普通文件；OPEN_URL 只接受 `naxui:`。secondary
+必须收到 `OK` 才 exit 0；不可达、拒绝、超时、坏 ACK 都有精确 blocker，不静默
+丢弃。主实例先捕获冷启动 file/URL 参数，在首个 view build 前交付；运行中请求
+先聚焦/恢复窗口，没有窗口时创建首帧后再交付。
+
+`open -n` 和 LaunchServices 的差别：前者会启动第二进程，随后由我们的 POSIX
+lock/socket 判为 secondary 并交接；后者由 LaunchServices 把文件/URL 直接交给已注册
+的 `.app`。raw binary 既走同一 POSIX 锁和 socket，也不会获得 LaunchServices
+document/URL handler 身份。
+
+### 9.4 Quit-cancel、relaunch 与 Dock
+
+Nax 只在 dirty document 存在时 arm quit guard。Cmd-Q、Dock Quit、菜单 Quit 和无
+tray 的最后窗口 close 都进入 `applicationShouldTerminate:`；guard armed 时返回
+`NSTerminateCancel`，投递事件码 `22`，Nax 显示 Save/Discard/Cancel。Cancel 保持
+进程和文档；Save 成功或明确 Discard 后才 `quit_allow`；保存失败仍保持文档。
+外部 `SIGKILL`、Activity Monitor 强制退出和系统强制终止不可拦截；没有崩溃恢复或
+自动保存。
+
+`relaunch()` 在 dirty guard 未解除时拒绝。允许后启动 detached helper，helper 等待
+旧 PID 消失，再用 `open -na <bundle> --args ...` 启动同一 bundle；raw binary 直接
+exec 同一路径。测试断言旧 PID 退出、新 PID 出现和新窗口存在，不使用 fork 生成
+两个同时运行的主实例。
+
+`applicationDockMenu:` 返回真实 NSMenu。示例包含 New Document、Open…、运行时
+Open Recent、Relaunch 和 Quit，全部复用 `menu_item_t` stable id + 桌面事件码 `11`。
+Dock menu 不替代 tray，现有 tray Show/Hide/Focus/Quit 回归仍由 desktop-shell smoke
+覆盖。
+
+### 9.5 Aqua 证据与复现
+
+```bash
+NAX_ROOT=<pinned-nax-root> NAX_BIN=<pinned-nax-bin> \
+  ./tests/smoke/desktop_lifecycle_macos_smoke.sh
+
+# 或全套；本命令会构建/打包 lifecycle app 后运行所有 Aqua smoke
+NAX_ROOT=<pinned-nax-root> NAX_BIN=<pinned-nax-bin> \
+  NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh
+```
+
+本机通过的 lifecycle 摘要：
+
+```text
+PASS plist bundle=dev.naxui.desktop.lifecycle.smoke documents=1 uti=dev.naxui.naxdoc url=naxui
+PASS cold ... before-first-frame=1 docs=2
+PASS running ... same-process=1
+PASS secondary-open -n -W exit=0 ... same-pid=1
+PASS save-as bytes=103 recent=1 title=roundtrip dirty=0
+PASS dock-menu items=7 open-recent=1
+PASS dock-new-document invoked=1 title=Untitled
+PASS close-cancel kept document and window dirty=1
+PASS close-save wrote document before closing
+PASS close-discard preserved file bytes and kept application alive
+PASS dock-quit-cancel ... alive=1 dirty=1
+PASS relaunch old-pid=82228 new-pid=84407 arguments=1 window=1
+PASS invalid-open visible-error=1 current-document-preserved=1
+PASS menu-quit-cancel ... alive=1
+PASS final menu-quit save ... exit=1 bytes-round-trip=1
+PASS raw-secondary exit=0 ... same-pid=1
+PASS raw-quit ... exit=1
+SUMMARY PASS
+```
+
+artifact 在 `build-macos/smoke/desktop_lifecycle/`：`out.log`、`quit-out.log`、
+`raw-out.log`、`dock-menu-window.png`、`dock-menu-full.png`、`summary.txt`。
+Dock menu 截图提交到
+[`docs/screenshots/readme/native-desktop-lifecycle.png`](screenshots/readme/native-desktop-lifecycle.png)，
+312×304、19,318 B、219 colors，PNG SHA-256
+`6282046d1a30894ddb16d86de1148bd58a2891396729a0cb0b44328a9b36568a`。
+
+smoke 通过 test-control 点击/键盘驱动真实 Cocoa 窗口，不把 AX tree 查询或
+`applicationDockMenu:` 枚举当作点击证据。若目标主机缺少 Screen Recording 或
+Accessibility automation consent，脚本会 fail-closed；本机本轮未被 consent 阻断。
+
+### 9.6 回归与诚实边界
+
+`NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 的纯 Nax 部分为
+**228/228**（新增 `desktop_lifecycle` **14/14**）；本机 Aqua driver 依次通过
+form-widgets、SVG 和 scroll，随后停在既有 overlay smoke 的
+`[NaxUI] a11y JSON exceeded 16384 bytes` 上限处（四 toast 的 AX 状态 JSON 超过
+test-control 固定 buffer）。该上限和 overlay 失败在 `origin/main` 上同样存在，
+与本轮生命周期改动无关，因此不能声称这条 full driver 全绿；lifecycle smoke
+以独立命令完整 PASS，desktop-shell、tray、deep-link/recent 和 multiwindow
+另以独立 smoke 回归。macOS CI 仍只做编译/static marker，不运行 Aqua 生命周期
+smoke；本轮真实证据只来自 matching-host macOS arm64 Aqua 会话。
+
+未交付：崩溃恢复、自动保存、文件锁/外部修改冲突、iCloud/`NSDocument` 版本浏览、
+Windows/Linux GUI parity、Windows jump list、Linux launcher actions 和 delta update。
+Windows/Linux 的 ABI fail-closed blocker 见各自 bring-up 文档。

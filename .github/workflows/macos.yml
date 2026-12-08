@@ -54,6 +54,7 @@ jobs:
           bash -n tests/smoke/multiwindow_macos_smoke.sh
           bash -n tests/smoke/desktop_shell_macos_smoke.sh
           bash -n tests/smoke/voiceover_macos_audit.sh
+          bash -n tests/smoke/desktop_lifecycle_macos_smoke.sh
           bash -n tests/smoke/svg_macos_smoke.sh
           bash -n tests/smoke/color_emoji_macos_smoke.sh
           bash -n tests/smoke/scroll_interaction_macos_smoke.sh
@@ -74,6 +75,9 @@ jobs:
           NAXUI_MACOS_SMOKE_OUTPUT=build-macos/desktop_shell_smoke \
             ./scripts/build-native-macos.sh examples/desktop_shell/desktop_shell.n \
               build-macos/desktop_shell
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/desktop_lifecycle_smoke \
+            ./scripts/build-native-macos.sh examples/desktop_lifecycle/desktop_lifecycle.n \
+              build-macos/desktop_lifecycle
           NAXUI_MACOS_SMOKE_OUTPUT=build-macos/color_emoji_smoke \
             ./scripts/build-native-macos.sh examples/color_emoji/color_emoji.n \
               build-macos/color_emoji
@@ -175,6 +179,24 @@ jobs:
           strings build-macos/desktop_shell_smoke | grep -F "SMOKE control=%s" >/dev/null
           echo "CI covers arm64 build/link and static markers for NSStatusItem, application:openURLs:, NSDocumentController, SMAppService, and deep-link fail-closed text."
           echo "Real Aqua status-item/menu actions, LaunchServices URL delivery, recent-document round-trip, and start-at-login state changes are local-only."
+
+      - name: Verify desktop-lifecycle Mach-O identity and native API markers
+        run: |
+          for binary in build-macos/desktop_lifecycle build-macos/desktop_lifecycle_smoke; do
+            test -x "$binary"
+            file "$binary"
+            file "$binary" | grep -F "Mach-O 64-bit executable arm64"
+            strings "$binary" | grep -F "macos-cocoa-metal-coregraphics" >/dev/null
+            for marker in "NaxUI Document Lifecycle" "NAXUI-HANDOFF/1" \
+                          "applicationDockMenu:" "application:openFile:" \
+                          "NSDocumentController" \
+                          "macOS single-instance role=primary"; do
+              strings "$binary" | grep -F "$marker" >/dev/null
+            done
+          done
+          strings build-macos/desktop_lifecycle_smoke | grep -F "SMOKE control=%s" >/dev/null
+          echo "CI covers arm64 build/static markers for single-instance handoff, application:openFile:/openURLs:, NSDocumentController, Dock menu, document APIs, and quit-cancel/relaunch."
+          echo "Real Aqua lifecycle clicks, LaunchServices delivery, dirty quit dialogs, relaunch PID/window, and Dock screenshot are local-only."
 
       - name: Native packaging ad-hoc and fail-closed test
         run: ./scripts/test-native-signing.sh

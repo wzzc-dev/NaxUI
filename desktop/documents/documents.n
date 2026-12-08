@@ -1,0 +1,645 @@
+mod documents
+
+import fmt
+import fs
+import io
+import libc
+import naxui.desktop.documents_sync as documents_sync
+import naxui.desktop.document_model as document_model
+import syscall
+
+pub type open_result_t = struct {
+    bool ok
+    string id
+    string blocker
+}
+
+pub type save_result_t = struct {
+    bool ok
+    bool needs_path
+    string path
+    string blocker
+    bool recent_ok
+    string recent_blocker
+}
+
+pub type close_result_t = struct {
+    bool closed
+    bool kept
+    string blocker
+}
+
+pub type recent_result_t = struct {
+    bool ok
+    string blocker
+}
+
+pub type recent_backend_t = struct {
+    fn(string):recent_result_t note
+    fn():[string] list
+    fn():string blocker
+}
+
+type registry_t = struct {
+    [ref<document_model.document_t>] documents
+    int next_id
+    int temp_serial
+}
+
+registry_t? g_registry = null
+recent_backend_t? g_recent_backend = null
+
+fn registry():registry_t {
+    match g_registry {
+        is registry_t value -> {
+            return value
+        }
+        is null -> {
+            var value = registry_t{
+                documents: [],
+                next_id: 1,
+                temp_serial: 0,
+            }
+            g_registry = value
+            return value
+        }
+    }
+}
+
+fn save_registry(registry_t value) {
+    g_registry = value
+}
+
+pub fn configure_recent(recent_backend_t backend) {
+    g_recent_backend = backend
+}
+
+pub fn clear_recent_backend() {
+    g_recent_backend = null
+}
+
+fn next_document_id():string {
+    var state = registry()
+    var serial = state.next_id
+    state.next_id += 1
+    save_registry(state)
+    return fmt.sprintf('doc-%d-%d', libc.getpid() as int, serial)
+}
+
+fn find(registry_t state, string id):ref<document_model.document_t>? {
+    for document in state.documents {
+        if document.id == id {
+            return document
+        }
+    }
+    return null
+}
+
+fn without_id(registry_t state, string id):([ref<document_model.document_t>], bool) {
+    var kept = vec<ref<document_model.document_t>>.cap_of(state.documents.len())
+    var removed = false
+    for document in state.documents {
+        if document.id == id {
+            removed = true
+        } else {
+            kept.push(document)
+        }
+    }
+    return (kept, removed)
+}
+
+fn copy_document(document_model.document_t source):ref<document_model.document_t> {
+    var target = new document_model.document_t()
+    target.id = source.id
+    target.window_id = source.window_id
+    target.title = source.title
+    target.path = source.path
+    target.body = source.body
+    target.saved_body = source.saved_body
+    target.dirty = source.dirty
+    target.revision = source.revision
+    return target
+}
+
+pub fn reset() {
+    var state = registry()
+    state.documents = []
+    state.next_id = 1
+    save_registry(state)
+}
+
+pub fn all_documents():[ref<document_model.document_t>] {
+    return registry().documents
+}
+
+pub fn documents_for_window(int window_id):[ref<document_model.document_t>] {
+    var state = registry()
+    var result = vec<ref<document_model.document_t>>.cap_of(state.documents.len())
+    for document in state.documents {
+        if document.window_id == window_id {
+            result.push(document)
+        }
+    }
+    return result
+}
+
+pub fn document_exists(string id):bool {
+    var state = registry()
+    match find(state, id) {
+        is ref<document_model.document_t> document -> {
+            return document.id == id
+        }
+        is null -> {
+            return false
+        }
+    }
+}
+
+pub fn document_new(int window_id, string title):open_result_t {
+    var id = next_document_id()
+    var state = registry()
+    state.documents.push(copy_document(
+        document_model.new_document(id, window_id, title),
+    ))
+    save_registry(state)
+    return open_result_t{ok: true, id: id, blocker: ''}
+}
+
+fn register_opened(int window_id, string path,
+                   document_model.naxdoc_t content):open_result_t {
+    var state = registry()
+    for document in state.documents {
+        if document.window_id == window_id && document.path == path {
+            return open_result_t{
+                ok: true,
+                id: document.id,
+                blocker: '',
+            }
+        }
+    }
+    var id = next_document_id()
+    state = registry()
+    state.documents.push(copy_document(
+        document_model.open_document(id, window_id, path, content),
+    ))
+    save_registry(state)
+    return open_result_t{ok: true, id: id, blocker: ''}
+}
+
+pub fn document_open(int window_id, string path):open_result_t {
+    var path_error = document_model.validate_path(path)
+    if path_error.len() > 0 {
+        return open_result_t{ok: false, id: '', blocker: path_error}
+    }
+    var stat = syscall.stat(path) catch err {
+        return open_result_t{
+            ok: false,
+            id: '',
+            blocker: fmt.sprintf('cannot open %s: the file does not exist', path),
+        }
+    }
+    if !syscall.stat_is_reg(stat.mode) {
+        return open_result_t{
+            ok: false,
+            id: '',
+            blocker: fmt.sprintf('cannot open %s: the path is not a regular file', path),
+        }
+    }
+    if stat.size as u64 > (document_model.MAX_DOCUMENT_BYTES as u64) {
+        return open_result_t{
+            ok: false,
+            id: '',
+            blocker: fmt.sprintf(
+                'cannot open %s: the document exceeds %d bytes',
+                path,
+                document_model.MAX_DOCUMENT_BYTES,
+            ),
+        }
+    }
+    var file = fs.open(path, syscall.O_RDONLY, 0) catch err {
+        return open_result_t{
+            ok: false,
+            id: '',
+            blocker: fmt.sprintf('cannot read %s: permission denied or I/O failure', path),
+        }
+    }
+    var bytes = file.content() catch err {
+        file.close()
+        return open_result_t{
+            ok: false,
+            id: '',
+            blocker: fmt.sprintf('cannot read %s: permission denied or I/O failure', path),
+        }
+    }
+    file.close()
+    var decoded = document_model.decode(bytes)
+    if !decoded.ok {
+        return open_result_t{
+            ok: false,
+            id: '',
+            blocker: fmt.sprintf('cannot open %s: %s', path, decoded.blocker),
+        }
+    }
+    return register_opened(window_id, path, decoded.document)
+}
+
+pub fn document_title(string id):string {
+    var state = registry()
+    match find(state, id) {
+        is ref<document_model.document_t> document -> {
+            return document.title
+        }
+        is null -> {
+            return ''
+        }
+    }
+}
+
+pub fn document_path(string id):string {
+    var state = registry()
+    match find(state, id) {
+        is ref<document_model.document_t> document -> {
+            return document.path
+        }
+        is null -> {
+            return ''
+        }
+    }
+}
+
+pub fn document_body(string id):string {
+    var state = registry()
+    match find(state, id) {
+        is ref<document_model.document_t> document -> {
+            return document.body
+        }
+        is null -> {
+            return ''
+        }
+    }
+}
+
+pub fn document_window(string id):int {
+    var state = registry()
+    match find(state, id) {
+        is ref<document_model.document_t> document -> {
+            return document.window_id
+        }
+        is null -> {
+            return -1
+        }
+    }
+}
+
+pub fn document_is_dirty(string id):bool {
+    var state = registry()
+    match find(state, id) {
+        is ref<document_model.document_t> document -> {
+            return document.dirty
+        }
+        is null -> {
+            return false
+        }
+    }
+}
+
+pub fn document_set_body(string id, string body):open_result_t {
+    var state = registry()
+    match find(state, id) {
+        is ref<document_model.document_t> document -> {
+            var next = document_model.set_body(*document, body)
+            document.body = next.body
+            document.dirty = next.dirty
+            document.revision = next.revision
+            return open_result_t{ok: true, id: id, blocker: ''}
+        }
+        is null -> {
+            return open_result_t{
+                ok: false,
+                id: id,
+                blocker: fmt.sprintf('document %s does not exist', id),
+            }
+        }
+    }
+}
+
+pub fn document_discard(string id):open_result_t {
+    var state = registry()
+    match find(state, id) {
+        is ref<document_model.document_t> document -> {
+            var next = document_model.discard_dirty(*document)
+            document.saved_body = next.saved_body
+            document.dirty = next.dirty
+            return open_result_t{ok: true, id: id, blocker: ''}
+        }
+        is null -> {
+            return open_result_t{
+                ok: false,
+                id: id,
+                blocker: fmt.sprintf('document %s does not exist', id),
+            }
+        }
+    }
+}
+
+fn directory_of(string path):string {
+    var slash = -1
+    var i = 0
+    for i < path.len() {
+        var ch = path[i] as int
+        if ch == 47 || ch == 92 {
+            slash = i
+        }
+        i += 1
+    }
+    if slash <= 0 {
+        return '/'
+    }
+    return path.slice(0, slash)
+}
+
+fn file_name(string path):string {
+    var slash = -1
+    var i = 0
+    for i < path.len() {
+        var ch = path[i] as int
+        if ch == 47 || ch == 92 {
+            slash = i
+        }
+        i += 1
+    }
+    return path.slice(slash + 1, path.len())
+}
+
+fn write_atomic(string path, string content):string {
+    var state = registry()
+    state.temp_serial += 1
+    var serial = state.temp_serial
+    save_registry(state)
+    var temp = directory_of(path) + '/.' + file_name(path) +
+        fmt.sprintf('.tmp-%d-%d', libc.getpid() as int, serial)
+    var fd = syscall.open(
+        temp,
+        syscall.O_WRONLY | syscall.O_CREAT | syscall.O_EXCL,
+        0o600,
+    ) catch err {
+        return fmt.sprintf('cannot create atomic temporary file %s', temp)
+    }
+    var data = content as [u8]
+    var offset = 0
+    var failed = ''
+    for offset < data.len() {
+        var chunk = data.slice(offset, data.len())
+        var written = syscall.write(fd, chunk.ref(), chunk.len()) catch err {
+            failed = 'atomic write failed while writing document bytes'
+            break
+        }
+        if written <= 0 {
+            failed = 'atomic write returned a non-positive byte count'
+            break
+        }
+        offset += written
+    }
+    var sync_result = documents_sync.sync_file(fd)
+    syscall.close(fd) catch err {
+        if failed.len() == 0 {
+            failed = 'atomic write close failed'
+        }
+    }
+    if failed.len() == 0 && sync_result != 0 {
+        failed = 'atomic write flush failed; the old document was preserved'
+    }
+    if failed.len() == 0 {
+        syscall.rename(temp, path) catch err {
+            failed = fmt.sprintf(
+                'atomic rename %s -> %s failed; the old document was preserved',
+                temp,
+                path,
+            )
+        }
+    }
+    if failed.len() > 0 {
+        syscall.unlink(temp) catch err {}
+        return failed
+    }
+    return ''
+}
+
+fn note_recent(string path):save_result_t {
+    var noted = match g_recent_backend {
+        is recent_backend_t backend -> {
+            var note = backend.note
+            note(path)
+        }
+        is null -> recent_result_t{
+            ok: false,
+            blocker: 'no native recent-documents backend is configured',
+        }
+    }
+    return save_result_t{
+        ok: true,
+        needs_path: false,
+        path: path,
+        blocker: '',
+        recent_ok: noted.ok,
+        recent_blocker: noted.blocker,
+    }
+}
+
+pub fn document_save(string id):save_result_t {
+    var state = registry()
+    var document = match find(state, id) {
+        is ref<document_model.document_t> value -> value
+        is null -> {
+            return save_result_t{
+                ok: false,
+                needs_path: false,
+                path: '',
+                blocker: fmt.sprintf('document %s does not exist', id),
+                recent_ok: false,
+                recent_blocker: '',
+            }
+        }
+    }
+    if document.path.len() == 0 {
+        return save_result_t{
+            ok: false,
+            needs_path: true,
+            path: '',
+            blocker: 'this document has no path yet; Save As is required',
+            recent_ok: false,
+            recent_blocker: '',
+        }
+    }
+    return save_to_path(id, document.path, false)
+}
+
+fn save_to_path(string id, string path, bool update_title):save_result_t {
+    var path_error = document_model.validate_path(path)
+    if path_error.len() > 0 {
+        return save_result_t{
+            ok: false,
+            needs_path: true,
+            path: path,
+            blocker: path_error,
+            recent_ok: false,
+            recent_blocker: '',
+        }
+    }
+    var state = registry()
+    var document = match find(state, id) {
+        is ref<document_model.document_t> value -> value
+        is null -> {
+            return save_result_t{
+                ok: false,
+                needs_path: false,
+                path: path,
+                blocker: fmt.sprintf('document %s does not exist', id),
+                recent_ok: false,
+                recent_blocker: '',
+            }
+        }
+    }
+    var title = document.title
+    if update_title {
+        title = document_model.title_from_path(path)
+    }
+    var encoded = document_model.serialize(document_model.naxdoc_t{
+        version: document_model.FORMAT_VERSION,
+        title: title,
+        body: document.body,
+    }) catch err {
+        return save_result_t{
+            ok: false,
+            needs_path: false,
+            path: document.path,
+            blocker: 'could not serialize the document as .naxdoc JSON',
+            recent_ok: false,
+            recent_blocker: '',
+        }
+    }
+    var validation = document_model.validate_document(document_model.naxdoc_t{
+        version: document_model.FORMAT_VERSION,
+        title: title,
+        body: document.body,
+    })
+    if validation.len() > 0 {
+        return save_result_t{
+            ok: false,
+            needs_path: false,
+            path: path,
+            blocker: validation,
+            recent_ok: false,
+            recent_blocker: '',
+        }
+    }
+    var write_error = write_atomic(path, encoded)
+    if write_error.len() > 0 {
+        return save_result_t{
+            ok: false,
+            needs_path: false,
+            path: document.path,
+            blocker: write_error,
+            recent_ok: false,
+            recent_blocker: '',
+        }
+    }
+    var next = document_model.saved_document(
+        *document,
+        path,
+        title,
+    )
+    document.path = next.path
+    document.title = next.title
+    document.saved_body = next.saved_body
+    document.dirty = next.dirty
+    save_registry(state)
+    return note_recent(path)
+}
+
+pub fn document_save_as(string id, string path):save_result_t {
+    return save_to_path(id, path, true)
+}
+
+pub fn document_close(string id,
+                      document_model.close_choice_t choice):close_result_t {
+    var state = registry()
+    var document = match find(state, id) {
+        is ref<document_model.document_t> value -> value
+        is null -> {
+            return close_result_t{
+                closed: false,
+                kept: false,
+                blocker: fmt.sprintf('document %s does not exist', id),
+            }
+        }
+    }
+    var plan = document_model.close_plan(*document, choice)
+    if plan == document_model.close_plan_t.KEEP {
+        return close_result_t{closed: false, kept: true, blocker: ''}
+    }
+    if plan == document_model.close_plan_t.SAVE_THEN_CLOSE {
+        var saved = document_save(id)
+        if !saved.ok {
+            return close_result_t{
+                closed: false,
+                kept: true,
+                blocker: saved.blocker,
+            }
+        }
+    } else if plan == document_model.close_plan_t.DISCARD_AND_CLOSE {
+        document.saved_body = document.body
+        document.dirty = false
+    }
+    state = registry()
+    var remaining = without_id(state, id)
+    state.documents = remaining[0]
+    save_registry(state)
+    return close_result_t{closed: true, kept: false, blocker: ''}
+}
+
+pub fn document_discard_and_close(string id):close_result_t {
+    return document_close(id, document_model.close_choice_t.DISCARD)
+}
+
+pub fn document_save_and_close(string id):close_result_t {
+    return document_close(id, document_model.close_choice_t.SAVE)
+}
+
+pub fn dirty_count():int {
+    var state = registry()
+    return document_model.dirty_count(state.documents)
+}
+
+pub fn dirty_count_for_window(int window_id):int {
+    var state = registry()
+    return document_model.documents_for_window_dirty(state.documents, window_id)
+}
+
+pub fn recent():[string] {
+    match g_recent_backend {
+        is recent_backend_t backend -> {
+            var list = backend.list
+            return list()
+        }
+        is null -> {
+            return []
+        }
+    }
+}
+
+pub fn documents_recent():[string] {
+    return recent()
+}
+
+pub fn recent_blocker():string {
+    match g_recent_backend {
+        is recent_backend_t backend -> {
+            var blocker = backend.blocker
+            return blocker()
+        }
+        is null -> {
+            return 'no native recent-documents backend is configured'
+        }
+    }
+}

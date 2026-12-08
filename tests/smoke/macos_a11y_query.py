@@ -2,6 +2,7 @@
 """Query the live NSAccessibility JSON emitted by a NaxUI macOS smoke run."""
 
 import json
+import re
 import sys
 
 
@@ -34,6 +35,17 @@ def main():
                 return
         raise SystemExit(f"no {role} node labelled {label!r}")
 
+    if command == "value":
+        role = sys.argv[2]
+        label = sys.argv[3]
+        for node in nodes(document):
+            if node.get("role") == role and node.get("label") == label:
+                sys.stdout.buffer.write(
+                    str(node.get("value", "")).encode("utf-8")
+                )
+                return
+        raise SystemExit(f"no {role} node labelled {label!r}")
+
     if command == "path":
         path = sys.argv[2]
         for node in nodes(document):
@@ -49,25 +61,24 @@ def main():
 
     if command == "field":
         key = sys.argv[2]
+        key_pattern = re.compile(r"(?:^|\s)([A-Za-z_][A-Za-z0-9_-]*)=")
         for node in nodes(document):
             label = node.get("label", "")
             if not label.startswith("state "):
                 continue
-            for token in label.split()[1:]:
-                name, separator, value = token.partition("=")
-                if separator and name == key:
-                    print(value)
-                    return
-        raise SystemExit(f"no state field {key!r}")
-
-    if command == "value":
-        role = sys.argv[2]
-        label = sys.argv[3]
-        for node in nodes(document):
-            if node.get("role") == role and node.get("label") == label:
-                print(node.get("value", ""))
+            state = label[6:]
+            fields = list(key_pattern.finditer(state))
+            for index, match in enumerate(fields):
+                if match.group(1) != key:
+                    continue
+                end = (
+                    fields[index + 1].start()
+                    if index + 1 < len(fields)
+                    else len(state)
+                )
+                print(state[match.end():end].strip())
                 return
-        raise SystemExit(f"no {role} node labelled {label!r}")
+        raise SystemExit(f"no state field {key!r}")
 
     if command == "node-field":
         role = sys.argv[2]

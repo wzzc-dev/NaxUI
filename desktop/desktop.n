@@ -12,9 +12,24 @@ pub const SERVICE_TRAY = 4
 pub const SERVICE_DEEP_LINK = 5
 pub const SERVICE_RECENT_DOCUMENTS = 6
 pub const SERVICE_START_AT_LOGIN = 7
+pub const SERVICE_SINGLE_INSTANCE = 8
+pub const SERVICE_RELAUNCH = 9
+pub const SERVICE_DOCK_MENU = 10
 
 pub const DEEP_LINK_EVENT = 14
 pub const QUIT_EVENT = 15
+pub const OPEN_FILE_EVENT = 19
+pub const OPEN_URL_EVENT = 20
+pub const ACTIVATE_EVENT = 21
+pub const QUIT_CANCEL_EVENT = 22
+
+pub const SINGLE_INSTANCE_ERROR = 0
+pub const SINGLE_INSTANCE_PRIMARY = 1
+pub const SINGLE_INSTANCE_SECONDARY = 2
+
+pub const HANDOFF_ACTIVATE = 0
+pub const HANDOFF_OPEN_FILE = 1
+pub const HANDOFF_OPEN_URL = 2
 
 #linkid nu_desktop_supported
 fn nu_desktop_supported(int service):int
@@ -118,6 +133,66 @@ fn nu_desktop_start_at_login_enabled():int
 #linkid nu_desktop_set_start_at_login
 fn nu_desktop_set_start_at_login(int enabled):int
 
+#linkid nu_desktop_single_instance_supported
+fn nu_desktop_single_instance_supported():int
+
+#linkid nu_desktop_single_instance_blocker
+fn nu_desktop_single_instance_blocker():libc.cstr
+
+#linkid nu_desktop_single_instance_start
+fn nu_desktop_single_instance_start(libc.cstr identity):int
+
+#linkid nu_desktop_single_instance_state
+fn nu_desktop_single_instance_state():libc.cstr
+
+#linkid nu_desktop_single_instance_handoff
+fn nu_desktop_single_instance_handoff(int kind, libc.cstr value):int
+
+#linkid nu_desktop_take_open_file
+fn nu_desktop_take_open_file():libc.cstr
+
+#linkid nu_desktop_open_file_error
+fn nu_desktop_open_file_error():libc.cstr
+
+#linkid nu_desktop_open_file_pending
+fn nu_desktop_open_file_pending():int
+
+#linkid nu_desktop_take_activate
+fn nu_desktop_take_activate():libc.cstr
+
+#linkid nu_desktop_activate_pending
+fn nu_desktop_activate_pending():int
+
+#linkid nu_desktop_set_quit_guard
+fn nu_desktop_set_quit_guard(int armed):int
+
+#linkid nu_desktop_quit_guard_armed
+fn nu_desktop_quit_guard_armed():int
+
+#linkid nu_desktop_quit_request
+fn nu_desktop_quit_request():int
+
+#linkid nu_desktop_quit_pending
+fn nu_desktop_quit_pending():int
+
+#linkid nu_desktop_quit_allow
+fn nu_desktop_quit_allow():int
+
+#linkid nu_desktop_quit_cancel_pending
+fn nu_desktop_quit_cancel_pending():int
+
+#linkid nu_desktop_relaunch
+fn nu_desktop_relaunch(libc.cstr arguments):int
+
+#linkid nu_desktop_relaunch_blocker
+fn nu_desktop_relaunch_blocker():libc.cstr
+
+#linkid nu_desktop_dock_menu_supported
+fn nu_desktop_dock_menu_supported():int
+
+#linkid nu_desktop_dock_menu_blocker
+fn nu_desktop_dock_menu_blocker():libc.cstr
+
 #linkid nu_event_key
 fn desktop_event_key():int
 
@@ -139,6 +214,41 @@ pub type message_result_t = struct {
 pub type service_result_t = struct {
     bool ok
     string blocker
+}
+
+pub type single_instance_result_t = struct {
+    int role
+    string state
+    string blocker
+}
+
+type lifecycle_callbacks_t = struct {
+    [fn()] open_file
+    [fn()] activate
+    [fn()] quit_cancel
+}
+
+lifecycle_callbacks_t? g_lifecycle = null
+
+fn lifecycle_state():lifecycle_callbacks_t {
+    match g_lifecycle {
+        is lifecycle_callbacks_t value -> {
+            return value
+        }
+        is null -> {
+            var value = lifecycle_callbacks_t{
+                open_file: [],
+                activate: [],
+                quit_cancel: [],
+            }
+            g_lifecycle = value
+            return value
+        }
+    }
+}
+
+fn save_lifecycle(lifecycle_callbacks_t value) {
+    g_lifecycle = value
 }
 
 fn blocker_for(int service, string fallback):string {
@@ -181,8 +291,44 @@ pub fn tray_menu([model.menu_item_t] items):model.menu_t {
     return model.tray_menu(items)
 }
 
+pub fn dock_menu([model.menu_item_t] items):model.menu_t {
+    return model.dock_menu(items)
+}
+
 pub fn context_menu([model.menu_item_t] items):model.menu_t {
     return model.context_menu(items)
+}
+
+pub fn dock_menu_supported():bool {
+    return nu_desktop_dock_menu_supported() == 1
+}
+
+pub fn dock_menu_blocker():string {
+    var blocker = nu_desktop_dock_menu_blocker().to_string()
+    if dock_menu_supported() {
+        return blocker
+    }
+    if blocker.len() == 0 {
+        blocker = 'the native Dock menu is unavailable on this backend'
+    }
+    return blocker
+}
+
+pub fn set_dock_menu(model.menu_t menu):model.install_result_t {
+    var supported = dock_menu_supported()
+    var built = model.menu_model(menu, supported, dock_menu_blocker())
+    if !built.ok {
+        return built
+    }
+    if nu_desktop_set_menu(3, built.model.to_cstr()) == 0 {
+        model.discard_menu(model.MENU_DOCK)
+        return model.install_result_t{
+            ok: false,
+            model: '',
+            blocker: dock_menu_blocker(),
+        }
+    }
+    return built
 }
 
 pub fn menu_supported():bool {
@@ -400,6 +546,183 @@ pub fn handle_desktop_event():bool {
     return model.dispatch_action(desktop_event_key(), desktop_event_scroll() as int)
 }
 
+pub fn single_instance_supported():bool {
+    return nu_desktop_single_instance_supported() == 1
+}
+
+pub fn single_instance_blocker():string {
+    var blocker = nu_desktop_single_instance_blocker().to_string()
+    if single_instance_supported() {
+        return blocker
+    }
+    if blocker.len() == 0 {
+        blocker = 'single-instance launch handoff is unavailable on this backend'
+    }
+    return blocker
+}
+
+pub fn single_instance_start():single_instance_result_t {
+    if !single_instance_supported() {
+        return single_instance_result_t{
+            role: SINGLE_INSTANCE_ERROR,
+            state: '',
+            blocker: single_instance_blocker(),
+        }
+    }
+    var role = nu_desktop_single_instance_start(''.to_cstr())
+    var blocker = ''
+    if role == SINGLE_INSTANCE_ERROR {
+        blocker = single_instance_blocker()
+        if blocker.len() == 0 {
+            blocker = 'the native single-instance lock or local socket failed'
+        }
+    }
+    return single_instance_result_t{
+        role: role,
+        state: nu_desktop_single_instance_state().to_string(),
+        blocker: blocker,
+    }
+}
+
+pub fn single_instance_state():string {
+    return nu_desktop_single_instance_state().to_string()
+}
+
+pub fn handoff(int kind, string value):service_result_t {
+    if !single_instance_supported() {
+        return service_result_t{ok: false, blocker: single_instance_blocker()}
+    }
+    if nu_desktop_single_instance_handoff(kind, value.to_cstr()) == 1 {
+        return service_result_t{ok: true, blocker: ''}
+    }
+    var blocker = nu_desktop_single_instance_blocker().to_string()
+    if blocker.len() == 0 {
+        blocker = 'the running primary instance did not acknowledge the bounded handoff request'
+    }
+    return service_result_t{ok: false, blocker: blocker}
+}
+
+pub fn handoff_open_file(string path):service_result_t {
+    return handoff(HANDOFF_OPEN_FILE, path)
+}
+
+pub fn handoff_open_url(string url):service_result_t {
+    return handoff(HANDOFF_OPEN_URL, url)
+}
+
+pub fn handoff_activate():service_result_t {
+    return handoff(HANDOFF_ACTIVATE, '')
+}
+
+pub fn take_open_file():string {
+    return nu_desktop_take_open_file().to_string()
+}
+
+pub fn open_file_error():string {
+    return nu_desktop_open_file_error().to_string()
+}
+
+pub fn open_file_pending():int {
+    return nu_desktop_open_file_pending()
+}
+
+pub fn take_activate():string {
+    return nu_desktop_take_activate().to_string()
+}
+
+pub fn activate_pending():int {
+    return nu_desktop_activate_pending()
+}
+
+pub fn set_quit_guard(bool armed):bool {
+    var requested = 0
+    if armed {
+        requested = 1
+    }
+    return nu_desktop_set_quit_guard(requested) == 1
+}
+
+pub fn quit_guard_armed():bool {
+    return nu_desktop_quit_guard_armed() == 1
+}
+
+pub fn quit_request():service_result_t {
+    if nu_desktop_quit_request() == 1 {
+        return service_result_t{ok: true, blocker: ''}
+    }
+    return service_result_t{
+        ok: false,
+        blocker: 'the native application did not accept the quit request',
+    }
+}
+
+pub fn quit_pending():bool {
+    return nu_desktop_quit_pending() == 1
+}
+
+pub fn quit_allow():bool {
+    return nu_desktop_quit_allow() == 1
+}
+
+pub fn quit_cancel_pending():bool {
+    return nu_desktop_quit_cancel_pending() == 1
+}
+
+pub fn relaunch_supported():bool {
+    return service_supported(SERVICE_RELAUNCH)
+}
+
+pub fn relaunch_blocker():string {
+    var blocker = nu_desktop_relaunch_blocker().to_string()
+    if relaunch_supported() {
+        return blocker
+    }
+    if blocker.len() == 0 {
+        blocker = 'in-process relaunch is unavailable on this backend'
+    }
+    return blocker
+}
+
+pub fn relaunch([string] args):service_result_t {
+    if !relaunch_supported() {
+        return service_result_t{ok: false, blocker: relaunch_blocker()}
+    }
+    var joined = ''
+    var first = true
+    for arg in args {
+        if arg.len() == 0 || contains_control(arg) {
+            return service_result_t{
+                ok: false,
+                blocker: 'relaunch arguments must be non-empty and control-free',
+            }
+        }
+        if !first {
+            joined += '\n'
+        }
+        joined += arg
+        first = false
+    }
+    if nu_desktop_relaunch(joined.to_cstr()) != 1 {
+        return service_result_t{
+            ok: false,
+            blocker: relaunch_blocker(),
+        }
+    }
+    return service_result_t{ok: true, blocker: ''}
+}
+
+fn contains_control(string value):bool {
+    var i = 0
+    for i < value.len() {
+        var ch = value[i] as int
+        if ch < 32 || ch == 127 {
+            return true
+        }
+        i += 1
+    }
+    return false
+}
+
 pub fn tray_supported():bool {
     return nu_desktop_tray_supported() == 1
 }
@@ -510,6 +833,70 @@ pub fn take_deep_link():string {
 
 pub fn on_deep_link(fn(string) callback):bool {
     return model.on_deep_link(callback)
+}
+
+pub fn on_open_file(fn() callback):bool {
+    var current = lifecycle_state()
+    current.open_file.push(callback)
+    save_lifecycle(current)
+    return true
+}
+
+pub fn on_activate(fn() callback):bool {
+    var current = lifecycle_state()
+    current.activate.push(callback)
+    save_lifecycle(current)
+    return true
+}
+
+pub fn on_quit_cancel(fn() callback):bool {
+    var current = lifecycle_state()
+    current.quit_cancel.push(callback)
+    save_lifecycle(current)
+    return true
+}
+
+pub fn handle_open_file_event():bool {
+    if open_file_pending() <= 0 {
+        return false
+    }
+    var current = lifecycle_state()
+    if current.open_file.len() == 0 {
+        return false
+    }
+    for callback in current.open_file {
+        callback()
+    }
+    return true
+}
+
+pub fn handle_activate_event():bool {
+    if activate_pending() <= 0 {
+        return false
+    }
+    var current = lifecycle_state()
+    if current.activate.len() == 0 {
+        return false
+    }
+    take_activate()
+    for callback in current.activate {
+        callback()
+    }
+    return true
+}
+
+pub fn handle_quit_cancel_event():bool {
+    if !quit_pending() {
+        return false
+    }
+    var current = lifecycle_state()
+    if current.quit_cancel.len() == 0 {
+        return false
+    }
+    for callback in current.quit_cancel {
+        callback()
+    }
+    return true
 }
 
 pub fn handle_deep_link_event():bool {

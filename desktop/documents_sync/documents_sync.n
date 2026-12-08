@@ -1,0 +1,7 @@
+mod documents_sync
+
+import libc
+
+pub fn sync_file(int fd):i32 {
+    return libc.fsync(fd as i32)
+}

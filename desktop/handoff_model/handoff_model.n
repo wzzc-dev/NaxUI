@@ -1,0 +1,288 @@
+mod handoff_model
+
+import fmt
+
+pub const MAGIC = 'NAXUI-HANDOFF/1\n'
+pub const MAX_MESSAGE_BYTES = 8192
+pub const MAX_PATH_BYTES = 4096
+pub const MAX_URL_BYTES = 2048
+pub const CONNECT_TIMEOUT_MS = 500
+pub const ACK_TIMEOUT_MS = 1500
+pub const RELAUNCH_WAIT_TIMEOUT_MS = 10000
+
+pub type handoff_kind_t = enum {
+    OPEN_FILE,
+    OPEN_URL,
+    ACTIVATE,
+}
+
+pub type handoff_t = struct {
+    handoff_kind_t kind
+    string value
+}
+
+pub type handoff_result_t = struct {
+    bool ok
+    handoff_t request
+    string blocker
+}
+
+fn empty_request():handoff_t {
+    return handoff_t{kind: handoff_kind_t.ACTIVATE, value: ''}
+}
+
+fn has_control(string value):bool {
+    var i = 0
+    var bytes = value as [u8]
+    for i < bytes.len() {
+        var byte = bytes[i]
+        var ch = byte as int
+        if ch < 32 || ch == 127 {
+            return true
+        }
+        i += 1
+    }
+    return false
+}
+
+pub fn is_absolute_path(string path):bool {
+    if path.len() == 0 || path.len() > MAX_PATH_BYTES {
+        return false
+    }
+    var first = path[0] as int
+    if first == 47 {
+        return true
+    }
+    if path.len() >= 3 {
+        var drive = path[0] as int
+        var upper = drive
+        if drive >= 97 && drive <= 122 {
+            upper = drive - 32
+        }
+        if upper >= 65 && upper <= 90 && path[1] as int == 58 &&
+            (path[2] as int == 92 || path[2] as int == 47) {
+            return true
+        }
+    }
+    return path.len() >= 2 && path[0] as int == 92 && path[1] as int == 92
+}
+
+pub fn valid_naxdoc_path(string path):bool {
+    if !is_absolute_path(path) || has_control(path) {
+        return false
+    }
+    var extension = '.naxdoc'
+    if path.len() < extension.len() {
+        return false
+    }
+    var tail = path.slice(path.len() - extension.len(), path.len())
+    var i = 0
+    var bytes = tail as [u8]
+    var lowered = vec<u8>.cap_of(bytes.len())
+    for i < bytes.len() {
+        var ch = bytes[i] as int
+        if ch >= 65 && ch <= 90 {
+            lowered.push((ch + 32) as u8)
+        } else {
+            lowered.push(bytes[i])
+        }
+        i += 1
+    }
+    return (lowered as string) == extension
+}
+
+pub fn valid_naxui_url(string url):bool {
+    if url.len() <= 6 || url.len() >= MAX_URL_BYTES || has_control(url) {
+        return false
+    }
+    if url.slice(0, 6) != 'naxui:' {
+        return false
+    }
+    var at = 6
+    for at < url.len() {
+        if has_control(url.slice(at, at + 1)) {
+            return false
+        }
+        at += 1
+    }
+    return true
+}
+
+fn encoded_line(string kind, string value):handoff_result_t {
+    var message = MAGIC + kind + '\t' + value + '\n'
+    if message.len() > MAX_MESSAGE_BYTES {
+        return handoff_result_t{
+            ok: false,
+            request: empty_request(),
+            blocker: fmt.sprintf(
+                'the single-instance handoff message exceeds %d bytes',
+                MAX_MESSAGE_BYTES,
+            ),
+        }
+    }
+    return handoff_result_t{
+        ok: true,
+        request: handoff_t{kind: handoff_kind_t.ACTIVATE, value: message},
+        blocker: '',
+    }
+}
+
+pub fn encode_open_file(string path):handoff_result_t {
+    if !valid_naxdoc_path(path) {
+        return handoff_result_t{
+            ok: false,
+            request: empty_request(),
+            blocker: 'the handoff path is not an absolute .naxdoc path or contains control bytes',
+        }
+    }
+    var result = encoded_line('OPEN_FILE', path)
+    if result.ok {
+        result.request = handoff_t{
+            kind: handoff_kind_t.OPEN_FILE,
+            value: result.request.value,
+        }
+    }
+    return result
+}
+
+pub fn encode_open_url(string url):handoff_result_t {
+    if !valid_naxui_url(url) {
+        return handoff_result_t{
+            ok: false,
+            request: empty_request(),
+            blocker: 'the handoff URL must be a valid naxui: URL without control bytes',
+        }
+    }
+    var result = encoded_line('OPEN_URL', url)
+    if result.ok {
+        result.request = handoff_t{
+            kind: handoff_kind_t.OPEN_URL,
+            value: result.request.value,
+        }
+    }
+    return result
+}
+
+pub fn encode_activate():handoff_result_t {
+    var result = encoded_line('ACTIVATE', '')
+    if result.ok {
+        result.request = handoff_t{
+            kind: handoff_kind_t.ACTIVATE,
+            value: result.request.value,
+        }
+    }
+    return result
+}
+
+pub fn decode(string message, bool path_exists, bool path_is_regular):handoff_result_t {
+    if message.len() == 0 || message.len() > MAX_MESSAGE_BYTES {
+        return handoff_result_t{
+            ok: false,
+            request: empty_request(),
+            blocker: 'the handoff message is empty or exceeds the length limit',
+        }
+    }
+    if message.len() < MAGIC.len() ||
+        message.slice(0, MAGIC.len()) != MAGIC {
+        return handoff_result_t{
+            ok: false,
+            request: empty_request(),
+            blocker: 'the handoff message has an unknown protocol header',
+        }
+    }
+    var body = message.slice(MAGIC.len(), message.len())
+    if body.len() > 0 && body[body.len() - 1] as int == 10 {
+        body = body.slice(0, body.len() - 1)
+    }
+    var has_newline = false
+    var index = 0
+    for index < body.len() {
+        var ch = body[index] as int
+        if ch == 10 || ch == 13 {
+            has_newline = true
+            break
+        }
+        index += 1
+    }
+    if body.len() == 0 || has_newline {
+        return handoff_result_t{
+            ok: false,
+            request: empty_request(),
+            blocker: 'the handoff message must contain exactly one request line',
+        }
+    }
+    if body == 'ACTIVATE' {
+        return handoff_result_t{
+            ok: true,
+            request: handoff_t{kind: handoff_kind_t.ACTIVATE, value: ''},
+            blocker: '',
+        }
+    }
+    var prefix_file = 'OPEN_FILE\t'
+    if body.len() > prefix_file.len() &&
+        body.slice(0, prefix_file.len()) == prefix_file {
+        var path = body.slice(prefix_file.len(), body.len())
+        if !valid_naxdoc_path(path) {
+            return handoff_result_t{
+                ok: false,
+                request: empty_request(),
+                blocker: 'the handoff OPEN_FILE path is invalid or not a .naxdoc',
+            }
+        }
+        if !path_exists {
+            return handoff_result_t{
+                ok: false,
+                request: empty_request(),
+                blocker: fmt.sprintf('the handoff file does not exist: %s', path),
+            }
+        }
+        if !path_is_regular {
+            return handoff_result_t{
+                ok: false,
+                request: empty_request(),
+                blocker: fmt.sprintf('the handoff file is not a regular file: %s', path),
+            }
+        }
+        return handoff_result_t{
+            ok: true,
+            request: handoff_t{kind: handoff_kind_t.OPEN_FILE, value: path},
+            blocker: '',
+        }
+    }
+    var prefix_url = 'OPEN_URL\t'
+    if body.len() > prefix_url.len() &&
+        body.slice(0, prefix_url.len()) == prefix_url {
+        var url = body.slice(prefix_url.len(), body.len())
+        if !valid_naxui_url(url) {
+            return handoff_result_t{
+                ok: false,
+                request: empty_request(),
+                blocker: 'the handoff OPEN_URL value is not a valid naxui: URL',
+            }
+        }
+        return handoff_result_t{
+            ok: true,
+            request: handoff_t{kind: handoff_kind_t.OPEN_URL, value: url},
+            blocker: '',
+        }
+    }
+    return handoff_result_t{
+        ok: false,
+        request: empty_request(),
+        blocker: 'the handoff message has an unknown request kind',
+    }
+}
+
+pub fn timeout_message(string operation):string {
+    return fmt.sprintf(
+        'single-instance %s timed out; the primary instance did not acknowledge the request',
+        operation,
+    )
+}
+
+pub fn error_message(string detail):string {
+    return fmt.sprintf(
+        'single-instance handoff failed: %s; the request was not silently dropped',
+        detail,
+    )
+}

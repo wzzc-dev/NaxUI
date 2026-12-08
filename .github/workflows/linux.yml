@@ -77,7 +77,18 @@ jobs:
           file build-linux/multiwindow | grep -F "ELF 64-bit" >/dev/null
           strings build-linux/multiwindow | grep -F "Linux GTK multi-window is fail-closed" >/dev/null
           strings build-linux/multiwindow | grep -F "SVG unsupported by backend" >/dev/null
+          test -x build-linux/desktop_lifecycle
+          file build-linux/desktop_lifecycle
+          file build-linux/desktop_lifecycle | grep -F "ELF 64-bit" >/dev/null
+          for marker in \
+            'Linux single-instance handoff requires a packaged desktop' \
+            'Linux relaunch requires a packaged desktop entry' \
+            'Linux launcher actions require a real desktop entry'; do
+            strings build-linux/desktop_lifecycle | grep -F "$marker" >/dev/null
+          done
           echo "CI covers the Linux multiwindow example build and explicit id>0 GTK/GL fail-closed diagnostic."
+          echo "CI also builds the desktop-lifecycle example and checks its exact single-instance/relaunch/launcher-action blockers."
+          echo "The lifecycle example is compile/static only on Linux; no GUI file association, IPC handoff, or relaunch runtime claim."
           echo "Only window id 0 has a real GTK path; this step makes no multi-window runtime claim."
           echo "The Linux native SVG path is an explicit fail-closed backend placeholder, not a fake raster."
 

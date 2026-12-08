@@ -264,6 +264,18 @@ if ($richEditorResult.ExitCode -ne 0) {
 }
 Copy-Item -LiteralPath $richEditorExe -Destination (Join-Path $runDir 'rich_editor.exe') -Force
 Write-Host ("built {0} ({1} bytes)" -f $richEditorExe, (Get-Item -LiteralPath $richEditorExe).Length)
+$lifecycleExe = Join-Path (Join-Path $Root $OutDir) 'desktop_lifecycle.exe'
+Write-Host "== link desktop lifecycle example =="
+$lifecycleResult = Invoke-NaxBuild @(
+    'build', '--target', 'windows_amd64', '-o', $lifecycleExe, '--verbose',
+    '--ldflags', $ldflags, 'examples/desktop_lifecycle/desktop_lifecycle.n'
+)
+if ($lifecycleResult.ExitCode -ne 0) {
+    $lifecycleResult.Output | Write-Host
+    throw 'nax build failed for examples/desktop_lifecycle/desktop_lifecycle.n'
+}
+Copy-Item -LiteralPath $lifecycleExe -Destination (Join-Path $runDir 'desktop_lifecycle.exe') -Force
+Write-Host ("built {0} ({1} bytes)" -f $lifecycleExe, (Get-Item -LiteralPath $lifecycleExe).Length)
 
 $colorEmojiExe = Join-Path (Join-Path $Root $OutDir) 'color_emoji_windows.exe'
 Write-Host "== link Windows color-emoji snapshot example =="

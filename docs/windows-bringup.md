@@ -1053,3 +1053,69 @@ the pixel crops are not a mock or a static marker assertion.
 - CI runs the headless DirectWrite/D2D pixel smoke plus static markers in a
   service session. It does not claim an interactive D3D11 window, a real UIA
   client, NVDA, Narrator, or other screen-reader runtime from this job.
+
+## 17. Desktop application lifecycle disposition (2026-12-09)
+
+This branch adds the shared Nax document model, single-instance handoff ABI,
+quit-cancel/relaunch ABI, and Dock/jump-list ABI. The Win32 backend implements
+every new symbol so the Windows target links, but all GUI-dependent lifecycle
+services fail closed instead of claiming an unverified implementation.
+
+### 17.1 Build and static checks
+
+`scripts/build-native.ps1` now builds `build-win/desktop_lifecycle.exe` from
+`examples/desktop_lifecycle/desktop_lifecycle.n` together with the existing
+desktop, desktop-shell, multiwindow, and color-emoji examples. The Windows CI
+job checks:
+
+- the output is an MZ/PE image;
+- the binary contains the `NaxUI Document Lifecycle` marker;
+- the binary contains the exact fail-closed strings for named-pipe/WM_COPYDATA
+  handoff, packaged relaunch, and ICustomDestinationList jump lists.
+
+`NAXUI-HANDOFF/1` is the tested pure handoff model and the macOS POSIX wire
+header; Windows has no handoff transport, so that literal is not retained in
+the fail-closed PE.
+
+This is compile/static evidence only. The service-session Windows job does not
+launch a file-associated GUI, click a jump list, register a default `.naxdoc`
+handler, or claim a single-instance/relaunch runtime PASS.
+
+### 17.2 Exact blockers
+
+The new `nu_desktop_*` functions return `0` and the following blockers:
+
+- single instance: Win32 handoff requires a per-user named pipe or WM_COPYDATA
+  channel plus a registered `.naxdoc` ProgID/installer app identity; this raw
+  Win32 build has neither registry registration nor an IPC primary/secondary
+  handoff.
+- relaunch: Win32 relaunch requires a packaged AppUserModelID and a detached
+  helper that waits for the old PID before shell launch; this raw Win32 build
+  has no packaged identity.
+- Dock/jump list: Windows jump lists require ICustomDestinationList, a stable
+  AppUserModelID, and shell GUI verification; this backend does not implement
+  them.
+
+The shared document model (`document_new/open/save/save_as/close`,
+atomic `.naxdoc` writes, UTF-8 round-trip, dirty state, recent-backend
+acceptance) is covered by `tests/desktop_lifecycle/desktop_lifecycle.n` and is
+platform-independent. Atomic saves use `documents_sync.windows.n`, which calls
+the Windows CRT `_commit` flush path instead of linking the POSIX `fsync`
+symbol; this is compile/static and shared-model evidence, not a GUI lifecycle
+claim. The Windows-specific recent-documents backend remains blocked on
+`SHAddToRecentDocs` plus a verified shell recent-store/jump-list bridge. Do not
+treat the parser/model tests as Windows file-association evidence.
+
+### 17.3 Reproduction
+
+```powershell
+pwsh -NoProfile -File scripts\test-nax.ps1
+pwsh -NoProfile -File scripts\build-native.ps1
+```
+
+Expected CI accounting: the shared Nax suites include
+`tests/desktop_lifecycle/desktop_lifecycle.n` **14/14**; Windows adds only the
+compile/PE/static-marker checks above. A real Win32 GUI lifecycle run remains
+future work and must be performed on a logged-in console desktop with a
+packaged installer, registered `.naxdoc` ProgID and `naxui:` URL handler,
+named-pipe/WM_COPYDATA handoff, AppUserModelID, and jump-list implementation.

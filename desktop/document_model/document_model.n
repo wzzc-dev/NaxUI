@@ -1,0 +1,581 @@
+mod document_model
+
+import fmt
+import json
+
+// Strict, round-trippable Nax document format.  This is NaxUI's own document
+// model, not NSDocument.  The wire format is a UTF-8 JSON object with exactly
+// the fields below; extensions in .naxdoc files are ignored by the parser.
+pub const FORMAT_VERSION = 1
+pub const EXTENSION = '.naxdoc'
+pub const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
+pub const MAX_TITLE_BYTES = 512
+pub const MAX_BODY_BYTES = 3 * 1024 * 1024
+pub const MAX_PATH_BYTES = 4096
+
+pub type naxdoc_t = struct {
+    int version
+    string title
+    string body
+}
+
+pub type decode_result_t = struct {
+    bool ok
+    naxdoc_t document
+    string blocker
+}
+
+pub type document_t = struct {
+    string id
+    int window_id
+    string title
+    string path
+    string body
+    string saved_body
+    bool dirty
+    int revision
+}
+
+pub type save_plan_t = enum {
+    DIRECT,
+    NEEDS_PATH,
+}
+
+pub type close_choice_t = enum {
+    CANCEL,
+    DISCARD,
+    SAVE,
+}
+
+pub type close_plan_t = enum {
+    KEEP,
+    CLOSE_CLEAN,
+    DISCARD_AND_CLOSE,
+    SAVE_THEN_CLOSE,
+}
+
+pub type quit_state_t = struct {
+    bool allowed
+    int dirty_count
+    [string] dirty_ids
+}
+
+fn empty_document():naxdoc_t {
+    return naxdoc_t{version: 0, title: '', body: ''}
+}
+
+pub fn valid_utf8(string value):bool {
+    var i = 0
+    var bytes = value as [u8]
+    for i < bytes.len() {
+        var first = bytes[i] as int
+        if first <= 0x7f {
+            i += 1
+            continue
+        }
+        var needed = 0
+        var minimum = 0
+        if first >= 0xc2 && first <= 0xdf {
+            needed = 1
+            minimum = 0x80
+        } else if first >= 0xe0 && first <= 0xef {
+            needed = 2
+            minimum = 0x800
+        } else if first >= 0xf0 && first <= 0xf4 {
+            needed = 3
+            minimum = 0x10000
+        } else {
+            return false
+        }
+        if i + needed >= bytes.len() {
+            return false
+        }
+        var codepoint = first & (0x7f >> needed)
+        var step = 1
+        for step <= needed {
+            var next = bytes[i + step] as int
+            if next < 0x80 || next > 0xbf {
+                return false
+            }
+            codepoint = (codepoint << 6) | (next & 0x3f)
+            step += 1
+        }
+        if codepoint < minimum || codepoint > 0x10ffff {
+            return false
+        }
+        if codepoint >= 0xd800 && codepoint <= 0xdfff {
+            return false
+        }
+        i += needed + 1
+    }
+    return true
+}
+
+fn has_control(string value, bool allow_layout):bool {
+    var i = 0
+    var bytes = value as [u8]
+    for i < bytes.len() {
+        var byte = bytes[i]
+        var ch = byte as int
+        if ch == 0 {
+            return true
+        }
+        if ch < 32 {
+            if allow_layout && (ch == 9 || ch == 10 || ch == 13) {
+                i += 1
+                continue
+            }
+            return true
+        }
+        if ch == 127 {
+            return true
+        }
+        i += 1
+    }
+    return false
+}
+
+pub fn normalize_title(string title):string {
+    var value = title
+    for value.len() > 0 {
+        var first = value[0] as int
+        if first == 32 || first == 9 || first == 10 || first == 13 {
+            value = value.slice(1, value.len())
+        } else {
+            break
+        }
+    }
+    for value.len() > 0 {
+        var last = value[value.len() - 1] as int
+        if last == 32 || last == 9 || last == 10 || last == 13 {
+            value = value.slice(0, value.len() - 1)
+        } else {
+            break
+        }
+    }
+    return value
+}
+
+pub fn validate_document(naxdoc_t document):string {
+    if document.version != FORMAT_VERSION {
+        return fmt.sprintf(
+            'unsupported .naxdoc version %d; this build requires version %d',
+            document.version,
+            FORMAT_VERSION,
+        )
+    }
+    var title = normalize_title(document.title)
+    if title.len() == 0 {
+        return 'the .naxdoc title must not be empty'
+    }
+    if title.len() > MAX_TITLE_BYTES {
+        return fmt.sprintf(
+            'the .naxdoc title exceeds the %d-byte limit',
+            MAX_TITLE_BYTES,
+        )
+    }
+    if document.body.len() > MAX_BODY_BYTES {
+        return fmt.sprintf(
+            'the .naxdoc body exceeds the %d-byte limit',
+            MAX_BODY_BYTES,
+        )
+    }
+    if !valid_utf8(title) || has_control(title, false) {
+        return 'the .naxdoc title is not valid control-free UTF-8'
+    }
+    if !valid_utf8(document.body) || has_control(document.body, true) {
+        return 'the .naxdoc body is not valid UTF-8 or contains forbidden control bytes'
+    }
+    return ''
+}
+
+pub fn encode(naxdoc_t document):decode_result_t {
+    var blocker = validate_document(document)
+    if blocker.len() > 0 {
+        return decode_result_t{
+            ok: false,
+            document: empty_document(),
+            blocker: blocker,
+        }
+    }
+    return decode_result_t{
+        ok: true,
+        document: document,
+        blocker: '',
+    }
+}
+
+pub fn serialize(naxdoc_t document):string! {
+    var normalized = naxdoc_t{
+        version: FORMAT_VERSION,
+        title: normalize_title(document.title),
+        body: document.body,
+    }
+    return json.serialize(normalized)
+}
+
+pub fn decode(string source):decode_result_t {
+    if source.len() == 0 {
+        return decode_result_t{
+            ok: false,
+            document: empty_document(),
+            blocker: 'the document file is empty',
+        }
+    }
+    if source.len() > MAX_DOCUMENT_BYTES {
+        return decode_result_t{
+            ok: false,
+            document: empty_document(),
+            blocker: fmt.sprintf(
+                'the document exceeds the %d-byte limit',
+                MAX_DOCUMENT_BYTES,
+            ),
+        }
+    }
+    if !valid_utf8(source) {
+        return decode_result_t{
+            ok: false,
+            document: empty_document(),
+            blocker: 'the document is not valid UTF-8',
+        }
+    }
+    var parsed = json.deserialize<naxdoc_t>(source) catch err {
+        return decode_result_t{
+            ok: false,
+            document: empty_document(),
+            blocker: 'the document is not valid .naxdoc JSON (expected version/title/body)',
+        }
+    }
+    var blocker = validate_document(parsed)
+    if blocker.len() > 0 {
+        return decode_result_t{
+            ok: false,
+            document: empty_document(),
+            blocker: blocker,
+        }
+    }
+    return decode_result_t{
+        ok: true,
+        document: naxdoc_t{
+            version: FORMAT_VERSION,
+            title: normalize_title(parsed.title),
+            body: parsed.body,
+        },
+        blocker: '',
+    }
+}
+
+pub fn is_absolute_path(string path):bool {
+    if path.len() == 0 || path.len() > MAX_PATH_BYTES {
+        return false
+    }
+    var first = path[0] as int
+    if first == 47 {
+        return true
+    }
+    if path.len() >= 3 {
+        var drive = path[0] as int
+        var upper = drive
+        if drive >= 97 && drive <= 122 {
+            upper = drive - 32
+        }
+        if upper >= 65 && upper <= 90 && path[1] as int == 58 &&
+            (path[2] as int == 92 || path[2] as int == 47) {
+            return true
+        }
+    }
+    if path.len() >= 2 && path[0] as int == 92 && path[1] as int == 92 {
+        return true
+    }
+    return false
+}
+
+pub fn has_extension(string path):bool {
+    if path.len() < EXTENSION.len() {
+        return false
+    }
+    var tail = lower_ascii(path.slice(path.len() - EXTENSION.len(), path.len()))
+    return tail == EXTENSION
+}
+
+fn lower_ascii(string value):string {
+    var out = vec<u8>.cap_of(value.len())
+    var i = 0
+    var bytes = value as [u8]
+    for i < bytes.len() {
+        var byte = bytes[i]
+        var ch = byte as int
+        if ch >= 65 && ch <= 90 {
+            out.push((ch + 32) as u8)
+        } else {
+            out.push(byte)
+        }
+        i += 1
+    }
+    return out as string
+}
+
+pub fn validate_path(string path):string {
+    if path.len() == 0 {
+        return 'the document path is empty'
+    }
+    if path.len() > MAX_PATH_BYTES {
+        return fmt.sprintf('the document path exceeds the %d-byte limit', MAX_PATH_BYTES)
+    }
+    if !is_absolute_path(path) {
+        return 'the document path must be absolute'
+    }
+    if !valid_utf8(path) || has_control(path, false) {
+        return 'the document path contains invalid UTF-8 or control bytes'
+    }
+    if !has_extension(path) {
+        return fmt.sprintf('the document path must end with %s', EXTENSION)
+    }
+    return ''
+}
+
+pub fn base_name(string path):string {
+    var start = 0
+    var at = 0
+    for at < path.len() {
+        var ch = path[at] as int
+        if ch == 47 || ch == 92 {
+            start = at + 1
+        }
+        at += 1
+    }
+    return path.slice(start, path.len())
+}
+
+pub fn title_from_path(string path):string {
+    var name = base_name(path)
+    if name.len() > EXTENSION.len() &&
+        lower_ascii(name.slice(name.len() - EXTENSION.len(), name.len())) ==
+            EXTENSION {
+        name = name.slice(0, name.len() - EXTENSION.len())
+    }
+    if name.len() == 0 {
+        return 'Untitled'
+    }
+    return name
+}
+
+pub fn new_document(string id, int window_id, string title):document_t {
+    var normalized = normalize_title(title)
+    if normalized.len() == 0 {
+        normalized = 'Untitled'
+    }
+    return document_t{
+        id: id,
+        window_id: window_id,
+        title: normalized,
+        path: '',
+        body: '',
+        saved_body: '',
+        dirty: false,
+        revision: 0,
+    }
+}
+
+pub fn open_document(string id, int window_id, string path,
+                     naxdoc_t content):document_t {
+    return document_t{
+        id: id,
+        window_id: window_id,
+        title: normalize_title(content.title),
+        path: path,
+        body: content.body,
+        saved_body: content.body,
+        dirty: false,
+        revision: 0,
+    }
+}
+
+pub fn set_body(document_t document, string body):document_t {
+    var next = document
+    if body != document.body {
+        next.body = body
+        next.revision = document.revision + 1
+    }
+    next.dirty = next.body != next.saved_body
+    return next
+}
+
+pub fn discard_dirty(document_t document):document_t {
+    var next = document
+    next.saved_body = next.body
+    next.dirty = false
+    return next
+}
+
+pub fn save_plan(document_t document):save_plan_t {
+    if document.path.len() == 0 {
+        return save_plan_t.NEEDS_PATH
+    }
+    return save_plan_t.DIRECT
+}
+
+pub fn saved_document(document_t document, string path, string title):document_t {
+    var next = document
+    next.path = path
+    next.title = normalize_title(title)
+    if next.title.len() == 0 {
+        next.title = title_from_path(path)
+    }
+    next.saved_body = next.body
+    next.dirty = false
+    return next
+}
+
+pub fn close_plan(document_t document, close_choice_t choice):close_plan_t {
+    if !document.dirty {
+        return close_plan_t.CLOSE_CLEAN
+    }
+    return match choice {
+        close_choice_t.CANCEL -> close_plan_t.KEEP
+        close_choice_t.DISCARD -> close_plan_t.DISCARD_AND_CLOSE
+        close_choice_t.SAVE -> close_plan_t.SAVE_THEN_CLOSE
+    }
+}
+
+pub fn dirty_count([ref<document_t>] documents):int {
+    var count = 0
+    for document in documents {
+        if document.dirty {
+            count += 1
+        }
+    }
+    return count
+}
+
+pub fn dirty_ids([ref<document_t>] documents):[string] {
+    var ids = vec<string>.cap_of(documents.len())
+    for document in documents {
+        if document.dirty {
+            ids.push(document.id)
+        }
+    }
+    return ids
+}
+
+pub fn quit_state([ref<document_t>] documents):quit_state_t {
+    var ids = dirty_ids(documents)
+    return quit_state_t{
+        allowed: ids.len() == 0,
+        dirty_count: ids.len(),
+        dirty_ids: ids,
+    }
+}
+
+pub fn documents_for_window([ref<document_t>] documents, int window_id):[string] {
+    var ids = vec<string>.cap_of(documents.len())
+    for document in documents {
+        if document.window_id == window_id {
+            ids.push(document.id)
+        }
+    }
+    return ids
+}
+
+pub fn documents_for_window_dirty([ref<document_t>] documents,
+                                  int window_id):int {
+    var count = 0
+    for document in documents {
+        if document.window_id == window_id && document.dirty {
+            count += 1
+        }
+    }
+    return count
+}
+
+pub type relaunch_state_t = enum {
+    WAIT,
+    START,
+    TIMEOUT,
+    INVALID,
+}
+
+pub type relaunch_plan_t = struct {
+    relaunch_state_t state
+    string executable
+    [string] arguments
+    int old_pid
+    int wait_timeout_ms
+    string blocker
+}
+
+pub fn relaunch_plan(string executable, [string] arguments, int old_pid,
+                     int wait_timeout_ms):relaunch_plan_t {
+    if executable.len() == 0 {
+        return relaunch_plan_t{
+            state: relaunch_state_t.INVALID,
+            executable: '',
+            arguments: [],
+            old_pid: old_pid,
+            wait_timeout_ms: wait_timeout_ms,
+            blocker: 'relaunch has no bundle or executable path',
+        }
+    }
+    if old_pid <= 0 {
+        return relaunch_plan_t{
+            state: relaunch_state_t.INVALID,
+            executable: executable,
+            arguments: arguments,
+            old_pid: old_pid,
+            wait_timeout_ms: wait_timeout_ms,
+            blocker: 'relaunch requires the current process id',
+        }
+    }
+    for argument in arguments {
+        if has_control(argument, false) {
+            return relaunch_plan_t{
+                state: relaunch_state_t.INVALID,
+                executable: executable,
+                arguments: [],
+                old_pid: old_pid,
+                wait_timeout_ms: wait_timeout_ms,
+                blocker: 'relaunch arguments contain a control byte',
+            }
+        }
+    }
+    return relaunch_plan_t{
+        state: relaunch_state_t.WAIT,
+        executable: executable,
+        arguments: arguments,
+        old_pid: old_pid,
+        wait_timeout_ms: wait_timeout_ms,
+        blocker: '',
+    }
+}
+
+pub fn relaunch_wait(relaunch_plan_t plan, bool old_process_running,
+                     int elapsed_ms):relaunch_state_t {
+    if plan.state != relaunch_state_t.WAIT &&
+        plan.state != relaunch_state_t.START {
+        return plan.state
+    }
+    if !old_process_running {
+        return relaunch_state_t.START
+    }
+    if elapsed_ms >= plan.wait_timeout_ms {
+        return relaunch_state_t.TIMEOUT
+    }
+    return relaunch_state_t.WAIT
+}
+
+pub fn relaunch_arguments_with_document([string] base, string document_path):[string] {
+    var args = vec<string>.cap_of(base.len() + 1)
+    for argument in base {
+        args.push(argument)
+    }
+    if document_path.len() > 0 {
+        var prefix = '--open-file='
+        if document_path.len() > prefix.len() &&
+            document_path.slice(0, prefix.len()) == prefix {
+            args.push(document_path)
+        } else {
+            args.push(prefix + document_path)
+        }
+    }
+    return args
+}

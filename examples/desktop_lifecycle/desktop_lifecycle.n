@@ -1,0 +1,924 @@
+mod desktop_lifecycle
+
+import fmt
+import libc
+import naxui.core as ui
+import naxui.desktop as shell
+import naxui.desktop.document_model as document_model
+import naxui.desktop.documents as documents
+import naxui.desktop.model as model
+import naxui.native as native
+
+type app_state_t = struct {
+    ref<ui.signal_t<string>> status
+    ref<ui.signal_t<int>> revision
+    string current_id
+    bool shell_installed
+    bool tray_installed
+    string tray_status
+    string dock_status
+    string recent_signature
+    string last_state_log
+}
+
+type save_outcome_t = struct {
+    bool ok
+    bool cancelled
+    string blocker
+}
+
+fn note_recent_backend(string path):documents.recent_result_t {
+    var result = shell.note_recent_document(path)
+    return documents.recent_result_t{
+        ok: result.ok,
+        blocker: result.blocker,
+    }
+}
+
+fn list_recent_backend():[string] {
+    return shell.recent_documents()
+}
+
+fn blocker_recent_backend():string {
+    return shell.recent_documents_blocker()
+}
+
+fn flag(bool value):int {
+    if value {
+        return 1
+    }
+    return 0
+}
+
+fn configure_native_recents() {
+    documents.configure_recent(documents.recent_backend_t{
+        note: note_recent_backend,
+        list: list_recent_backend,
+        blocker: blocker_recent_backend,
+    })
+}
+
+fn publish(ref<app_state_t> state, string text) {
+    state.status.set(text)
+    state.revision.set(state.revision.get() + 1)
+}
+
+fn sync_quit_guard() {
+    var dirty = documents.dirty_count() > 0
+    shell.set_quit_guard(dirty)
+}
+
+fn show_error(ref<app_state_t> state, string title, string message) {
+    println(fmt.sprintf('[NaxUI] error title=%s message=%s', title, message))
+    publish(state, fmt.sprintf('%s: %s', title, message))
+    if shell.dialog_supported() {
+        var unused = shell.message_details(2, title, message, ['OK'])
+    }
+}
+
+fn base_name(string path):string {
+    var start = 0
+    var at = 0
+    for at < path.len() {
+        if path[at] as int == 47 || path[at] as int == 92 {
+            start = at + 1
+        }
+        at += 1
+    }
+    return path.slice(start, path.len())
+}
+
+fn current_exists(ref<app_state_t> state):bool {
+    if state.current_id.len() == 0 {
+        return false
+    }
+    return documents.document_exists(state.current_id)
+}
+
+fn ensure_document(ref<app_state_t> state) {
+    if current_exists(state) {
+        return
+    }
+    var created = documents.document_new(0, 'Untitled')
+    if !created.ok {
+        show_error(state, 'Document unavailable', created.blocker)
+        return
+    }
+    state.current_id = created.id
+    sync_quit_guard()
+    println(fmt.sprintf(
+        '[NaxUI] document-new id=%s title=Untitled window=0',
+        created.id,
+    ))
+}
+
+fn first_document_for_window():string {
+    for document in documents.all_documents() {
+        if document.window_id == 0 {
+            return document.id
+        }
+    }
+    return ''
+}
+
+fn state_line(ref<app_state_t> state):string {
+    var id = 'none'
+    var title = 'No document'
+    var path = ''
+    var dirty = 0
+    var bodylen = 0
+    if current_exists(state) {
+        id = state.current_id
+        title = documents.document_title(state.current_id)
+        path = documents.document_path(state.current_id)
+        if documents.document_is_dirty(state.current_id) {
+            dirty = 1
+        }
+        bodylen = documents.document_body(state.current_id).len()
+    }
+    return fmt.sprintf(
+        'state id=%s title=%s path=%s dirty=%d bodylen=%d docs=%d recent=%d',
+        id,
+        title,
+        path,
+        dirty,
+        bodylen,
+        documents.all_documents().len(),
+        documents.documents_recent().len(),
+    )
+}
+
+fn log_document_state(ref<app_state_t> state) {
+    var line = state_line(state)
+    if line != state.last_state_log {
+        state.last_state_log = line
+        println(fmt.sprintf('[NaxUI] document-state %s', line))
+    }
+}
+
+fn open_path(ref<app_state_t> state, string path, string native_error):bool {
+    var result = documents.document_open(0, path)
+    if !result.ok {
+        var detail = result.blocker
+        if native_error.len() > 0 {
+            detail = fmt.sprintf('%s; native: %s', detail, native_error)
+        }
+        println(fmt.sprintf('[NaxUI] document-open-failed path=%s blocker=%s',
+            path, detail))
+        show_error(state, 'Cannot open document', detail)
+        log_document_state(state)
+        return false
+    }
+    state.current_id = result.id
+    sync_quit_guard()
+    var title = documents.document_title(result.id)
+    println(fmt.sprintf(
+        '[NaxUI] document-open path=%s id=%s title=%s window=0',
+        path, result.id, title,
+    ))
+    publish(state, fmt.sprintf('Opened %s', title))
+    log_document_state(state)
+    return true
+}
+
+fn new_document(ref<app_state_t> state) {
+    var created = documents.document_new(0, 'Untitled')
+    if !created.ok {
+        show_error(state, 'Cannot create document', created.blocker)
+        return
+    }
+    state.current_id = created.id
+    sync_quit_guard()
+    println(fmt.sprintf(
+        '[NaxUI] document-new id=%s title=Untitled window=0 source=action',
+        created.id,
+    ))
+    publish(state, 'Created a new document')
+    log_document_state(state)
+}
+
+fn open_with_dialog(ref<app_state_t> state) {
+    var result = shell.open_file_result('Open Nax document', 'naxdoc')
+    if !result.ok {
+        if result.blocker.len() > 0 {
+            show_error(state, 'Cannot open document', result.blocker)
+        } else {
+            publish(state, 'Open cancelled')
+            println('[NaxUI] document-open-cancelled')
+        }
+        return
+    }
+    var unused = open_path(state, result.path, '')
+}
+
+fn save_document_id(ref<app_state_t> state, string id,
+                    bool force_save_as):save_outcome_t {
+    if !documents.document_exists(id) {
+        return save_outcome_t{
+            ok: false,
+            cancelled: false,
+            blocker: fmt.sprintf('document %s does not exist', id),
+        }
+    }
+    var use_dialog = force_save_as || documents.document_path(id).len() == 0
+    if !use_dialog {
+        var saved = documents.document_save(id)
+        if saved.ok {
+            println(fmt.sprintf(
+                '[NaxUI] document-save id=%s path=%s recent=%d recent-blocker=%s',
+                id, saved.path, flag(saved.recent_ok),
+                saved.recent_blocker,
+            ))
+            state.recent_signature = ''
+            sync_quit_guard()
+            if saved.recent_ok {
+                publish(state, fmt.sprintf('Saved %s', base_name(saved.path)))
+            } else {
+                publish(state, fmt.sprintf(
+                    'Saved %s; recent documents unavailable: %s',
+                    base_name(saved.path), saved.recent_blocker,
+                ))
+            }
+            log_document_state(state)
+            return save_outcome_t{ok: true, cancelled: false, blocker: ''}
+        }
+        if !saved.needs_path {
+            show_error(state, 'Save failed', saved.blocker)
+            log_document_state(state)
+            return save_outcome_t{
+                ok: false,
+                cancelled: false,
+                blocker: saved.blocker,
+            }
+        }
+        use_dialog = true
+    }
+    var title = documents.document_title(id)
+    var default_name = fmt.sprintf('%s.naxdoc', title)
+    var panel = shell.save_file_result(
+        'Save Nax document',
+        default_name,
+        'naxdoc',
+    )
+    if !panel.ok {
+        if panel.blocker.len() > 0 {
+            show_error(state, 'Save As failed', panel.blocker)
+            return save_outcome_t{
+                ok: false,
+                cancelled: false,
+                blocker: panel.blocker,
+            }
+        }
+        publish(state, 'Save cancelled')
+        println(fmt.sprintf('[NaxUI] document-save-cancelled id=%s', id))
+        return save_outcome_t{
+            ok: false,
+            cancelled: true,
+            blocker: '',
+        }
+    }
+    var saved = documents.document_save_as(id, panel.path)
+    if !saved.ok {
+        show_error(state, 'Save failed', saved.blocker)
+        log_document_state(state)
+        return save_outcome_t{
+            ok: false,
+            cancelled: false,
+            blocker: saved.blocker,
+        }
+    }
+    println(fmt.sprintf(
+        '[NaxUI] document-save-as id=%s path=%s recent=%d recent-blocker=%s',
+        id, saved.path, flag(saved.recent_ok),
+        saved.recent_blocker,
+    ))
+    state.recent_signature = ''
+    sync_quit_guard()
+    if saved.recent_ok {
+        publish(state, fmt.sprintf('Saved As %s', base_name(saved.path)))
+    } else {
+        publish(state, fmt.sprintf(
+            'Saved As %s; recent documents unavailable: %s',
+            base_name(saved.path), saved.recent_blocker,
+        ))
+    }
+    log_document_state(state)
+    return save_outcome_t{ok: true, cancelled: false, blocker: ''}
+}
+
+fn save_current(ref<app_state_t> state, bool force_save_as) {
+    if !current_exists(state) {
+        publish(state, 'No document is open')
+        return
+    }
+    var unused = save_document_id(state, state.current_id, force_save_as)
+}
+
+fn save_all_dirty(ref<app_state_t> state):bool {
+    var all_ok = true
+    for document in documents.all_documents() {
+        if document.window_id == 0 && document.dirty {
+            var saved = save_document_id(state, document.id, false)
+            if !saved.ok {
+                all_ok = false
+                if saved.cancelled {
+                    publish(state, 'Save cancelled; quit was cancelled')
+                }
+                break
+            }
+        }
+    }
+    sync_quit_guard()
+    return all_ok
+}
+
+fn discard_all_dirty(ref<app_state_t> state):bool {
+    var ok = true
+    for document in documents.all_documents() {
+        if document.window_id == 0 && document.dirty {
+            var result = documents.document_discard(document.id)
+            if !result.ok {
+                ok = false
+                show_error(state, 'Discard failed', result.blocker)
+            }
+        }
+    }
+    sync_quit_guard()
+    return ok
+}
+
+fn close_current(ref<app_state_t> state) {
+    if !current_exists(state) {
+        publish(state, 'No document is open')
+        return
+    }
+    var id = state.current_id
+    var title = documents.document_title(id)
+    var choice = document_model.close_choice_t.DISCARD
+    if documents.document_is_dirty(id) {
+        var answer = shell.message_details(
+            2,
+            'Unsaved document',
+            fmt.sprintf('Save changes to %s before closing?', title),
+            ['Save', 'Discard', 'Cancel'],
+        )
+        if !answer.ok {
+            publish(state, 'Close cancelled: no native dialog is available')
+            return
+        }
+        if answer.index == 0 {
+            var saved = save_document_id(state, id, false)
+            if !saved.ok {
+                publish(state, 'Close cancelled because the document was not saved')
+                return
+            }
+            choice = document_model.close_choice_t.DISCARD
+        } else if answer.index == 1 {
+            choice = document_model.close_choice_t.DISCARD
+        } else {
+            publish(state, 'Close cancelled')
+            println(fmt.sprintf('[NaxUI] document-close-cancelled id=%s', id))
+            return
+        }
+    }
+    var closed = documents.document_close(id, choice)
+    if !closed.closed {
+        show_error(state, 'Close failed', closed.blocker)
+        return
+    }
+    state.current_id = first_document_for_window()
+    sync_quit_guard()
+    println(fmt.sprintf(
+        '[NaxUI] document-close id=%s closed=1 kept=0',
+        id,
+    ))
+    publish(state, fmt.sprintf('Closed %s', title))
+    log_document_state(state)
+}
+
+fn quit_action(ref<app_state_t> state, string source) {
+    println(fmt.sprintf('[NaxUI] quit-request source=%s', source))
+    var requested = shell.quit_request()
+    if !requested.ok {
+        show_error(state, 'Quit failed', requested.blocker)
+    }
+}
+
+fn handle_quit_cancel(ref<app_state_t> state) {
+    if !shell.quit_pending() {
+        return
+    }
+    println('[NaxUI] quit-prompt dirty=1 buttons=Save,Discard,Cancel')
+    var answer = shell.message_details(
+        2,
+        'Unsaved documents',
+        'Save changes before quitting?',
+        ['Save', 'Discard', 'Cancel'],
+    )
+    if !answer.ok {
+        var unused = shell.quit_cancel_pending()
+        publish(state, 'Quit cancelled: no native dialog is available')
+        return
+    }
+    if answer.index == 0 {
+        if save_all_dirty(state) {
+            shell.set_quit_guard(false)
+            println('[NaxUI] quit-allow reason=saved')
+            var unused = shell.quit_allow()
+        } else {
+            var unused = shell.quit_cancel_pending()
+            publish(state, 'Quit cancelled because saving failed or was cancelled')
+            println('[NaxUI] quit-cancel reason=save-failed')
+        }
+    } else if answer.index == 1 {
+        if discard_all_dirty(state) {
+            shell.set_quit_guard(false)
+            println('[NaxUI] quit-allow reason=discarded')
+            var unused = shell.quit_allow()
+        } else {
+            var unused = shell.quit_cancel_pending()
+            publish(state, 'Quit cancelled because discard failed')
+            println('[NaxUI] quit-cancel reason=discard-failed')
+        }
+    } else {
+        var unused = shell.quit_cancel_pending()
+        publish(state, 'Quit cancelled')
+        println('[NaxUI] quit-cancel reason=user')
+    }
+}
+
+fn relaunch_action(ref<app_state_t> state) {
+    if documents.dirty_count() > 0 {
+        var answer = shell.message_details(
+            2,
+            'Unsaved documents',
+            'Save changes before relaunching?',
+            ['Save', 'Discard', 'Cancel'],
+        )
+        if !answer.ok {
+            publish(state, 'Relaunch cancelled: no native dialog is available')
+            return
+        }
+        if answer.index == 0 {
+            if !save_all_dirty(state) {
+                publish(state, 'Relaunch cancelled because saving failed')
+                return
+            }
+        } else if answer.index == 1 {
+            if !discard_all_dirty(state) {
+                publish(state, 'Relaunch cancelled because discard failed')
+                return
+            }
+        } else {
+            publish(state, 'Relaunch cancelled')
+            println('[NaxUI] relaunch-cancelled reason=user')
+            return
+        }
+    }
+    var args = vec<string>.cap_of(2)
+    if current_exists(state) {
+        var path = documents.document_path(state.current_id)
+        if path.len() > 0 {
+            args = document_model.relaunch_arguments_with_document([], path)
+        }
+    }
+    var result = shell.relaunch(args)
+    if !result.ok {
+        show_error(state, 'Relaunch failed', result.blocker)
+        return
+    }
+    println(fmt.sprintf(
+        '[NaxUI] relaunch scheduled pid=%d arguments=%d',
+        libc.getpid() as int, args.len(),
+    ))
+}
+
+fn open_recent(ref<app_state_t> state, string path) {
+    var unused = open_path(state, path, '')
+}
+
+fn handle_url(ref<app_state_t> state, string url) {
+    println(fmt.sprintf('[NaxUI] open-url event url=%s', url))
+    publish(state, fmt.sprintf('Opened URL %s', url))
+}
+
+fn handle_pending_urls(ref<app_state_t> state) {
+    var url = shell.take_deep_link()
+    for url.len() > 0 {
+        handle_url(state, url)
+        url = shell.take_deep_link()
+    }
+}
+
+fn recent_items(string prefix, ref<app_state_t> state,
+                int limit):[model.menu_item_t] {
+    var items = vec<model.menu_item_t>.cap_of(limit)
+    var recent = documents.documents_recent()
+    if recent.len() == 0 {
+        items.push(
+            shell.menu_item(fmt.sprintf('%s.recent-none', prefix),
+                'No Recent Documents').set_disabled(true),
+        )
+        return items
+    }
+    var index = 0
+    for path in recent {
+        if index < limit {
+            var id = fmt.sprintf('%s.recent-%d', prefix, index)
+            var label = fmt.sprintf('Open Recent: %s', base_name(path))
+            items.push(shell.menu_item(id, label).action(fn() {
+                open_recent(state, path)
+            }))
+            index += 1
+        }
+    }
+    return items
+}
+
+fn menu_bar_model(ref<app_state_t> state):model.menu_t {
+    return shell.menu_bar([
+        shell.submenu('file.menu', 'File', [
+            shell.menu_item('file.new-document', 'New Document')
+                .accel('CmdOrCtrl+N')
+                .action(fn() {
+                    new_document(state)
+                }),
+            shell.menu_item('file.open-document', 'Open...')
+                .accel('CmdOrCtrl+O')
+                .action(fn() {
+                    open_with_dialog(state)
+                }),
+            shell.submenu('file.open-recent', 'Open Recent',
+                recent_items('file', state, 8)),
+            shell.separator(),
+            shell.menu_item('file.save-document', 'Save')
+                .accel('CmdOrCtrl+S')
+                .action(fn() {
+                    save_current(state, false)
+                }),
+            shell.menu_item('file.save-document-as', 'Save As...')
+                .accel('CmdOrCtrl+Shift+S')
+                .action(fn() {
+                    save_current(state, true)
+                }),
+            shell.menu_item('file.close-document', 'Close Document')
+                .accel('CmdOrCtrl+W')
+                .action(fn() {
+                    close_current(state)
+                }),
+            shell.separator(),
+            shell.menu_item('file.relaunch', 'Relaunch')
+                .action(fn() {
+                    relaunch_action(state)
+                }),
+            shell.menu_item('file.quit', 'Quit')
+                .accel('CmdOrCtrl+Q')
+                .action(fn() {
+                    quit_action(state, 'menu')
+                }),
+        ]),
+    ])
+}
+
+fn dock_menu_model(ref<app_state_t> state):model.menu_t {
+    var items = vec<model.menu_item_t>.cap_of(12)
+    items.push(shell.menu_item('dock.new-document', 'New Document').action(fn() {
+        new_document(state)
+    }))
+    items.push(shell.menu_item('dock.open-document', 'Open...').action(fn() {
+        open_with_dialog(state)
+    }))
+    if documents.documents_recent().len() > 0 {
+        items.push(shell.submenu('dock.open-recent', 'Open Recent',
+            recent_items('dock', state, 8)))
+    } else {
+        items.push(
+            shell.menu_item('dock.open-recent-none', 'Open Recent (none)')
+                .set_disabled(true),
+        )
+    }
+    items.push(shell.separator())
+    items.push(shell.menu_item('dock.relaunch', 'Relaunch').action(fn() {
+        relaunch_action(state)
+    }))
+    items.push(shell.separator())
+    items.push(shell.menu_item('dock.quit', 'Quit').action(fn() {
+        quit_action(state, 'dock')
+    }))
+    return shell.dock_menu(items)
+}
+
+fn tray_items(ref<app_state_t> state):[model.menu_item_t] {
+    return [
+        shell.menu_item('tray.new-document', 'New Document').action(fn() {
+            new_document(state)
+        }),
+        shell.menu_item('tray.open-document', 'Open...').action(fn() {
+            open_with_dialog(state)
+        }),
+        shell.menu_item('tray.focus-window', 'Focus Window').action(fn() {
+            var focused = native.focus_window(0)
+            println(fmt.sprintf('[NaxUI] focus-window id=0 result=%d source=tray',
+                flag(focused)))
+        }),
+        shell.separator(),
+        shell.menu_item('tray.relaunch', 'Relaunch').action(fn() {
+            relaunch_action(state)
+        }),
+    ]
+}
+
+fn sync_menus(ref<app_state_t> state) {
+    var signature = ''
+    for path in documents.documents_recent() {
+        signature += path + '\n'
+    }
+    if state.shell_installed && signature == state.recent_signature {
+        return
+    }
+    state.recent_signature = signature
+    var bar = shell.set_menu_bar(menu_bar_model(state))
+    if !bar.ok {
+        println(fmt.sprintf('[NaxUI] menu-bar-blocker %s', bar.blocker))
+    }
+    if shell.dock_menu_supported() {
+        var dock = shell.set_dock_menu(dock_menu_model(state))
+        if dock.ok {
+            state.dock_status = 'Native applicationDockMenu installed'
+            println('[NaxUI] dock-menu installed items=New,Open,Recent,Relaunch,Quit')
+        } else {
+            state.dock_status = dock.blocker
+            println(fmt.sprintf('[NaxUI] dock-menu-blocker %s', dock.blocker))
+        }
+    } else {
+        state.dock_status = shell.dock_menu_blocker()
+        println(fmt.sprintf('[NaxUI] dock-menu-blocker %s', state.dock_status))
+    }
+}
+
+fn install_shell(ref<app_state_t> state) {
+    if state.shell_installed {
+        return
+    }
+    sync_menus(state)
+    if shell.tray_supported() {
+        var tray = shell.set_tray(tray_items(state))
+        if tray.ok {
+            state.tray_installed = true
+            state.tray_status = 'Native tray installed'
+            println('[NaxUI] tray installed')
+        } else {
+            state.tray_status = tray.blocker
+            println(fmt.sprintf('[NaxUI] tray-blocker %s', tray.blocker))
+        }
+    } else {
+        state.tray_status = shell.tray_blocker()
+        println(fmt.sprintf('[NaxUI] tray-blocker %s', state.tray_status))
+    }
+    state.shell_installed = true
+}
+
+fn handle_pending_launch_requests(ref<app_state_t> state) {
+    for shell.open_file_pending() > 0 {
+        var path = shell.take_open_file()
+        var native_error = shell.open_file_error()
+        println(fmt.sprintf(
+            '[NaxUI] open-file event path=%s native-error=%s',
+            path, native_error,
+        ))
+        if path.len() > 0 {
+            var unused = open_path(state, path, native_error)
+        } else if native_error.len() > 0 {
+            show_error(state, 'Cannot open document', native_error)
+        }
+    }
+    if shell.activate_pending() > 0 {
+        var activation = shell.take_activate()
+        if activation.len() > 0 {
+            var focused = native.focus_window(0)
+            println(fmt.sprintf(
+                '[NaxUI] activate event value=%s focused=%d',
+                activation, flag(focused),
+            ))
+            ensure_document(state)
+        }
+    }
+}
+
+fn make_view(ref<app_state_t> state):fn():ui.node_t {
+    return fn():ui.node_t {
+        ensure_document(state)
+        install_shell(state)
+        handle_pending_launch_requests(state)
+        handle_pending_urls(state)
+        sync_menus(state)
+        log_document_state(state)
+
+        var body = ''
+        var title = 'No document'
+        var path = 'no path'
+        var dirty = 0
+        if current_exists(state) {
+            body = documents.document_body(state.current_id)
+            title = documents.document_title(state.current_id)
+            if documents.document_path(state.current_id).len() > 0 {
+                path = documents.document_path(state.current_id)
+            }
+            if documents.document_is_dirty(state.current_id) {
+                dirty = 1
+            }
+        }
+        var recent_text = 'Recent documents: none'
+        var recent = documents.documents_recent()
+        if recent.len() > 0 {
+            recent_text = 'Recent documents:'
+            for item in recent {
+                recent_text += '\n' + item
+            }
+        } else {
+            var recent_blocker = documents.recent_blocker()
+            if recent_blocker.len() > 0 {
+                recent_text = fmt.sprintf(
+                    'Recent documents: none (%s)', recent_blocker)
+            }
+        }
+        var tray_line = state.tray_status
+        if tray_line.len() == 0 {
+            tray_line = shell.tray_blocker()
+        }
+        var dock_line = state.dock_status
+        if dock_line.len() == 0 {
+            dock_line = shell.dock_menu_blocker()
+        }
+        var body_node = ui.text('Open a document or create a new one.')
+        if current_exists(state) {
+            body_node = ui.input_multiline('Document body', body, 12)
+                .font(15)
+                .w(620)
+                .on_input(fn(string value) {
+                    var changed = documents.document_set_body(
+                        state.current_id, value)
+                    if !changed.ok {
+                        show_error(state, 'Edit failed', changed.blocker)
+                        return
+                    }
+                    sync_quit_guard()
+                    publish(state, fmt.sprintf(
+                        'Editing %s; unsaved changes=%d',
+                        documents.document_title(state.current_id),
+                        flag(documents.document_is_dirty(state.current_id)),
+                    ))
+                })
+        }
+        return ui.column().pad(24).gap(12).fill().with_children([
+            ui.heading('NaxUI Document Lifecycle'),
+            ui.muted_text(
+                'Single instance, LaunchServices open-file/open-url, native .naxdoc documents, protected quit and in-process relaunch.',
+            ),
+            ui.text(state_line(state)).font(12).fg(ui.muted()),
+            ui.card().pad(16).gap(10).with_children([
+                ui.text(fmt.sprintf('Title: %s', title)).font(20).bold(),
+                ui.text(fmt.sprintf('Path: %s', path)).font(12).fg(ui.muted()),
+                ui.text(fmt.sprintf(
+                    'Dirty: %d | Documents: %d | Pending files: %d',
+                    dirty,
+                    documents.all_documents().len(),
+                    shell.open_file_pending(),
+                )).font(13),
+                body_node,
+            ]),
+            ui.row().gap(8).wrap().with_children([
+                ui.primary_button('New Document').on_click(fn() {
+                    new_document(state)
+                }),
+                ui.button('Open...').on_click(fn() {
+                    open_with_dialog(state)
+                }),
+                ui.button('Save').on_click(fn() {
+                    save_current(state, false)
+                }),
+                ui.button('Save As...').on_click(fn() {
+                    save_current(state, true)
+                }),
+                ui.button('Close Document').on_click(fn() {
+                    close_current(state)
+                }),
+                ui.button('Relaunch').on_click(fn() {
+                    relaunch_action(state)
+                }),
+                ui.button('Quit').on_click(fn() {
+                    quit_action(state, 'button')
+                }),
+            ]),
+            ui.card().pad(14).gap(6).with_children([
+                ui.text(fmt.sprintf('Status: %s', state.status.get())).font(14).bold(),
+                ui.text(fmt.sprintf('Tray: %s', tray_line)).font(12),
+                ui.text(fmt.sprintf('Dock menu: %s', dock_line)).font(12),
+                ui.text(recent_text).font(12).fg(ui.muted()),
+            ]),
+            ui.text(
+                'Close and Quit prompt Save / Discard / Cancel while the document is dirty. Dock Quit and Cmd-Q use the same guarded terminate path.',
+            ).font(12).fg(ui.muted()),
+        ])
+    }
+}
+
+fn forward_secondary_requests():int {
+    var requests = 0
+    var failed = false
+    for shell.open_file_pending() > 0 {
+        var path = shell.take_open_file()
+        requests += 1
+        println(fmt.sprintf('[NaxUI] secondary handoff open-file path=%s', path))
+        var handed = shell.handoff_open_file(path)
+        if !handed.ok {
+            failed = true
+            println(fmt.sprintf('[NaxUI] secondary handoff failed: %s',
+                handed.blocker))
+        }
+    }
+    var url = shell.take_deep_link()
+    if url.len() > 0 {
+        requests += 1
+        println(fmt.sprintf('[NaxUI] secondary handoff open-url url=%s', url))
+        var handed = shell.handoff_open_url(url)
+        if !handed.ok {
+            failed = true
+            println(fmt.sprintf('[NaxUI] secondary handoff failed: %s',
+                handed.blocker))
+        }
+    }
+    if requests == 0 {
+        var handed = shell.handoff_activate()
+        if !handed.ok {
+            failed = true
+            println(fmt.sprintf('[NaxUI] secondary activate handoff failed: %s',
+                handed.blocker))
+        }
+    }
+    if failed {
+        return 2
+    }
+    return 0
+}
+
+fn main() {
+    var state = new app_state_t(
+        status = ui.signal<string>('Ready'),
+        revision = ui.signal<int>(0),
+        current_id = '',
+        shell_installed = false,
+        tray_installed = false,
+        tray_status = '',
+        dock_status = '',
+        recent_signature = '',
+        last_state_log = '',
+    )
+    configure_native_recents()
+
+    shell.on_open_file(fn() {
+        handle_pending_launch_requests(state)
+    })
+    shell.on_activate(fn() {
+        ensure_document(state)
+        var focused = native.focus_window(0)
+        println(fmt.sprintf('[NaxUI] activate callback focused=%d',
+            flag(focused)))
+    })
+    shell.on_deep_link(fn(string url) {
+        handle_url(state, url)
+    })
+    shell.on_quit_cancel(fn() {
+        handle_quit_cancel(state)
+    })
+
+    var instance = shell.single_instance_start()
+    println(fmt.sprintf(
+        '[NaxUI] single-instance role=%d state=%s blocker=%s pid=%d',
+        instance.role,
+        instance.state,
+        instance.blocker,
+        libc.getpid() as int,
+    ))
+    if instance.role == shell.SINGLE_INSTANCE_SECONDARY {
+        var code = forward_secondary_requests()
+        println(fmt.sprintf(
+            '[NaxUI] secondary exit code=%d pid=%d', code, libc.getpid() as int))
+        libc.exit(code as i32)
+    }
+    if instance.role == shell.SINGLE_INSTANCE_ERROR &&
+        shell.single_instance_supported() {
+        println(fmt.sprintf('[NaxUI] single-instance failure: %s',
+            instance.blocker))
+        libc.exit(1)
+    }
+    if !shell.single_instance_supported() {
+        println(fmt.sprintf('[NaxUI] single-instance blocker: %s',
+            instance.blocker))
+    }
+
+    if !native.run('NaxUI Document Lifecycle', 820, 760, make_view(state)) {
+        println('[NaxUI] document lifecycle backend unavailable on this host')
+        libc.exit(1)
+    }
+}
