@@ -761,28 +761,17 @@ fn rating_preview_for(ui.node_t root, ui.box_t box, [string] chain, int px, int 
 
 fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int caret,
                  int scroll_y, string open_select, select_ui_state_t popup,
-                 string tooltip_path, string scrollbar_hover, string scrollbar_drag,
-                 string rating_hover, int rating_preview) {
+                 string tooltip_path, ui.scrollbar_paint_state_t scrollbar) {
     var box = layout_root_scrolled(node, w, h, scroll_y)
     var surface = new surface_t()
     ui.canvas_t canvas = surface
     if node.kind == ui.kind_t.OVERLAY || node.kind == ui.kind_t.LAYER {
         ui.paint_root_viewport_state(node, box, canvas, w, h, 0, 0, w, h,
-                                     ui.scrollbar_paint_state_t{
-                                         hover: scrollbar_hover,
-                                         drag: scrollbar_drag,
-                                         rating_hover: rating_hover,
-                                         rating_preview: rating_preview,
-                                     })
+                                     scrollbar)
     } else {
         ui.paint_root_viewport_state(node, box, canvas, w, h, 24, 24,
                                      viewport_width(w), viewport_height(h),
-                                     ui.scrollbar_paint_state_t{
-                                         hover: scrollbar_hover,
-                                         drag: scrollbar_drag,
-                                         rating_hover: rating_hover,
-                                         rating_preview: rating_preview,
-                                     })
+                                     scrollbar)
     }
     if focus.len() > 0 {
         if node.kind == ui.kind_t.OVERLAY || node.kind == ui.kind_t.LAYER {
@@ -928,7 +917,14 @@ fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int car
 }
 
 fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret, int scroll_y) {
-    draw_state_ui(node, w, h, focus, anchor, caret, scroll_y, '', select_ui_state_t{cursor: 0, query: ''}, '', '', '', '', -1)
+    draw_state_ui(node, w, h, focus, anchor, caret, scroll_y, '',
+                  select_ui_state_t{cursor: 0, query: ''}, '',
+                  ui.scrollbar_paint_state_t{
+                      hover: '',
+                      drag: '',
+                      rating_hover: '',
+                      rating_preview: -1,
+                  })
 }
 
 fn draw_plain(ui.node_t node, int w, int h, string focus) {
@@ -1776,10 +1772,12 @@ fn run_open_windows([window_spec_t] specs):bool {
                         query: w.state.select_query,
                     },
                     active_tooltip,
-                    w.scrollbar_hover,
-                    w.scrollbar_drag,
-                    w.rating_hover,
-                    w.rating_preview,
+                    ui.scrollbar_paint_state_t{
+                        hover: w.scrollbar_hover,
+                        drag: w.scrollbar_drag,
+                        rating_hover: w.rating_hover,
+                        rating_preview: w.rating_preview,
+                    },
                 )
                 nu_present()
                 w.state.dirty = false
