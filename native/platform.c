@@ -60,3 +60,51 @@ int nu_backend_runtime_verified(void) {
 }
 
 #endif
+
+#if defined(__linux__) && !defined(NAXUI_PORTABLE)
+
+const char *ntx_color_emoji_state(void);
+const char *ntx_color_emoji_font(void);
+const char *ntx_color_emoji_font_path(void);
+
+const char *nu_color_emoji_state(void) {
+    return ntx_color_emoji_state();
+}
+
+const char *nu_color_emoji_font(void) {
+    return ntx_color_emoji_font();
+}
+
+const char *nu_color_emoji_font_path(void) {
+    return ntx_color_emoji_font_path();
+}
+
+#elif defined(__APPLE__)
+
+const char *nu_color_emoji_state(void) {
+    return "color";
+}
+
+const char *nu_color_emoji_font(void) {
+    return "Apple Color Emoji";
+}
+
+const char *nu_color_emoji_font_path(void) {
+    return "";
+}
+
+#else
+
+const char *nu_color_emoji_state(void) {
+    return "unavailable";
+}
+
+const char *nu_color_emoji_font(void) {
+    return "";
+}
+
+const char *nu_color_emoji_font_path(void) {
+    return "";
+}
+
+#endif

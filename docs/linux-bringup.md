@@ -171,6 +171,7 @@ Chromium/Firefox/WebKit。完整矩阵见 [`docs/web-bringup.md`](web-bringup.md
 | `bash scripts/build-headless.sh` | Linux x86_64 | headless 二进制构建成功 | 仅编译 |
 | `./headless_report` | 无显示 | 输出 `column` 树和 `0 @ 0,0 178x134` 布局盒 | 运行 |
 | `bash tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe | GTK3 + GtkGLArea；GL 4.5 Core / GLSL 4.50；480×620 → 560×360；resize 与 expose 后 framebuffer 均非空 | 运行（Xvfb） |
+| `bash tests/smoke/color_emoji_linux_smoke.sh` | Xvfb + 本地解包 Noto Color Emoji | `state=color`、760×600、`saturated=9050`、3 个黄色大组件；空 fontconfig 对照 `state=monochrome` | 运行（Xvfb） |
 | `bash scripts/package-native.sh` | Linux x86_64 | 生成 tar.gz 和 SHA-256；`sha256sum -c` 通过 | 运行 |
 
 原生 smoke 的关键输出：
@@ -446,6 +447,7 @@ Wayland。完整探测记录见
 | `naxui.webview` | 是 | Xvfb/X11 与 Weston Wayland 均通过 | 真实 WebKitGTK 页面、JS eval、双向消息、非空截图 |
 | Native IME commit/preedit | 是 | GTK signal + 真实 IBus/libpinyin 通过 | forced signal smoke 与真实 engine smoke 分开记录；Fcitx 未验证 |
 | Native a11y / AT-SPI | 是 | X11 property + AT-SPI tree/action 通过 | 真实 ATK bridge；屏幕阅读器端到端未验证 |
+| Native color emoji | 是 | Xvfb + 本地解包 Noto Color Emoji 像素检查通过 | `state=color`、简单 😀 黄色连通域；空 fontconfig 对照 `state=monochrome`；ZWJ family 受该字体灰度占位限制 |
 | 硬件 GPU / DRM Wayland | 探针可用 | 本机受阻 | `card0=bochs-drm`、无 `renderD*`、无 seat、renderer=llvmpipe；不声称硬件证据 |
 | portable ABI | 是 | 启动输出 scaffold | 不是窗口后端 |
 | macOS（独立验证） | 见 `docs/macos-bringup.md` | 已在 macOS 26.3 arm64 验证 Cocoa + CoreGraphics 窗口、截图、点击/键盘、resize 和 WKWebView 载体 | 非本轮 Linux 结果 |
@@ -643,3 +645,117 @@ These checks prove compilation and fail-closed diagnostics only. CI does not
 launch a GTK/AppIndicator tray, register or deliver a `naxui:` URL, write the
 GTK recent-files store, or create/remove an XDG autostart entry. There is no
 Linux interactive runtime evidence for these four services in this PR.
+
+## 10. Linux native color emoji (2026-12-08)
+
+This addendum records the Linux disposition for `naxui.native` color emoji.
+The branch is based on `main` at `1154db70` and keeps the PR open. The check
+runs a real GTK3 + `GtkGLArea` window under Xvfb with a locally unpacked Noto
+Color Emoji font; it does not install a system font or synthesize a colored
+box.
+
+### 10.1 Implementation boundary
+
+`native/text.c` loads `libfontconfig.so.1` with `dlopen` and enumerates fonts
+with `FcPatternAddBool("color", 1)` plus `FcFontList`. It does not use
+`fc-list :color`; on fontconfig 2.15 that bare expression returns every font,
+so the reproduction command uses `fc-list ':color=true' family file style`.
+
+When a color font is found, the first family (preferring a name containing
+`Emoji`) is appended to the existing Pango family list:
+`Noto Sans CJK SC,<detected family>`. Pango keeps the normal layout/metrics,
+and the GTK/GL window path still rasterizes each text run through Cairo into an
+RGBA texture. There is no R8 atlas on this path, so no new color pipeline was
+required. The public state is:
+
+| State | Meaning |
+| --- | --- |
+| `color` | A fontconfig color font was selected and the 64 px 😀 offscreen Pango/Cairo probe found saturated pixels. |
+| `fallback` | A color font was selected but the probe did not confirm saturated pixels; callers must not treat this as color. |
+| `monochrome` | fontconfig found no color font; the platform may draw monochrome glyphs or tofu. |
+| `unavailable` | Pango could not be loaded. |
+
+`native.color_emoji_state()`, `native.color_emoji_font()` and
+`native.color_emoji_font_path()` expose the state and the selected
+family/fontconfig file. `examples/color_emoji/color_emoji.n` prints these
+values before opening the window, and `native/text.c` logs the same state once
+to stderr. Detection runs before the first text layout, so a later probe
+failure cannot silently be reported as `color`.
+
+### 10.2 Reproduction
+
+From the checkout root:
+
+```bash
+./scripts/bootstrap-nax.sh
+./tests/smoke/color_emoji_linux_smoke.sh
+```
+
+The smoke script builds `examples/color_emoji/color_emoji.n` into
+`build-linux/color_emoji` (unless `NAXUI_SMOKE_SKIP_BUILD=1`), compiles the X11
+helpers, and starts its own Xvfb (`900x700x24`). If fontconfig sees no color
+font, it runs `apt-get download fonts-noto-color-emoji`, extracts the `.deb`
+with `dpkg-deb -x` into a temporary directory, and writes a temporary
+`fonts.conf` whose `<dir>` points only at the extracted font. It never installs
+the package system-wide and removes the temporary download directory on exit.
+If `FONTCONFIG_FILE` is set it is reused; a local
+`/tmp/naxui-emoji-font/fonts.conf` left by an earlier run is also reused.
+
+The script then:
+
+1. starts the color-font app, waits for `native: color-emoji state=color`,
+   `GTK3 + GtkGLArea`, `GL_VERSION=` and a non-empty framebuffer;
+2. checks the window is `760x600`, captures it as PNG, and requires the
+   dependency-free checker to find saturated/yellow pixels and at least three
+   large yellow connected components;
+3. starts a second app with an empty fontconfig (no fonts, private cache) and
+   requires `native: color-emoji state=monochrome`.
+
+The pixel check can also be run directly:
+
+```bash
+python3 tests/smoke/linux_color_emoji_pixels.py \
+  build-linux/color-emoji-run/color-emoji.png
+```
+
+### 10.3 Actual output and evidence
+
+Successful local run (Ubuntu 24.04, kernel `6.8.0-147-generic`, Xvfb `:262`,
+Mesa llvmpipe, GL 4.5 Core / GLSL 4.50):
+
+```text
+PASS png=.../build-linux/color-emoji-run/color-emoji.png width=760 height=600 saturated=9050 yellow=1294 yellow_components=33 yellow_large=3 largest_yellow=713 largest_yellow_bbox=300,174,333,206
+PASS screenshot=.../docs/screenshots/linux/linux-color-emoji.png
+PASS session=.../docs/evidence/linux-color-emoji/session.txt
+native: color-emoji state=color font="Noto Color Emoji" file="/tmp/naxui-emoji-font/root/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
+native: color-emoji state=monochrome font="" file=""
+```
+
+The session file records `window=0x200003`, `geometry=760x600`,
+`colors=1649 samples=114000`, `capture=... distinct=4468 bytes=51882`,
+`GL_VERSION=4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.4 GLSL=4.50`, and a
+`font_list` containing Noto Color Emoji 2.047. The pixel checker found three
+large yellow components (largest bbox `300,174,333,206`), which are the three
+simple 😀 occurrences in the visible window. `saturated=9050` includes the
+normal colored UI, so the yellow/component assertions are the
+emoji-specific proof. Evidence paths:
+
+- [`docs/screenshots/linux/linux-color-emoji.png`](screenshots/linux/linux-color-emoji.png)
+- [`docs/evidence/linux-color-emoji/session.txt`](evidence/linux-color-emoji/session.txt)
+
+### 10.4 Font-level limit and exact boundary
+
+The proof uses simple 😀, not the ZWJ family. Noto Color Emoji 2.047 maps
+U+1F468 ZWJ U+1F469 ZWJ U+1F467 ZWJ U+1F466 to `glyph02113`; that glyph's
+CBDT bitmap is entirely grayscale (all opaque pixels have `r=g=b`, 27 unique
+colors, 0 saturated pixels). The capture has no saturated pixels on the family
+line while the simple emoji lines are yellow. This is a font-level placeholder,
+not a Pango/Cairo/RGBA path failure; the `color` state only asserts that the
+selected font and Pango/Cairo path produce color for the probe. The smoke does
+not claim ZWJ family color parity for this font version.
+
+The Linux CI runs the same smoke and uploads `test-results/linux-color-emoji/`.
+CI has no system color emoji font, so it exercises the `apt-get download` plus
+local extraction path. The monochrome control also proves an environment
+without a color font is reported explicitly instead of being silently claimed
+as color.

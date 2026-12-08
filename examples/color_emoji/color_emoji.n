@@ -21,6 +21,12 @@ fn fallback_card():ui.node_t {
 }
 
 fn main() {
+    println(fmt.sprintf(
+        '[NaxUI] color-emoji state=%s font=%s file=%s',
+        native.color_emoji_state(),
+        native.color_emoji_font(),
+        native.color_emoji_font_path(),
+    ))
     var view = fn():ui.node_t {
         return ui.column().pad(28).gap(16).fill().bg(ui.paper()).with_children([
             ui.heading('NaxUI Color Emoji'),

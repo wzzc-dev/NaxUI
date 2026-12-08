@@ -1,0 +1,32 @@
+date=2026-12-08T12:18:33+08:00
+host=Linux 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64 GNU/Linux
+display=:262
+title=NaxUI Color Emoji
+window=0x200003
+geometry=760x600
+colors=colors=1649 samples=114000 width=760 height=600
+capture=capture=760x600 distinct=4468 bytes=51882 path=/home/chuang/orca/workspaces/NaxUI/naxui-linux-color-glyph/build-linux/color-emoji-run/color-emoji.png
+color_state=native: color-emoji state=color font="Noto Color Emoji" file="/tmp/naxui-emoji-font/root/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
+fontconfig_file=/tmp/naxui-emoji-font/fonts.conf
+font_list_begin
+/tmp/naxui-emoji-font/root/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf: Noto Color Emoji:style=Regular
+font_list_end
+app_log_begin
+native: color-emoji state=color font="Noto Color Emoji" file="/tmp/naxui-emoji-font/root/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
+[NaxUI] color-emoji state=color font=Noto Color Emoji file=/tmp/naxui-emoji-font/root/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf
+native: GTK3 + GtkGLArea window backend (:262)
+native: GL_VENDOR=Mesa
+native: GL_RENDERER=llvmpipe (LLVM 20.1.2, 256 bits)
+native: GL_VERSION=4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.4 GLSL=4.50
+app_log_end
+monochrome_window=0x200003
+monochrome_state=native: color-emoji state=monochrome font="" file=""
+monochrome_app_log_begin
+native: color-emoji state=monochrome font="" file=""
+[NaxUI] color-emoji state=monochrome font= file=
+native: GTK3 + GtkGLArea window backend (:262)
+native: GL_VENDOR=Mesa
+native: GL_RENDERER=llvmpipe (LLVM 20.1.2, 256 bits)
+native: GL_VERSION=4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.4 GLSL=4.50
+monochrome_app_log_end
+pixel_stats=png=/home/chuang/orca/workspaces/NaxUI/naxui-linux-color-glyph/build-linux/color-emoji-run/color-emoji.png width=760 height=600 saturated=9050 yellow=1294 yellow_components=33 yellow_large=3 largest_yellow=713 largest_yellow_bbox=300,174,333,206

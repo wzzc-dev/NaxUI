@@ -175,6 +175,15 @@ fn nu_present_backend_name():libc.cstr
 #linkid nu_present_backend_reason
 fn nu_present_backend_reason():libc.cstr
 
+#linkid nu_color_emoji_state
+fn nu_color_emoji_state():libc.cstr
+
+#linkid nu_color_emoji_font
+fn nu_color_emoji_font():libc.cstr
+
+#linkid nu_color_emoji_font_path
+fn nu_color_emoji_font_path():libc.cstr
+
 #linkid nu_metal_available
 fn nu_metal_available():int
 
@@ -201,6 +210,22 @@ pub fn present_backend_name():string {
 
 pub fn present_backend_reason():string {
     return nu_present_backend_reason().to_string()
+}
+
+// Color emoji capability selected by the native text stack. Linux reports
+// whether fontconfig selected a color font and whether Pango/Cairo actually
+// produced saturated pixels; it never reports color for a silent monochrome
+// fallback.
+pub fn color_emoji_state():string {
+    return nu_color_emoji_state().to_string()
+}
+
+pub fn color_emoji_font():string {
+    return nu_color_emoji_font().to_string()
+}
+
+pub fn color_emoji_font_path():string {
+    return nu_color_emoji_font_path().to_string()
 }
 
 pub fn metal_available():bool {

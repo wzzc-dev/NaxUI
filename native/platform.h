@@ -10,6 +10,14 @@ extern "C" {
 const char *nu_backend_name(void);
 int nu_backend_runtime_verified(void);
 
+// Color emoji capability selected by the native text stack. The state is one
+// of "color", "fallback", "monochrome", or "unavailable". `font` is the
+// family selected for color glyphs (empty when none was found), and
+// `font_path` is the fontconfig-reported file for runtime evidence.
+const char *nu_color_emoji_state(void);
+const char *nu_color_emoji_font(void);
+const char *nu_color_emoji_font_path(void);
+
 // Multi-window lifecycle. Window ids are stable, caller-assigned indices in
 // [0, 15]. id 0 is the compatibility window used by nu_open(). Returning 1
 // means the real OS window now exists; a backend must not report success for a

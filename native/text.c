@@ -6,6 +6,7 @@
 
 #include <dlfcn.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,6 +14,16 @@ typedef struct _cairo cairo_t;
 typedef struct _cairo_surface cairo_surface_t;
 typedef struct _PangoLayout PangoLayout;
 typedef struct _PangoFontDescription PangoFontDescription;
+typedef struct _FcConfig FcConfig;
+typedef struct _FcPattern FcPattern;
+typedef struct _FcObjectSet FcObjectSet;
+typedef unsigned char FcChar8;
+
+typedef struct {
+    int nfont;
+    int sfont;
+    FcPattern **fonts;
+} FcFontSet;
 
 typedef struct {
     int x;
@@ -32,6 +43,7 @@ typedef struct {
 
 extern cairo_surface_t *cairo_image_surface_create(int format, int width, int height);
 extern unsigned char *cairo_image_surface_get_data(cairo_surface_t *);
+extern int cairo_image_surface_get_stride(cairo_surface_t *);
 extern cairo_t *cairo_create(cairo_surface_t *);
 extern void cairo_destroy(cairo_t *);
 extern void cairo_surface_destroy(cairo_surface_t *);
@@ -70,10 +82,21 @@ typedef void (*PFN_pango_layout_set_font_description)(PangoLayout *, PangoFontDe
 typedef void (*PFN_pango_layout_get_extents)(PangoLayout *, PangoRectangle *, PangoRectangle *);
 typedef void (*PFN_pango_cairo_show_layout)(cairo_t *, PangoLayout *);
 typedef void (*PFN_g_object_unref)(void *);
+typedef int (*PFN_FcInit)(void);
+typedef FcPattern *(*PFN_FcPatternCreate)(void);
+typedef int (*PFN_FcPatternAddBool)(FcPattern *, const char *, int);
+typedef FcObjectSet *(*PFN_FcObjectSetCreate)(void);
+typedef int (*PFN_FcObjectSetAdd)(FcObjectSet *, const char *);
+typedef FcFontSet *(*PFN_FcFontList)(FcConfig *, FcPattern *, FcObjectSet *);
+typedef int (*PFN_FcPatternGetString)(FcPattern *, const char *, int, FcChar8 **);
+typedef void (*PFN_FcFontSetDestroy)(FcFontSet *);
+typedef void (*PFN_FcObjectSetDestroy)(FcObjectSet *);
+typedef void (*PFN_FcPatternDestroy)(FcPattern *);
 
 static void *g_pango_lib = NULL;
 static void *g_pangocairo_lib = NULL;
 static void *g_gobject_lib = NULL;
+static void *g_fontconfig_lib = NULL;
 static PFN_pango_font_description_new pango_font_description_new;
 static PFN_pango_font_description_set_family pango_font_description_set_family;
 static PFN_pango_font_description_set_absolute_size pango_font_description_set_absolute_size;
@@ -86,10 +109,40 @@ static PFN_pango_layout_set_font_description pango_layout_set_font_description;
 static PFN_pango_layout_get_extents pango_layout_get_extents;
 static PFN_pango_cairo_show_layout pango_cairo_show_layout;
 static PFN_g_object_unref g_object_unref;
+static PFN_FcInit fc_init;
+static PFN_FcPatternCreate fc_pattern_create;
+static PFN_FcPatternAddBool fc_pattern_add_bool;
+static PFN_FcObjectSetCreate fc_object_set_create;
+static PFN_FcObjectSetAdd fc_object_set_add;
+static PFN_FcFontList fc_font_list;
+static PFN_FcPatternGetString fc_pattern_get_string;
+static PFN_FcFontSetDestroy fc_font_set_destroy;
+static PFN_FcObjectSetDestroy fc_object_set_destroy;
+static PFN_FcPatternDestroy fc_pattern_destroy;
 static int g_text_init_done = 0;
 static int g_pango_ready = 0;
+static int g_fontconfig_init_done = 0;
+static int g_fontconfig_ready = 0;
 static cairo_surface_t *g_measure_surface = NULL;
 static cairo_t *g_measure_cr = NULL;
+
+#define NUX_BASE_FONT_FAMILY "Noto Sans CJK SC"
+#define NUX_COLOR_EMOJI_PROBE "\xF0\x9F\x98\x80"
+
+enum {
+    NUX_COLOR_EMOJI_UNAVAILABLE = 0,
+    NUX_COLOR_EMOJI_MONOCHROME,
+    NUX_COLOR_EMOJI_FALLBACK,
+    NUX_COLOR_EMOJI_COLOR,
+};
+
+static char g_font_family[640] = NUX_BASE_FONT_FAMILY;
+static char g_color_emoji_family[256] = "";
+static char g_color_emoji_file[512] = "";
+static int g_color_detect_done = 0;
+static int g_color_probed = 0;
+static int g_color_state = NUX_COLOR_EMOJI_UNAVAILABLE;
+static int g_color_logged = 0;
 
 static int load_pango(void) {
     if (g_text_init_done) return g_pango_ready;
@@ -123,6 +176,114 @@ static int load_pango(void) {
     return 1;
 }
 
+static int load_fontconfig(void) {
+    if (g_fontconfig_ready) return 1;
+    if (g_fontconfig_init_done) return 0;
+    g_fontconfig_init_done = 1;
+    g_fontconfig_lib = dlopen("libfontconfig.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!g_fontconfig_lib) return 0;
+
+#define LOAD_FC(var, sym) \
+    do { *(void **) (&var) = dlsym(g_fontconfig_lib, sym); if (!var) return 0; } while (0)
+    LOAD_FC(fc_init, "FcInit");
+    LOAD_FC(fc_pattern_create, "FcPatternCreate");
+    LOAD_FC(fc_pattern_add_bool, "FcPatternAddBool");
+    LOAD_FC(fc_object_set_create, "FcObjectSetCreate");
+    LOAD_FC(fc_object_set_add, "FcObjectSetAdd");
+    LOAD_FC(fc_font_list, "FcFontList");
+    LOAD_FC(fc_pattern_get_string, "FcPatternGetString");
+    LOAD_FC(fc_font_set_destroy, "FcFontSetDestroy");
+    LOAD_FC(fc_object_set_destroy, "FcObjectSetDestroy");
+    LOAD_FC(fc_pattern_destroy, "FcPatternDestroy");
+#undef LOAD_FC
+    if (!fc_init()) return 0;
+    g_fontconfig_ready = 1;
+    return 1;
+}
+
+static int choose_color_emoji_font(void) {
+    if (!load_fontconfig()) return 0;
+    FcPattern *pattern = fc_pattern_create();
+    FcObjectSet *objects = fc_object_set_create();
+    if (!pattern || !objects) {
+        if (objects) fc_object_set_destroy(objects);
+        if (pattern) fc_pattern_destroy(pattern);
+        return 0;
+    }
+    if (!fc_pattern_add_bool(pattern, "color", 1) ||
+        !fc_object_set_add(objects, "family") ||
+        !fc_object_set_add(objects, "file")) {
+        fc_object_set_destroy(objects);
+        fc_pattern_destroy(pattern);
+        return 0;
+    }
+    FcFontSet *fonts = fc_font_list(NULL, pattern, objects);
+    int chosen = -1;
+    if (fonts) {
+        for (int i = 0; i < fonts->nfont; ++i) {
+            FcChar8 *family = NULL;
+            if (fc_pattern_get_string(fonts->fonts[i], "family", 0, &family) != 0 ||
+                !family || !family[0]) {
+                continue;
+            }
+            if (chosen < 0) chosen = i;
+            const char *name = (const char *) family;
+            if (strcmp(name, "Noto Color Emoji") == 0 ||
+                strcmp(name, "Segoe UI Emoji") == 0 ||
+                strcmp(name, "Apple Color Emoji") == 0 ||
+                strstr(name, "Emoji") != NULL) {
+                chosen = i;
+                break;
+            }
+        }
+        if (chosen >= 0) {
+            FcChar8 *family = NULL;
+            FcChar8 *file = NULL;
+            fc_pattern_get_string(fonts->fonts[chosen], "family", 0, &family);
+            fc_pattern_get_string(fonts->fonts[chosen], "file", 0, &file);
+            if (family) {
+                snprintf(g_color_emoji_family, sizeof(g_color_emoji_family), "%s",
+                         (const char *) family);
+            }
+            if (file) {
+                snprintf(g_color_emoji_file, sizeof(g_color_emoji_file), "%s",
+                         (const char *) file);
+            }
+        }
+        fc_font_set_destroy(fonts);
+    }
+    fc_object_set_destroy(objects);
+    fc_pattern_destroy(pattern);
+    return chosen >= 0;
+}
+
+static void select_font_family(void) {
+    if (g_color_emoji_family[0]) {
+        snprintf(g_font_family, sizeof(g_font_family), "%s,%s",
+                 NUX_BASE_FONT_FAMILY, g_color_emoji_family);
+    } else {
+        snprintf(g_font_family, sizeof(g_font_family), "%s",
+                 NUX_BASE_FONT_FAMILY);
+    }
+}
+
+static void init_color_emoji(void) {
+    if (g_color_detect_done) return;
+    g_color_detect_done = 1;
+    if (!load_pango()) {
+        g_color_state = NUX_COLOR_EMOJI_UNAVAILABLE;
+        select_font_family();
+        return;
+    }
+    if (!choose_color_emoji_font()) {
+        g_color_state = NUX_COLOR_EMOJI_MONOCHROME;
+        select_font_family();
+        return;
+    }
+    g_color_state = NUX_COLOR_EMOJI_FALLBACK;
+    select_font_family();
+}
+
 static int ensure_measure_context(void) {
     if (g_measure_cr) return 1;
     g_measure_surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
@@ -131,12 +292,12 @@ static int ensure_measure_context(void) {
     return g_measure_cr != NULL;
 }
 
-static PangoLayout *make_layout(cairo_t *cr, const char *text, int size, int bold,
-                                int italic) {
-    if (!cr || !text || size <= 0 || !load_pango()) return NULL;
+static PangoLayout *make_layout_raw(cairo_t *cr, const char *text, int size,
+                                    int bold, int italic) {
+    if (!cr || !text || size <= 0) return NULL;
     PangoFontDescription *desc = pango_font_description_new();
     if (!desc) return NULL;
-    pango_font_description_set_family(desc, "Noto Sans CJK SC");
+    pango_font_description_set_family(desc, g_font_family);
     pango_font_description_set_absolute_size(desc, size * PANGO_SCALE);
     pango_font_description_set_weight(desc, bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
     pango_font_description_set_style(desc, italic ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
@@ -149,6 +310,109 @@ static PangoLayout *make_layout(cairo_t *cr, const char *text, int size, int bol
     pango_layout_set_text(layout, text, -1);
     pango_font_description_free(desc);
     return layout;
+}
+
+static void layout_extents(PangoLayout *layout, int *width, int *height);
+
+static int probe_color_emoji(void) {
+    const char *text = NUX_COLOR_EMOJI_PROBE;
+    if (!ensure_measure_context()) return 0;
+    PangoLayout *layout = make_layout_raw(g_measure_cr, text, 64, 0, 0);
+    if (!layout) return 0;
+    int width = 0;
+    int height = 0;
+    layout_extents(layout, &width, &height);
+    int ow = width + 4;
+    int oh = height + 4;
+    if (ow < 8) ow = 8;
+    if (oh < 8) oh = 8;
+    cairo_surface_t *surface =
+        cairo_image_surface_create(CAIRO_FORMAT_ARGB32, ow, oh);
+    cairo_t *cr = surface ? cairo_create(surface) : NULL;
+    int saturated = 0;
+    if (surface && cr) {
+        cairo_set_source_rgba(cr, 0, 0, 0, 0);
+        cairo_paint(cr);
+        cairo_set_source_rgba(cr, 1, 1, 1, 1);
+        cairo_move_to(cr, 2, 2);
+        pango_cairo_show_layout(cr, layout);
+        cairo_surface_flush(surface);
+        unsigned char *data =
+            (unsigned char *) cairo_image_surface_get_data(surface);
+        int stride = cairo_image_surface_get_stride(surface);
+        if (data) {
+            for (int y = 0; y < oh; ++y) {
+                for (int x = 0; x < ow; ++x) {
+                    int offset = y * stride + x * 4;
+                    int blue = data[offset + 0];
+                    int green = data[offset + 1];
+                    int red = data[offset + 2];
+                    int alpha = data[offset + 3];
+                    int high = red > green ? red : green;
+                    if (blue > high) high = blue;
+                    int low = red < green ? red : green;
+                    if (blue < low) low = blue;
+                    if (alpha > 0 && high > 64 && high - low > 24) saturated += 1;
+                }
+            }
+        }
+    }
+    if (cr) cairo_destroy(cr);
+    if (surface) cairo_surface_destroy(surface);
+    g_object_unref(layout);
+    return saturated >= 32;
+}
+
+static const char *color_state_name(int state) {
+    switch (state) {
+        case NUX_COLOR_EMOJI_COLOR:
+            return "color";
+        case NUX_COLOR_EMOJI_FALLBACK:
+            return "fallback";
+        case NUX_COLOR_EMOJI_MONOCHROME:
+            return "monochrome";
+        default:
+            return "unavailable";
+    }
+}
+
+static void log_color_emoji_state(int state) {
+    if (g_color_logged) return;
+    g_color_logged = 1;
+    fprintf(stderr,
+            "native: color-emoji state=%s font=\"%s\" file=\"%s\"\n",
+            color_state_name(state), g_color_emoji_family,
+            g_color_emoji_file);
+}
+
+const char *ntx_color_emoji_state(void) {
+    init_color_emoji();
+    if (!g_color_probed) {
+        g_color_probed = 1;
+        if (g_color_state == NUX_COLOR_EMOJI_FALLBACK &&
+            probe_color_emoji()) {
+            g_color_state = NUX_COLOR_EMOJI_COLOR;
+        }
+        log_color_emoji_state(g_color_state);
+    }
+    return color_state_name(g_color_state);
+}
+
+const char *ntx_color_emoji_font(void) {
+    (void) ntx_color_emoji_state();
+    return g_color_emoji_family;
+}
+
+const char *ntx_color_emoji_font_path(void) {
+    (void) ntx_color_emoji_state();
+    return g_color_emoji_file;
+}
+
+static PangoLayout *make_layout(cairo_t *cr, const char *text, int size, int bold,
+                                int italic) {
+    if (!cr || !text || size <= 0 || !load_pango()) return NULL;
+    (void) ntx_color_emoji_state();
+    return make_layout_raw(cr, text, size, bold, italic);
 }
 
 static void layout_extents(PangoLayout *layout, int *width, int *height) {

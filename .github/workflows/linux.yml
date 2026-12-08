@@ -40,6 +40,7 @@ jobs:
       - name: C shim syntax checks
         run: |
           bash -n tests/smoke/macos_desktop_smoke.sh
+          bash -n tests/smoke/color_emoji_linux_smoke.sh
           for file in native/shim.c native/gl.c native/image.c native/portable.c \
                       native/platform.c native/text.c gpu/shim.c \
                       webview/shim.c tests/smoke/x11_ctl.c \
@@ -122,6 +123,13 @@ jobs:
       - name: Native Xvfb smoke (resize and expose)
         run: ./tests/smoke/native_smoke.sh
 
+      - name: Linux native color emoji smoke (Xvfb + local Noto Color Emoji)
+        env:
+          NAXUI_EMOJI_OUTDIR: test-results/linux-color-emoji
+          NAXUI_EMOJI_SCREENSHOT: test-results/linux-color-emoji/linux-color-emoji.png
+          NAXUI_EMOJI_SESSION: test-results/linux-color-emoji/session.txt
+        run: ./tests/smoke/color_emoji_linux_smoke.sh
+
       - name: GPU/Wayland host probe (records hardware blockers)
         env:
           NAXUI_GPU_WAYLAND_ARTIFACT_DIR: test-results/linux-runtime
@@ -184,5 +192,6 @@ jobs:
           name: linux-runtime-evidence
           path: |
             test-results/linux-runtime/
+            test-results/linux-color-emoji/
             naxui-native.png
           if-no-files-found: warn
