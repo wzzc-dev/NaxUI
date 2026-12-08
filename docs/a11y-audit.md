@@ -393,3 +393,338 @@ widgets: samples=1125355 duration=51.037s min=-30308 max=30308 nonzero=915610
 - `focus-locus.log`
 - `widgets-atspi-tree.log`, `widgets-tab-probe.log`
 - 四张 `linux-orca-*.png` 截图
+
+---
+
+# macOS VoiceOver 审计（2026-12-08）
+
+本节记录 macOS arm64 native Cocoa 示例在真实 Aqua 桌面会话中的
+VoiceOver 审计。它与上面的 Linux Orca 审计相互独立；没有把 public
+AX tree、internal NaxUI JSON 或 Web DOM 当作 VoiceOver 语音通过。
+
+## 1. 结论
+
+本轮确实启动了 VoiceOver，并通过
+`osascript -e 'tell application "VoiceOver" to get content of last phrase'`
+抓到了实际 last phrase。但**这不是完整的 VoiceOver 通过**，而是明确的
+exposure failure：
+
+- **Internal NaxUI semantic tree：可读且完整。** `counter`、`form`、
+  `overlays` 的 `SMOKE a11y` JSON 和 `a11y-native` Cocoa direct query
+  包含按钮、checkbox、textbox、radio、switch、slider、combobox、treeitem、
+  dialog 与 toast 等 role/state，focus 也能在 Tab/方向键/Enter/Space/Escape
+  后变化。
+- **Public AX surface：大部分交互控件不可读。** `orca computer
+  get-app-state` 看到的通常是 window、container group、标题文本、进度文本
+  和 window buttons。focused element 通常是 `container group`。counter
+  的按钮、checkbox 和两个 entry，以及 form 的 radio、switch、slider 和
+  第一个 `Fruit` combobox，均没有出现在 public AX 输出里。
+- **Actual VoiceOver speech：没有朗读 focused control 的 name/role/value/state。**
+  录到的 phrases 只有窗口标题、`group group`、`空的 group`、短暂
+  `“<app>”未响应` 或与本示例无关的 Orca UI 文本。没有任何一条实际语音
+  包含 `−1`、`+1`、`Reset`、`已完成`、`你的名字`、`Alpha`、`Volume`、
+  `Fruit`、`Leaf A`、`Save dialog` 或 `Cancel dialog`。
+- **只有窗口标题路径可以单独标为通过。** 实际短语包括
+  `NaxUI Native Counter 窗口`、`NaxUI Form Widgets 窗口` 和
+  `NaxUI Overlays 窗口`。这不能外推为控件级通过。
+- **select 键盘交互未通过。** 在 `Fruit` 上发送 Space/Enter/Down 后，
+  internal JSON 仍为 `value=Apple`；因此本审计只记录“可聚焦和 public
+  state exposure”，不声称普通 select 的键盘选择通过。
+- **Popover 与 toast announcement 未覆盖。** Popover 没有在本次证据
+  中打开；toast 虽打开过，但随后应用失去焦点，后续 phrases 属于 Orca
+  UI，不能作为 NaxUI toast 朗读证据。
+- **Safari + VoiceOver 未审计。** 这是 Web 路径的明确未覆盖项，不是
+  Playwright 或 DOM/ARIA 检查可以替代的 VoiceOver 通过。
+
+换句话说：**AX tree readable 与 VoiceOver announced correctly 是两列
+不同事实。** 本节的 internal/public AX 结果只作为 supporting evidence；
+VoiceOver 结论只看 `voiceover-speech.log` 中的实际 last phrase。当前
+结论是 native 控件级 VoiceOver exposure FAIL，而不是 PASS。
+
+## 2. 环境、版本与权限
+
+审计日期为 2026-12-08，主机与读屏器版本如下：
+
+```text
+host_model=Mac16,10
+chip=Apple M4
+memory=16 GB
+os=macOS 26.3
+os_build=25D125
+kernel=Darwin 25.3.0 arm64
+session=Aqua (current logged-in user)
+voiceover_app=/System/Library/CoreServices/VoiceOver.app
+voiceover_version=10
+voiceover_build=993
+```
+
+初始运行遇到 macOS 自动化 consent prompt：
+`Orca Agents.app 想访问其他 App 的数据`。该弹窗没有被脚本点击或绕过。
+Owner 选择推荐路径并完成授权后，System Events 键盘事件和 VoiceOver
+last-phrase 查询可用；此后捕获了 counter、form 和 overlays 的真实 native
+窗口证据。随后本次 worker 收到停止继续 live 测试的指令，因此没有继续
+补跑 popover、toast 后段或 Safari；这些项保持 uncovered。
+
+## 3. 复现与证据路径
+
+提交的紧凑证据根目录：
+[`docs/evidence/macos-voiceover/2026-12-08/`](evidence/macos-voiceover/2026-12-08/)。
+其中 `README.md` 说明每个 artifact 的边界，`environment.txt` 记录主机和
+VoiceOver 版本。三个 native 场景分别有：
+
+- `counter/`：`app.log`, `controls.txt`, `public-ax.txt`,
+  `voiceover-speech.log`, `internal-focus.tsv`, `initial.png`,
+  `reset-enter.png`, `plus1-space.png`, `checkbox-space.png`
+- `form/`：`app.log`, `controls.txt`, `public-ax.txt`,
+  `voiceover-speech.log`, `internal-focus.tsv`, `initial.png`,
+  `radio-right.png`, `switch-space.png`, `slider-right.png`,
+  `tab-select.png`, `tree-down.png`
+- `overlays/`：`app.log`, `controls.txt`, `public-ax.initial.txt`,
+  `voiceover-speech.log`, `internal-focus.tsv`, `initial.png`,
+  `modal-open.png`, `modal-tab-cancel.png`, `modal-escape.png`,
+  `toast-open.png`
+
+一个证据配对注意项：`counter/public-ax.txt` 来自独立 native run
+（PID 90432、Cocoa window 25369），而 `counter/app.log` 记录的是
+Cocoa window 25410；两者不是同一进程时间戳配对，仍可作为 counter
+public AX 的 supporting snapshot。form 和 overlays 的 public AX window id
+与各自 app.log 一致。详见
+[`evidence/macos-voiceover/2026-12-08/README.md`](evidence/macos-voiceover/2026-12-08/README.md)。
+
+所有 PNG 都是 `screencapture -x -o -l <cocoa-window-id>` 从真实 Cocoa
+窗口抓取的 native 截图，带 title bar；不是浏览器截图。尺寸分别为
+counter `960×1304`、form `1200×1904`、overlays `1640×1864`（Retina
+scale 2）。
+
+实际 capture 命令：
+
+```bash
+# 只读取 VoiceOver 最后一条真实语音；不是 AX dump
+osascript -e 'tell application "VoiceOver" to get content of last phrase'
+
+# 真实硬件按键事件（Tab / Shift-Tab / 方向键 / Space / Enter / Escape）
+osascript -e 'tell application "System Events" to key code 48'
+osascript -e 'tell application "System Events" to key code 48 using {shift down}'
+osascript -e 'tell application "System Events" to key code 124'
+osascript -e 'tell application "System Events" to key code 49'
+osascript -e 'tell application "System Events" to key code 36'
+osascript -e 'tell application "System Events" to key code 53'
+
+# Public AX，和 VoiceOver 语音分开保存
+orca computer get-app-state --app pid:<pid> --window-id <cocoa-window-id> --no-screenshot
+
+# 真实 Cocoa 窗口截图
+screencapture -x -o -l <cocoa-window-id> <artifact.png>
+```
+
+internal tree 和 app actions 来自 smoke 的 control file：
+
+```bash
+NAXUI_MACOS_CONTROL_FILE="$OUTDIR/controls.txt" \
+  "$NAXUI_SMOKE_BIN" >"$OUTDIR/app.log" 2>&1
+```
+
+[`tests/smoke/voiceover_macos_audit.sh`](../tests/smoke/voiceover_macos_audit.sh)
+提供同一流程的 bounded runner。
+它在没有显式 `--live` 时只做环境与 artifact 说明，不会冒充通过；`--live`
+才会依次启动 native app、System Events 键盘事件、VoiceOver last phrase、
+public AX 和截图。脚本不会点击自动化授权弹窗。
+
+当前 runner 的构建前提（需要先在目标 Aqua 主机执行）：
+
+```bash
+./scripts/build-native-macos.sh
+
+NAXUI_MACOS_SMOKE_OUTPUT="$PWD/build-macos/form_widgets_smoke" \
+  ./scripts/build-native-macos.sh \
+  examples/form_widgets/form_widgets.n build-macos/form_widgets
+
+NAXUI_MACOS_SMOKE_OUTPUT="$PWD/build-macos/overlays_smoke" \
+  ./scripts/build-native-macos.sh \
+  examples/overlays/overlays.n build-macos/overlays
+```
+
+## 4. 控制矩阵：internal tree、public AX、actual VoiceOver
+
+矩阵中的 `internal` 是 NaxUI 自己发布的 JSON / Cocoa direct query；
+`public AX` 是 `orca computer get-app-state` 的 public accessibility
+surface；`VoiceOver` 只列实际 `last phrase`。`未覆盖` 表示本次证据没有
+建立对应事实，不用推断补齐。
+
+| 控件/路径 | Internal NaxUI semantic tree | Public AX readable | Actual VoiceOver last phrase | 判定 |
+| --- | --- | --- | --- | --- |
+| Window title（counter/form/overlays） | `NaxUI ...` title text 可读 | window + title text 可读 | `NaxUI Native Counter 窗口`, `NaxUI Form Widgets 窗口`, `NaxUI Overlays 窗口` | 标题 PASS；不延伸为控件 PASS |
+| Text input（counter `你的名字` / `备注`） | textbox 可聚焦；输入后 value 出现 | 两个 textbox 均缺席；focused 是 `1 container group` | 没有 entry 名称/value 语音 | FAIL exposure |
+| Button（counter `−1`/`+1`/`Reset`；overlay `Open dialog` 等） | button 可聚焦，Enter/Space 动作有 effect | counter/overlay initial 均无 button child；public AX 只有 window/group/title | 没有 button 名称；只有 `group group` 或标题 | FAIL exposure |
+| Checkbox（`已完成`） | checkbox 可聚焦；Space/Enter 改变 checked | checkbox 缺席 | 没有 checkbox label/state 语音 | FAIL exposure |
+| Radio group（`Plan`: Alpha/Bravo/Charlie） | radio 可聚焦；Right 改变 checked | radio group 缺席；public AX 无 radio | 没有 radio/selected 语音 | FAIL exposure |
+| Switch（`Notifications`） | switch 可聚焦；Space 改变 checked | switch 缺席 | 没有 switch/name/state 语音 | FAIL exposure |
+| Slider（`Volume`） | slider 可聚焦；Right `40 -> 45` | slider 缺席 | 没有 `Volume` 或 value 语音 | FAIL exposure |
+| Select / combobox（`Fruit`, `Search fruit`, `Fruit picks`） | 三者均出现在 internal tree；`Fruit` 本次键盘 Space/Enter/Down 仍是 `Apple` | `Search fruit` 和 `Fruit picks` 可读；`Fruit` 缺席 | 没有 combo box label/value 语音 | 只记录 focus/state exposure；键盘 select 未通过 |
+| Tree（`Files`: Root/Leaf A） | Root/Leaf A 可聚焦；Down 后 Leaf A `selected=true` | outline/row 可读；`Root` expanded、`Leaf A` selected | 没有 tree item 名称/selected 语音 | public AX 可读，但 VoiceOver FAIL |
+| Modal/dialog（`Open dialog` -> `Save dialog`） | Enter 打开；Tab 到 `Cancel dialog`；Escape 关闭并回到 opener | 只捕获了 initial public AX；modal open 的 public AX 未单独捕获 | modal 打开/关闭只有标题或 `group 空的 group`；没有 Save/Cancel 名称 | 交互 internal PASS；Speech/AX 不通过 |
+| Popover（`Open menu`/`Scrolled menu`/`Edge menu`） | 本次没有打开成功；后续 run 在打开前停止 | 未捕获 | 未捕获 | 未覆盖，不写 PASS |
+| Toast（`Show toast` -> `Draft saved`） | control file 可聚焦 `Show toast` 并尝试打开；toast 打开截图存在 | 未单独捕获；后续应用失去焦点 | 后续 `Orca 已打开`、Orca dashboard 文本等不是 NaxUI evidence | 未覆盖/污染，不写 PASS |
+| Tab/Shift-Tab focus cycle | counter form overlay 的 internal focus 连续变化 | focused public element 通常仍是 `container group` | Tab 主要重复标题或 `group group` | focus 动作可执行；VoiceOver focus announcement FAIL |
+| Enter/Space/Escape actions | counter Reset、+1、checkbox；overlay dialog open/Tab/Escape；form switch/slider 等 internal effect 成立 | 不改变 public AX 稀疏结果 | 没有相应 action 名称或 state 语音 | internal interaction PASS；VoiceOver announcement FAIL |
+
+### 4.1 Counter 实测 sequences
+
+internal focus 顺序（`counter/internal-focus.tsv`）为：
+
+```text
+Tab -> −1 -> +1 -> Reset -> 已完成 -> 你的名字 -> 备注 -> wrap
+```
+
+动作结果：
+
+```text
+Enter on Reset        counter 12 -> 0
+Space on +1           counter 0 -> 1
+Space on checkbox     checked false -> true
+Enter on checkbox     checked true -> false
+```
+
+public AX 只显示：
+
+```text
+0 standard window NaxUI Native Counter
+  1 container group
+    2 text 点击输入框，用输入法输入中文试试。
+    3 text 进度
+  4 close button
+  5 full screen button
+  6 minimize button
+  7 text NaxUI Native Counter
+The focused UI element is 1 container group.
+```
+
+actual VoiceOver phrases（原始值，包含短暂/无关项）：
+
+```text
+欢迎使用macOS。“旁白”已打开。
+group group
+NaxUI Native Counter 窗口
+“native_counter”未响应
+native_counter 准备就绪
+```
+
+没有任何一句包含 `−1`、`+1`、`Reset`、`已完成`、`你的名字` 或 `备注`。
+
+### 4.2 Form widgets 实测 sequences
+
+internal focus/state（`form/internal-focus.tsv`）：
+
+```text
+Tab -> Alpha radio checked=true
+Right -> Bravo radio checked=true
+Tab -> Notifications switch checked=false
+Space -> Notifications switch checked=false -> true
+Tab -> Volume slider value=40
+Right -> Volume slider value=40 -> 45
+Tab -> Fruit combobox value=Apple
+Space/Enter/Down -> Fruit combobox value=Apple（未改变）
+Tab -> Search fruit combobox value=Apple
+Tab -> Fruit picks combobox value=2 selected
+Tab -> Root treeitem expanded=true
+Down -> Leaf A treeitem selected=true
+```
+
+public AX 只暴露 state text、`Search fruit`、`Fruit picks`、outline rows
+和 window buttons；`Plan` radio、`Notifications` switch、`Volume` slider
+和 `Fruit` combobox 不在 public tree 中。focused public element 仍是
+`1 container group`。
+
+actual VoiceOver last phrase 只出现：
+
+```text
+NaxUI Form Widgets 窗口
+group group
+“form_widgets_smoke”未响应
+```
+
+没有任何一句包含 `Alpha`、`Bravo`、`Notifications`、`Volume`、`Fruit`、
+`Search fruit`、`Fruit picks`、`Root` 或 `Leaf A`。
+
+### 4.3 Overlays 实测 sequences
+
+internal focus/action：
+
+```text
+Tab -> Open dialog
+Enter -> Save dialog（modal=open）
+Tab -> Cancel dialog
+Escape -> Open dialog（modal=closed）
+Tab -> Show toast
+```
+
+public AX initial 只有：
+
+```text
+0 standard window NaxUI Overlays
+  1 container group
+  2 close button
+  3 full screen button
+  4 minimize button
+  5 text NaxUI Overlays
+The focused UI element is 1 container group.
+```
+
+modal 打开时没有独立 public AX capture；不得用 internal dialog 节点代替
+public/VoiceOver 证据。actual last phrase 在 modal 路径为：
+
+```text
+NaxUI Overlays 窗口
+group 空的 group
+“overlays_smoke”未响应
+```
+
+没有 `Open dialog`、`Save dialog` 或 `Cancel dialog` 的实际语音。
+
+`tab-show-toast` 之后的 phrases 包含 `智能体仪表盘 工作中: ...`、
+`Orca 已打开`、`已运行 ...`、Orca window/text 等；这些是应用失去焦点后
+的 Orca UI 文本，明确排除，不计入 NaxUI toast evidence。Popover 没有
+打开，故也不计。
+
+## 5. 未覆盖项与失败清单
+
+### 5.1 已确认的 exposure failure
+
+- counter 的 button、checkbox、textbox 均没有 public AX child；focused
+  public element 是 container group。
+- form 的 radio、switch、slider 和首个 combobox 没有 public AX；只有
+  `Search fruit`、`Fruit picks` 和 outline rows 可读。
+- overlay initial public AX 没有 `Open dialog`、`Show toast` 等 button。
+- actual VoiceOver 没有朗读任何 focused control 的 name/role/value/state。
+- `Fruit` select 的 Space/Enter/Down 没有改变 `value=Apple`；不能声称
+  select 键盘选择通过。
+
+### 5.2 未覆盖项
+
+- **Popover**：没有完成打开、public AX 或 VoiceOver phrase capture。
+- **Toast announcement**：toast 打开截图存在，但应用失去焦点，后续
+  phrases 属于 Orca UI；没有独立的 NaxUI toast speech evidence。
+- **Modal public AX**：只捕获了 overlay initial public AX；modal open 的
+  public AX 没有单独 artifact。
+- **完整键盘矩阵**：在已捕获的 counter/form/overlays 证据后停止 live
+  测试，未补跑所有 Shift-Tab/Escape/回绕分支。
+- **Safari + VoiceOver**：没有启动 Safari 或做真实 VoiceOver Web path；
+  Playwright/DOM/ARIA 不是替代证据。
+- **其他 macOS 版本/VoiceOver 版本/显示器规模**：未审计。
+
+### 5.3 已知根因线索（不是本轮修复）
+
+`native/macos.m` 的 `nui_a11y_build_node()` 会为 child 通过
+`nui_a11y_slice(parent, index, count)` 计算 frame；该 helper 把 parent
+frame 做纵向切片，而不是使用 Nax 布局盒的真实 `(x,y,w,h)`。这很可能
+造成 public AX 对子元素的位置/命中/hit-test 和 VoiceOver 的控件
+exposure 异常，但本轮任务是审计，不是实现修复；没有在本 PR 修改后端。
+
+## 6. 与 Linux Orca 审计的关系
+
+- Linux Orca 部分见本文件开头的 Linux section；本轮没有改动或重跑
+  Linux Orca，也没有把 Linux 的 speech 结果套用到 macOS。
+- macOS 与 Linux 的工具链、accessibility bridge、speech backend 和
+  session 都不同，不能把任一平台的短语或 pass 外推到另一平台。
+- 本 PR 只新增 macOS 证据、docs/runbook 与边界更新；不放宽 Linux
+  Orca 的既有失败项。

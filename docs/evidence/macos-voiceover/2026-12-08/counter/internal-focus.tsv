@@ -1,0 +1,14 @@
+event	role	label	state
+tab1	button	−1	focused=true
+current	button	+1	focused=true
+shift-tab-from-plus1	button	Reset	focused=true
+tab-from-minus1	checkbox	已完成	focused=true checked=false
+tab-reset	textbox	你的名字	focused=true
+tab-checkbox	textbox	备注（支持多行、Ctrl+C/X/V）	focused=true
+tab-name	button	−1	focused=true
+tab-notes	button	+1	focused=true
+tab-wrap	button	Reset	focused=true
+reset-enter	button	Reset	focused=true counter=12->0
+plus1-space-clean	button	+1	focused=true counter=0->1
+checkbox-space	checkbox	已完成	focused=true checked=false->true
+checkbox-enter	checkbox	已完成	focused=true checked=true->false

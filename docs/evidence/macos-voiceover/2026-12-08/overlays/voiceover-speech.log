@@ -1,0 +1,14 @@
+timestamp	event	input	voiceover_last_phrase
+2026-12-08T21:06:53+0800	initial	none	NaxUI Overlays 窗口
+2026-12-08T21:07:20+0800	tab1	Tab	NaxUI Overlays 窗口
+2026-12-08T21:07:31+0800	modal-open	Enter	NaxUI Overlays 窗口
+2026-12-08T21:07:46+0800	modal-tab-cancel	Tab	group 空的 group
+2026-12-08T21:08:00+0800	modal-escape	Escape	“overlays_smoke”未响应
+2026-12-08T21:08:13+0800	modal-escape-settled	Escape	NaxUI Overlays 窗口
+2026-12-08T21:08:31+0800	tab-show-toast	Tab	智能体仪表盘 工作中: 7 已完成: 24 按钮
+2026-12-08T21:09:00+0800	toast-open	Enter	Orca 已打开
+2026-12-08T21:09:25+0800	modal-reclose-escape	Escape	已运行 12 条命令、已搜索 2 次、已读取 7 个文件、已编辑 2 个文件 已展开 按钮
+2026-12-08T21:09:49+0800	toast-space	Space	“overlays_smoke”未响应
+2026-12-08T21:10:03+0800	toast-space-settled	Space	NaxUI Overlays 窗口
+2026-12-08T21:10:13+0800	toast-escape	Escape	Orca Orca 窗口 随心输入，@ 提及 bots 或文件，/ 使用命令 文本输入区 随心输入，@ 提及  bots  或文件，/ 使用命令
+ 在文本的开头插入的内容。 有键盘焦点

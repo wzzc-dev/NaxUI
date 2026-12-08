@@ -1,0 +1,15 @@
+event	role	label	state
+tab1	radio	Alpha	focused=true checked=true
+radio-right	radio	Bravo	focused=true checked=true
+tab-switch	switch	Notifications	focused=true checked=false
+switch-space	switch	Notifications	focused=true checked=false->true
+tab-slider	slider	Volume	focused=true value=40
+slider-right	slider	Volume	focused=true value=40->45
+tab-select	combobox	Fruit	focused=true value=Apple
+select-space-open	combobox	Fruit	focused=true value=Apple
+select-enter	combobox	Fruit	focused=true value=Apple
+select-down	combobox	Fruit	focused=true value=Apple
+tab-search	combobox	Search fruit	focused=true value=Apple
+tab-multi	combobox	Fruit picks	focused=true value=2 selected
+tab-tree	treeitem	Root	focused=true expanded=true
+tree-down	treeitem	Leaf A	focused=true selected=true

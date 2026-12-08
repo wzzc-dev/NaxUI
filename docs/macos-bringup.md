@@ -282,8 +282,13 @@ error messaging the mach port for IMKCFRunLoopWakeUpReliable
 
 确定性验证使用 `nu_a11y_selftest()` 和 `a11y-native` Cocoa test hook，直接
 查询 `g_view.accessibilityChildren`，检查 root、嵌套 group、button、
-textbox、role、label、hint 和 value。没有使用 AppleScript/AXUIElement 做
-VoiceOver 会话审计，因此本文不声称 VoiceOver parity。
+textbox、role、label、hint 和 value。2026-12-08 又在 macOS 26.3 arm64
+Aqua 中用真实 VoiceOver 10 做了 last-phrase 审计：internal tree 完整，
+但 public AX/VoiceOver 对大多数 focused controls 不暴露，标题之外没有
+控件名/值/状态朗读，结论和证据见
+[`docs/a11y-audit.md`](a11y-audit.md#macos-voiceover-审计2026-12-08)。
+该结果不是 VoiceOver parity；popover、toast announcement 和 Safari 仍未
+覆盖。
 
 ### 3.4 事件、resize 与回退
 
@@ -528,8 +533,11 @@ SMOKE a11y-native child3 role=AXTextField label=你的名字 ...
 SMOKE a11y-native child7 role=AXProgressIndicator label=progressbar ...
 ```
 
-这是 Cocoa `accessibilityChildren` 的直接查询结果；没有运行 VoiceOver 会话，
-因此只声称最小 NSAccessibility 桥接，不声称 VoiceOver parity。
+这是 Cocoa `accessibilityChildren` 的直接查询结果。2026-12-08 的真实
+VoiceOver 10 审计进一步确认：internal tree 可读，但 public AX/VoiceOver
+只稳定暴露窗口标题和 group，不能朗读大多数 focused controls；因此这里
+只声称最小 NSAccessibility 桥接，不声称 VoiceOver parity。详见
+[`docs/a11y-audit.md`](a11y-audit.md#macos-voiceover-审计2026-12-08)。
 
 ### Desktop services smoke（2026-12-07）
 
@@ -698,8 +706,10 @@ resize、VoiceOver 或完整输入法矩阵。真实 desktop/shell services 证�
 - 本机出现非致命 `IMKCFRunLoopWakeUpReliable` mach port 日志；成功路径不受
   影响，但仍是 macOS IMK 的观察项。
 - NSAccessibility 是 JSON → `NSAccessibilityElement` 的最小桥接；子元素 frame
-  由父 frame 的纵向切分近似，不是 Nax 布局盒的精确映射，也没有 VoiceOver
-  会话审计。
+  由父 frame 的纵向切分近似，不是 Nax 布局盒的精确映射。2026-12-08 的
+  VoiceOver 10 审计显示 public AX/VoiceOver 对大多数 focused controls
+  不暴露；标题之外没有控件级朗读，popover、toast announcement 和 Safari
+  仍未覆盖，见 [`docs/a11y-audit.md`](a11y-audit.md#macos-voiceover-审计2026-12-08)。
 - Desktop services smoke 不使用合成右键菜单选择作为通过条件。explicit
   `popup_context_menu` 的 `shown=1`、全屏 popup 截图和 `menu-id` 的
   `found=1 invoked=1` 是自动化证据；真实右键选择、物理 `Cmd+Shift+K` 和

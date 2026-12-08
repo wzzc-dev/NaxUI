@@ -1,0 +1,17 @@
+overlays_smoke (pid 8039)
+  Window: id:25584 "NaxUI Overlays" (820x932 @ 128,54)
+  Visible elements: 6  Focused: #1  Coordinates: window
+  Truncated: no
+  Screenshot captured (png, 236068 bytes, 1640x1864, scale 2; coordinate x/y = screenshot pixels / 2, screenCaptureKit)
+
+App=overlays_smoke (pid 8039)
+Window: "NaxUI Overlays", App: overlays_smoke.
+
+0 standard window NaxUI Overlays
+	1 container group
+	2 close button
+	3 full screen button, Secondary Actions: zoom the window
+	4 minimize button
+	5 text NaxUI Overlays
+
+The focused UI element is 1 container group.

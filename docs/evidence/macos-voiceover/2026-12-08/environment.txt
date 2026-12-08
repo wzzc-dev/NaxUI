@@ -1,0 +1,17 @@
+audit_date=2026-12-08
+host_model=Mac16,10
+chip=Apple M4
+memory=16 GB
+os=macOS 26.3
+os_build=25D125
+kernel=Darwin 25.3.0 arm64
+session=Aqua (current logged-in user)
+voiceover_app=/System/Library/CoreServices/VoiceOver.app
+voiceover_version=10
+voiceover_build=993
+speech_capture=osascript -e 'tell application "VoiceOver" to get content of last phrase'
+key_injection=osascript -e 'tell application "System Events" to key code <code>'
+window_probe=tests/smoke/macos_window_ctl.m
+public_ax_capture=orca computer get-app-state --app pid:<pid> --window-id <cocoa-window-id> --no-screenshot
+screenshot=screencapture -x -o -l <cocoa-window-id> <path>
+automation_note=The initial macOS consent dialog for automation was not bypassed. The owner approved the recommended path; after that, System Events key events and the VoiceOver last-phrase query produced the committed evidence.

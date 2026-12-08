@@ -1,0 +1,6 @@
+event	role	label	state
+tab1	button	Open dialog	focused=true
+modal-enter	button	Save dialog	focused=true modal=open
+modal-tab-cancel	button	Cancel dialog	focused=true modal=open
+modal-escape	button	Open dialog	focused=true modal=closed
+tab-show-toast	button	Show toast	focused=true modal=closed

@@ -1,0 +1,27 @@
+timestamp	event	input	voiceover_last_phrase
+2026-12-08T20:38:00+0800	voiceover-startup	none	欢迎使用macOS。“旁白”已打开。
+2026-12-08T20:38:20+0800	window-overview	none	group group
+2026-12-08T20:38:36+0800	tab-1	Tab	“native_counter”未响应
+2026-12-08T20:41:14+0800	shift-tab-from-plus1	Shift-Tab	NaxUI Native Counter 窗口
+2026-12-08T20:41:16+0800	tab-from-minus1	Tab	NaxUI Native Counter 窗口
+2026-12-08T20:41:19+0800	tab-reset	Tab	NaxUI Native Counter 窗口
+2026-12-08T20:41:21+0800	tab-checkbox	Tab	NaxUI Native Counter 窗口
+2026-12-08T20:41:24+0800	tab-name	Tab	NaxUI Native Counter 窗口
+2026-12-08T20:41:26+0800	tab-notes	Tab	NaxUI Native Counter 窗口
+2026-12-08T20:41:28+0800	tab-wrap	Tab	NaxUI Native Counter 窗口
+2026-12-08T20:42:38+0800	reset-enter	Enter	NaxUI Native Counter 窗口
+2026-12-08T20:42:41+0800	plus1-space	Space	NaxUI Native Counter 窗口
+2026-12-08T20:42:43+0800	plus1-space-2	Space	group group
+2026-12-08T20:44:28+0800	tab-notes-from-name	Tab	NaxUI Native Counter 窗口
+2026-12-08T20:44:30+0800	tab-minus1-from-notes	Tab	NaxUI Native Counter 窗口
+2026-12-08T20:44:32+0800	tab-plus1-from-minus1	Tab	NaxUI Native Counter 窗口
+2026-12-08T20:44:35+0800	plus1-space-clean	Space	NaxUI Native Counter 窗口
+2026-12-08T20:45:30+0800	tab-reset-before-checkbox	Tab	“native_counter”未响应
+2026-12-08T20:45:33+0800	tab-checkbox-clean	Tab	group group
+2026-12-08T20:45:35+0800	checkbox-space	Space	NaxUI Native Counter 窗口
+2026-12-08T20:45:38+0800	checkbox-enter	Enter	NaxUI Native Counter 窗口
+2026-12-08T20:45:40+0800	tab-name-after-checkbox	Tab	NaxUI Native Counter 窗口
+2026-12-08T20:45:42+0800	type-name-ada	Type:ada	native_counter 准备就绪
+2026-12-08T20:45:45+0800	tab-notes-after-name	Tab	NaxUI Native Counter 窗口
+2026-12-08T20:45:47+0800	type-notes-hi	Type:hi	NaxUI Native Counter 窗口
+2026-12-08T20:46:24+0800	type-name-keycodes-ad	KeyCode:0,2	NaxUI Native Counter 窗口

@@ -1,0 +1,19 @@
+native_counter (pid 90432)
+  Window: id:25369 "NaxUI Native Counter" (480x652 @ 468,54)
+  Visible elements: 8  Focused: #1  Coordinates: window
+  Truncated: no
+  Screenshot captured (png, 103675 bytes, 960x1304, scale 2; coordinate x/y = screenshot pixels / 2, screenCaptureKit)
+
+App=native_counter (pid 90432)
+Window: "NaxUI Native Counter", App: native_counter.
+
+0 standard window NaxUI Native Counter
+	1 container group
+		2 text 点击输入框，用输入法输入中文试试。
+		3 text 进度
+	4 close button
+	5 full screen button, Secondary Actions: zoom the window
+	6 minimize button
+	7 text NaxUI Native Counter
+
+The focused UI element is 1 container group.

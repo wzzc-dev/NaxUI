@@ -1,0 +1,25 @@
+form_widgets_smoke (pid 2227)
+  Window: id:25526 "NaxUI Form Widgets" (600x952 @ 660,47)
+  Visible elements: 14  Focused: #1  Coordinates: window
+  Truncated: no
+  Screenshot captured (png, 158189 bytes, 1200x1904, scale 2; coordinate x/y = screenshot pixels / 2, screenCaptureKit)
+
+App=form_widgets_smoke (pid 2227)
+Window: "NaxUI Form Widgets", App: form_widgets_smoke.
+
+0 standard window NaxUI Form Widgets
+	1 container group
+		2 text state radio=1 switch=on slider=45 select=Apple search=Apple multi=0,2 tree=1 open=open
+		3 combo box Search fruit, Value: Apple
+		4 combo box Fruit picks, Value: 2 selected
+		5 outline Files
+			6 row (expanded), Description: Root
+				7 row (selected), Description: Leaf A
+				8 row, Description: Leaf B
+				9 row (disabled), Description: Disabled leaf
+	10 close button
+	11 full screen button, Secondary Actions: zoom the window
+	12 minimize button
+	13 text NaxUI Form Widgets
+
+The focused UI element is 1 container group.
