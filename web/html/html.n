@@ -2374,6 +2374,82 @@ if(el.matches("[data-change]")){send(el.getAttribute("data-path"),"change",el.ch
 else if(el.matches("[data-select]")){send(el.getAttribute("data-path"),"select",el.value);}
 else if(el.matches("[data-range]")){send(el.getAttribute("data-path"),"range",el.value);}
 });
+function scrollChainForElement(target, skipDisabled){
+if(!target||!target.closest){return [];}
+const start=target.closest("[data-scroll]");
+if(!start){return [];}
+const chain=[];
+for(let el=start;el;el=el.parentElement){
+if(!el.matches||!el.matches("[data-scroll]")){continue;}
+if(skipDisabled&&(el.hasAttribute("data-disabled")||el.getAttribute("aria-disabled")==="true")){continue;}
+chain.push(el);
+}
+return chain;
+}
+function applyScrollRouteDelta(chain, delta){
+let remaining=delta;
+let applied=false;
+for(let i=0;i<chain.length&&remaining!==0;i++){
+const el=chain[i];
+const max=Math.max(0,el.scrollHeight-el.clientHeight);
+const current=el.scrollTop;
+const next=Math.max(0,Math.min(max,current+remaining));
+const step=next-current;
+if(step!==0){
+el.scrollTop=next;
+remaining-=step;
+applied=true;
+}
+}
+if(remaining!==0){
+const root=document.scrollingElement||document.documentElement;
+const max=Math.max(0,root.scrollHeight-root.clientHeight);
+const current=root.scrollTop;
+const next=Math.max(0,Math.min(max,current+remaining));
+if(next!==current){root.scrollTop=next;applied=true;}
+}
+return applied;
+}
+function applyScrollRouteBoundary(chain, toEnd){
+for(let i=0;i<chain.length;i++){
+const el=chain[i];
+const max=Math.max(0,el.scrollHeight-el.clientHeight);
+const next=toEnd?max:0;
+if(next!==el.scrollTop){
+el.scrollTop=next;
+return true;
+}
+}
+const root=document.scrollingElement||document.documentElement;
+const max=Math.max(0,root.scrollHeight-root.clientHeight);
+const next=toEnd?max:0;
+if(next===root.scrollTop){return false;}
+root.scrollTop=next;
+return true;
+}
+function applyNestedScrollKey(e){
+const key=e.key;
+if(key!=="ArrowUp"&&key!=="ArrowDown"&&key!=="PageUp"&&key!=="PageDown"&&key!=="Home"&&key!=="End"){return false;}
+if(e.ctrlKey||e.metaKey||e.altKey){return false;}
+if(e.target.closest("input,textarea,select,[contenteditable],[data-range],[data-tree-item],.nax-tree")){return false;}
+const chain=scrollChainForElement(e.target,true);
+if(chain.length===0){return false;}
+const hasScrollable=chain.some(function(el){
+return Math.max(0,el.scrollHeight-el.clientHeight)>0;
+});
+let applied=false;
+if(key==="Home"||key==="End"){
+applied=applyScrollRouteBoundary(chain,key==="End");
+} else {
+const viewport=chain[0].clientHeight;
+const delta=key==="ArrowUp"?-40:key==="ArrowDown"?40:
+key==="PageUp"?-Math.max(40,viewport-40):Math.max(40,viewport-40);
+applied=applyScrollRouteDelta(chain,delta);
+}
+if(!applied&&!hasScrollable){return false;}
+e.preventDefault();
+return true;
+}
 document.addEventListener("keydown",function(e){
 lastKeyAt=performance.now();
 if(e.key==="Escape"){
@@ -2409,6 +2485,7 @@ sw.checked=!sw.checked;
 send(sw.getAttribute("data-path"),"change",sw.checked?"1":"0");
 return;
 }
+if(applyNestedScrollKey(e)){return;}
 const item=e.target.closest("[data-tree-item]");
 if(!item){return;}
 if(e.key==="Enter"||e.key===" "){
@@ -2460,38 +2537,9 @@ let dy=Number(e.deltaY)||0;
 if(dy===0){return;}
 if(Number(e.deltaMode)===1){dy*=16;}
 else if(Number(e.deltaMode)===2){dy*=(e.target&&e.target.clientHeight)||window.innerHeight||1;}
-let start=e.target&&e.target.closest?e.target.closest("[data-scroll]"):null;
-if(!start){return;}
-let chain=[];
-for(let el=start;el;el=el.parentElement){
-if(el.matches&&el.matches("[data-scroll]")){chain.push(el);}
-}
+const chain=scrollChainForElement(e.target,false);
 if(chain.length===0){return;}
-let remaining=dy;
-let applied=false;
-for(let i=0;i<chain.length&&remaining!==0;i++){
-let el=chain[i];
-let max=Math.max(0,el.scrollHeight-el.clientHeight);
-let current=el.scrollTop;
-let next=Math.max(0,Math.min(max,current+remaining));
-let delta=next-current;
-if(delta!==0){
-el.scrollTop=next;
-remaining-=delta;
-applied=true;
-}
-}
-if(remaining!==0){
-let root=document.scrollingElement||document.documentElement;
-let max=Math.max(0,root.scrollHeight-root.clientHeight);
-let current=root.scrollTop;
-let next=Math.max(0,Math.min(max,current+remaining));
-if(next!==current){
-root.scrollTop=next;
-applied=true;
-}
-}
-if(applied){e.preventDefault();}
+if(applyScrollRouteDelta(chain,dy)){e.preventDefault();}
 },{passive:false});
 window.addEventListener("blur",function(){
 pointerInWindow=false;

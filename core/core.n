@@ -2402,6 +2402,35 @@ pub fn style_at(node_t root, string path):style_t {
     return base_style()
 }
 
+pub type scroll_offset_t = struct {
+    string path
+    int y
+}
+
+fn node_t.with_scroll_y_at(self, [int] path, int depth, int y):node_t {
+    var n = self
+    if depth >= path.len() {
+        n.style.scroll_y = y
+        return n
+    }
+    var idx = path[depth]
+    if idx >= 0 && idx < n.children.len() {
+        var kids = n.children
+        var child = kids[idx]
+        kids[idx] = child.with_scroll_y_at(path, depth + 1, y)
+        n.children = kids
+    }
+    return n
+}
+
+pub fn with_scroll_y(node_t root, string path, int y):node_t {
+    var parts = parse_path(path)
+    if parts.len() > 0 && parts[0] == 0 {
+        return root.with_scroll_y_at(parts, 1, y)
+    }
+    return root
+}
+
 pub fn style_bg_at(style_t s, int at_ms):color_t {
     match s.bg_anim {
         is color_anim_t a -> {

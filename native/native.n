@@ -572,14 +572,19 @@ fn use_native_metrics() {
     ui.set_rich_text_draw(native_draw_rich)
 }
 
-fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int caret, int scroll_y, string open_select, int select_cursor, string tooltip_path) {
+fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int caret,
+                 int scroll_y, string open_select, int select_cursor, string tooltip_path,
+                 string scrollbar_hover, string scrollbar_drag) {
     var box = layout_root_scrolled(node, w, h, scroll_y)
     var surface = new surface_t()
     ui.canvas_t canvas = surface
     if node.kind == ui.kind_t.OVERLAY || node.kind == ui.kind_t.LAYER {
-        ui.paint_root_viewport(node, box, canvas, w, h, 0, 0, w, h)
+        ui.paint_root_viewport_state(node, box, canvas, w, h, 0, 0, w, h,
+                                     ui.scrollbar_paint_state_t{hover: scrollbar_hover, drag: scrollbar_drag})
     } else {
-        ui.paint_root_viewport(node, box, canvas, w, h, 24, 24, viewport_width(w), viewport_height(h))
+        ui.paint_root_viewport_state(node, box, canvas, w, h, 24, 24,
+                                     viewport_width(w), viewport_height(h),
+                                     ui.scrollbar_paint_state_t{hover: scrollbar_hover, drag: scrollbar_drag})
     }
     if focus.len() > 0 {
         if node.kind == ui.kind_t.OVERLAY || node.kind == ui.kind_t.LAYER {
@@ -664,7 +669,7 @@ fn draw_state_ui(ui.node_t node, int w, int h, string focus, int anchor, int car
 }
 
 fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret, int scroll_y) {
-    draw_state_ui(node, w, h, focus, anchor, caret, scroll_y, '', 0, '')
+    draw_state_ui(node, w, h, focus, anchor, caret, scroll_y, '', 0, '', '', '')
 }
 
 fn draw_plain(ui.node_t node, int w, int h, string focus) {
@@ -846,11 +851,41 @@ type run_window_t = struct {
     bool pointer_inside
     int pointer_x
     int pointer_y
+    string scrollbar_hover
+    string scrollbar_drag
+    int scrollbar_drag_pointer_y
+    int scrollbar_drag_thumb_y
     ui.tooltip_session_t pointer_tip
     ui.tooltip_session_t focus_tip
     bool focus_from_keyboard
     string last_focus
     string visible_tooltip
+    [ui.scroll_offset_t] scroll_offsets
+}
+
+fn apply_saved_scroll_offsets(ui.node_t root, [ui.scroll_offset_t] offsets):ui.node_t {
+    var out = root
+    for off in offsets {
+        out = ui.with_scroll_y(out, off.path, off.y)
+    }
+    return out
+}
+
+fn save_scroll_offset(ref<run_window_t> w, string path, int y) {
+    var offsets = w.scroll_offsets
+    var found = false
+    var idx = 0
+    for off in offsets {
+        if off.path == path {
+            offsets[idx] = ui.scroll_offset_t{path: path, y: y}
+            found = true
+        }
+        idx += 1
+    }
+    if !found {
+        offsets.push(ui.scroll_offset_t{path: path, y: y})
+    }
+    w.scroll_offsets = offsets
 }
 
 fn eval_window_view(ref<run_window_t> w):ui.node_t {
@@ -867,6 +902,7 @@ fn rebuild_window(ref<run_window_t> w) {
     }
     w.view_epoch_ms = ui.now_ms()
     w.root = eval_window_view(w)
+    w.root = apply_saved_scroll_offsets(w.root, w.scroll_offsets)
     w.box = layout_root_scrolled(w.root, w.state.width, w.state.height, w.state.scroll_y)
     w.hits = hit_root(w.root, w.box, w.state.width, w.state.height)
     publish_a11y(w.root, w.box)
@@ -880,13 +916,126 @@ fn relayout_window(ref<run_window_t> w) {
     w.state.dirty = true
 }
 
+fn apply_scroll_delta(ref<run_window_t> w, string path, int delta):int {
+    if delta == 0 {
+        return 0
+    }
+    var current = ui.style_at(w.root, path).scroll_y
+    var limit = ui.scroll_limit_at(w.root, w.box, path)
+    var next = clamp_scroll(current + delta, limit)
+    var applied = next - current
+    if applied != 0 {
+        save_scroll_offset(w, path, next)
+        w.root = ui.with_scroll_y(w.root, path, next)
+        ui.dispatch(w.root, ui.scroll(path, applied))
+        rebuild_window(w)
+    }
+    return applied
+}
+
+fn apply_root_scroll_delta(ref<run_window_t> w, int delta):int {
+    if delta == 0 {
+        return 0
+    }
+    var limit = scroll_limit(w.box, w.state.height)
+    var next = clamp_scroll(w.state.scroll_y + delta, limit)
+    var applied = next - w.state.scroll_y
+    if applied != 0 {
+        w.state.scroll_y = next
+        relayout_window(w)
+    }
+    return applied
+}
+
+fn apply_scroll_key_steps(ref<run_window_t> w, [ui.scroll_key_step_t] steps):bool {
+    var applied_any = false
+    for step in steps {
+        if step.applied == 0 {
+            continue
+        }
+        if step.root {
+            if apply_root_scroll_delta(w, step.applied) != 0 {
+                applied_any = true
+            }
+        } else {
+            if apply_scroll_delta(w, step.path, step.applied) != 0 {
+                applied_any = true
+            }
+        }
+    }
+    return applied_any
+}
+
+fn scroll_key_owned_by_control(ui.node_t node):bool {
+    return node.kind == ui.kind_t.SLIDER ||
+           node.kind == ui.kind_t.SELECT ||
+           node.kind == ui.kind_t.TREE_ITEM
+}
+
+fn scrollbar_hit_at([ui.hit_t] hits, int px, int py):ui.hit_t? {
+    match ui.hit_node_at(hits, px, py) {
+        is ui.hit_t hit -> {
+            if hit.scrollbar {
+                return hit
+            }
+        }
+        is null -> {
+        }
+    }
+    return null
+}
+
+fn begin_scrollbar_or_page(ref<run_window_t> w, ui.hit_t hit, int px, int py):bool {
+    var g = ui.scrollbar_geometry_at(w.root, w.box, hit.path)
+    if !g.visible {
+        return false
+    }
+    var part = ui.scrollbar_part_at_geometry(g, px, py)
+    if part == ui.scrollbar_part_t.THUMB {
+        w.scrollbar_drag = hit.path
+        w.scrollbar_drag_pointer_y = py
+        w.scrollbar_drag_thumb_y = g.thumb_y
+        w.scrollbar_hover = hit.path
+        w.state.dirty = true
+        return true
+    }
+    if part == ui.scrollbar_part_t.TRACK_BEFORE || part == ui.scrollbar_part_t.TRACK_AFTER {
+        apply_scroll_delta(w, hit.path, ui.scrollbar_track_delta(g, py))
+        w.state.dirty = true
+        return true
+    }
+    return true
+}
+
+fn drag_scrollbar(ref<run_window_t> w, int py):bool {
+    if w.scrollbar_drag.len() == 0 {
+        return false
+    }
+    var g = ui.scrollbar_geometry_at(w.root, w.box, w.scrollbar_drag)
+    if !g.visible {
+        w.scrollbar_drag = ''
+        return true
+    }
+    var min_y = g.track_y
+    var max_y = g.track_y + g.track_h - g.thumb_h
+    var thumb_y = w.scrollbar_drag_thumb_y + (py - w.scrollbar_drag_pointer_y)
+    if thumb_y < min_y { thumb_y = min_y }
+    if thumb_y > max_y { thumb_y = max_y }
+    var target = ui.scrollbar_scroll_for_thumb_y(g, thumb_y)
+    var current = ui.style_at(w.root, w.scrollbar_drag).scroll_y
+    apply_scroll_delta(w, w.scrollbar_drag, target - current)
+    w.scrollbar_hover = w.scrollbar_drag
+    w.state.dirty = true
+    return true
+}
+
 fn settle_window(ref<run_window_t> w) {
     if nu_select_window(w.state.id) == 0 {
         w.state.open = false
         return
     }
     var previous_focus = w.state.focus
-    var root = eval_window_view(w)
+    var root = apply_saved_scroll_offsets(eval_window_view(w), w.scroll_offsets)
     var settled = settle_run_view(
         root,
         w.state.width,
@@ -1197,6 +1346,8 @@ fn run_open_windows([window_spec_t] specs):bool {
                     w.state.open_select,
                     w.state.select_cursor,
                     active_tooltip,
+                    w.scrollbar_hover,
+                    w.scrollbar_drag,
                 )
                 nu_present()
                 w.state.dirty = false
@@ -1331,29 +1482,20 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
             if remaining == 0 {
                 break
             }
-            var current = ui.style_at(w.root, target).scroll_y
-            var limit = ui.scroll_limit_at(w.root, w.box, target)
-            var next_scroll = clamp_scroll(current + remaining, limit)
-            var applied = next_scroll - current
+            var applied = apply_scroll_delta(w, target, remaining)
             if applied != 0 {
-                ui.dispatch(w.root, ui.scroll(target, applied))
-                rebuild_window(w)
                 remaining -= applied
             }
         }
         if remaining != 0 {
-            var next_scroll = clamp_scroll(
-                w.state.scroll_y + remaining,
-                scroll_limit(w.box, w.state.height),
-            )
-            if next_scroll != w.state.scroll_y {
-                w.state.scroll_y = next_scroll
-                relayout_window(w)
-            }
+            apply_root_scroll_delta(w, remaining)
         }
         return
     }
     if ev == 13 {
+        if drag_scrollbar(w, nu_event_y()) {
+            return
+        }
         if w.state.drag_slider.len() > 0 {
             match ui.node_at_path(w.root, w.state.drag_slider) {
                 is ui.node_t node -> {
@@ -1381,6 +1523,9 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
     }
     if ev == 12 {
         w.state.drag_slider = ''
+        w.scrollbar_drag = ''
+        w.scrollbar_hover = ''
+        w.state.dirty = true
         return
     }
     if ev == 16 {
@@ -1389,6 +1534,18 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         w.pointer_x = px
         w.pointer_y = py
         w.pointer_inside = true
+        var next_scrollbar = ''
+        match scrollbar_hit_at(w.hits, px, py) {
+            is ui.hit_t sb -> {
+                next_scrollbar = sb.path
+            }
+            is null -> {
+            }
+        }
+        if next_scrollbar != w.scrollbar_hover {
+            w.scrollbar_hover = next_scrollbar
+            w.state.dirty = true
+        }
         var next_chain = ui.hover_chain(w.hits, px, py)
         var next_tooltip = ui.tooltip_path_for_chain(w.root, next_chain)
         var next_delay = 500
@@ -1418,6 +1575,9 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         dispatch_hover_transition(w.root, w.hover, [], w.pointer_x, w.pointer_y)
         w.hover = []
         w.pointer_inside = false
+        if w.scrollbar_drag.len() == 0 {
+            w.scrollbar_hover = ''
+        }
         w.pointer_tip = ui.tooltip_session_clear()
         rebuild_window(w)
         return
@@ -1426,6 +1586,9 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         dispatch_hover_transition(w.root, w.hover, [], w.pointer_x, w.pointer_y)
         w.hover = []
         w.pointer_inside = false
+        if w.scrollbar_drag.len() == 0 {
+            w.scrollbar_hover = ''
+        }
         w.pointer_tip = ui.tooltip_session_clear()
         w.focus_tip = ui.tooltip_session_clear()
         w.focus_from_keyboard = false
@@ -1511,6 +1674,16 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                 }
                 is null -> {
                 }
+            }
+        }
+        w.scrollbar_drag = ''
+        match scrollbar_hit_at(w.hits, px, py) {
+            is ui.hit_t sb -> {
+                if begin_scrollbar_or_page(w, sb, px, py) {
+                    return
+                }
+            }
+            is null -> {
             }
         }
         match ui.hit_node_at(w.hits, px, py) {
@@ -1727,22 +1900,54 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
             return
         }
         if w.state.focus.len() == 0 {
-            var limit = scroll_limit(w.box, w.state.height)
-            var page = viewport_height(w.state.height) - 40
-            if page < 40 { page = 40 }
-            var next_scroll = w.state.scroll_y
-            if key == 1005 { next_scroll = w.state.scroll_y - 40 }
-            if key == 1006 { next_scroll = w.state.scroll_y + 40 }
-            if key == 1008 { next_scroll = w.state.scroll_y - page }
-            if key == 1009 { next_scroll = w.state.scroll_y + page }
-            if key == 1003 { next_scroll = 0 }
-            if key == 1004 { next_scroll = limit }
-            next_scroll = clamp_scroll(next_scroll, limit)
-            if next_scroll != w.state.scroll_y {
-                w.state.scroll_y = next_scroll
-                relayout_window(w)
-            }
+            var steps = ui.scroll_steps_for_key(
+                w.root,
+                w.box,
+                '',
+                key,
+                viewport_height(w.state.height),
+                w.state.scroll_y,
+                scroll_limit(w.box, w.state.height),
+            )
+            apply_scroll_key_steps(w, steps)
             return
+        }
+        if !w.state.focus_editable {
+            match ui.node_at_path(w.root, w.state.focus) {
+                is ui.node_t focused -> {
+                    if ui.scroll_key_is_navigation(key) &&
+                       !scroll_key_owned_by_control(focused) {
+                        var steps = ui.scroll_steps_for_key(
+                            w.root,
+                            w.box,
+                            w.state.focus,
+                            key,
+                            viewport_height(w.state.height),
+                            w.state.scroll_y,
+                            scroll_limit(w.box, w.state.height),
+                        )
+                        if apply_scroll_key_steps(w, steps) {
+                            return
+                        }
+                    }
+                }
+                is null -> {
+                    if ui.scroll_key_is_navigation(key) {
+                        var steps = ui.scroll_steps_for_key(
+                            w.root,
+                            w.box,
+                            '',
+                            key,
+                            viewport_height(w.state.height),
+                            w.state.scroll_y,
+                            scroll_limit(w.box, w.state.height),
+                        )
+                        if apply_scroll_key_steps(w, steps) {
+                            return
+                        }
+                    }
+                }
+            }
         }
         if !w.state.focus_editable {
             match ui.node_at_path(w.root, w.state.focus) {
