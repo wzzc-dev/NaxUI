@@ -470,6 +470,13 @@ test 'utf8 editing helpers stay on boundaries' {
     testing.assert(ui.slice_range('你好', 3, 6) == '好')
     testing.assert(ui.insert_at('ab', 1, '你') == 'a你b')
     testing.assert(ui.remove_range('a你b', 1, 4) == 'ab')
+    testing.assert('😀'.len() == 4)
+    testing.assert(ui.next_char('😀', 0) == 4)
+    testing.assert(ui.slice_range('a😀b', 1, 5) == '😀')
+    testing.assert(ui.insert_at('ab', 1, '😀') == 'a😀b')
+    testing.assert(ui.remove_range('a😀b', 1, 5) == 'ab')
+    testing.assert(ui.drop_last_char('a😀') == 'a')
+    testing.assert(ui.drop_last_char('a👨‍👩‍👧‍👦') == 'a')
 }
 
 test 'caret snapping uses utf8 boundaries' {
@@ -478,6 +485,10 @@ test 'caret snapping uses utf8 boundaries' {
     testing.assert(ui.caret_for_x('你好', 999, 16) == 6)
     testing.assert(ui.x_for_caret('ab', 0, 16) == 0)
     testing.assert(ui.x_for_caret('ab', 2, 16) == ui.text_width('ab', 16))
+    testing.assert(ui.caret_for_x('😀a', 1, 16) == 0)
+    testing.assert(ui.caret_for_x('😀a', 16, 16) == 4)
+    testing.assert(ui.caret_for_x('😀a', 999, 16) == 5)
+    testing.assert(ui.x_for_caret('😀a', 4, 16) == 16)
 }
 
 test 'injected text measure carries bold and drives wrapping' {
@@ -502,6 +513,32 @@ test 'injected text measure carries bold and drives wrapping' {
     testing.assert(ui.x_for_caret_weighted('abcd', 1, 10, true) == 20)
     ui.clear_text_measure()
     testing.assert(ui.text_width('ab', 10) == 11)
+    testing.assert(ui.emoji_run_end('😀', 0) == 4)
+    var family = '👨‍👩‍👧‍👦'
+    testing.assert(family.len() == 25)
+    testing.assert(ui.emoji_run_end(family, 0) == 25)
+    testing.assert(ui.text_cluster_count(family) == 1)
+    testing.assert(ui.emoji_run_end('❤️', 0) == 6)
+    testing.assert(ui.emoji_run_end('❤', 0) == 0)
+    testing.assert(ui.emoji_run_end('🇨🇳', 0) == 8)
+    testing.assert(ui.emoji_run_end('1️⃣', 0) == 7)
+    testing.assert(ui.emoji_run_end('x😀', 1) == 5)
+    testing.assert(ui.emoji_run_end('͸', 0) == 0)
+    testing.assert(ui.text_cluster_count('Hi 😀 👨‍👩‍👧‍👦 x') == 8)
+    testing.assert(ui.text_width('😀', 32) == 32)
+    testing.assert(ui.text_width(family, 32) == 32)
+    ui.set_text_measure(fn(string s, int size, bool bold):int {
+        return ui.text_cluster_count(s) * size
+    })
+    testing.assert(ui.text_width(family, 10) == 10)
+    var emoji_lines = ui.wrap_text('ab' + family + 'cd', 10, 15)
+    testing.assert(emoji_lines.len() == 5)
+    testing.assert(emoji_lines[0] == 'a')
+    testing.assert(emoji_lines[1] == 'b')
+    testing.assert(emoji_lines[2] == family)
+    testing.assert(emoji_lines[3] == 'c')
+    testing.assert(emoji_lines[4] == 'd')
+    ui.clear_text_measure()
 }
 
 test 'accessibility tree exposes roles and hints' {

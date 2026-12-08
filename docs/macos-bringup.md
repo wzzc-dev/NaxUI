@@ -128,7 +128,7 @@ ABI。
 3. 字形按 `(PostScript font, size, weight, glyph)` 缓存到单通道 R8 coverage
    atlas，采用 shelf 装箱和脏矩形跟踪；初始 1024×1024，最大 4096×4096，
    翻倍时保留已有位置，到上限后清空并重放当前帧，内存有界；
-4. 每个字形生成带 UV/颜色的三角形 quad，Metal pipeline 采样 R8 atlas，
+4. 每个普通字形生成带 UV/颜色的三角形 quad，Metal pipeline 采样 R8 atlas，
    按裁剪 scissor 分批绘制到 `CAMetalLayer` 的 drawable；
 5. 不含 deferred 文本的 RGBA 背景帧只在 hash 变化时上传；atlas 只上传新增
    或重建后的脏矩形，所以重复文本不再产生每帧整帧纹理上传；
@@ -136,7 +136,8 @@ ABI。
    文本、CJK/Latin fallback 字体和 advance 都来自同一条 CoreText line，
    `nu_measure_text` 不变，布局宽度与 quad 位置使用同一组 advances；
 7. 只有 `nextDrawable`、命令缓冲区提交和完成都成功后，运行时 backend 才
-   标记为 `metal`，并打印 `RENDER backend=metal first-frame=1 ... text=glyph-atlas`。
+   标记为 `metal`，并打印
+   `RENDER backend=metal first-frame=1 ... text=glyph-atlas+color-textures`。
 
 回退边界：`NAXUI_MACOS_RENDER=coregraphics`、Metal 设备/队列/shader/pipeline/
 texture/drawable 失败、atlas 初始化失败或 atlas 重放失败时，清空 deferred
@@ -176,6 +177,40 @@ Retina/非 Retina 切换后继续复用旧分辨率字形。
 - `nu_atlas_benchmark()` 用 480×620、60 帧的重复混合文本比较旧 macOS 每帧
   整帧上传与新路径“背景一次 + atlas 脏矩形一次”的纹理上传量，输出 upload
   bytes 和 reduction。
+
+#### 3.1.1 颜色 emoji 独立 RGBA texture path（2026-12-08）
+
+R8 atlas 仍然只保存普通字形的 coverage，不能承载颜色。颜色 emoji 使用同一
+CoreText line/advance，但从 glyph quad 到 GPU 资源走另一条路径：
+
+1. `core` 先按合法 UTF-8 scalar 做 grapheme cluster 扫描；简单 emoji、VS16、
+   肤色修饰、ZWJ sequence、flag、keycap 和 subdivision tag 都保持为一个
+   cluster，wrap、caret、`drop_last_char`、文本宽度估算和 fallback 共用这套
+   边界，不会把 ZWJ family 拆开或产生 replacement character；
+2. Metal 文本重建时仍用 `CTLineGetGlyphRuns` 获取真实字体和 advance。若
+   `CTFontGetSymbolicTraits(run_font) & kCTFontTraitColorGlyphs` 命中，则该
+   run 走 color 分支，不把字形插入 R8 atlas；
+3. color 字形按 `(font, size, weight, glyph)` 缓存在独立的、有界 256 项
+   premultiplied RGBA `MTLTexture` 数组中；cache miss 时 CoreText 将实际
+   bbox（带 1 px padding）光栅化为
+   `kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big`；
+4. `nax_color_fragment` 采样 RGBA texture，返回
+   `sample.rgb * alpha, sample.a * alpha`；pipeline 使用 premultiplied
+   blending、独立 vertex buffer 和按 texture/clip 分组的 scissor batches，
+   因此 Apple Color Emoji 的黄色、肤色、服装等颜色不会被 alpha mask 抹成单色；
+5. 每个 color glyph 仍复用 CoreText 的 advance 和与普通字形相同的
+   `(x + position, y + ascent + position)` 定位；文本指标、换行、a11y label、
+   surrounding UTF-8 和 caret 不因颜色路径分叉；
+6. color 光栅化或 texture 分配失败时返回硬失败，当前帧整体清空 deferred
+   命令并回退 CoreText 软件绘制，不合成色块；missing glyph 不产生 color
+   run，保留平台 tofu/普通字形 fallback；
+7. `nui_clear_text_commands`/`nui_atlas_shutdown` 同时重置 color cache；
+   clear/shutdown 后不会复用已释放的 `MTLTexture`。
+
+`nu_color_emoji_selftest()` 不依赖窗口，直接检查 CoreText color run、RGBA
+palette、ZWJ sequence、missing-glyph fallback，并写出 800×160 PNG。CI 断言
+该自测、`color=1` 和 PNG 尺寸；真实 Aqua 像素证据由
+`tests/smoke/color_emoji_macos_smoke.sh` 生成。
 
 ### 3.2 IME preedit
 
@@ -319,7 +354,7 @@ Nax 闭包，只在选中时把 token 投递成事件码 `11`。`native.run` 收
 | `./scripts/build-portable-macos.sh` + `./build-macos/native_counter_portable` | 无窗口 | 构建成功；打印 `portable-stub` 和 no-window 消息，退出 0 | 无头运行 |
 | `./scripts/build-headless-macos.sh` + `./build-macos/headless_report` | 无窗口 | 输出 `column` 节点树和 `0 @ 0,0 178x134` 布局盒 | 无头运行 |
 | `./scripts/build-web.sh` + `./tests/smoke/web_smoke.sh` | HTTP/curl | 构建成功；`text/html; charset=utf-8`，滚动 `0->40->50`，scroll listener 存在 | 无头运行 |
-| `mkdir -p build-macos/protocol-run && cd build-macos/protocol-run && ../macos_protocols` | 无窗口，Metal device 可用 | IME=1、A11Y=1、Metal offscreen=1、atlas=1、benchmark=1；128×128 四色 PNG、800×120 atlas/old PNG、60 帧重复文本上传字节对比 | 运行（确定性协议） |
+| `mkdir -p build-macos/protocol-run && cd build-macos/protocol-run && ../macos_protocols` | 无窗口，Metal device 可用 | IME=1、A11Y=1、Metal offscreen=1、atlas=1、color emoji=1、benchmark=1；128×128 四色 PNG、800×120 atlas/old PNG、800×160 color emoji PNG、60 帧重复文本上传字节对比 | 运行（确定性协议） |
 | `mkdir -p build-macos/snapshot-run && cd build-macos/snapshot-run && ../macos_snapshot` | 无窗口，CoreGraphics/CoreText | 写出 480×620 PNG，33,383 字节，采样 599 色 | 无头快照 |
 | `./tests/smoke/macos_smoke.sh` | 当前登录用户的 Aqua 桌面 | 找到真实窗口、onscreen=1；Metal first-frame=1，drawable 960×1240，`text=glyph-atlas glyphs=12 quads=117 atlas=1024x1024 atlas-glyphs=85` | 窗口运行 + Metal 首帧 |
 | 同一 smoke 的 `screencapture -l` | 真实窗口 | 初始 PNG 960×1304、113,425 字节、536 色、含 64 px chrome | 截图 |
@@ -328,6 +363,7 @@ Nax 闭包，只在选中时把 token 投递成事件码 `11`。`native.run` 收
 | 同一 smoke 的键盘 | System Events 真实输入源 | 依次收到 marked `N`/`Na`/`N'a'x`，Return 提交 `Nax`；截图 960×1304、534 色 | 窗口运行 + 真实输入源 |
 | 同一 smoke 的 resize | 真实窗口 | 480×620 → 620×420；像素 1240×840；`render=metal`；截图 1240×904、554 色 | 窗口运行 + Metal resize + 截图 |
 | 同一 smoke 的 forced fallback | 真实窗口，`NAXUI_MACOS_RENDER=coregraphics` | `render=coregraphics reason=forced-by-env`；截图 960×1304、426 色 | 窗口运行 + 回退 |
+| `NAXUI_MACOS_SMOKE_OUTPUT=build-macos/color_emoji_smoke ./scripts/build-native-macos.sh examples/color_emoji/color_emoji.n build-macos/color_emoji` + `./tests/smoke/color_emoji_macos_smoke.sh` | 当前登录用户的 Aqua 桌面，Apple M4，Retina scale 2 | `text=glyph-atlas+color-textures glyphs=11 quads=284 color-glyphs=6 color-quads=6`；简单 emoji yellow=1913、family blue=1814、fallback saturated=0；截图 1520×1264、1056 色、64 px chrome | 窗口运行 + color pixels + 截图 |
 | 同一 smoke 的 close | 真实窗口 | 事件循环退出码 0；窗口从 `CGWindowList` 消失 | 窗口运行 + 关闭 |
 | `NAXUI_MACOS_SMOKE_OUTPUT=... ./scripts/build-native-macos.sh examples/desktop/desktop.n build-macos/desktop` | Apple clang 17 + Nax Darwin linker | `build-macos/desktop` 2,976,592 B、`desktop_smoke` 3,041,312 B，均为 Mach-O 64-bit arm64；`otool -L` 含 Cocoa/Carbon/UserNotifications | 仅构建 |
 | `./tests/smoke/macos_desktop_smoke.sh` | 当前登录用户的 Aqua 桌面 | Metal first-frame 1440×1240 Apple M4；menu-supported=1、menu-bar-items=4、context-items=4、dialog-supported=1、notification-supported=0、hotkey-supported=1、hotkey-count=1；真实菜单 callback 和 explicit context popup 截图 | 窗口运行 + 截图 |
@@ -364,7 +400,18 @@ frame=480x620 quads=17 unique-glyphs=15 rasters=15 second-rasters=0 \
 old-texture-uploads=60 old-upload-bytes=71424000 \
 atlas-texture-uploads=2 atlas-upload-bytes=1193630 \
 saved-bytes=70230370 reduction=98%
-[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1 atlas=1 benchmark=1
+[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1 atlas=1 color=1 benchmark=1
+```
+
+颜色 emoji 协议输出（同一协议运行）：
+
+```text
+COLOR emoji-selftest ok=1 text="Nax 😀 👨‍👩‍👧‍👦 done" color-runs=2 \
+color-glyphs=2 rasterized=2 color-pixels=6704 non-gray-pixels=4968 \
+unique-colors=199 fallback-color-runs=0 fallback-glyphs=9 \
+png=./naxui-color-emoji.png
+[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1 atlas=1 color=1 \
+benchmark=1
 ```
 
 probe 文件为 128×128 RGBA PNG，621 字节；BMP 像素统计
@@ -381,6 +428,46 @@ PNG；仓库内分别复制为 `docs/macos-glyph-atlas.png` 和
 `colors=599 sha256=b04563f7e8bafa7140abd4cf18dcb2eefb4dfcbbe2ae4cc5d90728cf7d4c2f47`；
 PNG 文件 SHA-256 为
 `d52c560412be3df10a90ab26c0fcaad3e825ee492dcd6749a87a8bbb64aedda9`。
+
+### 颜色 emoji、fallback 与真实 Aqua 像素证据
+
+真实窗口命令：
+
+```bash
+NAXUI_MACOS_SMOKE_OUTPUT=build-macos/color_emoji_smoke \
+  ./scripts/build-native-macos.sh \
+    examples/color_emoji/color_emoji.n build-macos/color_emoji
+./tests/smoke/color_emoji_macos_smoke.sh
+```
+
+关键日志：
+
+```text
+RENDER backend=metal first-frame=1 frames=1 drawable=1520x1200 \
+device=Apple M4 text=glyph-atlas+color-textures glyphs=11 quads=284 \
+color-glyphs=6 color-quads=6 atlas=1024x1024 atlas-glyphs=123
+SMOKE state label=initial window-id=0 content=760x600 pixels=1520x1200 \
+scale=2 ... render=metal present-frames=6 metal-frames=6 reason=-
+PASS real Aqua screenshot 1520x1264 colors=1056 chrome=64
+crop=simple pixels=42592 saturated=2517 yellow=1913 blue=0 red=1927 green=0
+crop=family pixels=38368 saturated=1826 yellow=0 blue=1814 red=0 green=0
+crop=surrounding pixels=39088 saturated=2069 yellow=925 blue=836 red=927 green=0
+crop=wrapped pixels=50000 saturated=1875 yellow=804 blue=748 red=841 green=0
+crop=fallback pixels=28784 saturated=0 yellow=0 blue=0 red=0 green=0
+```
+
+smoke 先从 live `NSAccessibility` JSON 读取
+`Simple emoji: 😀`、`ZWJ family: 👨‍👩‍👧‍👦`、surrounding/wrap 和
+`Missing-glyph fallback: ▯ / ` 的 bounds，再裁切真实
+`screencapture -l` 像素；因此像素检查与 accessibility text/layout 共用同一组
+坐标。输出文件：
+
+- 真实窗口截图：`build-macos/color-emoji-run/native-color-emoji.png`；
+- 仓库截图：[`docs/screenshots/readme/native-color-emoji.png`](screenshots/readme/native-color-emoji.png)；
+- 运行 log：`build-macos/color-emoji-run/app.log`；
+- 小 emoji/run log：`build-macos/color-emoji-run/emoji-run.log`；
+- BMP 截图像素和统计：`build-macos/color-emoji-run/native-color-emoji.bmp` /
+  `screenshot.stats.txt`。
 
 ### IME、键盘、resize 和回退
 
@@ -544,7 +631,9 @@ menu-id 调用进入同一 callback 路径。
   `webview_runtime_smoke` WebView target，`examples/desktop/desktop.n` 的
   `build-macos/desktop`/`desktop_smoke`，以及
   `examples/desktop_shell/desktop_shell.n` 的
-  `build-macos/desktop_shell`/`desktop_shell_smoke`；
+  `build-macos/desktop_shell`/`desktop_shell_smoke`，以及
+  `examples/color_emoji/color_emoji.n` 的
+  `build-macos/color_emoji`/`color_emoji_smoke`；
 - 断言 `build-macos/desktop`/`desktop_smoke` 是 arm64 Mach-O，包含
   `NSOpenPanel`、`NSSavePanel`、`NSAlert`、`RegisterEventHotKey`、
   `UNUserNotificationCenter`、`CFBundleIdentifier` 和 test-control marker，
@@ -553,10 +642,11 @@ menu-id 调用进入同一 callback 路径。
   `application:openURLs:`、`NSDocumentController`、`SMAppService` 和
   deep-link fail-closed marker，`otool -L` 含 ServiceManagement framework；
   不运行 Aqua 托盘、LaunchServices、recent store 或 login-item toggle；
-- 运行 `macos_protocols`，断言 IME=1、A11Y=1、atlas=1、benchmark=1；
-  检查 800×120 atlas/old PNG 和 benchmark 输出；Metal device 可用时断言
-  offscreen Metal=1、128×128 四色 PNG；不可用时接受并明确输出
-  `metal=0 metal-available=0 atlas=1 benchmark=1`；
+- 运行 `macos_protocols`，断言 IME=1、A11Y=1、atlas=1、color=1、
+  benchmark=1；检查 800×120 atlas/old PNG、800×160 color emoji PNG 和
+  benchmark 输出；Metal device 可用时断言 offscreen Metal=1、128×128 四色
+  PNG；不可用时接受并明确输出
+  `metal=0 metal-available=0 atlas=1 color=1 benchmark=1`；
 - 运行 `./scripts/build-web.sh` 和 `./tests/smoke/web_smoke.sh`；
 - 断言四份 Mach-O 产物是 arm64、包含
   `macos-cocoa-metal-coregraphics`；
@@ -564,8 +654,8 @@ menu-id 调用进入同一 callback 路径。
   `webview-macos-wkwebview` marker；
 - 不启动 GUI 窗口、不调用 `screencapture`、不注入键盘，也不运行 VoiceOver。
 
-因此 CI 绿勾只代表构建、完整 Nax 单元测试、确定性 IME/a11y/Metal/atlas
-探针、上传字节基准、无头渲染、Web HTTP、WebView 构建/静态检查和 desktop/
+因此 CI 绿勾只代表构建、完整 Nax 单元测试、确定性 IME/a11y/Metal/atlas/
+color emoji 探针、上传字节基准、无头渲染、Web HTTP、WebView 构建/静态检查和 desktop/
 desktop-shell 二进制/API marker 检查，不代表真实 desktop GUI、Aqua 菜单
 popup、右键选择、dialog cancellation、hotkey callback、`NSStatusItem` 菜单
 点击、LaunchServices URL delivery、NSDocumentController store、SMAppService
@@ -577,7 +667,7 @@ resize、VoiceOver 或完整输入法矩阵。真实 desktop/shell services 证�
 
 | 后端 | 本轮构建 | 本轮运行 | 说明 |
 | --- | --- | --- | --- |
-| `naxui.native`（macOS Cocoa + Metal present） | 是 | 是 | 真实窗口、Metal first-frame、CoreText R8 glyph atlas 文本、resize、点击、IME、键盘、截图、Cocoa a11y；本机目标验证 |
+| `naxui.native`（macOS Cocoa + Metal present） | 是 | 是 | 真实窗口、Metal first-frame、CoreText R8 glyph atlas 普通文本、独立 RGBA color emoji texture/pipeline、resize、点击、IME、键盘、截图、Cocoa a11y；本机目标验证 |
 | `naxui.native`（macOS CoreGraphics fallback） | 是 | 是 | `NAXUI_MACOS_RENDER=coregraphics` 强制真实窗口路径；截图非空 |
 | `naxui.desktop`（macOS） | 是 | 是（Aqua smoke） | 真实 NSMenu/NSMenuItem、标准 App/Edit 角色、右键/显式 popup、`NSOpenPanel`/`NSSavePanel`/`NSAlert`、Carbon hotkey 注册/注销；raw 非 bundle 通知 fail-closed |
 | `naxui.desktop` shell（macOS） | 是 | 是（Aqua smoke） | 真实 `NSStatusItem`/菜单、LaunchServices cold/running URL、`NSDocumentController` recent-document store、`SMAppService.mainAppService` start-at-login；raw binary 的 deep-link/recent/login fail-closed，tray 仍可用 |
@@ -591,9 +681,17 @@ resize、VoiceOver 或完整输入法矩阵。真实 desktop/shell services 证�
 
 ## 7. 已知限制与交接
 
-- macOS Metal 文本已经是 CoreText 逐字形 R8 atlas + textured quads，不是
-  每帧整帧文本纹理；但矩形/圆角/描边/线段仍由 CoreGraphics 软件帧缓冲生成，
-  颜色 emoji 不走 alpha-only atlas，也没有 GPU 矢量图和图片管线。
+- macOS Metal 普通文本已经是 CoreText 逐字形 R8 atlas + textured quads，
+  color emoji 走独立 RGBA premultiplied texture/pipeline；R8 atlas 仍是
+  alpha-only。矩形/圆角/描边/线段仍由 CoreGraphics 软件帧缓冲生成，也没有
+  GPU 矢量图和图片管线。
+- 颜色路径的平台边界：Web 保持普通 UTF-8 文本，由浏览器/宿主字体决定是否
+  使用彩色 emoji 字体；macOS Metal 使用 CoreText/Apple Color Emoji RGBA
+  texture 并在真实 Aqua 验证；macOS CoreGraphics/headless 由 CoreText 软件
+  绘制保留平台颜色；Linux Pango/Cairo 只有在 fontconfig/Pango 实际选择到
+  color emoji 字体时才可能保留颜色，否则可能单色/tofu；Windows GDI 不保证
+  color emoji，可能单色/tofu。两条非 macOS 原生路径都不声称 color parity，
+  也不合成颜色。
 - IME 已走真实 `NSTextInputClient`/`NSTextInputContext`，并用当前输入源观察到
   ASCII marked text 和 Return 提交；尚未建立日文/中文等多个真实输入法的
   自动化矩阵，不能声称完整 IME parity。

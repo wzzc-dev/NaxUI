@@ -22,7 +22,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake curl tar patch fonts-noto-cjk openssl
+            build-essential cmake curl tar patch fonts-noto-cjk \
+            fonts-noto-color-emoji openssl
 
       - name: Setup Node
         uses: actions/setup-node@v4

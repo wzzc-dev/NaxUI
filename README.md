@@ -28,7 +28,7 @@ NaxUI 的设计目标是让界面代码保持 Nax 的值语义：视图函数返
 
 在 0.2.x 中，NaxUI 同时覆盖以下运行形态：
 
-- **Native**：Linux 使用 GTK3 + `GtkGLArea`（X11 与 Wayland 共用窗口路径），并保留 X11 + EGL/GLES2 和 X11 + Cairo 回退；Windows 使用 Win32 + D3D11/DXGI flip-model，带 GDI/DIB 回退；macOS arm64 使用 Cocoa + Metal present，文本走 CoreText 逐字形 R8 atlas + GPU textured quads，非文字图元仍由 CoreGraphics 软件帧缓冲生成，并保留 CoreGraphics/CoreText 强制或自动回退。SVG 在 macOS 走 CoreGraphics `CGPath` 光栅，Linux/Windows native 明确 fail-closed。
+- **Native**：Linux 使用 GTK3 + `GtkGLArea`（X11 与 Wayland 共用窗口路径），并保留 X11 + EGL/GLES2 和 X11 + Cairo 回退；Windows 使用 Win32 + D3D11/DXGI flip-model，带 GDI/DIB 回退；macOS arm64 使用 Cocoa + Metal present，普通文本走 CoreText 逐字形 R8 atlas + GPU textured quads，CoreText 标记为 color glyph 的 emoji run 走独立 RGBA premultiplied Metal texture cache；R8 atlas 保持 alpha-only。非文字图元仍由 CoreGraphics 软件帧缓冲生成，并保留 CoreGraphics/CoreText 强制或自动回退。SVG 在 macOS 走 CoreGraphics `CGPath` 光栅，Linux/Windows native 明确 fail-closed。
 - **Overlay 原语**：同一棵值语义树提供 layer、modal/dialog、anchored popover 和 toast stack；共享绘制顺序、视口裁剪、最上层命中、焦点约束与 Escape/outside dismissal 语义。
 - **桌面服务**：`naxui.desktop` 为 native 应用提供值语义菜单模型、右键菜单、文件/消息对话框、通知和全局快捷键；平台不支持或身份/权限不足时返回显式 blocker，不静默成功。
 - **Web**：同一棵节点树序列化为 HTML，由 Nax `std/http` 服务端渲染，浏览器事件 `POST` 回服务端后重新执行视图；SVG 输出为由受限解析结果生成的真实 inline `<svg>`；支持会话、CSRF、认证、持久化和 TLS termination。
@@ -37,7 +37,7 @@ NaxUI 的设计目标是让界面代码保持 Nax 的值语义：视图函数返
 
 ## 截图
 
-以下截图均来自仓库自身示例的真实构建与运行结果；Native 示例图通常由 Cocoa/CoreGraphics 离屏快照生成，表单控件图来自真实 Aqua 窗口 smoke，Web 图由 Playwright Chromium 访问真实 Nax `std/http` 服务捕获。macOS 真实窗口的 glyph-atlas 文本证据另见 [`docs/macos-bringup.md`](docs/macos-bringup.md)。
+以下截图均来自仓库自身示例的真实构建与运行结果；Native 示例图通常由 Cocoa/CoreGraphics 离屏快照生成，表单控件和颜色 emoji 图来自真实 Aqua 窗口 smoke，Web 图由 Playwright Chromium 访问真实 Nax `std/http` 服务捕获。macOS 真实窗口的 glyph-atlas 与颜色 emoji 证据另见 [`docs/macos-bringup.md`](docs/macos-bringup.md)。
 
 Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
 
@@ -162,6 +162,16 @@ Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
     </td>
     <td width="50%" valign="top">
       <sub><a href="examples/rich_text/rich_text.n"><code>examples/rich_text/rich_text.n</code></a>：native 入口为 <a href="examples/rich_text/native.n"><code>native.n</code></a>，共享视图在 <code>rich_text_core.n</code>；Web 输出语义 <code>span</code> runs 并由 Playwright 三引擎检查样式与换行。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/readme/native-color-emoji.png"><img src="docs/screenshots/readme/native-color-emoji.png" alt="NaxUI 颜色 emoji macOS Aqua 窗口截图" width="100%"></a><br>
+      <sub>真实 macOS Aqua/Metal 窗口中的普通 emoji 与 ZWJ family；<code>tests/smoke/color_emoji_macos_smoke.sh</code> 从 a11y bounds 裁切并验证颜色像素，R8 atlas 仍为 alpha-only。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="examples/color_emoji/color_emoji.n"><code>examples/color_emoji/color_emoji.n</code></a><br>
+      <sub>覆盖 surrounding text、wrapping、missing-glyph fallback 和真实窗口路径；Web 对应 <code>tests/web/e2e/emoji.spec.js</code> 的 Chromium/Firefox/WebKit E2E。</sub>
     </td>
   </tr>
 </table>
@@ -391,7 +401,21 @@ ui.button('Hover for tooltip')
 - Linux 默认使用 GTK `GtkIMContext`；X11 回退路径保留 XIM/Xutf8LookupString；已验证真实 IBus/libpinyin 中文输入。
 - Windows 使用 IMM32 composition/result/spot/candidate，保留 MSAA `IAccessible` 回退/兼容路径，并提供真实 UIAutomationCore fragment provider。
 - macOS 使用 Cocoa `NSTextInputClient`/`NSTextInputContext`，并提供最小 `NSAccessibilityElement` 桥接。
-- Pango/CoreText 字体度量；Linux 窗口 GPU 路径按文本/字号/颜色缓存 per-string 纹理，Windows 是 GDI 整帧栅格；macOS Metal 窗口文本按 `(font, size, weight, glyph)` 缓存到 R8 glyph atlas，并用 textured quads 绘制；离屏 GPU 路径仍将文字用 Cairo 合成到 EGL/GLES2 输出。
+- Pango/CoreText 字体度量；Linux 窗口 GPU 路径按文本/字号/颜色缓存 per-string 纹理，Windows 是 GDI 整帧栅格；macOS Metal 窗口的普通字形按 `(font, size, weight, glyph)` 缓存到 R8 glyph atlas，CoreText 标记为 color glyph 的字形则单独缓存 RGBA Metal texture；离屏 GPU 路径仍将文字用 Cairo 合成到 EGL/GLES2 输出。
+
+### 颜色 emoji 与缺字回退
+
+Nax 核心用 UTF-8 scalar 解码后的 grapheme cluster 识别 emoji run：简单 emoji、VS16、肤色修饰、ZWJ sequence、regional-indicator flag、keycap 和 subdivision tag 都不会在 wrap、caret、metric 或文本切片时被拆开。核心只负责 UTF-8/布局边界，不合成颜色；颜色由平台字体/渲染路径提供。
+
+| 平台 | 颜色 emoji 路径与精确边界 |
+| --- | --- |
+| **Web** | emoji 保持普通 UTF-8 文本，经浏览器正常 `<div>`/文字排版与字体回退路径渲染；浏览器和宿主字体决定是否显示彩色以及 fallback 形状。NaxUI 不注入 `<img>`/canvas/SVG 假 emoji。Playwright 三引擎测试验证 DOM、ARIA、UTF-8 切片、ZWJ wrap 和 surrounding layout；Linux CI 安装 `fonts-noto-color-emoji`。 |
+| **macOS Metal window** | CoreText 将 color glyph run 以 `kCTFontTraitColorGlyphs` 标出；逐字形按实际 bbox 由 CoreText/Apple Color Emoji 光栅化为 premultiplied RGBA，上传为独立 `MTLTexture`，使用独立 color pipeline、scissor batches 和 premultiplied alpha blending 绘制。R8 glyph atlas 不存颜色；真实 Aqua 截图与像素验证见 [<code>native-color-emoji.png</code>](docs/screenshots/readme/native-color-emoji.png)。 |
+| **macOS CoreGraphics/headless** | 同一 CoreText line 直接绘制到 RGBA surface，颜色由平台字体提供；协议自测用 offscreen 800×160 PNG 验证简单 emoji、ZWJ、非灰度像素量和 missing-glyph fallback。 |
+| **Linux native** | 默认 GTK/Pango/Cairo 文本路径只有在 fontconfig/Pango 选择到真实 color emoji 字体时才可能保留颜色；未发现或未选择时可能是单色 tofu/outline。CI 只覆盖共享核心和构建，不声称 Linux GUI color emoji parity。 |
+| **Windows native** | GDI/DIB 文本路径不保证 color emoji；字体/字形缺失时可能显示单色或 tofu。NaxUI 不伪造彩色方块，也不声称 Windows color emoji GUI parity。 |
+
+缺字形时保留平台的 tofu/fallback glyph，并继续使用普通文本指标、换行和 accessibility label；测试不会把 fallback 区域计为 color run。
 
 ### 主题、动画与图片（v1）
 
@@ -415,7 +439,7 @@ var root = ui.card()
 
 ### 后端与载体
 
-- `naxui.native`：Linux GTK3 + `GtkGLArea`、Windows Win32 + D3D11/DXGI（GDI/DIB 回退）、macOS Cocoa + Metal present（CoreText glyph atlas 文本；CoreGraphics 非文字图元与回退）。
+- `naxui.native`：Linux GTK3 + `GtkGLArea`、Windows Win32 + D3D11/DXGI（GDI/DIB 回退）、macOS Cocoa + Metal present（CoreText R8 glyph atlas 普通文本 + 独立 RGBA color-glyph texture path；CoreGraphics 非文字图元与回退）。
 - `naxui.gpu`：EGL/GLES2 pbuffer 离屏渲染和 PNG 快照；缺少 EGL 时回退 Cairo。
 - `naxui.headless`：不创建窗口或 DOM，直接输出节点树和布局盒，适合无头 CI 和界面审查。
 - `naxui.web`：Nax `std/http` 服务端 HTML、逐键 input、滚动事件、焦点/光标恢复、独立会话、CSRF 与同源校验、PBKDF2 认证和磁盘持久化。
@@ -538,6 +562,7 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 - [`examples/layout_primitives/layout_primitives.n`](examples/layout_primitives/layout_primitives.n)：aspect、absolute、sticky、嵌套滚动和 CoreText baseline 的 native 示例；[真实 macOS 窗口截图](docs/screenshots/readme/native-layout-primitives.png)，几何日志在 [`docs/evidence/layout-primitives/native-layout-primitives-geometry.log`](docs/evidence/layout-primitives/native-layout-primitives-geometry.log)。
 - [`examples/svg/svg.n`](examples/svg/svg.n)：受限 SVG 子集、viewBox meet、uniform transform、opacity 和真实 CoreGraphics 光栅；`--dump` 输出 canonical geometry，`--snapshot` 输出 PNG，真实 Aqua 截图由 [`tests/smoke/svg_macos_smoke.sh`](tests/smoke/svg_macos_smoke.sh) 生成。
 - [`examples/rich_text/rich_text.n`](examples/rich_text/rich_text.n)：bold/italic/size/theme token/literal color 的值语义 runs；共享视图在 [`rich_text_core.n`](examples/rich_text/rich_text_core.n)，native 入口为 [`native.n`](examples/rich_text/native.n)，[真实 macOS 窗口截图](docs/screenshots/readme/native-rich-text.png)。
+- [`examples/color_emoji/color_emoji.n`](examples/color_emoji/color_emoji.n)：简单 emoji、ZWJ family、surrounding text、wrapping 和 missing-glyph fallback；[真实 macOS Aqua 颜色 emoji 截图](docs/screenshots/readme/native-color-emoji.png)。
 - [`examples/overlays/overlays.n`](examples/overlays/overlays.n)：pinned layer、modal focus trap、anchored popover 和 deterministic-clock toast stack；真实窗口截图由 [`tests/smoke/overlays_macos_smoke.sh`](tests/smoke/overlays_macos_smoke.sh) 生成。
 - [`examples/tooltip/tooltip.n`](examples/tooltip/tooltip.n)：button/input tooltip、fully clipped row、viewport-edge flip/clamp 和键盘焦点；native 入口为 [`native.n`](examples/tooltip/native.n)，真实窗口截图由 [`tests/smoke/tooltip_macos_smoke.sh`](tests/smoke/tooltip_macos_smoke.sh) 生成。
 - [`examples/visuals/visuals.n`](examples/visuals/visuals.n)：native 主题切换、动画和 PNG fixture；共享视图在 [`examples/visuals/view/view.n`](examples/visuals/view/view.n)，Web 入口为 [`examples/visuals/web/web.n`](examples/visuals/web/web.n)。
@@ -549,17 +574,17 @@ raw 非 bundle 二进制仍无通知/深链接/recent/start-at-login identity；
 
 | 平台 | 原生窗口 / 渲染 | 输入法与无障碍 | Web / WebView 载体 | 已验证范围 |
 | --- | --- | --- | --- | --- |
-| **Linux x86_64** | 默认 GTK3 + `GtkGLArea`（X11/Wayland）；X11 + EGL/GLES2 回退；X11 + Cairo 回退；SVG native/GPU fail-closed placeholder | GTK `GtkIMContext` / XIM；真实 IBus/libpinyin；AT-SPI/ATK 语义树和 action | GTK3 + WebKitGTK 4.1；同一 Nax `std/http` Web 目标 | Ubuntu 24.04 CI：Xvfb/X11、Weston 嵌套 Wayland、真实 IBus、AT-SPI；**没有硬件 Wayland/GPU 证据，也没有 Linux native SVG 光栅证据** |
-| **Windows x86_64** | Win32 + D3D11/DXGI flip-model；GDI/DIB 回退；SVG native fail-closed placeholder | IMM32 preedit/commit；MSAA `IAccessible` 回退/兼容路径，以及真实 UIAutomationCore fragment provider | Win32 + WebView2；Windows Edge Web E2E | Windows 11 主机 Console Session 1 真实窗口、UIA probe/event 客户端、WebView2；CI 只覆盖构建、无桌面渲染和静态 marker，不声称 Windows native SVG 光栅 |
-| **macOS arm64** | Cocoa + Metal present；CoreText 逐字形 R8 glyph atlas + textured quads 绘制文本；CoreGraphics 非文字图元和 SVG `CGPath` 光栅与强制回退 | `NSTextInputClient` IME；最小 `NSAccessibilityElement` 桥接；radio/switch/slider/combobox/outline 角色与状态；`NSTrackingArea` hover/tooltip | Cocoa + WKWebView；同一 Web 目标 | macOS 26.3 arm64 真实 Aqua 窗口、Metal atlas 文本、CoreText styled rich-text runs 与 mixed-size wrapping、SVG CoreGraphics 光栅/裁剪/几何、表单控件拖动/弹层/树键盘、overlay focus/popover/toast、tooltip hover/focus/clamp/dismissal、WKWebView、截图和输入；CI 覆盖构建、SVG Mach-O/CoreGraphics 符号、atlas 像素/装箱自测、上传字节基准、确定性协议、headless 快照和 WebKit 链接 |
-| **Web（浏览器 / mobile PWA）** | 不适用，使用服务端 HTML、受限解析结果生成的 inline `<svg>` 和语义 rich-text spans；mobile PWA 使用 DOM/HTML 序列化 | 真实 `<input type=radio>`、`role=switch`、`<input type=range>`、`<select>`、`role=tree`、rich-text semantic spans、modal dialog、toast live-role、tooltip `role`/`aria-describedby` 与 SVG `role=img`；没有读屏器端到端审计 | Nax `std/http`；独立会话、CSRF、Secure Cookie、PBKDF2 认证、磁盘持久化；manifest + cache-free worker | Linux CI Playwright Chromium/Firefox/WebKit + HTTPS；SVG aspect/intrinsic/clipping/rejection、rich-text spans/visual wrapping、表单控件语义/键盘、overlay 焦点/ARIA/dismissal、tooltip hover/focus/clamp/dismissal、390×844 三引擎真实触控 tap、Chromium 触控拖动/safe-area 注入、PWA 路由和认证后 CSRF E2E；本机真实 Chrome/Edge/Firefox/Safari 证据 |
+| **Linux x86_64** | 默认 GTK3 + `GtkGLArea`（X11/Wayland）；X11 + EGL/GLES2 回退；X11 + Cairo 回退；SVG native/GPU fail-closed placeholder | GTK `GtkIMContext` / XIM；真实 IBus/libpinyin；AT-SPI/ATK 语义树和 action | GTK3 + WebKitGTK 4.1；同一 Nax `std/http` Web 目标 | Ubuntu 24.04 CI：Xvfb/X11、Weston 嵌套 Wayland、真实 IBus、AT-SPI；**没有硬件 Wayland/GPU 证据，也没有 Linux native SVG 光栅证据**；native color emoji 仅在 Pango/fontconfig 选中真实彩色 emoji 字体时可能保留，未做 GUI parity 声明 |
+| **Windows x86_64** | Win32 + D3D11/DXGI flip-model；GDI/DIB 回退；SVG native fail-closed placeholder | IMM32 preedit/commit；MSAA `IAccessible` 回退/兼容路径，以及真实 UIAutomationCore fragment provider | Win32 + WebView2；Windows Edge Web E2E | Windows 11 主机 Console Session 1 真实窗口、UIA probe/event 客户端、WebView2；CI 只覆盖构建、无桌面渲染和静态 marker，不声称 Windows native SVG 光栅；GDI color emoji 不保证，可能单色或 tofu |
+| **macOS arm64** | Cocoa + Metal present；普通文本 CoreText 逐字形 R8 glyph atlas + textured quads；color glyph run 独立 RGBA Metal texture path；CoreGraphics 非文字图元和 SVG `CGPath` 光栅与强制回退 | `NSTextInputClient` IME；最小 `NSAccessibilityElement` 桥接；radio/switch/slider/combobox/outline 角色与状态；`NSTrackingArea` hover/tooltip | Cocoa + WKWebView；同一 Web 目标 | macOS 26.3 arm64 真实 Aqua 窗口、Metal atlas 文本、CoreText styled rich-text runs 与 mixed-size wrapping、SVG CoreGraphics 光栅/裁剪/几何、简单/ZWJ color emoji 截图与像素验证、表单控件拖动/弹层/树键盘、overlay focus/popover/toast、tooltip hover/focus/clamp/dismissal、WKWebView、截图和输入；CI 覆盖构建、SVG Mach-O/CoreGraphics 符号、atlas 像素/装箱自测、color emoji 协议/PNG 自测、上传字节基准、确定性协议、headless 快照和 WebKit 链接 |
+| **Web（浏览器 / mobile PWA）** | 不适用，使用服务端 HTML、受限解析结果生成的 inline `<svg>` 和语义 rich-text spans；mobile PWA 使用 DOM/HTML 序列化；emoji 走浏览器普通文本/字体路径 | 真实 `<input type=radio>`、`role=switch`、`<input type=range>`、`<select>`、`role=tree`、rich-text semantic spans、modal dialog、toast live-role、tooltip `role`/`aria-describedby` 与 SVG `role=img`；没有读屏器端到端审计 | Nax `std/http`；独立会话、CSRF、Secure Cookie、PBKDF2 认证、磁盘持久化；manifest + cache-free worker | Linux CI Playwright Chromium/Firefox/WebKit + HTTPS；SVG aspect/intrinsic/clipping/rejection、rich-text spans/visual wrapping、emoji DOM/UTF-8/ZWJ/fallback、表单控件语义/键盘、overlay 焦点/ARIA/dismissal、tooltip hover/focus/clamp/dismissal、390×844 三引擎真实触控 tap、Chromium 触控拖动/safe-area 注入、PWA 路由和认证后 CSRF E2E；本机真实 Chrome/Edge/Firefox/Safari 证据 |
 | **iOS / Android 原生** | **blocked**：pinned Nax 无 iOS/Android target、runtime、linker 或平台 UI/输入后端 | 不适用 | 不适用；只有浏览器 Web/PWA | `tests/smoke/mobile_native_blocker.sh` 真实验证 `Invalid target`、OS allowlist 和缺失 sysroot；没有原生 App、商店包或 mobile GPU 声明 |
 
 **证据说明**
 
 - Linux 的 native、WebView、真实 IBus/libpinyin、AT-SPI 和 Weston 嵌套 Wayland 验证发生在 Ubuntu 24.04 容器或主机；硬件 DRM/GPU 只看到 `bochs-drm`、无 `renderD*`、无 seat，EGL renderer 为 `llvmpipe`，因此不能把软件渲染结果当作硬件 GPU 证据。
 - Windows 的 D3D11、IMM32、MSAA、UIAutomationCore、UIA 事件和 WebView2 结果来自 Windows 11 的真实 Console Session 1。CI 运行在无桌面 service session，`native_uia_probe.ps1`、`native_uia_events.ps1` 和 NVDA 脚本不在 CI 中运行。
-- macOS 的 Metal first-frame、atlas 文本渲染、点击、IME、resize、Cocoa accessibility、WKWebView 双向消息和截图来自匹配的 macOS 26.3 arm64 主机；`macos.yml` 运行 atlas 自测/基准和协议检查，但不声称做过 GUI 运行时验证。
+- macOS 的 Metal first-frame、atlas 文本渲染、color emoji 像素、点击、IME、resize、Cocoa accessibility、WKWebView 双向消息和截图来自匹配的 macOS 26.3 arm64 主机；`macos.yml` 运行 atlas/color emoji 自测、基准和协议检查，但不声称做过 GUI 运行时验证。
 - Web 的 Playwright WebKit 证明 WebKit 引擎行为，不等同于真实 Safari；Safari 证据要求当前用户的 Aqua 会话和 Remote Automation。
 - Web 后端本身是明文 `std/http`。HTTPS 由 [`scripts/web-tls-terminate.mjs`](scripts/web-tls-terminate.mjs) 在前端终止；测试使用自签名证书，生产必须配置 CA 签发的证书。
 
@@ -1032,7 +1057,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **11/11**；`tests/widgets/widgets.n` **21/21**；`tests/overlays/overlays.n` **8/8**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/svg/svg.n` **17/17**（共 161/161） |
 | macOS desktop services smoke | `./tests/smoke/macos_desktop_smoke.sh` | Aqua 真实 NSMenu/右键 popup、NSOpenPanel/NSSavePanel/NSAlert、Carbon hotkey 注册/注销、callback/repaint、截图与关闭 |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
-| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；**105 个用例中 103 通过、2 个 Chromium-only 用例按引擎跳过**，其中 `tests/web/e2e/layout-primitives.spec.js` **15/15**、`tests/web/e2e/svg.spec.js` **6/6**、`tests/web/e2e/rich-text.spec.js` **6/6**；安全、会话、移动视口、表单控件、overlay、layout primitives、SVG、rich-text semantic spans/visual wrapping 和 tooltip hover/focus/clamp/dismissal |
+| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；**114 个用例中 112 通过、2 个 Chromium-only 用例按引擎跳过**，其中 `tests/web/e2e/layout-primitives.spec.js` **15/15**、`tests/web/e2e/svg.spec.js` **6/6**、`tests/web/e2e/rich-text.spec.js` **6/6**、`tests/web/e2e/emoji.spec.js` **9/9**；安全、会话、移动视口、表单控件、overlay、layout primitives、SVG、rich-text semantic spans/visual wrapping、emoji 和 tooltip hover/focus/clamp/dismissal |
 | HTTPS E2E | `./scripts/test-web-https.sh` | 自签名证书 + curl + Chromium |
 | Native Linux smoke | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe；resize/expose 非空 framebuffer |
 | Native Linux IME/a11y | `./tests/smoke/real_ime_smoke.sh`、`./tests/smoke/atspi_smoke.sh` | 真实 IBus/libpinyin；AT-SPI tree/value/action |
@@ -1042,6 +1067,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | macOS form widgets smoke | `NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 或 `./tests/smoke/form_widgets_macos_smoke.sh` | Aqua 会话中的 radio/switch/slider drag+keys/select popup/tree 键盘、语义角色和 10 张截图 |
 | macOS SVG smoke | `NAXUI_SMOKE_BIN=build-macos/svg_smoke ./tests/smoke/svg_macos_smoke.sh` | Aqua/Metal 真实窗口中的 CoreGraphics SVG 光栅、`viewBox` meet、裁剪、三个 `role=img` 正尺寸、geometry/raster log 和非平坦截图 |
 | macOS rich-text smoke | `NAXUI_SMOKE_BIN="$PWD/build-macos/rich_text_smoke" ./tests/smoke/rich_text_macos_smoke.sh` | Aqua/Metal 真实窗口中的 styled runs、mixed-size wrapping、plain projection 和 PNG/BMP evidence；输出 `initial.png`、stats、controls 与 app log |
+| macOS color emoji smoke | `NAXUI_SMOKE_BIN=build-macos/color_emoji_smoke ./tests/smoke/color_emoji_macos_smoke.sh` | Aqua/Metal 真实窗口中的普通 emoji 与 ZWJ family：`text=glyph-atlas+color-textures`、6 个 color glyph/quads、简单 emoji 黄色和 family 蓝色像素、surrounding/wrapped 布局裁切、missing-glyph fallback 无饱和色和非平坦 1520×1264 截图 |
 | macOS overlays smoke | `NAXUI_SMOKE_BIN=build-macos/overlays_smoke ./tests/smoke/overlays_macos_smoke.sh` | Aqua/Metal 真实窗口中的 layer paint、modal focus trap/restoration、Escape/backdrop、popover 命中、toast action/dismiss/deterministic expiry 和 5 张截图 |
 | macOS tooltip smoke | `NAXUI_SMOKE_BIN=build-macos/tooltip_smoke ./tests/smoke/tooltip_macos_smoke.sh` | Aqua/Metal 真实窗口：hover 延时显示、leave/scroll/blur/pointer-down 隐藏、clipped trigger 不显示、edge flip/clamp、键盘焦点显示和真实截图 |
 | macOS multi-window smoke | `NAXUI_SMOKE_BIN="$PWD/build-macos/multiwindow_smoke" ./tests/smoke/multiwindow_macos_smoke.sh` | Aqua 两个真实 Cocoa/Metal 窗口：独立计数/输入/焦点/滚动/modal、两窗口截图、关闭一个后另一个仍响应、最后关闭退出 0 |
@@ -1058,16 +1084,16 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 | Workflow | Runner | 覆盖内容 |
 | --- | --- | --- |
-| [`linux.yml`](.github/workflows/linux.yml) | `ubuntu-24.04` | C shim 语法检查、Nax 测试（含 SVG 17/17、rich text 15/15）、native/portable/GPU/Web/WebView/headless 和 desktop/desktop_shell/multiwindow example 构建、SVG unsupported placeholder marker、desktop ELF/blocker marker、desktop_shell 精确 fail-closed marker、multiwindow ELF/GTK fail-closed marker、headless 与 GPU 快照、Web HTTP、Xvfb native、WebView、GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Weston Wayland、tar.gz 打包、deb/rpm 内容校验与安装/Xvfb smoke |
-| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试（含 SVG 17/17、rich text 15/15）、Objective-C 语法、macOS native/portable/headless/Web/WebView/desktop/desktop_shell/multiwindow/SVG example 构建、SVG Mach-O/`NAXSVG`/CoreGraphics `CGPath`/clip/fill/stroke 符号、desktop 与 desktop_shell Mach-O 和 NSMenu/NSOpenPanel/NSAlert/Carbon/UserNotifications/NSStatusItem/`application:openURLs:`/NSDocumentController/SMAppService/ServiceManagement marker、multiwindow Mach-O/test-control marker、ad-hoc tar.gz 打包测试、app/DMG 构建与挂载/URL scheme/strict codesign/fail-closed 测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal 协议、headless 快照、Web HTTP；不运行 Aqua SVG/rich-text/desktop-shell smoke |
-| [`windows.yml`](.github/workflows/windows.yml) | `windows-latest` | MSYS2 UCRT64 + Zig + Node、Nax 测试（含 SVG 17/17、rich text 15/15）、native/desktop/desktop_shell/multiwindow 构建、SVG unsupported placeholder marker、desktop PE/菜单/对话框/hotkey marker、desktop_shell `Shell_NotifyIconW` 与精确 deep-link/recent/login blocker marker、multiwindow PE/D3D11/GDI marker、signtool 自签测试、NSIS 安装器构建、静默安装/hash/版本/native smoke/卸载、无桌面快照、Web HTTP、已安装 Edge E2E（含 `web_svg.exe` SVG spec 与 `rich_text.exe` rich-text spec）、WebView2 构建与 unverified-runtime probe、PE/后端/静态 marker 校验 |
-| [`web.yml`](.github/workflows/web.yml) | `ubuntu-24.04` | Node 22、pinned Playwright、Web HTTP smoke、Chromium/Firefox/WebKit E2E（含 SVG 6/6、rich-text 6/6、overlay 焦点/ARIA/dismissal 和 tooltip hover/focus/clamp/dismissal）、HTTPS 终止与 curl/Chromium E2E、artifact 上传 |
+| [`linux.yml`](.github/workflows/linux.yml) | `ubuntu-24.04` | C shim 语法检查、Nax 测试（含 SVG 17/17、rich text 15/15、core emoji cluster 用例）、native/portable/GPU/Web/WebView/headless 和 desktop/desktop_shell/multiwindow example 构建、SVG unsupported placeholder marker、desktop ELF/blocker marker、desktop_shell 精确 fail-closed marker、multiwindow ELF/GTK fail-closed marker、headless 与 GPU 快照、Web HTTP、Xvfb native、WebView、GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Weston Wayland、tar.gz 打包、deb/rpm 内容校验与安装/Xvfb smoke |
+| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试（含 SVG 17/17、rich text 15/15、core emoji cluster 用例）、Objective-C 语法、macOS native/portable/headless/Web/WebView/desktop/desktop_shell/multiwindow/SVG/rich-text/color emoji example 构建、SVG Mach-O/`NAXSVG`/CoreGraphics `CGPath`/clip/fill/stroke 符号、desktop 与 desktop_shell Mach-O 和 NSMenu/NSOpenPanel/NSAlert/Carbon/UserNotifications/NSStatusItem/`application:openURLs:`/NSDocumentController/SMAppService/ServiceManagement marker、multiwindow Mach-O/test-control marker、ad-hoc tar.gz 打包测试、app/DMG 构建与挂载/URL scheme/strict codesign/fail-closed 测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal/color emoji 协议和 800×160 PNG、headless 快照、Web HTTP；不运行 Aqua SVG/rich-text/color-emoji/desktop-shell smoke |
+| [`windows.yml`](.github/workflows/windows.yml) | `windows-latest` | MSYS2 UCRT64 + Zig + Node、Nax 测试（含 SVG 17/17、rich text 15/15、core emoji cluster 用例）、native/desktop/desktop_shell/multiwindow 构建、SVG unsupported placeholder marker、desktop PE/菜单/对话框/hotkey marker、desktop_shell `Shell_NotifyIconW` 与精确 deep-link/recent/login blocker marker、multiwindow PE/D3D11/GDI marker、signtool 自签测试、NSIS 安装器构建、静默安装/hash/版本/native smoke/卸载、无桌面快照、Web HTTP、已安装 Edge E2E（含 `web_svg.exe`、`rich_text.exe` 与 `web_color_emoji.exe` spec）、WebView2 构建与 unverified-runtime probe、PE/后端/静态 marker 校验 |
+| [`web.yml`](.github/workflows/web.yml) | `ubuntu-24.04` | Node 22、pinned Playwright、Web HTTP smoke、Chromium/Firefox/WebKit E2E（含 SVG 6/6、rich-text 6/6、emoji 9/9、overlay 焦点/ARIA/dismissal 和 tooltip hover/focus/clamp/dismissal）、HTTPS 终止与 curl/Chromium E2E、artifact 上传 |
 
 `.github/workflows/release.yml` 由 `workflow_dispatch` 或 `v*` tag 触发，在 Ubuntu/macOS/Windows 上构建原有 tar.gz/zip，并新增 DMG、deb/rpm 和 NSIS 安装器；汇总 job 重新下载全部 artifacts，校验 native 归档、deb/rpm 元数据、DMG trailer、app/PE 布局，生成并验证 unsigned 或可选 Ed25519 签名的更新清单。它不是普通 PR 的阻断项，也不会自动创建 GitHub Release。
 
 **CI 不等于 GUI 运行时证据。** macOS CI 不打开 Aqua 窗口、不执行 LaunchServices URL delivery、tray 菜单选择、recent-document store 或 start-at-login toggle，也不执行 WKWebView JS 或 VoiceOver；Windows CI 不运行交互式 D3D11/UIA/NVDA、Win32 菜单/对话框/hotkey 或 `Shell_NotifyIconW` 托盘；Linux CI 不打开 GTK desktop dialog/tray，也不写 XDG autostart/recent store，且没有硬件 Wayland/GPU；Web CI 的 WebKit 是 Playwright WebKit，不是 Safari。上述运行时证据来自对应 bring-up 文档记录的真实主机。
 
-**当前状态：** 本分支基于 `origin/main` 的 `70aa3332`（`70aa33321a4d5ceed20d1b2573ecacd6a840adcb`，PR #38 之后）；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
+**当前状态：** 本分支基于 `origin/main` 的 `88bc59bf`（`88bc59bfa118a91ba40948996020b2f5a6d54906`，PR #37 之后）；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
 
 ## 无障碍与已知限制
 
@@ -1090,7 +1116,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 | **Web TLS 测试使用自签名证书** | `scripts/test-web-https.sh` 用 `openssl` 生成 `127.0.0.1` 自签名证书，只验证 TLS termination 接线、Secure Cookie 和浏览器行为；不能证明公共 CA 信任、证书透明度、主域名部署或生产证书轮换。生产必须使用 CA 签发的证书。 |
 | **Web 持久化是单进程** | 认证入口把用户和会话原子写入 `users.tsv`、`sessions.tsv`，目录 `0700`、文件 `0600`（POSIX）；没有跨进程文件锁、共享存储协议或分布式会话协调，不能把同一数据目录同时给多个进程。Windows 没有等价的 ACL 实现。默认 `serve_sessions` 仍是单进程内存会话表。 |
 | **Fcitx 路径未验证** | Linux 的真实输入法证据只覆盖 IBus/libpinyin；Fcitx/Fcitx5 未验证，物理 seat、桌面 Wayland session 和无人值守 IME 矩阵也未验证。 |
-| **只有 macOS Metal 窗口文本是真实 glyph atlas** | macOS Cocoa + Metal 路径用 CoreText 逐字形光栅到 R8 atlas，再以 textured quads 绘制，文本不再上传整帧 RGBA 纹理；Linux GTK/GL 仍是 Pango per-string RGBA 纹理，Windows D3D11 仍是 GDI 整帧栅格上传，离屏 GPU 仍由 Cairo 合成文字，macOS CoreGraphics/headless 回退仍是 CoreText 软件绘制。颜色 emoji 尚未走 alpha-only atlas。 |
+| **只有 macOS Metal 窗口文本是真实 glyph atlas；color emoji 使用独立 RGBA 路径** | macOS Cocoa + Metal 路径把普通 CoreText 字形光栅到 alpha-only R8 atlas，再以 textured quads 绘制；CoreText color glyph run 单独光栅化为 premultiplied RGBA `MTLTexture` 并用 color pipeline/scissor batches 绘制。R8 atlas 不存颜色，也不应被描述为 color-capable。Linux GTK/GL 仍是 Pango per-string RGBA 纹理，Windows D3D11 仍是 GDI 整帧栅格上传，离屏 GPU 仍由 Cairo 合成文字，macOS CoreGraphics/headless 回退仍是 CoreText 软件绘制；Linux/Windows 原生 color emoji 可能单色/tofu，Web 由浏览器字体决定。 |
 | **表单控件的 native 交互不是 OS 原生控件** | radio/switch/slider/select/tree 都由 NaxUI 自己布局、绘制和命中；Native select 是紧凑按钮 + 绘制选项弹层，不是 macOS `NSPopUpButton`、Windows combo box 或 GTK `GtkComboBox`。macOS 和 Windows 支持 slider 连续拖动；Linux shim 只接点击和键盘 range 事件，不发送 drag 事件，因此不声称 Linux 连续拖动 parity。Tree 没有虚拟化、多选、typeahead 或拖放重排。 |
 | **富文本 runs 是 paragraph primitive，不是 editor** | 仅支持 bold、italic、foreground color、theme token 和 size 的 flat runs；没有 selection/caret、编辑、Markdown/HTML parser、bidi overhaul、remote fonts、underline/link/background、per-run alignment 或 grapheme-cluster shaping。换行按 UTF-8 codepoint 贪心切分，combining mark/emoji ZWJ 可能被拆开。macOS arm64 有真实 Aqua/Metal 截图；Linux/Windows styled backend 代码已接通并由 CI 编译覆盖，但没有独立 rich GUI 截图；portable/无 styled hook 回退保留 bold/size/fg 但丢失 italic，并累计 `rich_text_style_loss_count()`。 |
 | **Overlay 的交互式 native 证据只在 macOS arm64** | `tests/smoke/overlays_macos_smoke.sh` 在真实 Aqua/Metal 窗口验证 layer paint、modal focus trap/restoration、Escape/backdrop、popover 命中、toast action/dismiss/expiry 和截图；Linux/Windows CI 只运行共享核心测试和构建，不声称交互式 overlay GUI parity。 |
@@ -1104,7 +1130,7 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 - 布局已支持 aspect、absolute、top-sticky、指针 wheel 的嵌套滚动链和 row baseline，但还不是完整 CSS flex/grid：sticky 只有 top 且只作用于 `.scroll()` column-like 容器的直接子节点；absolute 没有 z-index/stacking context，只有子节点顺序；baseline 只覆盖 row/row wrap，column/grid 不高仿 CSS baseline；Native 不绘制自定义 scrollbar；嵌套滚动只覆盖 wheel 指针路由，键盘仍走根滚动；虚拟列表按可见窗口物化，不是惰性节点树。
 - 表单控件只实现单值/单选的常用语义：NaxUI 自绘 radio group 没有方向键 roving focus，select 没有可编辑搜索或多选，slider 只有整数步长，tree 只展开可见项且没有虚拟化/多选/拖放；这些控件也不提供平台原生主题渲染。
 - 动画/主题/图片是 v1：动画只支持数值和颜色补间，可做 opacity、offset、背景/前景/边框颜色，不能动画布局尺寸，也没有完整 CSS timeline/keyframes 作者 API；主题是进程全局 `theme_t`，不会按 Web 会话保存；图片 fixture/测试只验证 PNG，JPEG 解码和资源 MIME 路径已接通但没有独立 fixture，也没有远程认证图片、图标系统或纹理图集。SVG 是独立受限渲染节点，不能当作通用 SVG DOM/CSS 或跨平台光栅；富文本是 paragraph runs，不是通用文本布局。Web 动画由浏览器 CSS keyframes 执行，Native 由现有 16 ms 事件/呈现循环重绘，两者不共享逐帧时钟。
-- glyph atlas 目前只在 macOS Metal 窗口文本路径落地，Linux/Windows 原生窗口、离屏 GPU、macOS CoreGraphics/headless 回退和浏览器文本仍走各自的软件/平台路径，颜色 emoji 不走该 atlas。
+- glyph atlas 目前只在 macOS Metal 窗口普通文本路径落地；color emoji 走独立 RGBA texture cache，不进入 R8 atlas。Linux/Windows 原生窗口、离屏 GPU、macOS CoreGraphics/headless 回退和浏览器文本仍走各自的软件/平台路径。
 - macOS Metal 的非文字图元（矩形、圆角、描边、线段）仍由 CoreGraphics 生成 RGBA 软件帧缓冲，Metal 只上传变化的背景纹理；文本本身已由 atlas glyph quads 绘制。Windows D3D11 路径是 GDI 栅格化整帧 → GPU 纹理上传 → flip-model present，尚无 GPU 文本。
 - 桌面服务按 key/focused 窗口工作：macOS 的 `NSMenu`/右键菜单、`NSOpenPanel`/`NSSavePanel`/`NSAlert`、Carbon 全局快捷键和上述桌面 shell 服务，Windows 的 Win32 菜单/文件对话框/`RegisterHotKey` 与 `Shell_NotifyIconW` 托盘，以及 Linux GTK 文件/消息对话框和 X11 `XGrabKey` 已提供。macOS desktop shell 有真实 Aqua 运行时证据；Windows 托盘只有编译/PE/marker 证据；Windows 的 deep-link/recent/start-at-login 与 Linux 的四个 shell 服务明确 blocked，Linux GTK 菜单/通知 unsupported，Wayland 全局快捷键 blocked；Windows 通知 unsupported；macOS raw 非 bundle 二进制通知与 deep-link/recent/start-at-login fail-closed。热重载或运行时自动更新仍未实现。已交付原生 tar.gz/zip、macOS `.app`/DMG、Linux deb/rpm 和 Windows per-user NSIS，未提供 MSI/MSIX/AppImage。更新清单只是签名/验证基础，不包含下载器、delta、版本回退或 key 轮换。
 - Overlay v1 是 NaxUI 自绘层，不是 OS modal/panel：Native modal 没有 `NSModalPanel`/GTK dialog 窗口级 modality，Web 也没有使用原生 `<dialog>.showModal()`；popover 只支持 trigger 下方和水平 alignment，没有 collision/flip/滚动跟随，toast 不支持 hover 暂停、分组或队列上限。Tooltip 已使用真实 hover/pointer-move（事件码 16/17/18）和共享时钟，而不是 CSS `:hover` 或静态气泡；native 交互式证据只在 macOS arm64 Aqua 捕获，Windows/Linux 只证明编译/static 和共享 core，不声称 GUI parity。

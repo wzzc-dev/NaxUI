@@ -21,15 +21,19 @@ fn nu_atlas_selftest(libc.cstr path):int
 #linkid nu_atlas_benchmark
 fn nu_atlas_benchmark(int frames, int width, int height):int
 
+#linkid nu_color_emoji_selftest
+fn nu_color_emoji_selftest(libc.cstr path):int
+
 fn main() {
     var ime = nu_ime_selftest()
     var a11y = nu_a11y_selftest()
     var metal_available = nu_metal_available()
     var metal = nu_metal_selftest(128, './naxui-metal-probe.png'.to_cstr())
     var atlas = nu_atlas_selftest('./naxui-glyph-atlas.png'.to_cstr())
+    var color = nu_color_emoji_selftest('./naxui-color-emoji.png'.to_cstr())
     var benchmark = nu_atlas_benchmark(60, 480, 620)
-    println(fmt.sprintf('[macos-protocols] ime=%d a11y=%d metal=%d metal-available=%d atlas=%d benchmark=%d', ime, a11y, metal, metal_available, atlas, benchmark))
-    if ime != 1 || a11y != 1 || atlas != 1 || benchmark != 1 {
+    println(fmt.sprintf('[macos-protocols] ime=%d a11y=%d metal=%d metal-available=%d atlas=%d color=%d benchmark=%d', ime, a11y, metal, metal_available, atlas, color, benchmark))
+    if ime != 1 || a11y != 1 || atlas != 1 || color != 1 || benchmark != 1 {
         libc.exit(1)
     }
     if metal_available == 1 && metal != 1 {

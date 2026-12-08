@@ -3891,7 +3891,7 @@ pub fn wrap_rich_text([text_run_t] runs, int paragraph_size, bool paragraph_bold
 // Deterministic fallback for bold text when no backend metrics are installed.
 // Real backends replace this with measured advances.
 fn text_weight_bonus(string s, int font_size):int {
-    var count = char_count(s)
+    var count = text_cluster_count(s)
     if count == 0 {
         return 0
     }
@@ -3906,6 +3906,12 @@ fn estimated_text_width(string s, int font_size):int {
     var units = 0
     var i = 0
     for i < s.len() {
+        var emoji_end = emoji_run_end(s, i)
+        if emoji_end > i {
+            units += 100
+            i = emoji_end
+            continue
+        }
         var b = s[i] as int
         if b < 32 {
             i += 1
@@ -3939,8 +3945,193 @@ fn char_bytes(int b):int {
     return 4
 }
 
+fn utf8_valid_cont(int b):bool {
+    return b >= 128 && b < 192
+}
+
+// Decode one scalar from a valid UTF-8 byte boundary. Returns -1 for an
+// invalid or truncated sequence so callers can fall back byte-safely.
+fn utf8_code_at(string s, int at):int {
+    if at < 0 || at >= s.len() { return -1 }
+    var b0 = s[at] as int
+    if b0 < 128 { return b0 }
+    if b0 < 194 { return -1 }
+    if b0 < 224 {
+        if at + 1 >= s.len() { return -1 }
+        var b1 = s[at + 1] as int
+        if !utf8_valid_cont(b1) { return -1 }
+        return (b0 - 192) * 64 + (b1 - 128)
+    }
+    if b0 < 240 {
+        if at + 2 >= s.len() { return -1 }
+        var b1 = s[at + 1] as int
+        var b2 = s[at + 2] as int
+        if !utf8_valid_cont(b1) || !utf8_valid_cont(b2) { return -1 }
+        return (b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128)
+    }
+    if b0 < 245 {
+        if at + 3 >= s.len() { return -1 }
+        var b1 = s[at + 1] as int
+        var b2 = s[at + 2] as int
+        var b3 = s[at + 3] as int
+        if !utf8_valid_cont(b1) || !utf8_valid_cont(b2) ||
+           !utf8_valid_cont(b3) {
+            return -1
+        }
+        return (b0 - 240) * 262144 + (b1 - 128) * 4096 +
+               (b2 - 128) * 64 + (b3 - 128)
+    }
+    return -1
+}
+
+fn is_regional_indicator(int cp):bool {
+    return cp >= 0x1F1E6 && cp <= 0x1F1FF
+}
+
+fn is_emoji_modifier(int cp):bool {
+    return cp >= 0x1F3FB && cp <= 0x1F3FF
+}
+
+fn is_keycap_base(int cp):bool {
+    return cp == 35 || cp == 42 || (cp >= 48 && cp <= 57)
+}
+
+fn is_emoji_tag_char(int cp):bool {
+    return cp >= 0xE0020 && cp <= 0xE007F
+}
+
+// Codepoints with default emoji presentation. Regional indicators are
+// handled as flag pairs before this predicate runs.
+fn is_emoji_presentation(int cp):bool {
+    if cp < 0x1F000 || cp > 0x1FAFF { return false }
+    if is_regional_indicator(cp) { return false }
+    return true
+}
+
+// Symbols that are emoji only when followed by U+FE0F or part of a ZWJ run.
+fn is_emoji_symbol(int cp):bool {
+    if cp >= 0x2190 && cp <= 0x21FF { return true }
+    if cp >= 0x2300 && cp <= 0x23FF { return true }
+    if cp >= 0x25A0 && cp <= 0x27BF { return true }
+    if cp >= 0x2930 && cp <= 0x293F { return true }
+    if cp >= 0x2B00 && cp <= 0x2BFF { return true }
+    return cp == 0x203C || cp == 0x2049 || cp == 0x2122 || cp == 0x2139 ||
+           cp == 0x3030 || cp == 0x303D || cp == 0x3297 || cp == 0x3299
+}
+
+fn is_emoji_zwj_component(int cp):bool {
+    return is_emoji_presentation(cp) || is_emoji_symbol(cp) ||
+           is_regional_indicator(cp)
+}
+
+// Returns the byte offset just past the emoji run starting at `at`, or `at`
+// when no emoji run starts there. The run includes VS16, skin-tone modifiers,
+// ZWJ chains, keycap bases, flag pairs, and subdivision-flag tag sequences.
+pub fn emoji_run_end(string s, int at):int {
+    if at < 0 || at >= s.len() { return at }
+    var cp = utf8_code_at(s, at)
+    if cp < 0 { return at }
+    if is_regional_indicator(cp) {
+        var pair_end = utf8_next_index(s, at)
+        if pair_end < s.len() && is_regional_indicator(utf8_code_at(s, pair_end)) {
+            return utf8_next_index(s, pair_end)
+        }
+        return at
+    }
+    if is_keycap_base(cp) {
+        var key_end = utf8_next_index(s, at)
+        if key_end < s.len() && utf8_code_at(s, key_end) == 0xFE0F {
+            key_end = utf8_next_index(s, key_end)
+        }
+        if key_end < s.len() && utf8_code_at(s, key_end) == 0x20E3 {
+            return utf8_next_index(s, key_end)
+        }
+        return at
+    }
+    var emoji = is_emoji_presentation(cp)
+    var symbol = is_emoji_symbol(cp)
+    if !emoji && !symbol { return at }
+    var p = utf8_next_index(s, at)
+    var saw_vs16 = false
+    if p < s.len() {
+        var suffix = utf8_code_at(s, p)
+        if suffix == 0xFE0F {
+            saw_vs16 = true
+            p = utf8_next_index(s, p)
+        } else if suffix == 0xFE0E {
+            return at
+        }
+    }
+    if p < s.len() && is_emoji_modifier(utf8_code_at(s, p)) {
+        emoji = true
+        p = utf8_next_index(s, p)
+    }
+    var had_zwj = false
+    var guard = 0
+    for guard < 32 {
+        if p >= s.len() || utf8_code_at(s, p) != 0x200D {
+            break
+        }
+        var component = utf8_next_index(s, p)
+        if component >= s.len() ||
+           !is_emoji_zwj_component(utf8_code_at(s, component)) {
+            break
+        }
+        had_zwj = true
+        emoji = true
+        p = utf8_next_index(s, component)
+        if p < s.len() && utf8_code_at(s, p) == 0xFE0F {
+            p = utf8_next_index(s, p)
+        }
+        var modifier_guard = 0
+        for modifier_guard < 4 {
+            if p >= s.len() || !is_emoji_modifier(utf8_code_at(s, p)) {
+                break
+            }
+            p = utf8_next_index(s, p)
+            modifier_guard += 1
+        }
+        guard += 1
+    }
+    if cp == 0x1F3F4 {
+        var tag_guard = 0
+        for tag_guard < 16 {
+            if p >= s.len() || !is_emoji_tag_char(utf8_code_at(s, p)) {
+                break
+            }
+            p = utf8_next_index(s, p)
+            tag_guard += 1
+        }
+    }
+    if emoji || (symbol && (saw_vs16 || had_zwj)) {
+        return p
+    }
+    return at
+}
+
+// One caret/wrap step. Emoji clusters move as a single unit while ordinary
+// text still advances one UTF-8 scalar at a time.
+pub fn next_text_cluster(string s, int at):int {
+    if at < 0 { return 0 }
+    if at >= s.len() { return s.len() }
+    var end = emoji_run_end(s, at)
+    if end > at { return end }
+    return utf8_next_index(s, at)
+}
+
+pub fn text_cluster_count(string s):int {
+    var count = 0
+    var i = 0
+    for i < s.len() {
+        i = next_text_cluster(s, i)
+        count += 1
+    }
+    return count
+}
+
 // Greedy UTF-8 wrapping by character. CJK works naturally; long Latin
-// words are split at the character boundary instead of overflowing.
+// words are split at the character boundary instead of overflowing. Emoji
+// clusters (VS16, modifiers, ZWJ sequences, flags, keycaps) are never split.
 pub fn wrap_text(string s, int font_size, int avail):[string] {
     return wrap_text_weighted(s, font_size, avail, false)
 }
@@ -3958,9 +4149,8 @@ pub fn wrap_text_weighted(string s, int font_size, int avail, bool bold):[string
     var line = ''
     var i = 0
     for i < s.len() {
-        var b = s[i] as int
-        var n = char_bytes(b)
-        var ch = s.slice(i, i + n)
+        var next = next_text_cluster(s, i)
+        var ch = s.slice(i, next)
         var candidate = line + ch
         if line.len() > 0 && text_width_weighted(candidate, font_size, bold) > avail {
             out.push(line)
@@ -3968,7 +4158,7 @@ pub fn wrap_text_weighted(string s, int font_size, int avail, bool bold):[string
         } else {
             line = candidate
         }
-        i += n
+        i = next
     }
     if line.len() > 0 {
         out.push(line)
@@ -3976,7 +4166,7 @@ pub fn wrap_text_weighted(string s, int font_size, int avail, bool bold):[string
     return out
 }
 
-// Remove the last UTF-8 character without splitting a multi-byte sequence.
+// Remove the last UTF-8 cluster without splitting an emoji sequence.
 pub fn drop_last_char(string s):string {
     if s.len() == 0 {
         return ''
@@ -3985,7 +4175,7 @@ pub fn drop_last_char(string s):string {
     var i = 0
     for i < s.len() {
         last_start = i
-        i += char_bytes(s[i] as int)
+        i = next_text_cluster(s, i)
     }
     return s.slice(0, last_start)
 }
@@ -3994,10 +4184,18 @@ fn utf8_next_index(string s, int at):int {
     if at >= s.len() { return s.len() }
     if at < 0 { return 0 }
     var b = s[at] as int
-    if b < 128 { return at + 1 }
-    if b < 224 { return at + 2 }
-    if b < 240 { return at + 3 }
-    return at + 4
+    var next = at
+    if b < 128 {
+        next = at + 1
+    } else if b < 224 {
+        next = at + 2
+    } else if b < 240 {
+        next = at + 3
+    } else {
+        next = at + 4
+    }
+    if next > s.len() { return s.len() }
+    return next
 }
 
 fn utf8_prev_index(string s, int at):int {
@@ -4065,7 +4263,7 @@ pub fn caret_for_x_weighted(string s, int px, int font_size, bool bold):int {
     if px <= 0 { return 0 }
     var i = 0
     for i < s.len() {
-        var next = utf8_next_index(s, i)
+        var next = next_text_cluster(s, i)
         var w = text_width_weighted(s.slice(0, next), font_size, bold)
         if px < w {
             var prev_w = text_width_weighted(s.slice(0, i), font_size, bold)

@@ -1,0 +1,29 @@
+mod web_color_emoji
+
+import naxui.core as ui
+import naxui.web
+import os
+
+fn make_session():fn():ui.node_t {
+    return fn():ui.node_t {
+        return ui.column().pad(28).gap(14).fill().with_children([
+            ui.heading('NaxUI Color Emoji Web'),
+            ui.muted_text('Emoji remain ordinary UTF-8 text in the browser font path.'),
+            ui.text('Simple: 😀').font(32),
+            ui.text('ZWJ family: 👨‍👩‍👧‍👦').font(32),
+            ui.text('Surrounding text: A 😀 B 👨‍👩‍👧‍👦 C').font(20),
+            ui.text('Wrapped: before 😀👨‍👩‍👧‍👦 after').font(18).w(120),
+            ui.text('Missing glyph: ▯').font(20),
+            ui.text('Accessible emoji: 😀 family 👨‍👩‍👧‍👦').font(18),
+        ])
+    }
+}
+
+fn main() {
+    var port = 8098
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    web.serve_sessions(make_session, port, 'NaxUI Color Emoji Web')
+}

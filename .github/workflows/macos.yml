@@ -48,6 +48,7 @@ jobs:
           bash -n tests/smoke/multiwindow_macos_smoke.sh
           bash -n tests/smoke/desktop_shell_macos_smoke.sh
           bash -n tests/smoke/svg_macos_smoke.sh
+          bash -n tests/smoke/color_emoji_macos_smoke.sh
 
       - name: Build macOS targets
         run: |
@@ -64,6 +65,9 @@ jobs:
           NAXUI_MACOS_SMOKE_OUTPUT=build-macos/desktop_shell_smoke \
             ./scripts/build-native-macos.sh examples/desktop_shell/desktop_shell.n \
               build-macos/desktop_shell
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/color_emoji_smoke \
+            ./scripts/build-native-macos.sh examples/color_emoji/color_emoji.n \
+              build-macos/color_emoji
           ./scripts/build-portable-macos.sh
           ./scripts/build-headless-macos.sh
           ./scripts/build-web.sh
@@ -179,6 +183,7 @@ jobs:
           printf '%s\n' "$output" | grep -F "IME selftest ok=1"
           printf '%s\n' "$output" | grep -F "A11Y selftest ok=1"
           printf '%s\n' "$output" | grep -F "GLYPH atlas-selftest ok=1"
+          printf '%s\n' "$output" | grep -F "COLOR emoji-selftest ok=1"
           printf '%s\n' "$output" | grep -F "GLYPH atlas-benchmark ok=1"
           test -s build-macos/protocol-run/naxui-glyph-atlas.png
           test -s build-macos/protocol-run/naxui-glyph-atlas.png.old.png
@@ -186,9 +191,14 @@ jobs:
             | awk '/pixelWidth/{print $2}')" = "800"
           test "$(sips -g pixelHeight build-macos/protocol-run/naxui-glyph-atlas.png \
             | awk '/pixelHeight/{print $2}')" = "120"
+          test -s build-macos/protocol-run/naxui-color-emoji.png
+          test "$(sips -g pixelWidth build-macos/protocol-run/naxui-color-emoji.png \
+            | awk '/pixelWidth/{print $2}')" = "800"
+          test "$(sips -g pixelHeight build-macos/protocol-run/naxui-color-emoji.png \
+            | awk '/pixelHeight/{print $2}')" = "160"
           if printf '%s\n' "$output" | grep -F "metal-available=1"; then
             printf '%s\n' "$output" \
-              | grep -F "[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1 atlas=1 benchmark=1"
+              | grep -F "[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1 atlas=1 color=1 benchmark=1"
             file build-macos/protocol-run/naxui-metal-probe.png
             test "$(sips -g pixelWidth build-macos/protocol-run/naxui-metal-probe.png \
               | awk '/pixelWidth/{print $2}')" = "128"
@@ -203,7 +213,7 @@ jobs:
             test -n "$colors"
             test "$colors" -ge 4
           else
-            printf '%s\n' "$output" | grep -F "metal=0 metal-available=0 atlas=1 benchmark=1"
+            printf '%s\n' "$output" | grep -F "metal=0 metal-available=0 atlas=1 color=1 benchmark=1"
             echo "Metal device unavailable on this CI host; on-screen and offscreen Metal evidence is local-only."
           fi
 
