@@ -39,18 +39,19 @@ if ! curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null; then
     exit 1
 fi
 
-headers="$(curl -sD - -o /dev/null -c "${COOKIE_JAR}" "http://127.0.0.1:${PORT}/")"
-content_type_count="$(printf '%s\n' "${headers}" | awk 'BEGIN{IGNORECASE=1} /^Content-Type:/{n++} END{print n+0}')"
-content_type_value="$(printf '%s\n' "${headers}" | awk 'BEGIN{IGNORECASE=1} /^Content-Type:/{sub(/^[^:]*:[ ]*/, ""); gsub(/\r/, ""); print; exit}')"
+header_file="${TMPDIR_SMOKE}/index.headers"
+curl -s -D "${header_file}" -o /dev/null -c "${COOKIE_JAR}" "http://127.0.0.1:${PORT}/"
+content_type_count="$(awk 'BEGIN{IGNORECASE=1} /^Content-Type:/{n++} END{print n+0}' "${header_file}")"
+content_type_value="$(awk 'BEGIN{IGNORECASE=1} /^Content-Type:/{sub(/^[^:]*:[ ]*/, ""); gsub(/\r/, ""); print; exit}' "${header_file}")"
 if [[ "${content_type_count}" != "1" || "${content_type_value}" != "text/html; charset=utf-8" ]]; then
     echo "error: expected one text/html Content-Type, got count=${content_type_count} value=${content_type_value}" >&2
     exit 1
 fi
-if ! printf '%s\n' "${headers}" | grep -qi '^Set-Cookie: naxui_session=[0-9a-f]\{64\};.*HttpOnly.*SameSite=Lax'; then
+if ! grep -qi '^Set-Cookie: naxui_session=[0-9a-f]\{64\};.*HttpOnly.*SameSite=Lax' "${header_file}"; then
     echo "error: expected an HttpOnly SameSite session cookie" >&2
     exit 1
 fi
-if printf '%s\n' "${headers}" | grep -Eqi '^Set-Cookie: .*; Secure'; then
+if grep -Eqi '^Set-Cookie: .*; Secure' "${header_file}"; then
     echo "error: default HTTP mode must not set a Secure cookie" >&2
     exit 1
 fi
@@ -228,10 +229,11 @@ if ! curl -sf "http://127.0.0.1:${SECURE_PORT}/health" >/dev/null; then
     cat "${TMPDIR_SMOKE}/secure.log" >&2
     exit 1
 fi
-secure_headers="$(curl -sD - -o /dev/null "http://127.0.0.1:${SECURE_PORT}/")"
-if ! printf '%s\n' "${secure_headers}" | grep -Eqi '^Set-Cookie: naxui_session=[0-9a-f]{64}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=1800'; then
+secure_header_file="${TMPDIR_SMOKE}/secure.headers"
+curl -s -D "${secure_header_file}" -o /dev/null "http://127.0.0.1:${SECURE_PORT}/"
+if ! grep -Eqi '^Set-Cookie: naxui_session=[0-9a-f]{64}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=1800' "${secure_header_file}"; then
     echo "error: secure mode did not emit the expected Secure cookie attributes" >&2
-    printf '%s\n' "${secure_headers}" | grep -i '^Set-Cookie:' >&2 || true
+    grep -i '^Set-Cookie:' "${secure_header_file}" >&2 || true
     exit 1
 fi
 
