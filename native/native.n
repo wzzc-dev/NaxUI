@@ -1,7 +1,6 @@
 mod native
 
 import fmt
-import co
 import libc
 import naxui.core as ui
 import naxui.desktop as desktop
@@ -935,6 +934,59 @@ fn publish_a11y(ui.node_t node, ui.box_t box, string focus) {
     nu_set_a11y_json(ui.a11y_json_with_bounds_focused(node, box, focus).to_cstr())
 }
 
+fn select_popup_a11y_json(ui.node_t node, ui.box_t box, string focus,
+                          string open_select, string query,
+                          int cursor):string {
+    match select_popup_box(node, box, open_select, query) {
+        is ui.box_t popup -> {
+            match ui.node_at_path(node, open_select) {
+                is ui.node_t select_node -> {
+                    if select_node.kind == ui.kind_t.SELECT {
+                        var row = select_row_height(select_node.style.font_size)
+                        var top = popup.y + 4
+                        if select_node.search_enabled {
+                            top += row + 4
+                        }
+                        var json = ui.a11y_json_with_bounds_focused_popup(
+                            node, box, focus, open_select, query, cursor,
+                            popup.x + 4, top, popup.w - 8, row,
+                        )
+                        return json
+                    }
+                    return ''
+                }
+                is null -> {
+                    return ''
+                }
+            }
+        }
+        is null -> {
+            return ''
+        }
+    }
+    return ''
+}
+
+fn window_a11y_json(ui.node_t node, ui.box_t box, string focus,
+                    string open_select, string query, int cursor):string {
+    if open_select.len() > 0 {
+        var popup_json = select_popup_a11y_json(
+            node, box, focus, open_select, query, cursor,
+        )
+        if popup_json.len() > 0 {
+            return popup_json
+        }
+    }
+    return ui.a11y_json_with_bounds_focused(node, box, focus)
+}
+
+fn publish_a11y_popup(ui.node_t node, ui.box_t box, string focus,
+                      string open_select, string query, int cursor) {
+    nu_set_a11y_json(
+        window_a11y_json(node, box, focus, open_select, query, cursor).to_cstr(),
+    )
+}
+
 // Render any tree to a PNG without opening a window. Works over SSH/CI.
 pub fn snapshot(ui.node_t node, int w, int h, string path):bool {
     if nu_snapshot_begin(w, h) == 0 {
@@ -981,6 +1033,29 @@ fn next_focus([ui.hit_t] hits, string current):string {
     return ring[next].path
 }
 
+fn previous_focus([ui.hit_t] hits, string current):string {
+    var ring = vec<ui.hit_t>.cap_of(16)
+    for h in hits {
+        if h.focusable {
+            ring.push(h)
+        }
+    }
+    if ring.len() == 0 {
+        return ''
+    }
+    var at = -1
+    for int i = 0; i < ring.len(); i += 1 {
+        if ring[i].path == current {
+            at = i
+        }
+    }
+    var previous = at - 1
+    if previous < 0 {
+        previous = ring.len() - 1
+    }
+    return ring[previous].path
+}
+
 fn focus_is_editable([ui.hit_t] hits, string path):bool {
     for h in hits {
         if h.path == path {
@@ -1024,7 +1099,6 @@ fn settle_run_view(ui.node_t root, int w, int h, int scroll_y, string active_mod
         }
     }
     var editable = focus_is_editable(hits, next_focus)
-    publish_a11y(root, box, next_focus)
     return run_view_t{
         root: root,
         box: box,
@@ -1264,14 +1338,28 @@ fn rebuild_window(ref<run_window_t> w) {
     w.root = apply_saved_scroll_offsets(w.root, w.scroll_offsets)
     w.box = layout_root_scrolled(w.root, w.state.width, w.state.height, w.state.scroll_y)
     w.hits = hit_root(w.root, w.box, w.state.width, w.state.height)
-    publish_a11y(w.root, w.box, w.state.focus)
+    publish_a11y_popup(
+        w.root,
+        w.box,
+        w.state.focus,
+        w.state.open_select,
+        w.state.select_query,
+        w.state.select_cursor,
+    )
     w.state.dirty = true
 }
 
 fn relayout_window(ref<run_window_t> w) {
     w.box = layout_root_scrolled(w.root, w.state.width, w.state.height, w.state.scroll_y)
     w.hits = hit_root(w.root, w.box, w.state.width, w.state.height)
-    publish_a11y(w.root, w.box, w.state.focus)
+    publish_a11y_popup(
+        w.root,
+        w.box,
+        w.state.focus,
+        w.state.open_select,
+        w.state.select_query,
+        w.state.select_cursor,
+    )
     w.state.dirty = true
 }
 
@@ -1466,6 +1554,14 @@ fn settle_window(ref<run_window_t> w) {
     w.state.focus_editable = settled.focus_editable
     w.state.active_modal = settled.active_modal
     w.state.modal_return_focus = settled.modal_return_focus
+    publish_a11y_popup(
+        w.root,
+        w.box,
+        w.state.focus,
+        w.state.open_select,
+        w.state.select_query,
+        w.state.select_cursor,
+    )
     if w.state.focus != previous_focus {
         nu_preedit_reset()
         w.state.caret = -1
@@ -1521,6 +1617,14 @@ fn key_after_close_window([ref<run_window_t>] windows, int closed_id,
         }
     }
     return next_open_id(windows, closed_id)
+}
+
+fn a11y_selection_path(ref<run_window_t> w):string {
+    if w.state.open_select.len() > 0 && w.state.select_cursor >= 0 {
+        return w.state.open_select + '.popup.' +
+            fmt.sprintf('%d', w.state.select_cursor)
+    }
+    return w.state.focus
 }
 
 fn make_run_window(int id, window_spec_t spec):ref<run_window_t> {
@@ -1687,8 +1791,9 @@ fn run_open_windows([window_spec_t] specs):bool {
             }
             var selection_active = 0
             if w.state.focus.len() > 0 { selection_active = 1 }
+            var selection_path = a11y_selection_path(w)
             nu_set_a11y_selection(
-                w.state.focus.to_cstr(),
+                selection_path.to_cstr(),
                 w.state.anchor,
                 w.state.caret,
                 selection_active,
@@ -1786,7 +1891,6 @@ fn run_open_windows([window_spec_t] specs):bool {
         }
         var ev = nu_poll()
         if ev == 0 {
-            co.sleep(16)
             continue
         }
         if ev == desktop.QUIT_EVENT {
@@ -2277,6 +2381,14 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                     w.state.focus = hit.path
                                     w.state.focus_editable = false
                                     w.state.caret = -1
+                                    publish_a11y_popup(
+                                        w.root,
+                                        w.box,
+                                        w.state.focus,
+                                        w.state.open_select,
+                                        w.state.select_query,
+                                        w.state.select_cursor,
+                                    )
                                     w.state.dirty = true
                                 }
                             } else if node.kind == ui.kind_t.SLIDER {
@@ -2562,7 +2674,11 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                     )
                 }
             } else {
-                w.state.focus = next_focus(w.hits, w.state.focus)
+                if nu_event_shift() == 1 {
+                    w.state.focus = previous_focus(w.hits, w.state.focus)
+                } else {
+                    w.state.focus = next_focus(w.hits, w.state.focus)
+                }
             }
             if w.state.focus != previous {
                 nu_preedit_reset()
@@ -2775,6 +2891,14 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                         0,
                                     )
                                 }
+                                publish_a11y_popup(
+                                    w.root,
+                                    w.box,
+                                    w.state.focus,
+                                    w.state.open_select,
+                                    w.state.select_query,
+                                    w.state.select_cursor,
+                                )
                                 w.state.dirty = true
                             } else if key == 1005 || key == 1008 {
                                 var delta = -1
@@ -2786,6 +2910,14 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                     query,
                                     w.state.select_cursor,
                                     delta,
+                                )
+                                publish_a11y_popup(
+                                    w.root,
+                                    w.box,
+                                    w.state.focus,
+                                    w.state.open_select,
+                                    query,
+                                    w.state.select_cursor,
                                 )
                                 w.state.dirty = true
                             } else if key == 1006 || key == 1009 {
@@ -2799,12 +2931,28 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                     w.state.select_cursor,
                                     delta,
                                 )
+                                publish_a11y_popup(
+                                    w.root,
+                                    w.box,
+                                    w.state.focus,
+                                    w.state.open_select,
+                                    query,
+                                    w.state.select_cursor,
+                                )
                                 w.state.dirty = true
                             } else if key == 1003 {
                                 w.state.select_cursor = ui.select_cursor_edge(
                                     node,
                                     query,
                                     true,
+                                )
+                                publish_a11y_popup(
+                                    w.root,
+                                    w.box,
+                                    w.state.focus,
+                                    w.state.open_select,
+                                    query,
+                                    w.state.select_cursor,
                                 )
                                 w.state.dirty = true
                             } else if key == 1004 {
@@ -2813,11 +2961,20 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                     query,
                                     false,
                                 )
+                                publish_a11y_popup(
+                                    w.root,
+                                    w.box,
+                                    w.state.focus,
+                                    w.state.open_select,
+                                    query,
+                                    w.state.select_cursor,
+                                )
                                 w.state.dirty = true
                             } else if key == 13 {
                                 if node.multi {
                                     w.state.open_select = ''
                                     w.state.select_query = ''
+                                    publish_a11y(w.root, w.box, w.state.focus)
                                     w.state.dirty = true
                                 } else if node.options.len() > 0 {
                                     var picked = w.state.select_cursor
@@ -2865,6 +3022,14 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                             w.state.open_select = w.state.focus
                             w.state.select_query = ''
                             w.state.select_cursor = select_initial_cursor(node)
+                            publish_a11y_popup(
+                                w.root,
+                                w.box,
+                                w.state.focus,
+                                w.state.open_select,
+                                w.state.select_query,
+                                w.state.select_cursor,
+                            )
                             w.state.dirty = true
                         }
                         return
@@ -2955,6 +3120,49 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                             w.state.focus_editable = false
                             w.state.caret = -1
                             ui.tap(w.root, radio_path)
+                            rebuild_window(w)
+                            return
+                        }
+                        if key == 1001 || key == 1002 || key == 1003 ||
+                           key == 1004 || key == 1005 || key == 1006 {
+                            return
+                        }
+                    }
+                    if node.kind == ui.kind_t.TAB {
+                        var tab_target = -1
+                        var tab_parent = ui.tree_parent_path(w.state.focus)
+                        match ui.node_at_path(w.root, tab_parent) {
+                            is ui.node_t group -> {
+                                if group.kind == ui.kind_t.TABS {
+                                    if key == 1001 || key == 1005 {
+                                        tab_target = ui.tab_group_step_index(
+                                            group, node.value, -1,
+                                        )
+                                    } else if key == 1002 || key == 1006 {
+                                        tab_target = ui.tab_group_step_index(
+                                            group, node.value, 1,
+                                        )
+                                    } else if key == 1003 {
+                                        tab_target = ui.tab_group_edge_index(
+                                            group, true,
+                                        )
+                                    } else if key == 1004 {
+                                        tab_target = ui.tab_group_edge_index(
+                                            group, false,
+                                        )
+                                    }
+                                }
+                            }
+                            is null -> {
+                            }
+                        }
+                        if tab_target >= 0 {
+                            var tab_path = tab_parent + '.' +
+                                fmt.sprintf('%d', tab_target)
+                            w.state.focus = tab_path
+                            w.state.focus_editable = false
+                            w.state.caret = -1
+                            ui.tap(w.root, tab_path)
                             rebuild_window(w)
                             return
                         }

@@ -1,0 +1,5 @@
+timestamp	event	input	voiceover_last_phrase
+2026-12-09T06:54:34+0800	widgets-initial	none	widgets_smoke NaxUI Widgets 窗口 Scroll the virtual list to move the visible window without constructing all 10,000 rows. text
+2026-12-09T06:54:34+0800	widgets-tab-overview	Tab	Overview 已选择 radio button, 组
+2026-12-09T06:54:35+0800	widgets-tab-details	Right	Details 已选择 radio button, 组
+2026-12-09T06:54:36+0800	widgets-tab-back	Left	Overview 已选择 radio button, 组

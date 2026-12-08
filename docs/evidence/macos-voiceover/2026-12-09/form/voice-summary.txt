@@ -1,0 +1,15 @@
+VOICE form-initial [none] form_widgets_smoke NaxUI Form Widgets 窗口 Click rows, search the select, toggle multiple fruits, and use radio/tree arrow keys. text
+VOICE form-radio-alpha [Tab] Alpha 已选择 radio button，第1项（共4项）
+VOICE form-radio-bravo [Right] Bravo 已选择 radio button，第2项（共4项）
+VOICE form-switch [Tab] Notifications 关 开关
+VOICE form-switch-space [Space] Notifications 开 开关
+VOICE form-switch-enter [Enter] Notifications 关 开关
+VOICE form-slider [Tab] 40% Volume slider
+VOICE form-slider-right [Right] 45% Volume slider
+VOICE form-select [Tab] Apple Fruit combo box
+VOICE form-select-open [Space] name=Apple | role=你当前在menu item上。若要选取此菜单项，请按下Control-Option-空格键。若要关闭此菜单，请按下Escape。
+VOICE form-select-down [Down] name=Banana | role=你当前在menu item上。若要选取此菜单项，请按下Control-Option-空格键。若要关闭此菜单，请按下Escape。
+VOICE form-select-commit [Space Down Enter] Banana Fruit combo box
+VOICE form-search [Tab] Apple Search fruit combo box
+VOICE form-multi [Tab] 2 selected Fruit picks combo box
+VOICE form-tree [Tab] Root 已展开。内含0个项目。 row

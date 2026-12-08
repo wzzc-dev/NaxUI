@@ -2556,7 +2556,8 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
                             (self.kind == kind_t.SEGMENTED_ITEM && self.tab_stop) ||
                             self.kind == kind_t.STEPPER ||
                             self.kind == kind_t.RATING ||
-                            (self.kind == kind_t.BREADCRUMB_ITEM && self.clicks.len() > 0)),
+                            (self.kind == kind_t.BREADCRUMB_ITEM && self.clicks.len() > 0) ||
+                            (self.kind == kind_t.TAB && self.checked)),
                 scrollbar: false,
                 scrollbar_x: false,
                 scrolls_y: scroll_active && (self.style.scroll || self.scrolls.len() > 0),

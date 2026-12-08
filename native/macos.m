@@ -56,7 +56,7 @@
 #define NU_CLIP_MAX 32
 #define NU_FONT_CACHE 64
 #define NU_EVENT_REDRAW 8
-#define NU_A11Y_JSON_MAX 65536
+#define NU_A11Y_JSON_MAX 262144
 #define NU_TEXT_COMMAND_MAX 4096
 #define NU_TEXT_BYTES_MAX 4096
 #define NU_GLYPH_QUAD_MAX 32768
@@ -208,6 +208,53 @@ typedef struct {
 @property(nonatomic, strong) NSArray *a11yChildren;
 @property(nonatomic, strong) NSString *a11yRootLabel;
 @property(nonatomic, strong) NSString *a11yRootHint;
+@property(nonatomic, assign) NSUInteger a11yLayoutHash;
+@property(nonatomic, strong) NSAccessibilityElement *a11yFocusedElement;
+@property(nonatomic, strong) NSString *a11yFocusPath;
+@property(nonatomic, assign) BOOL a11yFocusEditable;
+@end
+
+@interface NaxA11yElement : NSAccessibilityElement
+@property(nonatomic, assign) BOOL naxExpandedRelevant;
+@property(nonatomic, assign) BOOL naxSelectedRelevant;
+@property(nonatomic, assign) BOOL naxValueRelevant;
+@property(nonatomic, assign) BOOL naxRangeRelevant;
+@property(nonatomic, assign) BOOL naxPlaceholderRelevant;
+@property(nonatomic, assign) BOOL naxSelectionRelevant;
+@property(nonatomic, assign) BOOL naxFocused;
+@end
+
+@implementation NaxA11yElement
+- (BOOL)isAccessibilityFocused {
+    return self.naxFocused;
+}
+
+- (void)setAccessibilityFocused:(BOOL)focused {
+    self.naxFocused = focused;
+}
+
+- (BOOL)respondsToSelector:(SEL)selector {
+    if (selector == @selector(isAccessibilityExpanded)) {
+        return self.naxExpandedRelevant;
+    }
+    if (selector == @selector(isAccessibilitySelected)) {
+        return self.naxSelectedRelevant;
+    }
+    if (selector == @selector(accessibilityValue)) {
+        return self.naxValueRelevant;
+    }
+    if (selector == @selector(accessibilityMinValue) ||
+        selector == @selector(accessibilityMaxValue)) {
+        return self.naxRangeRelevant;
+    }
+    if (selector == @selector(accessibilityPlaceholderValue)) {
+        return self.naxPlaceholderRelevant;
+    }
+    if (selector == @selector(accessibilitySelectedTextRange)) {
+        return self.naxSelectionRelevant;
+    }
+    return [super respondsToSelector:selector];
+}
 @end
 
 static NaxUIWindowContext *g_windows[NU_MAX_WINDOWS];
@@ -242,6 +289,7 @@ static NaxUIWindowContext *nui_active_context(void) {
 #define g_a11y_children (nui_active_context().a11yChildren)
 #define g_a11y_root_label (nui_active_context().a11yRootLabel)
 #define g_a11y_root_hint (nui_active_context().a11yRootHint)
+#define g_a11y_layout_hash (nui_active_context().a11yLayoutHash)
 #define g_preedit_active (nui_active_context()->preedit_active)
 #define g_preedit_text (nui_active_context()->preedit_text)
 #define g_preedit_caret (nui_active_context()->preedit_caret)
@@ -427,7 +475,8 @@ static int nui_metal_draw_glyph_quads(id<MTLRenderCommandEncoder> encoder,
 static void nui_flush_text_commands_software(void);
 static void nui_clear_text_commands(void);
 static void nui_draw_text_software(const nu_text_command_t *command);
-static void nui_a11y_rebuild(void);
+static BOOL nui_a11y_rebuild(BOOL *layout_changed);
+static BOOL nui_a11y_should_announce_value_change(id element);
 static int nui_desktop_show_context_menu(NSPoint point);
 #ifdef NAXUI_MACOS_TEST_CONTROL
 static void nui_test_log_key_down(NSEvent *event);
@@ -3197,13 +3246,26 @@ static NSAccessibilityRole nui_a11y_role_for(NSString *role) {
     if ([role isEqualToString:@"switch"]) return NSAccessibilityCheckBoxRole;
     if ([role isEqualToString:@"slider"]) return NSAccessibilitySliderRole;
     if ([role isEqualToString:@"combobox"]) return NSAccessibilityComboBoxRole;
+    if ([role isEqualToString:@"menu"]) return NSAccessibilityMenuRole;
+    if ([role isEqualToString:@"menuitem"]) return NSAccessibilityMenuItemRole;
+    if ([role isEqualToString:@"tablist"]) return NSAccessibilityTabGroupRole;
+    if ([role isEqualToString:@"tab"]) return NSAccessibilityRadioButtonRole;
+    if ([role isEqualToString:@"table"]) return NSAccessibilityTableRole;
+    if ([role isEqualToString:@"row"]) return NSAccessibilityRowRole;
+    if ([role isEqualToString:@"cell"]) return NSAccessibilityCellRole;
     if ([role isEqualToString:@"tree"]) return NSAccessibilityOutlineRole;
     if ([role isEqualToString:@"treeitem"]) return NSAccessibilityRowRole;
     if ([role isEqualToString:@"progressbar"])
         return NSAccessibilityProgressIndicatorRole;
     if ([role isEqualToString:@"grid"]) return NSAccessibilityGridRole;
     if ([role isEqualToString:@"list"]) return NSAccessibilityListRole;
+    if ([role isEqualToString:@"listitem"]) return NSAccessibilityRowRole;
+    if ([role isEqualToString:@"heading"]) return NSAccessibilityHeadingRole;
+    if ([role isEqualToString:@"alert"]) return NSAccessibilityStaticTextRole;
+    if ([role isEqualToString:@"status"]) return NSAccessibilityStaticTextRole;
     if ([role isEqualToString:@"text"]) return NSAccessibilityStaticTextRole;
+    if ([role isEqualToString:@"img"]) return NSAccessibilityImageRole;
+    if ([role isEqualToString:@"dialog"]) return NSAccessibilityGroupRole;
     if ([role isEqualToString:@"separator"]) return NSAccessibilitySplitterRole;
     return NSAccessibilityGroupRole;
 }
@@ -3219,6 +3281,29 @@ static NSRect nui_a11y_slice(NSRect parent, NSUInteger index, NSUInteger count) 
                       MAX(parent.size.width - 8, 1), MAX(height - 4, 1));
 }
 
+static NSRect nui_a11y_node_rect(NSDictionary *node) {
+    NSNumber *x;
+    NSNumber *y;
+    NSNumber *width;
+    NSNumber *height;
+    x = [node[@"x"] isKindOfClass:[NSNumber class]] ? node[@"x"] : nil;
+    y = [node[@"y"] isKindOfClass:[NSNumber class]] ? node[@"y"] : nil;
+    width = [node[@"w"] isKindOfClass:[NSNumber class]] ? node[@"w"] : nil;
+    height = [node[@"h"] isKindOfClass:[NSNumber class]] ? node[@"h"] : nil;
+    if (!width || !height || width.doubleValue <= 0 || height.doubleValue <= 0) {
+        return NSMakeRect(0, 0, 0, 0);
+    }
+    return NSMakeRect(x ? x.doubleValue : 0, y ? y.doubleValue : 0,
+                      MAX(width.doubleValue, 1), MAX(height.doubleValue, 1));
+}
+
+static NSRect nui_a11y_child_frame(NSDictionary *node, NSRect parent,
+                                   NSUInteger index, NSUInteger count) {
+    NSRect frame = nui_a11y_node_rect(node);
+    if (frame.size.width > 0 && frame.size.height > 0) return frame;
+    return nui_a11y_slice(parent, index, count);
+}
+
 static NSRect nui_a11y_screen_rect(NSView *view, NSRect local) {
     NSRect window_rect;
     if (!view || !view.window) return local;
@@ -3228,6 +3313,14 @@ static NSRect nui_a11y_screen_rect(NSView *view, NSRect local) {
 
 static NSUInteger nui_utf16_length_for_utf8_bytes(NSString *value, int bytes);
 
+static BOOL nui_a11y_label_matches_role(NSString *label, NSString *role) {
+    if (label.length == 0) return YES;
+    if ([label isEqualToString:role]) return YES;
+    if ([role isEqualToString:@"group"] && [label isEqualToString:@"group"])
+        return YES;
+    return NO;
+}
+
 static NSAccessibilityElement *nui_a11y_build_node(
     NSDictionary *node, NSView *view, NSRect local_frame, NSRect parent_frame,
     id parent) {
@@ -3236,7 +3329,7 @@ static NSAccessibilityElement *nui_a11y_build_node(
     NSString *hint;
     NSString *path;
     NSString *value;
-    NSAccessibilityElement *element;
+    NaxA11yElement *element;
     NSArray *children;
     NSMutableArray *built;
     NSNumber *checked;
@@ -3247,14 +3340,17 @@ static NSAccessibilityElement *nui_a11y_build_node(
     NSNumber *maximum;
     NSNumber *selection_start;
     NSNumber *selection_end;
+    NSNumber *focused;
     NSUInteger i;
     NSRect parent_space;
+    NaxUIWindowContext *ctx = nui_active_context();
 
     role = [node[@"role"] isKindOfClass:[NSString class]] ? node[@"role"] : @"group";
     if ([role isEqualToString:@"textbox"] && [node[@"multiline"] boolValue]) {
         role = @"textarea";
     }
     label = [node[@"label"] isKindOfClass:[NSString class]] ? node[@"label"] : @"";
+    if (nui_a11y_label_matches_role(label, role)) label = @"";
     hint = [node[@"hint"] isKindOfClass:[NSString class]] ? node[@"hint"] : nil;
     path = [node[@"path"] isKindOfClass:[NSString class]] ? node[@"path"] : @"";
     value = [node[@"value"] isKindOfClass:[NSString class]] ? node[@"value"] : nil;
@@ -3270,17 +3366,45 @@ static NSAccessibilityElement *nui_a11y_build_node(
     selection_end = [node[@"selectionEnd"] isKindOfClass:[NSNumber class]]
                         ? node[@"selectionEnd"]
                         : nil;
-    if (!value &&
-        ([role isEqualToString:@"textbox"] || [role isEqualToString:@"progressbar"])) {
-        value = label;
-    }
+    focused = [node[@"focused"] isKindOfClass:[NSNumber class]]
+                  ? node[@"focused"]
+                  : nil;
 
-    element = [NSAccessibilityElement
+    element = [NaxA11yElement
         accessibilityElementWithRole:nui_a11y_role_for(role)
                                frame:local_frame
                                label:label
                               parent:parent];
     if (!element) return nil;
+    element.naxExpandedRelevant =
+        [role isEqualToString:@"treeitem"] ||
+        [role isEqualToString:@"combobox"] ||
+        [role isEqualToString:@"dialog"];
+    element.naxSelectedRelevant =
+        [role isEqualToString:@"radio"] ||
+        [role isEqualToString:@"tab"] ||
+        [role isEqualToString:@"row"] ||
+        [role isEqualToString:@"listitem"] ||
+        [role isEqualToString:@"menuitem"] ||
+        [role isEqualToString:@"treeitem"] ||
+        [role isEqualToString:@"cell"];
+    element.naxValueRelevant =
+        [role isEqualToString:@"textbox"] ||
+        [role isEqualToString:@"textarea"] ||
+        [role isEqualToString:@"checkbox"] ||
+        [role isEqualToString:@"radio"] ||
+        [role isEqualToString:@"switch"] ||
+        [role isEqualToString:@"tab"] ||
+        [role isEqualToString:@"slider"] ||
+        [role isEqualToString:@"progressbar"] ||
+        [role isEqualToString:@"combobox"];
+    element.naxRangeRelevant =
+        [role isEqualToString:@"slider"] ||
+        [role isEqualToString:@"progressbar"];
+    element.naxPlaceholderRelevant =
+        [role isEqualToString:@"textbox"] ||
+        [role isEqualToString:@"textarea"];
+    element.naxSelectionRelevant = element.naxPlaceholderRelevant;
     parent_space = local_frame;
     if (parent_frame.size.width > 0 || parent_frame.size.height > 0) {
         parent_space = NSMakeRect(
@@ -3290,8 +3414,25 @@ static NSAccessibilityElement *nui_a11y_build_node(
     }
     element.accessibilityFrameInParentSpace = parent_space;
     element.accessibilityFrame = nui_a11y_screen_rect(view, local_frame);
+    element.accessibilityWindow = view.window;
+    element.accessibilityTopLevelUIElement = view.window;
+    element.accessibilityActivationPoint =
+        NSMakePoint(NSMidX(element.accessibilityFrame),
+                    NSMidY(element.accessibilityFrame));
     if (hint.length > 0) element.accessibilityHelp = hint;
-    if (value.length > 0) element.accessibilityValue = value;
+    if (label.length > 0 &&
+        ([role isEqualToString:@"menuitem"] ||
+         [role isEqualToString:@"tree"])) {
+        element.accessibilityTitle = label;
+    }
+    if (element.naxValueRelevant) {
+        element.accessibilityValue = value.length > 0 ? value : @"";
+    }
+    if (([role isEqualToString:@"textbox"] ||
+         [role isEqualToString:@"textarea"]) &&
+        label.length > 0) {
+        element.accessibilityPlaceholderValue = label;
+    }
     if (path.length > 0) element.accessibilityIdentifier = path;
     if (([role isEqualToString:@"textbox"] ||
          [role isEqualToString:@"textarea"]) &&
@@ -3307,20 +3448,39 @@ static NSAccessibilityElement *nui_a11y_build_node(
         }
         element.accessibilitySelectedTextRange = NSMakeRange(start, end - start);
     }
-    if (enabled) element.accessibilityEnabled = enabled.boolValue;
-    if (selected) element.accessibilitySelected = selected.boolValue;
-    if (expanded) element.accessibilityExpanded = expanded.boolValue;
+    element.accessibilityEnabled = enabled ? enabled.boolValue : YES;
+    if (selected && element.naxSelectedRelevant) {
+        element.accessibilitySelected = selected.boolValue;
+    }
+    if (expanded && element.naxExpandedRelevant) {
+        element.accessibilityExpanded = expanded.boolValue;
+    }
     if ([role isEqualToString:@"switch"])
         element.accessibilitySubrole = NSAccessibilitySwitchSubrole;
     if (checked && ([role isEqualToString:@"checkbox"] ||
                     [role isEqualToString:@"radio"] ||
-                    [role isEqualToString:@"switch"])) {
+                    [role isEqualToString:@"switch"] ||
+                    [role isEqualToString:@"tab"])) {
         element.accessibilityValue = checked;
+        if ([role isEqualToString:@"radio"] ||
+            [role isEqualToString:@"tab"]) {
+            element.accessibilitySelected = checked.boolValue;
+        }
     }
     if ([role isEqualToString:@"slider"] && value.length > 0) {
         element.accessibilityValue = @([value intValue]);
+    }
+    if ([role isEqualToString:@"slider"] ||
+        [role isEqualToString:@"progressbar"]) {
         if (minimum) element.accessibilityMinValue = minimum;
         if (maximum) element.accessibilityMaxValue = maximum;
+    }
+    if (focused && focused.boolValue) {
+        element.accessibilityFocused = YES;
+        ctx.a11yFocusedElement = element;
+        ctx.a11yFocusPath = [path copy];
+        ctx.a11yFocusEditable = [role isEqualToString:@"textbox"] ||
+                                [role isEqualToString:@"textarea"];
     }
 
     children = [node[@"children"] isKindOfClass:[NSArray class]] ? node[@"children"] : @[];
@@ -3332,7 +3492,8 @@ static NSAccessibilityElement *nui_a11y_build_node(
         NSRect child_frame;
         NSAccessibilityElement *child;
         if (!child_node) continue;
-        child_frame = nui_a11y_slice(local_frame, i, children.count);
+        child_frame = nui_a11y_child_frame(child_node, local_frame, i,
+                                          children.count);
         child = nui_a11y_build_node(child_node, view, child_frame, local_frame,
                                     element);
         if (!child) continue;
@@ -3342,7 +3503,47 @@ static NSAccessibilityElement *nui_a11y_build_node(
     return element;
 }
 
-static void nui_a11y_rebuild(void) {
+static NSUInteger nui_a11y_layout_node_hash(NSDictionary *node) {
+    NSUInteger hash = 2166136261u;
+    NSString *path;
+    NSString *role;
+    NSArray *children;
+    NSNumber *x;
+    NSNumber *y;
+    NSNumber *width;
+    NSNumber *height;
+    NSNumber *focused;
+    NSUInteger i;
+    path = [node[@"path"] isKindOfClass:[NSString class]] ? node[@"path"] : @"";
+    role = [node[@"role"] isKindOfClass:[NSString class]] ? node[@"role"] : @"";
+    children = [node[@"children"] isKindOfClass:[NSArray class]]
+                   ? node[@"children"]
+                   : @[];
+    x = [node[@"x"] isKindOfClass:[NSNumber class]] ? node[@"x"] : nil;
+    y = [node[@"y"] isKindOfClass:[NSNumber class]] ? node[@"y"] : nil;
+    width = [node[@"w"] isKindOfClass:[NSNumber class]] ? node[@"w"] : nil;
+    height = [node[@"h"] isKindOfClass:[NSNumber class]] ? node[@"h"] : nil;
+    focused = [node[@"focused"] isKindOfClass:[NSNumber class]]
+                  ? node[@"focused"]
+                  : nil;
+    hash = (hash ^ path.hash) * 16777619u;
+    hash = (hash ^ role.hash) * 16777619u;
+    hash = (hash ^ children.count) * 16777619u;
+    hash = (hash ^ (NSUInteger)(x.doubleValue * 16.0)) * 16777619u;
+    hash = (hash ^ (NSUInteger)(y.doubleValue * 16.0)) * 16777619u;
+    hash = (hash ^ (NSUInteger)(width.doubleValue * 16.0)) * 16777619u;
+    hash = (hash ^ (NSUInteger)(height.doubleValue * 16.0)) * 16777619u;
+    hash = (hash ^ (NSUInteger)focused.boolValue) * 16777619u;
+    for (i = 0; i < children.count; i++) {
+        NSDictionary *child =
+            [children[i] isKindOfClass:[NSDictionary class]] ? children[i] : nil;
+        if (!child) continue;
+        hash = (hash ^ nui_a11y_layout_node_hash(child)) * 16777619u;
+    }
+    return hash;
+}
+
+static BOOL nui_a11y_rebuild(BOOL *layout_changed) {
     NSString *json;
     NSData *data;
     NSError *error = nil;
@@ -3352,30 +3553,59 @@ static void nui_a11y_rebuild(void) {
     NSMutableArray *built;
     NSRect frame;
     NSUInteger i;
+    NSString *previous_focus;
+    NaxUIWindowContext *ctx = nui_active_context();
+    NSUInteger previous_layout = g_a11y_layout_hash;
+    NSUInteger layout_hash;
 
+    if (layout_changed) *layout_changed = NO;
+    previous_focus = ctx.a11yFocusPath ? [ctx.a11yFocusPath copy] : nil;
     g_a11y_children = nil;
     g_a11y_root_label = nil;
     g_a11y_root_hint = nil;
-    if (!g_a11y_json[0]) return;
+    ctx.a11yFocusedElement = nil;
+    ctx.a11yFocusPath = nil;
+    ctx.a11yFocusEditable = NO;
+    if (!g_a11y_json[0]) {
+        g_a11y_layout_hash = 0;
+        if (layout_changed && previous_layout != 0) *layout_changed = YES;
+        return NO;
+    }
     json = [NSString stringWithUTF8String:g_a11y_json];
     if (!json) {
         fprintf(stderr, "[NaxUI] a11y JSON is not valid UTF-8\n");
-        return;
+        g_a11y_layout_hash = 0;
+        if (layout_changed && previous_layout != 0) *layout_changed = YES;
+        return NO;
     }
     data = [json dataUsingEncoding:NSUTF8StringEncoding];
     object = [NSJSONSerialization JSONObjectWithData:data options:0 error:&error];
     if (![object isKindOfClass:[NSDictionary class]]) {
         fprintf(stderr, "[NaxUI] a11y JSON parse failed: %s\n",
                 error ? error.localizedDescription.UTF8String : "not-an-object");
-        return;
+        g_a11y_layout_hash = 0;
+        if (layout_changed && previous_layout != 0) *layout_changed = YES;
+        return NO;
     }
     root = (NSDictionary *) object;
-    g_a11y_root_label =
-        [root[@"label"] isKindOfClass:[NSString class]] ? root[@"label"] : @"NaxUI";
+    layout_hash = nui_a11y_layout_node_hash(root);
+    if (layout_changed) *layout_changed = previous_layout != layout_hash;
+    g_a11y_layout_hash = layout_hash;
+    g_a11y_root_label = [root[@"label"] isKindOfClass:[NSString class]]
+                            ? root[@"label"]
+                            : @"NaxUI";
+    if (g_a11y_root_label.length == 0 ||
+        [g_a11y_root_label isEqualToString:@"group"]) {
+        NSString *title = g_view.window.title;
+        g_a11y_root_label = title.length > 0 ? title : @"NaxUI";
+    }
     g_a11y_root_hint =
         [root[@"hint"] isKindOfClass:[NSString class]] ? root[@"hint"] : nil;
 
     frame = g_view ? g_view.bounds : NSMakeRect(0, 0, 480, 620);
+    if (nui_a11y_node_rect(root).size.width > 0) {
+        frame = nui_a11y_node_rect(root);
+    }
     children = [root[@"children"] isKindOfClass:[NSArray class]]
                    ? root[@"children"]
                    : @[];
@@ -3386,11 +3616,13 @@ static void nui_a11y_rebuild(void) {
         NSAccessibilityElement *child;
         if (!child_node) continue;
         child = nui_a11y_build_node(child_node, g_view,
-                                    nui_a11y_slice(frame, i, children.count),
+                                    nui_a11y_child_frame(child_node, frame, i,
+                                                         children.count),
                                     frame, g_view);
         if (child) [built addObject:child];
     }
     g_a11y_children = [built copy];
+    return ![previous_focus isEqualToString:ctx.a11yFocusPath];
 }
 
 static void nui_publish_frame(void) {
@@ -3480,6 +3712,12 @@ static void nui_publish_frame(void) {
     int window_id = nui_window_id_for_view(self);
     if (window_id >= 0) nu_select_window(window_id);
     return g_a11y_children ? g_a11y_children : @[];
+}
+
+- (id)accessibilityFocusedUIElement {
+    int window_id = nui_window_id_for_view(self);
+    if (window_id >= 0) nu_select_window(window_id);
+    return nui_active_context().a11yFocusedElement;
 }
 
 - (BOOL)becomeFirstResponder {
@@ -3618,9 +3856,11 @@ static void nui_publish_frame(void) {
     }
     // AppKit's text input context consumes Space and Return before the
     // immediate-mode key path can activate a focused switch/select/tree.
-    // During IME composition those keys must still go through AppKit.
+    // During IME composition those keys must still go through AppKit, and
+    // Space must remain text input when a text field owns Nax focus.
     if (g_preedit_active == 0 &&
-        (code == 49 || code == 36 || code == 76)) {
+        (code == 36 || code == 76 ||
+         (code == 49 && !nui_active_context().a11yFocusEditable))) {
         nui_handle_key_event(event);
         return;
     }
@@ -6802,6 +7042,10 @@ static void nui_window_teardown(int id) {
     ctx.a11yChildren = nil;
     ctx.a11yRootLabel = nil;
     ctx.a11yRootHint = nil;
+    ctx.a11yLayoutHash = 0;
+    ctx.a11yFocusedElement = nil;
+    ctx.a11yFocusPath = nil;
+    ctx.a11yFocusEditable = NO;
     ctx->preedit_active = 0;
     ctx->preedit_text[0] = 0;
     ctx->preedit_caret = 0;
@@ -7540,25 +7784,32 @@ void nu_present(void) {
     nui_publish_frame();
 }
 
-static void nui_pump_events(void) {
+static void nui_pump_events_timeout(double timeout) {
     int drained = 0;
+    NSDate *until;
     if (!g_app) return;
+    until = [NSDate dateWithTimeIntervalSinceNow:timeout];
     while (drained < 64 && g_queue_count < NU_EVENT_QUEUE - 8) {
         NSEvent *event = [g_app nextEventMatchingMask:NSEventMaskAny
-                                            untilDate:[NSDate distantPast]
+                                            untilDate:until
                                                inMode:NSDefaultRunLoopMode
                                               dequeue:YES];
         if (!event) break;
         [g_app sendEvent:event];
         drained++;
+        until = [NSDate distantPast];
     }
+}
+
+static void nui_pump_events(void) {
+    nui_pump_events_timeout(0);
 }
 
 int nu_poll(void) {
     nui_single_instance_pump();
     nui_test_pump();
-    if (g_queue_count == 0) nui_pump_events();
-    if (g_queue_count == 0) nui_pump_events();
+    if (g_queue_count == 0) nui_pump_events_timeout(0.016);
+    if (g_queue_count == 0) nui_pump_events_timeout(0);
     if (g_queue_count == 0) return 0;
     g_current = g_queue[g_queue_head];
     g_queue_head = (g_queue_head + 1) % NU_EVENT_QUEUE;
@@ -7589,6 +7840,7 @@ void nu_resize(int width, int height) {
 
 void nu_set_a11y_json(const char *json) {
     size_t length;
+    NaxUIWindowContext *ctx = nui_active_context();
     if (!json) return;
     length = strlen(json);
     if (length >= sizeof(g_a11y_json)) {
@@ -7596,15 +7848,42 @@ void nu_set_a11y_json(const char *json) {
         g_a11y_children = nil;
         g_a11y_root_label = nil;
         g_a11y_root_hint = nil;
+        g_a11y_layout_hash = 0;
         fprintf(stderr, "[NaxUI] a11y JSON exceeded %lu bytes\n",
                 (unsigned long) sizeof(g_a11y_json));
         return;
     }
+    if (strcmp(g_a11y_json, json) == 0) return;
     memcpy(g_a11y_json, json, length + 1);
-    nui_a11y_rebuild();
-    if (g_view) {
-        NSAccessibilityPostNotification(g_view,
-                                       NSAccessibilityLayoutChangedNotification);
+    {
+        BOOL layout_changed = NO;
+        BOOL focus_changed = nui_a11y_rebuild(&layout_changed);
+        if (g_view) {
+            id target = ctx.a11yFocusedElement ?: g_view;
+            if (layout_changed) {
+                NSDictionary *info = ctx.a11yFocusedElement
+                    ? @{NSAccessibilityUIElementsKey:
+                            @[ctx.a11yFocusedElement]}
+                    : nil;
+                NSAccessibilityPostNotificationWithUserInfo(
+                    target, NSAccessibilityLayoutChangedNotification, info);
+            }
+            if (focus_changed) {
+                NSAccessibilityPostNotification(
+                    target,
+                    NSAccessibilityFocusedUIElementChangedNotification);
+            } else if (ctx.a11yFocusedElement) {
+                NSAccessibilityPostNotification(
+                    ctx.a11yFocusedElement,
+                    NSAccessibilityValueChangedNotification);
+                if (nui_a11y_should_announce_value_change(
+                        ctx.a11yFocusedElement)) {
+                    NSAccessibilityPostNotification(
+                        ctx.a11yFocusedElement,
+                        NSAccessibilityFocusedUIElementChangedNotification);
+                }
+            }
+        }
     }
 }
 
@@ -7631,6 +7910,35 @@ static NSAccessibilityElement *nui_a11y_find_element(NSArray *elements,
     return nil;
 }
 
+static BOOL nui_a11y_should_announce_value_change(id element) {
+    NSString *role;
+    if (![element isKindOfClass:[NaxA11yElement class]]) return NO;
+    role = [(NSAccessibilityElement *)element accessibilityRole];
+    if ([role isEqualToString:NSAccessibilityTextFieldRole] ||
+        [role isEqualToString:NSAccessibilityTextAreaRole]) {
+        return NO;
+    }
+    return ((NaxA11yElement *)element).naxValueRelevant;
+}
+
+static void nui_a11y_clear_focused_element(NaxUIWindowContext *ctx) {
+    NSAccessibilityElement *previous;
+    BOOL had_focus;
+    if (!ctx) return;
+    previous = ctx.a11yFocusedElement;
+    had_focus = previous != nil || ctx.a11yFocusPath.length > 0;
+    if (previous) previous.accessibilityFocused = NO;
+    ctx.a11yFocusedElement = nil;
+    ctx.a11yFocusPath = nil;
+    ctx.a11yFocusEditable = NO;
+    if (had_focus) {
+        if (g_view) {
+            NSAccessibilityPostNotification(
+                g_view, NSAccessibilityFocusedUIElementChangedNotification);
+        }
+    }
+}
+
 static NSUInteger nui_utf16_length_for_utf8_bytes(NSString *value, int bytes) {
     const char *utf8;
     size_t length;
@@ -7651,17 +7959,46 @@ static NSUInteger nui_utf16_length_for_utf8_bytes(NSString *value, int bytes) {
 void nu_set_a11y_selection(const char *path, int byte_anchor, int byte_caret,
                            int active) {
     NSAccessibilityElement *element;
+    NSAccessibilityElement *previous;
     id raw_value;
     NSString *value;
     NSString *role;
+    NSString *focus_path;
+    NaxUIWindowContext *ctx;
     NSUInteger anchor_index;
     NSUInteger caret_index;
     NSUInteger start;
     NSUInteger end;
-    if (!path || !path[0]) return;
+    ctx = nui_active_context();
+    if (!path || !path[0] || !active) {
+        nui_a11y_clear_focused_element(ctx);
+        return;
+    }
+    focus_path = [NSString stringWithUTF8String:path];
     element = nui_a11y_find_element(g_a11y_children ? g_a11y_children : @[],
-                                    [NSString stringWithUTF8String:path]);
-    if (!element) return;
+                                    focus_path);
+    if (!element) {
+        nui_a11y_clear_focused_element(ctx);
+        return;
+    }
+    previous = ctx.a11yFocusedElement;
+    if (![ctx.a11yFocusPath isEqualToString:focus_path] ||
+        previous != element) {
+        if (previous && previous != element) {
+            previous.accessibilityFocused = NO;
+        }
+        element.accessibilityFocused = YES;
+        ctx.a11yFocusPath = focus_path;
+        ctx.a11yFocusedElement = element;
+        role = element.accessibilityRole;
+        ctx.a11yFocusEditable =
+            [role isEqualToString:NSAccessibilityTextFieldRole] ||
+            [role isEqualToString:NSAccessibilityTextAreaRole];
+        NSAccessibilityPostNotification(
+            element, NSAccessibilityFocusedUIElementChangedNotification);
+    } else {
+        element.accessibilityFocused = YES;
+    }
     role = element.accessibilityRole;
     if (![role isEqualToString:NSAccessibilityTextFieldRole] &&
         ![role isEqualToString:NSAccessibilityTextAreaRole]) {
@@ -7676,7 +8013,6 @@ void nu_set_a11y_selection(const char *path, int byte_anchor, int byte_caret,
     end = MAX(anchor_index, caret_index);
     element.accessibilitySelectedTextRange =
         NSMakeRange(start, end - start);
-    element.accessibilityFocused = active ? YES : NO;
 }
 
 int nu_a11y_selftest(void) {

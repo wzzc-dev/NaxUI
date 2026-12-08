@@ -2044,6 +2044,7 @@ pub fn node_plain_text(node_t n):string {
 
 pub fn heading(string content):node_t {
     var n = text(content)
+    n.a11y_role = 'heading'
     n.style.font_size = font_heading()
     n.style.bold = true
     return n
@@ -2224,6 +2225,51 @@ pub fn radio_group_step_index(node_t group, int current, int delta):int {
 
 pub fn radio_group_edge_index(node_t group, bool first):int {
     var enabled = radio_group_enabled_indices(group)
+    if enabled.len() == 0 {
+        return -1
+    }
+    if first {
+        return enabled[0]
+    }
+    return enabled[enabled.len() - 1]
+}
+
+fn tab_group_enabled_indices(node_t group):[int] {
+    var out = vec<int>.cap_of(group.children.len())
+    var i = 0
+    for child in group.children {
+        if child.kind == kind_t.TAB && !child.disabled {
+            out.push(i)
+        }
+        i += 1
+    }
+    return out
+}
+
+pub fn tab_group_step_index(node_t group, int current, int delta):int {
+    var enabled = tab_group_enabled_indices(group)
+    if enabled.len() == 0 {
+        return -1
+    }
+    var at = -1
+    var i = 0
+    for value in enabled {
+        if value == current {
+            at = i
+            break
+        }
+        i += 1
+    }
+    if at < 0 {
+        at = 0
+    } else {
+        at = (at + delta + enabled.len()) % enabled.len()
+    }
+    return enabled[at]
+}
+
+pub fn tab_group_edge_index(node_t group, bool first):int {
+    var enabled = tab_group_enabled_indices(group)
     if enabled.len() == 0 {
         return -1
     }
@@ -5960,6 +6006,11 @@ pub type a11y_node_t = struct {
     bool actionable
     bool enabled
     [a11y_node_t] children
+    bool explicit_bounds
+    int bounds_x
+    int bounds_y
+    int bounds_w
+    int bounds_h
 }
 
 fn kind_role(kind_t kind):string {
@@ -6111,6 +6162,8 @@ fn node_t.a11y_build_focused(self, string path, string focus):a11y_node_t {
         current_checked = self.checked
     } else if self.kind == kind_t.RADIO || self.kind == kind_t.SWITCH {
         current_checked = self.checked
+    } else if self.kind == kind_t.TAB {
+        current_checked = self.checked
     } else if self.kind == kind_t.SLIDER {
         current_value = fmt.sprintf('%d', self.value)
         current_min = self.min_value
@@ -6164,6 +6217,11 @@ fn node_t.a11y_build_focused(self, string path, string focus):a11y_node_t {
         actionable: self.clicks.len() > 0 || self.changes.len() > 0 || self.inputs.len() > 0 || self.editor_changes.len() > 0 || self.selects.len() > 0 || self.row_clicks.len() > 0 || self.ranges.len() > 0 || self.toggles.len() > 0 || self.dismisses.len() > 0 || self.open_changes.len() > 0 || self.kind == kind_t.INPUT || self.kind == kind_t.RICH_EDITOR || self.kind == kind_t.SLIDER || self.kind == kind_t.SELECT || self.kind == kind_t.TREE_ITEM || self.kind == kind_t.ACCORDION_HEADER || self.kind == kind_t.SEGMENTED_ITEM || self.kind == kind_t.STEPPER || self.kind == kind_t.STEPPER_BUTTON || self.kind == kind_t.RATING || (self.kind == kind_t.BREADCRUMB_ITEM && self.clicks.len() > 0),
         enabled: !self.disabled,
         children: [],
+        explicit_bounds: false,
+        bounds_x: 0,
+        bounds_y: 0,
+        bounds_w: 0,
+        bounds_h: 0,
     }
     var kids = vec<a11y_node_t>.cap_of(self.children.len())
     var idx = 0
@@ -6191,6 +6249,110 @@ pub fn a11y_tree(node_t root):a11y_node_t {
 
 pub fn a11y_tree_focused(node_t root, string focus):a11y_node_t {
     return root.a11y_build_focused('0', focus)
+}
+
+fn a11y_popup_item(node_t select_node, string select_path, int option_index,
+                   int position, int cursor, int item_x, int item_y,
+                   int item_w, int row_height):a11y_node_t {
+    var selected = false
+    if select_node.multi {
+        selected = multi_selected(select_node, option_index)
+    } else {
+        selected = option_index == select_node.value
+    }
+    return a11y_node_t{
+        path: select_path + '.popup.' + fmt.sprintf('%d', option_index),
+        role: 'menuitem',
+        label: select_node.options[option_index],
+        hint: '',
+        value: '',
+        checked: false,
+        expanded: false,
+        selected: selected,
+        focused: option_index == cursor,
+        range_value: false,
+        min: 0,
+        max: 0,
+        multiline: false,
+        selection_start: 0,
+        selection_end: 0,
+        actionable: true,
+        enabled: !select_node.disabled,
+        children: [],
+        explicit_bounds: true,
+        bounds_x: item_x,
+        bounds_y: item_y + position * row_height,
+        bounds_w: item_w,
+        bounds_h: row_height,
+    }
+}
+
+fn a11y_node_t.with_select_popup(self, node_t select_node, string select_path,
+                                 string query, int cursor, int item_x,
+                                 int item_y, int item_w,
+                                 int row_height):a11y_node_t {
+    var out = self
+    var kids = vec<a11y_node_t>.cap_of(self.children.len())
+    for child in self.children {
+        kids.push(child.with_select_popup(
+            select_node,
+            select_path,
+            query,
+            cursor,
+            item_x,
+            item_y,
+            item_w,
+            row_height,
+        ))
+    }
+    if self.path == select_path {
+        out.expanded = true
+        out.focused = false
+        var matches = select_matches(select_node, query)
+        var items = vec<a11y_node_t>.cap_of(matches.len())
+        var position = 0
+        for option_index in matches {
+            items.push(a11y_popup_item(
+                select_node,
+                select_path,
+                option_index,
+                position,
+                cursor,
+                item_x,
+                item_y,
+                item_w,
+                row_height,
+            ))
+            position += 1
+        }
+        kids.push(a11y_node_t{
+            path: select_path + '.popup',
+            role: 'menu',
+            label: '',
+            hint: '',
+            value: '',
+            checked: false,
+            expanded: false,
+            selected: false,
+            focused: false,
+            range_value: false,
+            min: 0,
+            max: 0,
+            multiline: false,
+            selection_start: 0,
+            selection_end: 0,
+            actionable: false,
+            enabled: !select_node.disabled,
+            children: items,
+            explicit_bounds: true,
+            bounds_x: item_x,
+            bounds_y: item_y,
+            bounds_w: item_w,
+            bounds_h: row_height * matches.len(),
+        })
+    }
+    out.children = kids
+    return out
 }
 
 fn json_quote(string s):string {
@@ -6296,19 +6458,26 @@ pub fn a11y_json_focused(node_t root, string focus):string {
 }
 
 fn a11y_node_t.to_json_with_bounds(self, box_t box):string {
-    var b = box_at_path(box, self.path)
     var x = 0
     var y = 0
     var w = 0
     var h = 0
-    match b {
-        is box_t found -> {
-            x = found.x
-            y = found.y
-            w = found.w
-            h = found.h
-        }
-        is null -> {
+    if self.explicit_bounds {
+        x = self.bounds_x
+        y = self.bounds_y
+        w = self.bounds_w
+        h = self.bounds_h
+    } else {
+        var b = box_at_path(box, self.path)
+        match b {
+            is box_t found -> {
+                x = found.x
+                y = found.y
+                w = found.w
+                h = found.h
+            }
+            is null -> {
+            }
         }
     }
     var out = '{"path":' + json_quote(self.path)
@@ -6391,6 +6560,33 @@ pub fn a11y_json_with_bounds(node_t root, box_t box):string {
 
 pub fn a11y_json_with_bounds_focused(node_t root, box_t box, string focus):string {
     return a11y_tree_focused(root, focus).to_json_with_bounds(box)
+}
+
+pub fn a11y_json_with_bounds_focused_popup(node_t root, box_t box,
+                                            string focus, string select_path,
+                                            string query, int cursor,
+                                            int item_x, int item_y,
+                                            int item_w, int row_height):string {
+    var tree = a11y_tree_focused(root, focus)
+    match node_at_path(root, select_path) {
+        is node_t select_node -> {
+            if select_node.kind == kind_t.SELECT {
+                return tree.with_select_popup(
+                    select_node,
+                    select_path,
+                    query,
+                    cursor,
+                    item_x,
+                    item_y,
+                    item_w,
+                    row_height,
+                ).to_json_with_bounds(box)
+            }
+        }
+        is null -> {
+        }
+    }
+    return tree.to_json_with_bounds(box)
 }
 
 // ---------------------------------------------------------------------------

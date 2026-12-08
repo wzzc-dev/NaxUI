@@ -1,0 +1,4 @@
+VOICE widgets-initial [none] widgets_smoke NaxUI Widgets 窗口 Scroll the virtual list to move the visible window without constructing all 10,000 rows. text
+VOICE widgets-tab-overview [Tab] Overview 已选择 radio button, 组
+VOICE widgets-tab-details [Right] Details 已选择 radio button, 组
+VOICE widgets-tab-back [Left] Overview 已选择 radio button, 组

@@ -396,15 +396,125 @@ widgets: samples=1125355 duration=51.037s min=-30308 max=30308 nonzero=915610
 
 ---
 
-# macOS VoiceOver 审计（2026-12-08）
+# macOS VoiceOver 审计（基线 2026-12-08，修复后复测 2026-12-09）
 
 本节记录 macOS arm64 native Cocoa 示例在真实 Aqua 桌面会话中的
 VoiceOver 审计。它与上面的 Linux Orca 审计相互独立；没有把 public
 AX tree、internal NaxUI JSON 或 Web DOM 当作 VoiceOver 语音通过。
+2026-12-08 的审计是明确的 exposure FAIL 基线；2026-12-09 在修复 Cocoa
+AX 桥接后，对 `counter`、`form_widgets` 和 `widgets` 做了同一台主机的
+真实 VoiceOver 复测。后者是**这三个 native 场景的控件级 PASS**，不是
+full VoiceOver、overlay 或 Web/Safari 的通过声明。
 
-## 1. 结论
+## 0. 修复后复测（2026-12-09）
 
-本轮确实启动了 VoiceOver，并通过
+### 0.1 结论与范围
+
+本轮回测使用真实的 `native_counter`、`form_widgets` 和 `widgets` Aqua
+窗口、System Events 键码、外部 public AX 查询以及
+`osascript -e 'tell application "VoiceOver" to get content of last phrase'`。
+public AX 不是 app 内部 `g_a11y_children` dump：新
+`tests/smoke/macos_ax_dump.m` 从 `AXUIElementCreateApplication` 开始，
+用 `AXUIElementCopyAttributeValues` 读取 `AXChildren`，并以
+`AXUIElementCopyAttributeValue` 读取 `AXRole`、`AXDescription`/
+`AXTitle`、`AXValue`、`AXFocusedUIElement`、checked/selected/expanded、
+min/max 和 frame；递归结果由
+`tests/smoke/macos_public_ax_query.py` 断言。
+
+结果为：counter、form widgets 和 widgets 的焦点控件现在都能被 public
+AX 递归遍历，并由真实 VoiceOver 依次朗读 name、role 和状态；Tab/
+Shift-Tab 与 roving focus 只产生一个 public focused element；button、
+checkbox、switch、select 等非编辑控件的 Space 与 Enter 一样激活 focused
+控件。边界见 §0.5：overlays、popover/toast/modal、Safari/Web 和其他
+macOS/VoiceOver 版本仍未覆盖。
+
+### 0.2 控制矩阵
+
+| 场景 | Public AX 结果 | Actual VoiceOver last phrase | 判定 |
+| --- | --- | --- | --- |
+| counter | 从 `AXWindow` 递归到 `AXButton`、`AXCheckBox`、`AXTextField`、`AXTextArea`、`AXProgressIndicator`、`AXHeading`、`AXGroup` 和 `AXStaticText`；焦点为具体的 button/checkbox/textfield | `−1 button`、`+1 button`、`Reset button`、`已完成 未勾选 checkbox`、`已完成 已勾选 checkbox`、`你的名字 text field`、`备注（支持多行、Ctrl+C/X/V） 文本` | 控件级 PASS |
+| form widgets | `AXRadioGroup`/`AXRadioButton`、`AXCheckBox`（switch 使用 `AXSwitch` subrole）、`AXSlider`、`AXComboBox`、`AXOutline`/`AXRow`，以及展开 select 的 `AXMenu`/`AXMenuItem` 都可遍历；min/max、value、expanded、selected 与 Nax 状态一致 | `Alpha 已选择 radio button，第1项（共4项）`、`Bravo 已选择 radio button，第2项（共4项）`、`Notifications 关 开关`、`40% Volume slider`、`45% Volume slider`、`Apple Fruit combo box`、菜单项 `Apple`/`Banana`、`Banana Fruit combo box`、`2 selected Fruit picks combo box`、`Root 已展开。内含0个项目。 row` | 控件级 PASS |
+| widgets | `AXTabGroup`、选中 tab 的 `AXRadioButton`、`AXTable`/`AXRow`/`AXCell`、`AXList`、`AXHeading` 和 `AXGroup` 可遍历；Tab 只激活一个控件焦点 | `Overview 已选择 radio button, 组`、`Details 已选择 radio button, 组`，Left 后回到 `Overview` | 控件级 PASS |
+| overlays | 本次未启动 overlay 场景；2026-12-08 的 public AX/Speech FAIL 和未捕获项仍保留 | 未复测 | 未覆盖，不写 PASS |
+
+### 0.3 修复前后 public AX
+
+2026-12-08 counter 的 public AX 基线只有窗口和 container group：
+
+```text
+0 standard window NaxUI Native Counter
+  1 container group
+    2 text 点击输入框，用输入法输入中文试试。
+    3 text 进度
+  4 close button
+  5 full screen button
+  6 minimize button
+  7 text NaxUI Native Counter
+The focused UI element is 1 container group.
+```
+
+2026-12-09 修复后，`counter` 的 public tree 角色集合为
+`AXWindow=1 AXGroup=4 AXHeading=1 AXStaticText=5 AXButton=6
+AXCheckBox=1 AXTextField=1 AXTextArea=1 AXProgressIndicator=1`；其中
+`AXButton=6` 包含 3 个 Nax 控件按钮和 3 个 native window buttons。
+form 的初始树包含 `AXRadioGroup=1 AXRadioButton=4 AXCheckBox=1
+AXSlider=1 AXComboBox=3 AXOutline=1 AXRow=4`；打开 Fruit 弹层后还会出现
+`AXMenu=1 AXMenuItem=5`，focused public element 是当前
+`AXMenuItem`。widgets 初始树包含
+`AXTabGroup=1 AXRadioButton=2 AXTable=1 AXRow=15 AXCell=12 AXList=1`。
+这些 role/state/frame 都从外部 AXUIElement API 递归得到，不依赖内部
+JSON。
+
+### 0.4 真实语音与 Space/focus 断言
+
+counter 的 Tab 顺序实际朗读了 `−1 button`、`+1 button`、`Reset
+button`、`已完成 ... checkbox`、`你的名字 text field` 和
+`备注（支持多行、Ctrl+C/X/V） 文本`；Shift-Tab 从 `+1` 回到
+`−1`。Space 在 `+1` 上把数值从 12 改成 13，在 `已完成` 上把
+checked 从 false 改成 true；Enter 再把 checked 改回 false。Space 在
+`你的名字` 文本框中输入空格，不触发按钮/计数器，之后输入的 `ada`
+出现在 AXValue 中。每个快照的 public focused count 都是 1。
+
+form 的 radio Right 从 Alpha 到 Bravo，AXValue/selected 同步且只有
+一个 `AXRadioButton` focused；switch Space 从 `关` 到 `开`，Enter
+再切回 `关`；slider Right 从 40 到 45，朗读为
+`40% Volume slider`/`45% Volume slider`。Fruit 的 Space 打开
+`AXMenu`，focused public element 是 `AXMenuItem Apple`；
+Down 后是 `AXMenuItem Banana`；Enter 提交 `AXComboBox Fruit
+value=Banana` 并关闭弹层。没有把不可聚焦的装饰 group 放进焦点链。
+
+widgets 的 Tab 进入 `Overview`，Right 到 `Details`，Left 回到
+`Overview`；对应 public AX 只有一个 focused `AXRadioButton`，真实
+VoiceOver 也朗读了新选项。`AXTable`/`AXRow`/`AXCell`、`AXList` 和
+heading 均能在同一棵 public tree 中遍历。
+
+### 0.5 证据与剩余边界
+
+本次证据根目录：
+
+- `docs/evidence/macos-voiceover/2026-12-09/`
+- `build-macos/smoke/voiceover_ax_fix/`
+
+其中每个场景保存了 `app.log`、`controls.txt`、`voiceover-phrases.log`、
+`voiceover-speech.log`、`voice-summary.txt`、public AX JSON/role list、
+`ax-dump.log`、`osascript.log` 和 PNG 截图。复测入口是
+`tests/smoke/voiceover_macos_ax_fix.sh`；它使用真实 Aqua、System
+Events、VoiceOver last phrase 和外部 AX API，不以 internal JSON 代替
+speech。
+
+仍未覆盖或未完成：
+
+- overlays 的 modal/popover/toast public AX 和真实 VoiceOver；
+- Safari + VoiceOver Web path；Playwright 的 DOM/ARIA 结果不能代替
+  Safari 实机朗读；
+- segmented 控件目前没有 native 示例，本次未新增该场景；
+- 其他 macOS 版本、其他 VoiceOver 版本和不同显示器缩放/尺寸；
+- `voiceover_macos_ax_fix.sh` 的 PASS 只覆盖 counter、form widgets 和
+  widgets 三个场景，不延伸到上述未跑路径。
+
+## 1. 修复前基线结论（2026-12-08）
+
+2026-12-08 确实启动了 VoiceOver，并通过
 `osascript -e 'tell application "VoiceOver" to get content of last phrase'`
 抓到了实际 last phrase。但**这不是完整的 VoiceOver 通过**，而是明确的
 exposure failure：
@@ -441,7 +551,7 @@ exposure failure：
 VoiceOver 结论只看 `voiceover-speech.log` 中的实际 last phrase。当前
 结论是 native 控件级 VoiceOver exposure FAIL，而不是 PASS。
 
-## 2. 环境、版本与权限
+## 2. 基线环境、版本与权限（2026-12-08）
 
 审计日期为 2026-12-08，主机与读屏器版本如下：
 
@@ -465,7 +575,7 @@ last-phrase 查询可用；此后捕获了 counter、form 和 overlays 的真实
 窗口证据。随后本次 worker 收到停止继续 live 测试的指令，因此没有继续
 补跑 popover、toast 后段或 Safari；这些项保持 uncovered。
 
-## 3. 复现与证据路径
+## 3. 基线复现与证据路径（2026-12-08）
 
 提交的紧凑证据根目录：
 [`docs/evidence/macos-voiceover/2026-12-08/`](evidence/macos-voiceover/2026-12-08/)。
@@ -544,7 +654,7 @@ NAXUI_MACOS_SMOKE_OUTPUT="$PWD/build-macos/overlays_smoke" \
   examples/overlays/overlays.n build-macos/overlays
 ```
 
-## 4. 控制矩阵：internal tree、public AX、actual VoiceOver
+## 4. 基线控制矩阵：internal tree、public AX、actual VoiceOver（2026-12-08）
 
 矩阵中的 `internal` 是 NaxUI 自己发布的 JSON / Cocoa direct query；
 `public AX` 是 `orca computer get-app-state` 的 public accessibility
@@ -686,7 +796,7 @@ group 空的 group
 的 Orca UI 文本，明确排除，不计入 NaxUI toast evidence。Popover 没有
 打开，故也不计。
 
-## 5. 未覆盖项与失败清单
+## 5. 基线未覆盖项与失败清单（2026-12-08）
 
 ### 5.1 已确认的 exposure failure
 
@@ -712,13 +822,16 @@ group 空的 group
   Playwright/DOM/ARIA 不是替代证据。
 - **其他 macOS 版本/VoiceOver 版本/显示器规模**：未审计。
 
-### 5.3 已知根因线索（不是本轮修复）
+### 5.3 根因线索（已在 2026-12-09 修复）
 
-`native/macos.m` 的 `nui_a11y_build_node()` 会为 child 通过
+基线中 `native/macos.m` 的 `nui_a11y_build_node()` 会为 child 通过
 `nui_a11y_slice(parent, index, count)` 计算 frame；该 helper 把 parent
-frame 做纵向切片，而不是使用 Nax 布局盒的真实 `(x,y,w,h)`。这很可能
-造成 public AX 对子元素的位置/命中/hit-test 和 VoiceOver 的控件
-exposure 异常，但本轮任务是审计，不是实现修复；没有在本 PR 修改后端。
+frame 做纵向切片，而不是使用 Nax 布局盒的真实 `(x,y,w,h)`。这会让
+public AX 的子元素位置/命中/hit-test 与 Nax 语义树错位。2026-12-09
+的修复改为使用节点自身的真实 bounds、screen frame、parent-space frame
+和 activation point，并由 `NaxA11yElement` 维护 public focused element；
+基线快照保留在 `docs/evidence/macos-voiceover/2026-12-08/`，修复后
+快照在 `docs/evidence/macos-voiceover/2026-12-09/`。
 
 ## 6. 与 Linux Orca 审计的关系
 
@@ -726,5 +839,6 @@ exposure 异常，但本轮任务是审计，不是实现修复；没有在本 P
   Linux Orca，也没有把 Linux 的 speech 结果套用到 macOS。
 - macOS 与 Linux 的工具链、accessibility bridge、speech backend 和
   session 都不同，不能把任一平台的短语或 pass 外推到另一平台。
-- 本 PR 只新增 macOS 证据、docs/runbook 与边界更新；不放宽 Linux
-  Orca 的既有失败项。
+- 2026-12-09 修复只落在 Cocoa public AX 桥接、native focus/key
+  handling 和共享 a11y bounds/role 数据；不放宽 Linux Orca 的既有失败项，
+  也不声称 Windows/Linux 的真实读屏结果。

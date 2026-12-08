@@ -1,0 +1,506 @@
+{
+  "windows" : [
+    {
+      "frame" : {
+        "y" : 54,
+        "w" : 720,
+        "type" : 3,
+        "x" : 228,
+        "h" : 952
+      },
+      "title" : "NaxUI Form Widgets",
+      "role" : "AXWindow",
+      "subrole" : "AXStandardWindow"
+    }
+  ],
+  "focusedNode" : {
+    "enabled" : true,
+    "frame" : {
+      "y" : 698,
+      "w" : 141,
+      "type" : 3,
+      "x" : 252,
+      "h" : 30
+    },
+    "role" : "AXCheckBox",
+    "subrole" : "AXSwitch",
+    "children" : [
+
+    ],
+    "identifier" : "0.4",
+    "value" : true,
+    "description" : "Notifications",
+    "focused" : true
+  },
+  "trusted" : 1,
+  "focused" : "AXElement(role=AXCheckBox, label=Notifications, title=)",
+  "pid" : 67332,
+  "window" : {
+    "children" : [
+      {
+        "children" : [
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 940,
+              "w" : 287,
+              "type" : 3,
+              "x" : 252,
+              "h" : 42
+            },
+            "role" : "AXHeading",
+            "children" : [
+
+            ],
+            "identifier" : "0.0",
+            "description" : "NaxUI Form Widgets",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 892,
+              "w" : 624,
+              "type" : 3,
+              "x" : 252,
+              "h" : 38
+            },
+            "role" : "AXStaticText",
+            "children" : [
+
+            ],
+            "identifier" : "0.1",
+            "description" : "Native radio, switch, slider, select, and tree share one immediate-mode value tree with the Web backend.",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 864,
+              "w" : 550,
+              "type" : 3,
+              "x" : 252,
+              "h" : 18
+            },
+            "role" : "AXStaticText",
+            "children" : [
+
+            ],
+            "identifier" : "0.2",
+            "description" : "state radio=1 switch=on slider=40 select=Apple search=Apple multi=0,2 tree=1 open=open",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 738,
+              "w" : 82,
+              "type" : 3,
+              "x" : 252,
+              "h" : 116
+            },
+            "role" : "AXRadioGroup",
+            "children" : [
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 825,
+                  "w" : 73,
+                  "type" : 3,
+                  "x" : 252,
+                  "h" : 29
+                },
+                "role" : "AXRadioButton",
+                "children" : [
+
+                ],
+                "selected" : false,
+                "identifier" : "0.3.0",
+                "value" : false,
+                "description" : "Alpha",
+                "focused" : false
+              },
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 796,
+                  "w" : 74,
+                  "type" : 3,
+                  "x" : 252,
+                  "h" : 29
+                },
+                "role" : "AXRadioButton",
+                "children" : [
+
+                ],
+                "selected" : true,
+                "identifier" : "0.3.1",
+                "value" : true,
+                "description" : "Bravo",
+                "focused" : false
+              },
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 767,
+                  "w" : 82,
+                  "type" : 3,
+                  "x" : 252,
+                  "h" : 29
+                },
+                "role" : "AXRadioButton",
+                "children" : [
+
+                ],
+                "selected" : false,
+                "identifier" : "0.3.2",
+                "value" : false,
+                "description" : "Charlie",
+                "focused" : false
+              },
+              {
+                "enabled" : false,
+                "frame" : {
+                  "y" : 738,
+                  "w" : 70,
+                  "type" : 3,
+                  "x" : 252,
+                  "h" : 29
+                },
+                "role" : "AXRadioButton",
+                "children" : [
+
+                ],
+                "selected" : false,
+                "identifier" : "0.3.3",
+                "value" : false,
+                "description" : "Delta",
+                "focused" : false
+              }
+            ],
+            "identifier" : "0.3",
+            "description" : "Plan",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 698,
+              "w" : 141,
+              "type" : 3,
+              "x" : 252,
+              "h" : 30
+            },
+            "role" : "AXCheckBox",
+            "subrole" : "AXSwitch",
+            "children" : [
+
+            ],
+            "identifier" : "0.4",
+            "value" : true,
+            "description" : "Notifications",
+            "focused" : true
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 655,
+              "w" : 260,
+              "type" : 3,
+              "x" : 252,
+              "h" : 33
+            },
+            "min" : 0,
+            "role" : "AXSlider",
+            "children" : [
+
+            ],
+            "identifier" : "0.5",
+            "value" : 40,
+            "max" : 100,
+            "description" : "Volume",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 598,
+              "w" : 220,
+              "type" : 3,
+              "x" : 252,
+              "h" : 47
+            },
+            "role" : "AXComboBox",
+            "expanded" : false,
+            "children" : [
+
+            ],
+            "identifier" : "0.6",
+            "value" : "Apple",
+            "description" : "Fruit",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 541,
+              "w" : 220,
+              "type" : 3,
+              "x" : 252,
+              "h" : 47
+            },
+            "role" : "AXComboBox",
+            "expanded" : false,
+            "children" : [
+
+            ],
+            "identifier" : "0.7",
+            "value" : "Apple",
+            "description" : "Search fruit",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 484,
+              "w" : 220,
+              "type" : 3,
+              "x" : 252,
+              "h" : 47
+            },
+            "role" : "AXComboBox",
+            "expanded" : false,
+            "children" : [
+
+            ],
+            "identifier" : "0.8",
+            "value" : "2 selected",
+            "description" : "Fruit picks",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 338,
+              "w" : 624,
+              "type" : 3,
+              "x" : 252,
+              "h" : 136
+            },
+            "role" : "AXOutline",
+            "title" : "Files",
+            "children" : [
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 438,
+                  "w" : 616,
+                  "type" : 3,
+                  "x" : 256,
+                  "h" : 32
+                },
+                "role" : "AXRow",
+                "expanded" : true,
+                "selected" : false,
+                "identifier" : "0.9.0",
+                "children" : [
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 406,
+                      "w" : 616,
+                      "type" : 3,
+                      "x" : 256,
+                      "h" : 32
+                    },
+                    "role" : "AXRow",
+                    "expanded" : false,
+                    "selected" : true,
+                    "identifier" : "0.9.0.0",
+                    "children" : [
+
+                    ],
+                    "description" : "Leaf A",
+                    "focused" : false
+                  },
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 374,
+                      "w" : 616,
+                      "type" : 3,
+                      "x" : 256,
+                      "h" : 32
+                    },
+                    "role" : "AXRow",
+                    "expanded" : false,
+                    "selected" : false,
+                    "identifier" : "0.9.0.1",
+                    "children" : [
+
+                    ],
+                    "description" : "Leaf B",
+                    "focused" : false
+                  },
+                  {
+                    "enabled" : false,
+                    "frame" : {
+                      "y" : 342,
+                      "w" : 616,
+                      "type" : 3,
+                      "x" : 256,
+                      "h" : 32
+                    },
+                    "role" : "AXRow",
+                    "expanded" : false,
+                    "selected" : false,
+                    "identifier" : "0.9.0.2",
+                    "children" : [
+
+                    ],
+                    "description" : "Disabled leaf",
+                    "focused" : false
+                  }
+                ],
+                "description" : "Root",
+                "focused" : false
+              }
+            ],
+            "identifier" : "0.9",
+            "description" : "Files",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 309,
+              "w" : 528,
+              "type" : 3,
+              "x" : 252,
+              "h" : 19
+            },
+            "role" : "AXStaticText",
+            "children" : [
+
+            ],
+            "identifier" : "0.10",
+            "description" : "Click rows, search the select, toggle multiple fruits, and use radio\/tree arrow keys.",
+            "focused" : false
+          }
+        ],
+        "frame" : {
+          "y" : 86,
+          "w" : 720,
+          "type" : 3,
+          "x" : 228,
+          "h" : 920
+        },
+        "focused" : false,
+        "description" : "NaxUI Form Widgets",
+        "role" : "AXGroup"
+      },
+      {
+        "children" : [
+
+        ],
+        "frame" : {
+          "y" : 62,
+          "w" : 16,
+          "type" : 3,
+          "x" : 236,
+          "h" : 16
+        },
+        "enabled" : true,
+        "focused" : false,
+        "role" : "AXButton",
+        "subrole" : "AXCloseButton"
+      },
+      {
+        "help" : "this button also has an action to zoom the window",
+        "enabled" : true,
+        "frame" : {
+          "y" : 62,
+          "w" : 16,
+          "type" : 3,
+          "x" : 282,
+          "h" : 16
+        },
+        "children" : [
+          {
+            "frame" : {
+              "y" : 63,
+              "w" : 14,
+              "type" : 3,
+              "x" : 283,
+              "h" : 14
+            },
+            "focused" : false,
+            "role" : "AXGroup",
+            "children" : [
+              {
+                "frame" : {
+                  "y" : 63,
+                  "w" : 14,
+                  "type" : 3,
+                  "x" : 283,
+                  "h" : 14
+                },
+                "focused" : false,
+                "role" : "AXGroup",
+                "children" : [
+
+                ]
+              }
+            ]
+          }
+        ],
+        "subrole" : "AXFullScreenButton",
+        "role" : "AXButton",
+        "focused" : false
+      },
+      {
+        "children" : [
+
+        ],
+        "frame" : {
+          "y" : 62,
+          "w" : 16,
+          "type" : 3,
+          "x" : 259,
+          "h" : 16
+        },
+        "enabled" : true,
+        "focused" : false,
+        "role" : "AXButton",
+        "subrole" : "AXMinimizeButton"
+      },
+      {
+        "frame" : {
+          "y" : 62,
+          "w" : 137,
+          "type" : 3,
+          "x" : 310,
+          "h" : 16
+        },
+        "enabled" : true,
+        "value" : "NaxUI Form Widgets",
+        "focused" : false,
+        "role" : "AXStaticText",
+        "children" : [
+
+        ]
+      }
+    ],
+    "frame" : {
+      "y" : 54,
+      "w" : 720,
+      "type" : 3,
+      "x" : 228,
+      "h" : 952
+    },
+    "title" : "NaxUI Form Widgets",
+    "focused" : false,
+    "role" : "AXWindow",
+    "subrole" : "AXStandardWindow"
+  }
+}

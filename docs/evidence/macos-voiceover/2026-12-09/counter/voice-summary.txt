@@ -1,0 +1,14 @@
+VOICE counter-initial [none] native_counter_smoke NaxUI Native Counter 窗口 25% 进度指示器
+VOICE counter-minus [Tab] −1 button
+VOICE counter-plus [Tab] +1 button
+VOICE counter-shift-tab [Shift-Tab] −1 button
+VOICE counter-plus-again [Tab] +1 button
+VOICE counter-plus-space [Space] 你当前在group内部的button上。若要点按此按钮，请按下Control-Option-空格键。 若要退出此群组，请按下Control-Option-Shift-上箭头。
+VOICE counter-reset [Tab] Reset button
+VOICE counter-reset-enter [Enter] 你当前在group内部的button上。若要点按此按钮，请按下Control-Option-空格键。 若要退出此群组，请按下Control-Option-Shift-上箭头。
+VOICE counter-checkbox [Tab] 已完成 未勾选 checkbox
+VOICE counter-checkbox-space [Space] 已完成 已勾选 checkbox
+VOICE counter-checkbox-enter [Enter] 已完成 未勾选 checkbox
+VOICE counter-name [Tab] 你的名字 text field
+VOICE counter-name-space [Space] 你当前在group内部的文本栏上。 若要退出此群组，请按下Control-Option-Shift-上箭头。
+VOICE counter-notes [Tab] 备注（支持多行、Ctrl+C/X/V） 文本

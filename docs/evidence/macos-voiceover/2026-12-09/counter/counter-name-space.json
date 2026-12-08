@@ -1,0 +1,402 @@
+{
+  "windows" : [
+    {
+      "frame" : {
+        "y" : 54,
+        "w" : 480,
+        "type" : 3,
+        "x" : 468,
+        "h" : 652
+      },
+      "title" : "NaxUI Native Counter",
+      "role" : "AXWindow",
+      "subrole" : "AXStandardWindow"
+    }
+  ],
+  "focusedNode" : {
+    "placeholder" : "你的名字",
+    "enabled" : true,
+    "frame" : {
+      "y" : 280,
+      "w" : 260,
+      "type" : 3,
+      "x" : 496,
+      "h" : 44
+    },
+    "role" : "AXTextField",
+    "children" : [
+
+    ],
+    "identifier" : "0.3",
+    "value" : " ",
+    "description" : "你的名字",
+    "focused" : true
+  },
+  "trusted" : 1,
+  "focused" : "AXElement(role=AXTextField, label=你的名字, title=)",
+  "pid" : 63391,
+  "window" : {
+    "children" : [
+      {
+        "children" : [
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 636,
+              "w" : 202,
+              "type" : 3,
+              "x" : 496,
+              "h" : 42
+            },
+            "role" : "AXHeading",
+            "children" : [
+
+            ],
+            "identifier" : "0.0",
+            "description" : "NaxUI · Native",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 582,
+              "w" : 376,
+              "type" : 3,
+              "x" : 496,
+              "h" : 38
+            },
+            "role" : "AXStaticText",
+            "children" : [
+
+            ],
+            "identifier" : "0.1",
+            "description" : "macos-cocoa-metal-coregraphics 原生窗口，支持 IME、选区与鼠标光标。",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 340,
+              "w" : 204,
+              "type" : 3,
+              "x" : 496,
+              "h" : 226
+            },
+            "role" : "AXGroup",
+            "children" : [
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 457,
+                  "w" : 43,
+                  "type" : 3,
+                  "x" : 576,
+                  "h" : 89
+                },
+                "role" : "AXStaticText",
+                "children" : [
+
+                ],
+                "identifier" : "0.2.0",
+                "description" : "0",
+                "focused" : false
+              },
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 401,
+                  "w" : 164,
+                  "type" : 3,
+                  "x" : 516,
+                  "h" : 44
+                },
+                "role" : "AXGroup",
+                "children" : [
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 401,
+                      "w" : 39,
+                      "type" : 3,
+                      "x" : 516,
+                      "h" : 44
+                    },
+                    "role" : "AXButton",
+                    "children" : [
+
+                    ],
+                    "identifier" : "0.2.1.0",
+                    "description" : "−1",
+                    "focused" : false
+                  },
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 402,
+                      "w" : 37,
+                      "type" : 3,
+                      "x" : 567,
+                      "h" : 42
+                    },
+                    "role" : "AXButton",
+                    "children" : [
+
+                    ],
+                    "identifier" : "0.2.1.1",
+                    "description" : "+1",
+                    "focused" : false
+                  },
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 401,
+                      "w" : 64,
+                      "type" : 3,
+                      "x" : 616,
+                      "h" : 44
+                    },
+                    "role" : "AXButton",
+                    "children" : [
+
+                    ],
+                    "identifier" : "0.2.1.2",
+                    "description" : "Reset",
+                    "focused" : false
+                  }
+                ],
+                "identifier" : "0.2.1",
+                "description" : "",
+                "focused" : false
+              },
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 360,
+                  "w" : 79,
+                  "type" : 3,
+                  "x" : 516,
+                  "h" : 29
+                },
+                "role" : "AXCheckBox",
+                "children" : [
+
+                ],
+                "identifier" : "0.2.2",
+                "value" : false,
+                "description" : "已完成",
+                "focused" : false
+              }
+            ],
+            "identifier" : "0.2",
+            "description" : "",
+            "focused" : false
+          },
+          {
+            "placeholder" : "你的名字",
+            "enabled" : true,
+            "frame" : {
+              "y" : 280,
+              "w" : 260,
+              "type" : 3,
+              "x" : 496,
+              "h" : 44
+            },
+            "role" : "AXTextField",
+            "children" : [
+
+            ],
+            "identifier" : "0.3",
+            "value" : " ",
+            "description" : "你的名字",
+            "focused" : true
+          },
+          {
+            "placeholder" : "备注（支持多行、Ctrl+C\/X\/V）",
+            "enabled" : true,
+            "frame" : {
+              "y" : 198,
+              "w" : 260,
+              "type" : 3,
+              "x" : 496,
+              "h" : 66
+            },
+            "role" : "AXTextArea",
+            "children" : [
+
+            ],
+            "identifier" : "0.4",
+            "value" : "",
+            "description" : "备注（支持多行、Ctrl+C\/X\/V）",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 163,
+              "w" : 53,
+              "type" : 3,
+              "x" : 496,
+              "h" : 19
+            },
+            "role" : "AXStaticText",
+            "children" : [
+
+            ],
+            "identifier" : "0.5",
+            "description" : "你好， ！",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 129,
+              "w" : 26,
+              "type" : 3,
+              "x" : 496,
+              "h" : 18
+            },
+            "role" : "AXStaticText",
+            "children" : [
+
+            ],
+            "identifier" : "0.6",
+            "description" : "进度",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 103,
+              "w" : 376,
+              "type" : 3,
+              "x" : 496,
+              "h" : 10
+            },
+            "min" : 0,
+            "role" : "AXProgressIndicator",
+            "children" : [
+
+            ],
+            "identifier" : "0.7",
+            "value" : "25",
+            "max" : 100,
+            "description" : "",
+            "focused" : false
+          }
+        ],
+        "frame" : {
+          "y" : 86,
+          "w" : 480,
+          "type" : 3,
+          "x" : 468,
+          "h" : 620
+        },
+        "focused" : false,
+        "description" : "NaxUI Native Counter",
+        "role" : "AXGroup"
+      },
+      {
+        "children" : [
+
+        ],
+        "frame" : {
+          "y" : 62,
+          "w" : 16,
+          "type" : 3,
+          "x" : 476,
+          "h" : 16
+        },
+        "enabled" : true,
+        "focused" : false,
+        "role" : "AXButton",
+        "subrole" : "AXCloseButton"
+      },
+      {
+        "help" : "this button also has an action to zoom the window",
+        "enabled" : true,
+        "frame" : {
+          "y" : 62,
+          "w" : 16,
+          "type" : 3,
+          "x" : 522,
+          "h" : 16
+        },
+        "children" : [
+          {
+            "frame" : {
+              "y" : 63,
+              "w" : 14,
+              "type" : 3,
+              "x" : 523,
+              "h" : 14
+            },
+            "focused" : false,
+            "role" : "AXGroup",
+            "children" : [
+              {
+                "frame" : {
+                  "y" : 63,
+                  "w" : 14,
+                  "type" : 3,
+                  "x" : 523,
+                  "h" : 14
+                },
+                "focused" : false,
+                "role" : "AXGroup",
+                "children" : [
+
+                ]
+              }
+            ]
+          }
+        ],
+        "subrole" : "AXFullScreenButton",
+        "role" : "AXButton",
+        "focused" : false
+      },
+      {
+        "children" : [
+
+        ],
+        "frame" : {
+          "y" : 62,
+          "w" : 16,
+          "type" : 3,
+          "x" : 499,
+          "h" : 16
+        },
+        "enabled" : true,
+        "focused" : false,
+        "role" : "AXButton",
+        "subrole" : "AXMinimizeButton"
+      },
+      {
+        "frame" : {
+          "y" : 62,
+          "w" : 143,
+          "type" : 3,
+          "x" : 550,
+          "h" : 16
+        },
+        "enabled" : true,
+        "value" : "NaxUI Native Counter",
+        "focused" : false,
+        "role" : "AXStaticText",
+        "children" : [
+
+        ]
+      }
+    ],
+    "frame" : {
+      "y" : 54,
+      "w" : 480,
+      "type" : 3,
+      "x" : 468,
+      "h" : 652
+    },
+    "title" : "NaxUI Native Counter",
+    "focused" : false,
+    "role" : "AXWindow",
+    "subrole" : "AXStandardWindow"
+  }
+}

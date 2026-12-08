@@ -42,9 +42,11 @@ static void print_window(NSDictionary *info) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        if (argc < 3) {
+        if (argc < 2 ||
+            (strcmp(argv[1], "frontmost") != 0 && argc < 3)) {
             fprintf(stderr,
-                    "usage: %s <find|list|info|activate> <pid|window-id> "
+                    "usage: %s <find|list|info|activate|frontmost> "
+                    "<pid|window-id> "
                     "[title-needle]\n",
                     argv[0]);
             return 2;
@@ -111,12 +113,26 @@ int main(int argc, char **argv) {
                         pid);
                 return 3;
             }
-            if (![application activateWithOptions:0]) {
+            if (![application activateWithOptions:
+                    NSApplicationActivateAllWindows |
+                    NSApplicationActivateIgnoringOtherApps]) {
                 fprintf(stderr,
                         "macos_window_ctl: could not activate pid %d\n", pid);
                 return 3;
             }
             printf("activated pid=%d name=%s\n", pid,
+                   application.localizedName.UTF8String);
+            return 0;
+        }
+        if (strcmp(argv[1], "frontmost") == 0) {
+            NSRunningApplication *application =
+                NSWorkspace.sharedWorkspace.frontmostApplication;
+            if (!application) {
+                fprintf(stderr, "macos_window_ctl: no frontmost application\n");
+                return 3;
+            }
+            printf("frontmost=%d name=%s\n",
+                   application.processIdentifier,
                    application.localizedName.UTF8String);
             return 0;
         }

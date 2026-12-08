@@ -75,13 +75,23 @@ test 'tabs switch panels and expose active geometry' {
 
     var hits = ui.hit_test(root, box)
     testing.assert(ui.hit_at(hits, box.children[0].x + 5, box.children[0].y + 5) == '0.0')
+    testing.assert(is_focusable(hits, '0.0'))
+    testing.assert(!is_focusable(hits, '0.1'))
     ui.tap(root, '0.1')
     testing.assert(selected.get() == 1)
 
     var switched = sample_tabs(selected)
     var switched_box = ui.layout(switched, 0, 0, 400)
+    var switched_hits = ui.hit_test(switched, switched_box)
+    testing.assert(!is_focusable(switched_hits, '0.0'))
+    testing.assert(is_focusable(switched_hits, '0.1'))
     testing.assert(!has_box(switched_box, '0.0.0'))
     testing.assert(has_box(switched_box, '0.1.0'))
+    testing.assert(ui.tab_group_step_index(switched, 0, 1) == 1)
+    testing.assert(ui.tab_group_step_index(switched, 1, 1) == 0)
+    testing.assert(ui.tab_group_step_index(switched, 1, -1) == 0)
+    testing.assert(ui.tab_group_edge_index(switched, true) == 0)
+    testing.assert(ui.tab_group_edge_index(switched, false) == 1)
 
     var clamped = ui.tabs([
         ui.tab('A', ui.text('a')),
