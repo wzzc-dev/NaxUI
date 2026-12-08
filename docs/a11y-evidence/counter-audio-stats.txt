@@ -1,0 +1,1 @@
+samples=1216939 duration=55.190s min=-30309 max=30304 nonzero=873931

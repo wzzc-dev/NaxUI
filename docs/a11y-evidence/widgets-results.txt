@@ -1,0 +1,8 @@
+PASS	focus-initial	tree captured
+FAIL	widgets-tab	Tab did not set AT-SPI focus
+FAIL	widgets-roles	tablist/table/list nodes map to ATK_ROLE_UNKNOWN
+PASS	screenshot	/tmp/naxui-audit-rebased-final/widgets/screenshot.png
+PASS	orca-speech-startup	Screen reader on.
+PASS	orca-speech-widgets-frame	NaxUI Widgets frame.
+PASS	speech-audio	/tmp/naxui-audit-rebased-final/widgets/speech.wav
+PASS	orca-speech-log	/tmp/naxui-audit-rebased-final/widgets/orca-speech.log

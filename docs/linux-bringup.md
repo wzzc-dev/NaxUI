@@ -392,8 +392,55 @@ atspi: PASS
 [`atspi-tree.log`](evidence/linux-runtime-p3/atspi-tree.log)、
 [`atspi-native.log`](evidence/linux-runtime-p3/atspi-native.log)。
 
-限制：验证了 AT-SPI client 读取树和调用 action，但没有运行 Orca 等屏幕阅读器
-的端到端朗读/焦点流程；没有在 Wayland 会话下重复该验证。
+限制：这一节本身验证的是 AT-SPI client 读取树和调用 action。真实 Orca
+读屏器的端到端流程在 4.5.1 单独运行；Wayland 会话下的 AT-SPI 仍未验证。
+
+### 4.5.1 真实 Orca 屏幕阅读器端到端审计
+
+2026-12-08 在 Ubuntu 24.04.3 LTS / Xvfb + Openbox 中用 rootless 前缀运行
+Orca 46.1、speech-dispatcher 0.12.0~rc2 和 espeak-ng 1.51，真实捕获
+`SPEECH OUTPUT`、speech-dispatcher 音频写入和非静音 WAV，并保存 native
+窗口截图。Orca、pyatspi 和 speech-dispatcher 不安装到系统 `/usr`，包解包
+清单和完整结果见 [`a11y-audit.md`](a11y-audit.md)。
+
+复现命令：
+
+```bash
+NAXUI_ORCA_PREFIX=/tmp/naxui-orca-prefix.6EvQRj \
+NAXUI_ORCA_SYSROOT=/tmp/naxui-orca-rt/root \
+NAXUI_ORCA_SCENARIOS=counter,form,overlay \
+NAXUI_ORCA_ARTIFACT_DIR=/tmp/naxui-audit-rebased-final \
+./scripts/audit-linux-orca-a11y.sh
+```
+
+widgets 场景单独补齐（Orca 46.1 不允许同一用户并发运行多个 Orca）：
+
+```bash
+NAXUI_ORCA_PREFIX=/tmp/naxui-orca-prefix.6EvQRj \
+NAXUI_ORCA_SYSROOT=/tmp/naxui-orca-rt/root \
+NAXUI_ORCA_SCENARIOS=overlay,widgets \
+NAXUI_ORCA_ARTIFACT_DIR=/tmp/naxui-audit-rebased-final \
+./scripts/audit-linux-orca-a11y.sh
+```
+
+实际通过的关键路径：counter 的 Tab/Enter、checkbox 和 entry；form 的
+radio roving arrow、switch Enter、slider 标签+值、普通/可搜索 select
+和 tree，tree Root→Leaf A；overlay 的 dialog open/focus/Tab/Escape
+恢复 opener 和全部按钮朗读。真实语音包含
+`NaxUI Native Counter frame.`、`−1 push button.`、`Alpha.`、
+`selected radio button`、`Volume slider 40.`、`45`、
+`Volume slider 45.`、`Fruit combo box.`、`Banana.`、`Files tree`、
+`Save dialog push button.`。Orca focus-manager 记录
+`Locus of focus is [tree item: 'Leaf A']` 和
+`Locus of focus is [push button: 'Save dialog']`，不再只有 `None`。
+
+仍然失败的真实项：`Space` 不激活 focused Reset、checkbox 或 switch，
+`Fruit picks` 多选也没有把 `0,2` toggle 成 `0,1,2`；已关闭的 overlay
+dialog 仍留在 AT-SPI 树，`Popover`/弹出面板映射为
+`ATK_ROLE_UNKNOWN`；toast 打开后没有 `Draft saved.`；widgets 的 Tab
+没有 focused 控件，tablist/table/list 映射到 `ATK_ROLE_UNKNOWN`，
+Orca 把大树拼成一段朗读。因此 counter/form/overlay 是 partial，widgets
+是明确的边界失败，不能把本轮叫作完整屏幕阅读器通过。
 
 ### 4.6 硬件 GPU / Wayland 主机探针
 
@@ -446,7 +493,7 @@ Wayland。完整探测记录见
 | `naxui.web` | 是 | HTTP + Chromium smoke 通过 | 本地 CDP smoke；Playwright 三引擎 E2E 在 `.github/workflows/web.yml` |
 | `naxui.webview` | 是 | Xvfb/X11 与 Weston Wayland 均通过 | 真实 WebKitGTK 页面、JS eval、双向消息、非空截图 |
 | Native IME commit/preedit | 是 | GTK signal + 真实 IBus/libpinyin 通过 | forced signal smoke 与真实 engine smoke 分开记录；Fcitx 未验证 |
-| Native a11y / AT-SPI | 是 | X11 property + AT-SPI tree/action 通过 | 真实 ATK bridge；屏幕阅读器端到端未验证 |
+| Native a11y / AT-SPI | 是 | X11 property + AT-SPI tree/action 通过；Xvfb/Openbox 中真实 Orca 语音捕获 | 真实 ATK bridge + Orca 46.1/speech-dispatcher；counter/form/overlay partial，widgets role/focus 失败；Space/多选、隐藏 dialog/Popover、toast 仍是缺口，详见 [`a11y-audit.md`](a11y-audit.md) |
 | Native color emoji | 是 | Xvfb + 本地解包 Noto Color Emoji 像素检查通过 | `state=color`、简单 😀 黄色连通域；空 fontconfig 对照 `state=monochrome`；ZWJ family 受该字体灰度占位限制 |
 | 硬件 GPU / DRM Wayland | 探针可用 | 本机受阻 | `card0=bochs-drm`、无 `renderD*`、无 seat、renderer=llvmpipe；不声称硬件证据 |
 | portable ABI | 是 | 启动输出 scaffold | 不是窗口后端 |
@@ -465,8 +512,10 @@ Wayland。完整探测记录见
   IBus/libpinyin 证据在 4.4，但仍跑在 Xvfb 模拟 seat 上，Fcitx5 和物理键盘/
   桌面 session 未验证。
 - AT-SPI 已能读取 frame/panel/status/entry/button、value 并调用 `click`
-  action；没有运行 Orca 等屏幕阅读器的端到端流程，也没有在 Wayland 会话下
-  重复 AT-SPI 验证。
+  action；4.5.1 又在 Xvfb/Openbox 中运行了真实 Orca 46.1 并捕获语音，
+  slider 标签+值和 select Banana 朗读已通过，但 counter/form/overlay
+  仍有 Space/多选、隐藏 dialog、Popover ATK role 和 toast 朗读失败，
+  widgets 的 ATK role/focus 失败；Wayland 会话下仍未重复验证。
 - 硬件 Wayland/GPU 没有本机证据；4.6 的 harness 是给 GPU 主机的可复现入口，
   只有 renderer 不含 llvmpipe/softpipe 且来自真实 render node 时才报告
   `status=hardware`。

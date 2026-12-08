@@ -563,6 +563,13 @@ test 'accessibility tree exposes roles and hints' {
     testing.assert(tree.children[0].actionable == true)
     testing.assert(tree.children[1].role == 'textbox')
     testing.assert(tree.enabled == true)
+    testing.assert(tree.focused == false)
+    var focused_tree = ui.a11y_tree_focused(root, '0.1')
+    testing.assert(focused_tree.children[0].focused == false)
+    testing.assert(focused_tree.children[1].focused == true)
+    var focused_json = ui.a11y_json_focused(root, '0.0')
+    testing.assert(focused_json.contains('"focused":true'))
+    testing.assert(focused_json.contains('"focused":false'))
     var extra = ui.column().with_children([
         ui.button('off').set_disabled(true),
         ui.progress(42),
@@ -575,9 +582,11 @@ test 'accessibility tree exposes roles and hints' {
     var bounded = ui.a11y_json_with_bounds(extra, bounds_box)
     testing.assert(bounded.contains('"x":'))
     testing.assert(bounded.contains('"enabled":false'))
+    testing.assert(ui.a11y_json_with_bounds_focused(extra, bounds_box, '0.1').contains('"focused":true'))
     var json = ui.a11y_json(root)
     testing.assert(json.contains('"role":"list"'))
     testing.assert(json.contains('"actionable":true'))
+    testing.assert(json.contains('"focused":false'))
     testing.assert(json.contains('"hint":"支持中文输入"'))
 }
 

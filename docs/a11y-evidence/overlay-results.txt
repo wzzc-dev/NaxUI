@@ -1,0 +1,35 @@
+PASS	focus-initial	observed
+FAIL	overlay-hidden-dialog	closed dialog remains in AT-SPI tree
+PASS	overlay-hidden-toast	not exposed
+FAIL	overlay-popover-role	Popover maps to ATK_ROLE_UNKNOWN
+PASS	focus-open-dialog	Open dialog
+PASS	focus-show-toast	Show toast
+PASS	focus-burst-toasts	Burst 4 toasts
+PASS	focus-toggle-queue	Toggle queue
+PASS	focus-open-menu	Open menu
+PASS	focus-scrolled-menu	Scrolled menu
+PASS	focus-edge-menu	Edge menu
+PASS	focus-wrap-open-dialog	Open dialog
+PASS	a11y-dialog-open	snapshot
+PASS	focus-dialog-open-focused	observed
+PASS	overlay-dialog-open	modal=open
+PASS	overlay-dialog-focus	focus moved into dialog
+PASS	focus-dialog-cancel	Cancel dialog
+PASS	focus-dialog-escape	Open dialog
+PASS	a11y-dialog-escape	snapshot
+PASS	overlay-dialog-escape	Escape closed dialog and restored focus
+PASS	focus-show-toast-after-dialog	Show toast
+PASS	a11y-toast-open	snapshot
+PASS	overlay-toast-open	toast=open
+PASS	screenshot	/tmp/naxui-audit-rebased-final/overlay/screenshot.png
+PASS	orca-speech-startup	Screen reader on.
+PASS	orca-speech-open-dialog	Open dialog push button.
+PASS	orca-speech-show-toast	Show toast push button.
+PASS	orca-speech-burst-toasts	Burst 4 toasts push button.
+PASS	orca-speech-toggle-queue	Toggle queue push button.
+PASS	orca-speech-open-menu	Open menu push button.
+PASS	orca-speech-dialog-save	Save dialog push button.
+PASS	orca-speech-dialog-cancel	Cancel dialog push button.
+FAIL	orca-speech-toast-announcement	missing speech prefix: Draft saved.
+PASS	speech-audio	/tmp/naxui-audit-rebased-final/overlay/speech.wav
+PASS	orca-speech-log	/tmp/naxui-audit-rebased-final/overlay/orca-speech.log

@@ -1,0 +1,3 @@
+FAIL	overlay-hidden-dialog	closed dialog remains in AT-SPI tree
+FAIL	overlay-popover-role	Popover maps to ATK_ROLE_UNKNOWN
+FAIL	orca-speech-toast-announcement	missing speech prefix: Draft saved.

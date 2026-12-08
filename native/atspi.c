@@ -23,6 +23,7 @@ typedef struct {
     gboolean checked;
     gboolean expanded;
     gboolean selected;
+    gboolean focused;
     gboolean range_value;
     gint minimum;
     gint maximum;
@@ -50,6 +51,7 @@ struct _NaxAccessible {
     gboolean checked;
     gboolean expanded;
     gboolean selected;
+    gboolean focused;
     gboolean range_value;
     gint minimum;
     gint maximum;
@@ -60,6 +62,7 @@ struct _NaxAccessible {
     gint w;
     gint h;
     GList *children;
+    AtkObject *accessible_parent;
 };
 
 struct _NaxAccessibleClass {
@@ -108,6 +111,7 @@ extern void nax_gtk_a11y_activate(gint x, gint y);
 
 static GtkWidget *g_nax_widget = NULL;
 static char *g_nax_pending_json = NULL;
+static AtkObject *(*g_nax_default_get_parent)(AtkObject *object) = NULL;
 
 static char *node_strdup(const char *value) {
     return value ? g_strdup(value) : g_strdup("");
@@ -306,6 +310,8 @@ static NaxA11yNode *parse_node(const char **cursor) {
             ok = parse_bool(cursor, &node->expanded);
         } else if (g_strcmp0(key, "selected") == 0) {
             ok = parse_bool(cursor, &node->selected);
+        } else if (g_strcmp0(key, "focused") == 0) {
+            ok = parse_bool(cursor, &node->focused);
         } else if (g_strcmp0(key, "rangeValue") == 0) {
             ok = parse_bool(cursor, &node->range_value);
         } else if (g_strcmp0(key, "min") == 0) {
@@ -374,6 +380,18 @@ static AtkObject *nax_accessible_child_by_path(NaxAccessible *self,
     return NULL;
 }
 
+static AtkObject *nax_accessible_get_parent(AtkObject *object) {
+    NaxAccessible *self = NAX_ACCESSIBLE(object);
+    if (self->accessible_parent) return self->accessible_parent;
+    return g_nax_default_get_parent ? g_nax_default_get_parent(object) : NULL;
+}
+
+static void nax_accessible_set_parent(AtkObject *object, AtkObject *parent) {
+    NaxAccessible *self = NAX_ACCESSIBLE(object);
+    self->accessible_parent = parent;
+    atk_object_set_parent(object, parent);
+}
+
 static void nax_accessible_notify_text(NaxAccessible *self,
                                        const char *property) {
     AtkPropertyValues values;
@@ -405,6 +423,11 @@ static void nax_accessible_apply(NaxAccessible *self, const NaxA11yNode *src) {
     gboolean text_changed = g_strcmp0(self->value, src->value) != 0 ||
                             g_strcmp0(self->label, src->label) != 0;
     gboolean role_changed = g_strcmp0(self->role, src->role) != 0;
+    gboolean checked_changed = self->checked != src->checked;
+    gboolean selected_changed = self->selected != src->selected;
+    gboolean expanded_changed = self->expanded != src->expanded;
+    gboolean enabled_changed = self->enabled != src->enabled;
+    gboolean focus_changed = self->focused != src->focused;
 
     g_free(self->path);
     g_free(self->role);
@@ -419,6 +442,7 @@ static void nax_accessible_apply(NaxAccessible *self, const NaxA11yNode *src) {
     self->checked = src->checked;
     self->expanded = src->expanded;
     self->selected = src->selected;
+    self->focused = src->focused;
     self->range_value = src->range_value;
     self->minimum = src->minimum;
     self->maximum = src->maximum;
@@ -430,16 +454,31 @@ static void nax_accessible_apply(NaxAccessible *self, const NaxA11yNode *src) {
     self->h = src->h;
 
     AtkObject *object = ATK_OBJECT(self);
-    atk_object_set_name(object, self->label);
-    atk_object_set_description(object, self->hint);
-    atk_object_set_role(object, role_for_name(self->role));
-    if (name_changed) nax_accessible_notify_text(self, "accessible-name");
+    if (name_changed) {
+        atk_object_set_name(object, self->label);
+        atk_object_set_description(object, self->hint);
+        nax_accessible_notify_text(self, "accessible-name");
+    }
     if (text_changed) nax_accessible_notify_text(self, "accessible-value");
-    if (role_changed) nax_accessible_notify_text(self, "accessible-role");
-    atk_object_notify_state_change(object, ATK_STATE_CHECKED, self->checked);
-    atk_object_notify_state_change(object, ATK_STATE_SELECTED, self->selected);
-    atk_object_notify_state_change(object, ATK_STATE_EXPANDED, self->expanded);
-    atk_object_notify_state_change(object, ATK_STATE_ENABLED, self->enabled);
+    if (role_changed) {
+        atk_object_set_role(object, role_for_name(self->role));
+        nax_accessible_notify_text(self, "accessible-role");
+    }
+    if (checked_changed) {
+        atk_object_notify_state_change(object, ATK_STATE_CHECKED, self->checked);
+    }
+    if (selected_changed) {
+        atk_object_notify_state_change(object, ATK_STATE_SELECTED, self->selected);
+    }
+    if (expanded_changed) {
+        atk_object_notify_state_change(object, ATK_STATE_EXPANDED, self->expanded);
+    }
+    if (enabled_changed) {
+        atk_object_notify_state_change(object, ATK_STATE_ENABLED, self->enabled);
+    }
+    if (focus_changed && self->focused) {
+        g_signal_emit_by_name(object, "state-change", "focused", TRUE);
+    }
 
     GList *kept = NULL;
     GHashTable *seen = g_hash_table_new(g_direct_hash, g_direct_equal);
@@ -451,7 +490,7 @@ static void nax_accessible_apply(NaxAccessible *self, const NaxA11yNode *src) {
             child = NAX_ACCESSIBLE(child_object);
         } else {
             child = NAX_ACCESSIBLE(g_object_new(NAX_TYPE_ACCESSIBLE, NULL));
-            atk_object_set_parent(ATK_OBJECT(child), object);
+            nax_accessible_set_parent(ATK_OBJECT(child), object);
         }
         nax_accessible_apply(child, child_node);
         g_hash_table_add(seen, child);
@@ -466,7 +505,7 @@ static void nax_accessible_apply(NaxAccessible *self, const NaxA11yNode *src) {
         if (g_hash_table_contains(seen, item->data)) continue;
         AtkObject *removed = ATK_OBJECT(item->data);
         g_signal_emit_by_name(object, "children-changed::remove", index, removed);
-        atk_object_set_parent(removed, NULL);
+        nax_accessible_set_parent(removed, NULL);
         g_object_unref(removed);
         index += 1;
     }
@@ -483,6 +522,7 @@ static void nax_accessible_init(NaxAccessible *self) {
     self->value = g_strdup("");
     self->enabled = TRUE;
     self->children = NULL;
+    self->accessible_parent = NULL;
     atk_object_set_role(ATK_OBJECT(self), ATK_ROLE_PANEL);
 }
 
@@ -494,7 +534,7 @@ static void nax_accessible_finalize(GObject *object) {
     g_free(self->hint);
     g_free(self->value);
     for (GList *item = self->children; item; item = item->next) {
-        atk_object_set_parent(ATK_OBJECT(item->data), NULL);
+        nax_accessible_set_parent(ATK_OBJECT(item->data), NULL);
         g_object_unref(item->data);
     }
     g_list_free(self->children);
@@ -545,6 +585,9 @@ static AtkStateSet *nax_accessible_ref_state_set(AtkObject *object) {
     if (self->actionable) {
         atk_state_set_add_state(states, ATK_STATE_FOCUSABLE);
     }
+    if (self->focused) {
+        atk_state_set_add_state(states, ATK_STATE_FOCUSED);
+    }
     if (g_strcmp0(self->role, "textbox") == 0) {
         atk_state_set_add_state(states, ATK_STATE_EDITABLE);
         atk_state_set_add_state(states, ATK_STATE_SINGLE_LINE);
@@ -576,6 +619,8 @@ static void nax_accessible_class_init(NaxAccessibleClass *klass) {
     atk_class->ref_child = nax_accessible_ref_child;
     atk_class->get_index_in_parent = nax_accessible_get_index_in_parent;
     atk_class->ref_state_set = nax_accessible_ref_state_set;
+    g_nax_default_get_parent = atk_class->get_parent;
+    atk_class->get_parent = nax_accessible_get_parent;
 }
 
 static const char *nax_accessible_text(NaxAccessible *self) {

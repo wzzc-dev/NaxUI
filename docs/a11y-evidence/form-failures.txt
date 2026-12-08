@@ -1,0 +1,2 @@
+FAIL	form-switch-space	Space did not toggle switch on
+FAIL	form-multi-select-keyboard	multi select did not toggle Banana

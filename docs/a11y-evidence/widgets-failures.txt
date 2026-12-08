@@ -1,0 +1,2 @@
+FAIL	widgets-tab	Tab did not set AT-SPI focus
+FAIL	widgets-roles	tablist/table/list nodes map to ATK_ROLE_UNKNOWN

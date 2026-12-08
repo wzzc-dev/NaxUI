@@ -829,8 +829,8 @@ fn draw_plain(ui.node_t node, int w, int h, string focus) {
     draw_state(node, w, h, focus, 0, -1, 0)
 }
 
-fn publish_a11y(ui.node_t node, ui.box_t box) {
-    nu_set_a11y_json(ui.a11y_json_with_bounds(node, box).to_cstr())
+fn publish_a11y(ui.node_t node, ui.box_t box, string focus) {
+    nu_set_a11y_json(ui.a11y_json_with_bounds_focused(node, box, focus).to_cstr())
 }
 
 // Render any tree to a PNG without opening a window. Works over SSH/CI.
@@ -922,7 +922,7 @@ fn settle_run_view(ui.node_t root, int w, int h, int scroll_y, string active_mod
         }
     }
     var editable = focus_is_editable(hits, next_focus)
-    publish_a11y(root, box)
+    publish_a11y(root, box, next_focus)
     return run_view_t{
         root: root,
         box: box,
@@ -1059,14 +1059,14 @@ fn rebuild_window(ref<run_window_t> w) {
     w.root = apply_saved_scroll_offsets(w.root, w.scroll_offsets)
     w.box = layout_root_scrolled(w.root, w.state.width, w.state.height, w.state.scroll_y)
     w.hits = hit_root(w.root, w.box, w.state.width, w.state.height)
-    publish_a11y(w.root, w.box)
+    publish_a11y(w.root, w.box, w.state.focus)
     w.state.dirty = true
 }
 
 fn relayout_window(ref<run_window_t> w) {
     w.box = layout_root_scrolled(w.root, w.state.width, w.state.height, w.state.scroll_y)
     w.hits = hit_root(w.root, w.box, w.state.width, w.state.height)
-    publish_a11y(w.root, w.box)
+    publish_a11y(w.root, w.box, w.state.focus)
     w.state.dirty = true
 }
 
@@ -1284,7 +1284,7 @@ fn make_run_window(int id, window_spec_t spec):ref<run_window_t> {
         w.state.focus = ui.first_focusable_in(w.hits, w.state.active_modal)
         w.state.focus_editable = focus_is_editable(w.hits, w.state.focus)
     }
-    publish_a11y(w.root, w.box)
+    publish_a11y(w.root, w.box, w.state.focus)
     return w
 }
 

@@ -3916,6 +3916,7 @@ pub type a11y_node_t = struct {
     bool checked
     bool expanded
     bool selected
+    bool focused
     bool range_value
     int min
     int max
@@ -4019,7 +4020,7 @@ pub fn default_label(node_t n):string {
     return default_role(n)
 }
 
-fn node_t.a11y_build(self, string path):a11y_node_t {
+fn node_t.a11y_build_focused(self, string path, string focus):a11y_node_t {
     var current_value = ''
     var current_checked = false
     var current_expanded = false
@@ -4064,6 +4065,7 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
         checked: current_checked,
         expanded: current_expanded,
         selected: current_selected,
+        focused: focus.len() > 0 && path == focus,
         range_value: current_range,
         min: current_min,
         max: current_max,
@@ -4079,7 +4081,7 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
             visible = toast_child_visible(self, idx)
         }
         if visible {
-            kids.push(c.a11y_build(path + '.' + fmt.sprintf('%d', idx)))
+            kids.push(c.a11y_build_focused(path + '.' + fmt.sprintf('%d', idx), focus))
         }
         idx += 1
     }
@@ -4087,8 +4089,16 @@ fn node_t.a11y_build(self, string path):a11y_node_t {
     return out
 }
 
+fn node_t.a11y_build(self, string path):a11y_node_t {
+    return self.a11y_build_focused(path, '')
+}
+
 pub fn a11y_tree(node_t root):a11y_node_t {
     return root.a11y_build('0')
+}
+
+pub fn a11y_tree_focused(node_t root, string focus):a11y_node_t {
+    return root.a11y_build_focused('0', focus)
 }
 
 fn json_quote(string s):string {
@@ -4140,6 +4150,12 @@ fn a11y_node_t.to_json(self):string {
     } else {
         out += 'false'
     }
+    out += ',"focused":'
+    if self.focused {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
     out += ',"rangeValue":'
     if self.range_value {
         out += 'true'
@@ -4173,6 +4189,10 @@ fn a11y_node_t.to_json(self):string {
 
 pub fn a11y_json(node_t root):string {
     return a11y_tree(root).to_json()
+}
+
+pub fn a11y_json_focused(node_t root, string focus):string {
+    return a11y_tree_focused(root, focus).to_json()
 }
 
 fn a11y_node_t.to_json_with_bounds(self, box_t box):string {
@@ -4216,6 +4236,12 @@ fn a11y_node_t.to_json_with_bounds(self, box_t box):string {
     } else {
         out += 'false'
     }
+    out += ',"focused":'
+    if self.focused {
+        out += 'true'
+    } else {
+        out += 'false'
+    }
     out += ',"rangeValue":'
     if self.range_value {
         out += 'true'
@@ -4253,6 +4279,10 @@ fn a11y_node_t.to_json_with_bounds(self, box_t box):string {
 
 pub fn a11y_json_with_bounds(node_t root, box_t box):string {
     return a11y_tree(root).to_json_with_bounds(box)
+}
+
+pub fn a11y_json_with_bounds_focused(node_t root, box_t box, string focus):string {
+    return a11y_tree_focused(root, focus).to_json_with_bounds(box)
 }
 
 // ---------------------------------------------------------------------------

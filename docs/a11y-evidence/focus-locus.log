@@ -1,0 +1,73 @@
+# Real Orca 46.1 focus-manager excerpts, regenerated from the 2026-12-08 audit logs.
+# Source artifact root: /tmp/naxui-audit-rebased-final
+
+## counter
+
+  15:30:54.756501 - FOCUS MANAGER: Changing locus of focus from None to [frame: 'NaxUI Native Counter']. Notify: True
+  15:30:56.988628 - FOCUS MANAGER: Changing locus of focus from [frame: 'NaxUI Native Counter'] to [panel: 'group']. Notify: True
+  15:31:01.667795 - FOCUS MANAGER: Changing locus of focus from [panel: 'group'] to [push button: '−1']. Notify: True
+  15:31:05.256761 - FOCUS MANAGER: Changing locus of focus from [push button: '−1'] to [push button: '+1']. Notify: True
+  15:31:08.723783 - FOCUS MANAGER: Changing locus of focus from [push button: '+1'] to [push button: 'Reset']. Notify: True
+  15:31:15.222491 - FOCUS MANAGER: Changing locus of focus from [push button: 'Reset'] to [check box: '已完成']. Notify: True
+  15:31:21.905466 - FOCUS MANAGER: Changing locus of focus from [check box: '已完成'] to [entry: '你的名字']. Notify: True
+  15:31:29.232681 - FOCUS MANAGER: Changing locus of focus from [entry: '你的名字'] to [entry: '备注（支持多行、Ctrl+C/X/V）']. Notify: True
+
+## form
+
+  15:32:09.795892 - FOCUS MANAGER: Changing locus of focus from None to [frame: 'NaxUI Form Widgets']. Notify: True
+  15:32:14.825373 - FOCUS MANAGER: Changing locus of focus from [frame: 'NaxUI Form Widgets'] to [panel: 'group']. Notify: True
+  15:32:22.141119 - FOCUS MANAGER: Changing locus of focus from [panel: 'group'] to [radio button: 'Alpha']. Notify: True
+  15:32:29.972469 - FOCUS MANAGER: Changing locus of focus from [radio button: 'Alpha'] to [toggle button: 'Notifications']. Notify: True
+  15:32:38.976019 - FOCUS MANAGER: Changing locus of focus from [toggle button: 'Notifications'] to [slider: 'Volume']. Notify: True
+  15:32:46.825571 - FOCUS MANAGER: Changing locus of focus from [slider: 'Volume'] to [combo box: 'Fruit']. Notify: True
+  15:32:54.762569 - FOCUS MANAGER: Changing locus of focus from [combo box: 'Fruit'] to [combo box: 'Search fruit']. Notify: True
+  15:33:02.777068 - FOCUS MANAGER: Changing locus of focus from [combo box: 'Search fruit'] to [combo box: 'Fruit picks']. Notify: True
+  15:33:10.800126 - FOCUS MANAGER: Changing locus of focus from [combo box: 'Fruit picks'] to [tree item: 'Root']. Notify: True
+  15:33:19.195437 - FOCUS MANAGER: Changing locus of focus from [tree item: 'Root'] to [tree item: 'Leaf A']. Notify: True
+  15:33:27.459494 - FOCUS MANAGER: Changing locus of focus from [tree item: 'Leaf A'] to [tree item: 'Leaf B']. Notify: True
+  15:33:35.741453 - FOCUS MANAGER: Changing locus of focus from [tree item: 'Leaf B'] to [radio button: 'Alpha']. Notify: True
+  15:33:46.254790 - FOCUS MANAGER: Changing locus of focus from [radio button: 'Alpha'] to [radio button: 'Bravo']. Notify: True
+  15:33:53.163316 - FOCUS MANAGER: Changing locus of focus from [radio button: 'Bravo'] to [radio button: 'Charlie']. Notify: True
+  15:33:58.444532 - FOCUS MANAGER: Changing locus of focus from [radio button: 'Charlie'] to [toggle button: 'Notifications']. Notify: True
+  15:34:06.401242 - FOCUS MANAGER: Changing locus of focus from [toggle button: 'Notifications'] to [slider: 'Volume']. Notify: True
+  15:34:13.349043 - FOCUS MANAGER: Changing locus of focus from [slider: 'Volume'] to [combo box: 'Fruit']. Notify: True
+  15:34:20.917918 - FOCUS MANAGER: Changing locus of focus from [combo box: 'Fruit'] to [combo box: 'Search fruit']. Notify: True
+  15:34:28.844342 - FOCUS MANAGER: Changing locus of focus from [combo box: 'Search fruit'] to [combo box: 'Fruit picks']. Notify: True
+  15:34:37.234199 - FOCUS MANAGER: Changing locus of focus from [combo box: 'Fruit picks'] to [tree item: 'Root']. Notify: True
+  15:34:45.866736 - FOCUS MANAGER: Changing locus of focus from [tree item: 'Root'] to [tree item: 'Leaf A']. Notify: True
+
+## overlay
+
+  15:43:19.328269 - FOCUS MANAGER: Changing locus of focus from None to [frame: 'NaxUI Overlays']. Notify: True
+  15:43:30.886086 - FOCUS MANAGER: Changing locus of focus from [frame: 'NaxUI Overlays'] to [panel: 'group']. Notify: True
+  15:44:11.821340 - FOCUS MANAGER: Changing locus of focus from [panel: 'group'] to [push button: 'Open dialog']. Notify: True
+  15:44:28.251880 - FOCUS MANAGER: Changing locus of focus from [push button: 'Open dialog'] to [push button: 'Show toast']. Notify: True
+  15:44:43.112312 - FOCUS MANAGER: Changing locus of focus from [push button: 'Show toast'] to [push button: 'Burst 4 toasts']. Notify: True
+  15:44:58.023627 - FOCUS MANAGER: Changing locus of focus from [push button: 'Burst 4 toasts'] to [push button: 'Toggle queue']. Notify: True
+  15:45:12.428943 - FOCUS MANAGER: Changing locus of focus from [push button: 'Toggle queue'] to [push button: 'Open menu']. Notify: True
+  15:45:29.099929 - FOCUS MANAGER: Changing locus of focus from [push button: 'Open menu'] to [push button: 'Scrolled menu']. Notify: True
+  15:45:44.115479 - FOCUS MANAGER: Changing locus of focus from [push button: 'Scrolled menu'] to [push button: 'Edge menu']. Notify: True
+  15:46:01.131184 - FOCUS MANAGER: Changing locus of focus from [push button: 'Edge menu'] to [push button: 'Open dialog']. Notify: True
+  15:46:20.316027 - FOCUS MANAGER: Changing locus of focus from [push button: 'Open dialog'] to [push button: 'Save dialog']. Notify: True
+  15:46:40.321191 - FOCUS MANAGER: Changing locus of focus from [push button: 'Save dialog'] to [push button: 'Cancel dialog']. Notify: True
+  15:46:56.496860 - FOCUS MANAGER: Changing locus of focus from [push button: 'Cancel dialog'] to [push button: 'Open dialog']. Notify: True
+  15:47:31.500337 - FOCUS MANAGER: Changing locus of focus from [push button: 'Open dialog'] to [push button: 'Show toast']. Notify: True
+
+## widgets boundary
+
+  15:48:00.146448 - FOCUS MANAGER: Locus of focus is None
+  15:48:09.273194 - FOCUS MANAGER: Locus of focus is None
+  15:48:09.533462 - FOCUS MANAGER: Locus of focus is None
+  15:48:09.652364 - FOCUS MANAGER: Locus of focus is None
+  15:48:10.011206 - FOCUS MANAGER: Locus of focus is None
+  15:48:11.268329 - FOCUS MANAGER: Changing locus of focus from None to [frame: 'NaxUI Widgets']. Notify: True
+  15:48:11.974153 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+  15:48:12.587618 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+  15:48:13.432299 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+  15:48:17.026659 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+  15:48:17.150606 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+  15:48:19.025681 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+  15:48:19.988585 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+  15:48:20.349463 - FOCUS MANAGER: Changing locus of focus from [frame: 'NaxUI Widgets'] to [panel: 'group']. Notify: True
+  15:48:21.358436 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+  15:48:22.231862 - FOCUS MANAGER: Locus of focus is [panel: 'group']

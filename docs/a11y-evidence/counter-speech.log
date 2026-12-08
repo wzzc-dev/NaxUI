@@ -1,0 +1,30 @@
+15:30:45.643336 - SPEECH OUTPUT: 'Screen reader on.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:30:56.544781 - SPEECH OUTPUT: 'NaxUI Native Counter frame.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:30:58.450139 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:30:58.453793 - SPEECH OUTPUT: 'NaxUI · Native linux-gtk3 原生窗口，支持 IME、选区与鼠标光标。' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:31:01.114852 - SPEECH OUTPUT: 'tab' {'established': False}
+15:31:03.386158 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:31:03.390513 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:31:03.393743 - SPEECH OUTPUT: '−1 push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:31:04.698271 - SPEECH OUTPUT: 'tab' {'established': False}
+15:31:06.878358 - SPEECH OUTPUT: '+1 push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:31:08.166033 - SPEECH OUTPUT: 'tab' {'established': False}
+15:31:10.382021 - SPEECH OUTPUT: 'Reset push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:31:11.747504 - SPEECH OUTPUT: 'space' {'established': False}
+15:31:13.219152 - SPEECH OUTPUT: 'return' {'established': False}
+15:31:14.663810 - SPEECH OUTPUT: 'tab' {'established': False}
+15:31:17.113785 - SPEECH OUTPUT: '已完成 check box not checked.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:31:18.506537 - SPEECH OUTPUT: 'space' {'established': False}
+15:31:19.923030 - SPEECH OUTPUT: 'return' {'established': False}
+15:31:20.430771 - SPEECH OUTPUT: 'checked' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:31:21.331990 - SPEECH OUTPUT: 'tab' {'established': False}
+15:31:24.617149 - SPEECH OUTPUT: '你的名字 entry.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:31:25.974631 - SPEECH OUTPUT: 'a' {'established': False}
+15:31:27.023555 - SPEECH OUTPUT: '你的名字 entry' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:31:27.130939 - SPEECH OUTPUT: 'd' {'established': False}
+15:31:27.214902 - SPEECH OUTPUT: 'a' {'established': False}
+15:31:28.299233 - SPEECH OUTPUT: '你的名字 entry' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:31:28.388314 - SPEECH OUTPUT: 'tab' {'established': False}
+15:31:31.432946 - SPEECH OUTPUT: '备注（支持多行、Ctrl+C/X/V） entry.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:31:31.622823 - SPEECH OUTPUT: 'h' {'established': False}
+15:31:31.712827 - SPEECH OUTPUT: 'i' {'established': False}

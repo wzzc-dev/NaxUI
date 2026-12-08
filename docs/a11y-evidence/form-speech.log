@@ -1,0 +1,76 @@
+15:32:00.115369 - SPEECH OUTPUT: 'Screen reader on.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:32:13.914481 - SPEECH OUTPUT: 'NaxUI Form Widgets frame.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:32:18.461942 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:32:18.466350 - SPEECH OUTPUT: 'NaxUI Form Widgets Native radio, switch, slider, select, and tree share one immediate-mode value tree with the Web backend. state radio=0 switch=off slider=40 select=Apple search=Apple multi=0,2 tree=1 open=open Click rows, search the select, toggle multiple fruits, and use radio/tree arrow keys.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:32:20.938651 - SPEECH OUTPUT: 'tab' {'established': False}
+15:32:25.729367 - SPEECH OUTPUT: 'Plan panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:32:25.733768 - SPEECH OUTPUT: 'Plan.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:32:25.737349 - SPEECH OUTPUT: 'Alpha.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:32:25.741137 - SPEECH OUTPUT: 'selected radio button' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:32:28.730288 - SPEECH OUTPUT: 'tab' {'established': False}
+15:32:34.587139 - SPEECH OUTPUT: 'Notifications toggle button not pressed.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:32:37.708167 - SPEECH OUTPUT: 'tab' {'established': False}
+15:32:42.551986 - SPEECH OUTPUT: 'Volume slider 40.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:32:45.601707 - SPEECH OUTPUT: 'tab' {'established': False}
+15:32:50.440085 - SPEECH OUTPUT: 'Fruit combo box.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:32:50.444465 - SPEECH OUTPUT: 'Apple.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:32:53.503745 - SPEECH OUTPUT: 'tab' {'established': False}
+15:32:58.397216 - SPEECH OUTPUT: 'Search fruit combo box.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:32:58.400785 - SPEECH OUTPUT: 'Apple.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:01.514542 - SPEECH OUTPUT: 'tab' {'established': False}
+15:33:06.396824 - SPEECH OUTPUT: 'Fruit picks combo box.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:06.400384 - SPEECH OUTPUT: '2 selected.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:09.476159 - SPEECH OUTPUT: 'tab' {'established': False}
+15:33:14.627848 - SPEECH OUTPUT: 'Files tree' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:14.631699 - SPEECH OUTPUT: 'Root.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:14.635362 - SPEECH OUTPUT: 'expanded.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:17.693189 - SPEECH OUTPUT: 'tab' {'established': False}
+15:33:22.718667 - SPEECH OUTPUT: 'Leaf A.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:22.723369 - SPEECH OUTPUT: 'collapsed.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:25.883823 - SPEECH OUTPUT: 'tab' {'established': False}
+15:33:31.157238 - SPEECH OUTPUT: 'Leaf B.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:31.162006 - SPEECH OUTPUT: 'collapsed.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:34.412600 - SPEECH OUTPUT: 'tab' {'established': False}
+15:33:40.237270 - SPEECH OUTPUT: 'Plan panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:40.242160 - SPEECH OUTPUT: 'Plan.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:40.246964 - SPEECH OUTPUT: 'Alpha.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:40.251256 - SPEECH OUTPUT: 'selected radio button' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:49.796024 - SPEECH OUTPUT: 'Plan.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:49.799638 - SPEECH OUTPUT: 'Bravo.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:49.803505 - SPEECH OUTPUT: 'selected radio button' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:56.759875 - SPEECH OUTPUT: 'Plan.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:56.765560 - SPEECH OUTPUT: 'Charlie.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:56.768880 - SPEECH OUTPUT: 'selected radio button' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:33:57.164540 - SPEECH OUTPUT: 'tab' {'established': False}
+15:34:02.734591 - SPEECH OUTPUT: 'Notifications toggle button not pressed.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:03.055638 - SPEECH OUTPUT: 'space' {'established': False}
+15:34:03.242161 - SPEECH OUTPUT: 'return' {'established': False}
+15:34:03.450694 - SPEECH OUTPUT: 'tab' {'established': False}
+15:34:05.199707 - SPEECH OUTPUT: 'pressed' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:09.778923 - SPEECH OUTPUT: 'Volume slider 45.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:10.357462 - SPEECH OUTPUT: 'tab' {'established': False}
+15:34:12.123364 - SPEECH OUTPUT: '45' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:16.877893 - SPEECH OUTPUT: 'Fruit combo box.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:16.882402 - SPEECH OUTPUT: 'Banana.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:17.265538 - SPEECH OUTPUT: 'return' {'established': False}
+15:34:17.676886 - SPEECH OUTPUT: 'return' {'established': False}
+15:34:17.870045 - SPEECH OUTPUT: 'tab' {'established': False}
+15:34:19.768019 - SPEECH OUTPUT: 'Fruit combo box' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:24.448711 - SPEECH OUTPUT: 'Search fruit combo box.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:24.453285 - SPEECH OUTPUT: 'Apple.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:24.849725 - SPEECH OUTPUT: 'return' {'established': False}
+15:34:24.974834 - SPEECH OUTPUT: 'b' {'established': False}
+15:34:25.170992 - SPEECH OUTPUT: 'a' {'established': False}
+15:34:25.360683 - SPEECH OUTPUT: 'n' {'established': False}
+15:34:25.554563 - SPEECH OUTPUT: 'return' {'established': False}
+15:34:25.754183 - SPEECH OUTPUT: 'tab' {'established': False}
+15:34:27.667610 - SPEECH OUTPUT: 'Search fruit combo box' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:32.530522 - SPEECH OUTPUT: 'Fruit picks combo box.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:32.535462 - SPEECH OUTPUT: '2 selected.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:32.940775 - SPEECH OUTPUT: 'return' {'established': False}
+15:34:33.318714 - SPEECH OUTPUT: 'space' {'established': False}
+15:34:34.522429 - SPEECH OUTPUT: 'return' {'established': False}
+15:34:35.976077 - SPEECH OUTPUT: 'tab' {'established': False}
+15:34:41.091082 - SPEECH OUTPUT: 'Files tree' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:41.094590 - SPEECH OUTPUT: 'Root.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+15:34:41.097960 - SPEECH OUTPUT: 'expanded.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}

@@ -1,0 +1,2 @@
+FAIL	counter-reset-space	Space did not reset counter to 0
+FAIL	counter-checkbox-space	Space did not toggle checkbox

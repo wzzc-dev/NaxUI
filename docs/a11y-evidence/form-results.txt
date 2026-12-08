@@ -1,0 +1,64 @@
+PASS	focus-initial	observed
+PASS	focus-tab1	Alpha
+PASS	focus-tab2	Notifications
+PASS	focus-tab3	Volume
+PASS	focus-tab4	Fruit
+PASS	focus-tab5	Search fruit
+PASS	focus-tab6	Fruit picks
+PASS	focus-tab7	Root
+PASS	focus-tab8	Leaf A
+PASS	focus-tab9	Leaf B
+PASS	focus-tab10	Alpha
+PASS	a11y-radio-alpha	snapshot
+PASS	form-radio-initial-state	Alpha checked
+PASS	focus-radio-bravo	Bravo
+PASS	a11y-radio-bravo	snapshot
+PASS	form-radio-arrow-right	Alpha -> Bravo selected
+PASS	focus-radio-charlie	Charlie
+PASS	a11y-radio-charlie	snapshot
+PASS	form-radio-arrow-right-again	Bravo -> Charlie selected
+PASS	focus-switch	Notifications
+PASS	a11y-switch-before	snapshot
+PASS	a11y-switch-space	snapshot
+FAIL	form-switch-space	Space did not toggle switch on
+PASS	a11y-switch-enter	snapshot
+PASS	form-switch-enter	switch on
+PASS	focus-slider	Volume
+PASS	a11y-slider-before	snapshot
+PASS	a11y-slider-right	snapshot
+PASS	form-slider-right	40 -> 45
+PASS	focus-select	Fruit
+PASS	a11y-select-before	snapshot
+PASS	a11y-select-banana	Fruit
+PASS	form-select-keyboard	Apple -> Banana
+PASS	focus-search-select	Search fruit
+PASS	a11y-search-banana	Search fruit
+PASS	form-search-select-keyboard	Apple -> Banana
+PASS	focus-multi-select	Fruit picks
+PASS	a11y-multi-banana	Fruit picks
+FAIL	form-multi-select-keyboard	multi select did not toggle Banana
+PASS	focus-tree-root	Root
+PASS	focus-tree-leaf-a-selected	Leaf A
+PASS	a11y-tree-leaf-a-selected	Leaf A
+PASS	form-tree-down	Root -> Leaf A selected
+PASS	screenshot	/tmp/naxui-audit-rebased-final/form/screenshot.png
+PASS	orca-speech-startup	Screen reader on.
+PASS	orca-speech-radio-selected	selected radio button
+PASS	orca-speech-switch	Notifications toggle button not pressed.
+PASS	orca-speech-slider	Volume slider 40.
+PASS	orca-speech-select	Fruit combo box.
+PASS	orca-speech-search-select	Search fruit combo box.
+PASS	orca-speech-multi-select	Fruit picks combo box.
+PASS	orca-speech-tree	Files tree
+PASS	orca-speech-tree-root	Root.
+PASS	orca-speech-tree-root-state	expanded.
+PASS	orca-speech-tree-leaf	Leaf A.
+PASS	orca-speech-tree-leaf-state	collapsed.
+PASS	orca-speech-radio-bravo	Bravo.
+PASS	orca-speech-radio-charlie	Charlie.
+PASS	orca-speech-switch-on	pressed
+PASS	orca-speech-slider-value-change	45
+PASS	orca-speech-slider-label-value-change	Volume slider 45.
+PASS	orca-speech-select-banana	Banana.
+PASS	speech-audio	/tmp/naxui-audit-rebased-final/form/speech.wav
+PASS	orca-speech-log	/tmp/naxui-audit-rebased-final/form/orca-speech.log
