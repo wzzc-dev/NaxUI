@@ -444,7 +444,9 @@ naxui_cli_watch_changed() {
 naxui_cli_parse_test_output() {
     local output="$1"
     local status="$2"
-    local passed skipped failed
+    local passed=""
+    local skipped=""
+    local failed=""
 
     passed="$(printf '%s\n' "$output" | sed -n 's/^All \([0-9][0-9]*\) tests passed\.$/\1/p' | tail -n 1)"
     if [[ -z "$passed" ]]; then
