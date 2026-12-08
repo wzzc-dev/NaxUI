@@ -59,6 +59,41 @@ fn make_session():fn():ui.node_t {
                 solid(318, 200, ui.accent_soft()),
             ]),
             solid(10, 1200, ui.track_color()),
+            ui.column().w(300).h(140).bg(ui.white()).radius(12).border(ui.line_color(), 1).with_children([
+                solid(300, 140, ui.track_color()),
+                ui.column().absolute(20, 20).w(180).h(90).bg(ui.rgb(220, 70, 70)).z(5).on_click(fn() {}),
+                ui.column().absolute(40, 40).w(180).h(90).bg(ui.rgb(70, 170, 90)).z(-2).on_click(fn() {}),
+                ui.column().absolute(60, 60).w(180).h(60).bg(ui.rgb(70, 100, 220)).z(0).on_click(fn() {}),
+            ]),
+            ui.column().w(300).h(140).bg(ui.white()).radius(12).border(ui.line_color(), 1).scroll().with_children([
+                solid(298, 200, ui.track_color()),
+                ui.column().w(180).h(24).sticky_bottom(10).bg(ui.primary_color()).on_click(fn() {}),
+                solid(298, 220, ui.accent_soft()),
+            ]),
+            ui.row().w(320).h(90).bg(ui.white()).radius(12).border(ui.line_color(), 1).scroll_x().with_children([
+                ui.column().w(60).h(50).sticky_left(10).bg(ui.primary_color()).on_click(fn() {}),
+                solid(260, 88, ui.track_color()),
+                solid(260, 88, ui.accent_soft()),
+                ui.column().w(60).h(50).sticky_right(10).bg(ui.rgb(220, 120, 40)).on_click(fn() {}),
+                solid(220, 88, ui.track_color()),
+            ]),
+            ui.column().w(320).h(150).bg(ui.white()).radius(12).border(ui.line_color(), 1).scroll_x().with_children([
+                ui.row().w(680).h(148).with_children([
+                    ui.button('horizontal focus').w(90).h(32).on_click(fn() {}),
+                    solid(590, 120, ui.accent_soft()),
+                ]),
+            ]),
+            ui.column().w(320).h(170).bg(ui.white()).radius(12).border(ui.line_color(), 1).scroll_both().with_children([
+                ui.column().w(620).h(420).with_children([
+                    ui.button('dual focus').w(100).h(32).on_click(fn() {}),
+                    solid(600, 360, ui.track_color()),
+                ]),
+            ]),
+            ui.column().w(300).h(140).bg(ui.white()).radius(12).border(ui.line_color(), 1).scroll_both().with_children([
+                ui.column().w(100).h(30).sticky_top(8).sticky_left(8).bg(ui.primary_color()).on_click(fn() {}),
+                solid(520, 300, ui.track_color()),
+                ui.column().w(90).h(30).sticky_bottom(8).sticky_left(8).bg(ui.rgb(220, 120, 40)).on_click(fn() {}),
+            ]),
         ])
     }
 }

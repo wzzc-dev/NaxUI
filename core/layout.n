@@ -129,6 +129,10 @@ fn in_flow(node_t c):bool {
     return !c.style.absolute
 }
 
+fn scrolls_any(node_t n):bool {
+    return n.style.scroll || n.style.scroll_x_enabled
+}
+
 fn main_base(node_t c, int natural):int {
     if c.style.basis >= 0 {
         return c.style.basis
@@ -900,6 +904,56 @@ fn child_align(align_t parent_align, bool set, align_t value):align_t {
     return parent_align
 }
 
+fn apply_sticky_y(node_t c, int cy, int ch, int natural_y, int child_h, bool vertical_scroll):int {
+    if !vertical_scroll || !c.style.sticky {
+        return natural_y
+    }
+    if c.style.sticky_y_edge == 1 {
+        var line = cy + ch - c.style.sticky_offset - child_h
+        if natural_y > line {
+            natural_y = line
+        }
+        if natural_y < cy {
+            natural_y = cy
+        }
+    } else {
+        var line = cy + c.style.sticky_offset
+        if natural_y < line {
+            natural_y = line
+            var limit = cy + ch - child_h
+            if natural_y > limit {
+                natural_y = limit
+            }
+        }
+    }
+    return natural_y
+}
+
+fn apply_sticky_x(node_t c, int cx, int cw, int natural_x, int child_w, bool horizontal_scroll):int {
+    if !horizontal_scroll || !c.style.sticky_x {
+        return natural_x
+    }
+    if c.style.sticky_x_edge == 1 {
+        var line = cx + cw - c.style.sticky_x_offset - child_w
+        if natural_x > line {
+            natural_x = line
+        }
+        if natural_x < cx {
+            natural_x = cx
+        }
+    } else {
+        var line = cx + c.style.sticky_x_offset
+        if natural_x < line {
+            natural_x = line
+            var limit = cx + cw - child_w
+            if natural_x > limit {
+                natural_x = limit
+            }
+        }
+    }
+    return natural_x
+}
+
 fn node_baseline_offset(node_t c, int box_h):int {
     var plain = node_plain_text(c)
     if plain.len() == 0 && c.placeholder.len() == 0 {
@@ -1055,17 +1109,25 @@ fn node_t.arrange_column(self, string path, int x, int y, int w, int h):box_t {
     if self.style.scroll && self.style.scroll_y > 0 {
         offset = 0 - self.style.scroll_y
     }
+    var h_offset = 0
+    if self.style.scroll_x_enabled && self.style.scroll_x > 0 {
+        h_offset = 0 - self.style.scroll_x
+    }
     var kids = vec<box_t>.cap_of(children.len())
     var idx = 0
     var flow_idx = 0
     for c in children {
         var child_path = path + '.' + fmt.sprintf('%d', idx)
         if !in_flow(c) {
+            var abs_x = x
             var abs_y = y
             if self.style.scroll && self.style.scroll_y > 0 {
                 abs_y -= self.style.scroll_y
             }
-            kids.push(c.arrange_absolute(child_path, x, abs_y, w, h))
+            if self.style.scroll_x_enabled && self.style.scroll_x > 0 {
+                abs_x -= self.style.scroll_x
+            }
+            kids.push(c.arrange_absolute(child_path, abs_x, abs_y, w, h))
             idx += 1
             continue
         }
@@ -1076,21 +1138,14 @@ fn node_t.arrange_column(self, string path, int x, int y, int w, int h):box_t {
             child_x = align_x(child_align(self.style.align, c.style.align_set, c.style.align), cx, cw, child_w)
             if c.style.stretch { child_x = cx }
         }
+        child_x += h_offset
         var child_h = heights[flow_idx]
         if aspect_height_known(c) {
             child_h = aspect_height_for(c, child_w, child_h)
         }
         var child_y = cy + offset
-        if c.style.sticky && self.style.scroll {
-            var sticky_top = cy + c.style.sticky_offset
-            if child_y < sticky_top {
-                child_y = sticky_top
-                var sticky_end = cy + ch - child_h
-                if child_y > sticky_end {
-                    child_y = sticky_end
-                }
-            }
-        }
+        child_y = apply_sticky_y(c, cy, ch, child_y, child_h, self.style.scroll)
+        child_x = apply_sticky_x(c, cx, cw, child_x, child_w, self.style.scroll_x_enabled)
         kids.push(c.arrange(child_path, child_x, child_y, child_w, child_h))
         offset += child_h + gap
         idx += 1
@@ -1179,13 +1234,21 @@ fn node_t.arrange_row(self, string path, int x, int y, int w, int h):box_t {
         flow_idx += 1
     }
     var offset = 0
+    var h_offset = 0
+    if self.style.scroll_x_enabled && self.style.scroll_x > 0 {
+        h_offset = 0 - self.style.scroll_x
+    }
     var kids = vec<box_t>.cap_of(children.len())
     var idx = 0
     flow_idx = 0
     for c in children {
         var child_path = path + '.' + fmt.sprintf('%d', idx)
         if !in_flow(c) {
-            kids.push(c.arrange_absolute(child_path, x, y, w, h))
+            var abs_x = x
+            if self.style.scroll_x_enabled && self.style.scroll_x > 0 {
+                abs_x -= self.style.scroll_x
+            }
+            kids.push(c.arrange_absolute(child_path, abs_x, y, w, h))
             idx += 1
             continue
         }
@@ -1197,7 +1260,9 @@ fn node_t.arrange_row(self, string path, int x, int y, int w, int h):box_t {
         } else if c.style.stretch && child_h == ch {
             child_y = cy
         }
-        kids.push(c.arrange(child_path, cx + offset, child_y, widths[flow_idx], child_h))
+        var child_x = cx + offset + h_offset
+        child_x = apply_sticky_x(c, cx, cw, child_x, widths[flow_idx], self.style.scroll_x_enabled)
+        kids.push(c.arrange(child_path, child_x, child_y, widths[flow_idx], child_h))
         offset += widths[flow_idx] + gap
         idx += 1
         flow_idx += 1
@@ -1953,7 +2018,7 @@ fn node_t.arrange_dispatch(self, string path, int x, int y, int w, int h):box_t 
 }
 
 fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
-    if !self.style.scroll {
+    if !scrolls_any(self) {
         return self.arrange_dispatch(path, x, y, w, h)
     }
     var saved = clip_t{
@@ -2022,6 +2087,9 @@ pub type hit_t = struct {
     bool scrollable
     bool focusable
     bool scrollbar
+    bool scrollbar_x
+    bool scrolls_y
+    bool scrolls_x
 }
 
 pub type clip_t = struct {
@@ -2041,11 +2109,12 @@ fn node_t.is_hit_target(self):bool {
         return false
     }
     return self.clicks.len() > 0 || self.changes.len() > 0 || self.scrolls.len() > 0 ||
+           self.scroll_x_events.len() > 0 ||
            self.selects.len() > 0 || self.row_clicks.len() > 0 || self.ranges.len() > 0 ||
            self.toggles.len() > 0 || self.dismisses.len() > 0 ||
            self.hovers.len() > 0 || self.leaves.len() > 0 ||
            self.pointer_moves.len() > 0 || self.tooltip_text.len() > 0 ||
-           self.style.scroll || self.kind == kind_t.INPUT ||
+           self.style.scroll || self.style.scroll_x_enabled || self.kind == kind_t.INPUT ||
            self.kind == kind_t.BUTTON || self.kind == kind_t.PRIMARY_BUTTON ||
            self.kind == kind_t.CHECKBOX || self.kind == kind_t.PROGRESS ||
            self.kind == kind_t.RADIO || self.kind == kind_t.RADIO_GROUP ||
@@ -2059,6 +2128,32 @@ fn node_t.hidden_for_hit(self):bool {
     return !self.open && (self.kind == kind_t.MODAL || self.kind == kind_t.TOAST)
 }
 
+// Stable sibling order shared by paint and hit-testing. Ordinary siblings and
+// floating siblings are ordered separately; equal z keeps the original index.
+fn node_t.sibling_indices(self, bool floating):[int] {
+    var out = vec<int>.cap_of(self.children.len())
+    for int i = 0; i < self.children.len(); i += 1 {
+        var child = self.children[i]
+        if child.style.floating == floating {
+            out.push(i)
+            var at = out.len() - 1
+            for int guard = 0; guard < out.len(); guard += 1 {
+                if at <= 0 {
+                    break
+                }
+                if self.children[out[at - 1]].style.z_index <= self.children[out[at]].style.z_index {
+                    break
+                }
+                var previous = out[at - 1]
+                out[at - 1] = out[at]
+                out[at] = previous
+                at -= 1
+            }
+        }
+    }
+    return out
+}
+
 fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
     var out = vec<hit_t>.cap_of(8)
     if self.hidden_for_hit() {
@@ -2070,7 +2165,7 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
     var local_clip_w = clip.w
     var local_clip_h = clip.h
     var local_has_clip = clip.active
-    if self.style.scroll {
+    if scrolls_any(self) {
         if local_has_clip {
             var px = local_clip_x
             var py = local_clip_y
@@ -2090,17 +2185,28 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
     var child_clip_y = local_clip_y
     var child_clip_w = local_clip_w
     var child_clip_h = local_clip_h
-    if local_has_clip && self.style.scroll && scrollbar_visible_for_node(self, b) {
-        var content_w = b.w - scrollbar_width()
-        if content_w < 0 { content_w = 0 }
+    if local_has_clip && scrolls_any(self) {
+        var content_w = b.w
+        var content_h = b.h
+        if scrollbar_visible_for_node(self, b) {
+            content_w = b.w - scrollbar_width()
+            if content_w < 0 { content_w = 0 }
+        }
+        if scrollbar_x_visible_for_node(self, b) {
+            content_h = b.h - scrollbar_width()
+            if content_h < 0 { content_h = 0 }
+        }
         child_clip_x = max_int(local_clip_x, b.x)
         child_clip_w = overlap_w(local_clip_x, local_clip_w, b.x, content_w)
+        child_clip_y = max_int(local_clip_y, b.y)
+        child_clip_h = overlap_h(local_clip_y, local_clip_h, b.y, content_h)
     }
     if self.is_hit_target() {
         var hx = b.x
         var hy = b.y
         var hw = b.w
         var hh = b.h
+        var scroll_active = !self.disabled
         if local_has_clip {
             hx = max_int(local_clip_x, b.x)
             hy = max_int(local_clip_y, b.y)
@@ -2120,7 +2226,9 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
                            self.kind == kind_t.SLIDER || self.kind == kind_t.SELECT ||
                            self.kind == kind_t.TREE_ITEM,
                 editable: self.kind == kind_t.INPUT,
-                scrollable: self.style.scroll || self.scrolls.len() > 0,
+                scrollable: scroll_active &&
+                            (scrolls_any(self) || self.scrolls.len() > 0 ||
+                             self.scroll_x_events.len() > 0),
                 focusable: !self.disabled &&
                            (self.kind == kind_t.INPUT ||
                             self.kind == kind_t.BUTTON ||
@@ -2133,15 +2241,19 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
                             self.kind == kind_t.SELECT ||
                             self.kind == kind_t.TREE_ITEM),
                 scrollbar: false,
+                scrollbar_x: false,
+                scrolls_y: scroll_active && (self.style.scroll || self.scrolls.len() > 0),
+                scrolls_x: scroll_active &&
+                           (self.style.scroll_x_enabled || self.scroll_x_events.len() > 0),
             })
         }
     }
-    var idx = 0
-    for c in children {
+    for idx in self.sibling_indices(false) {
+        var c = children[idx]
         if idx < b.children.len() {
             var cb = b.children[idx]
             var visible = true
-            if c.style.floating || c.hidden_for_hit() {
+            if c.hidden_for_hit() {
                 visible = false
             } else if local_has_clip {
                 if overlap_w(local_clip_x, local_clip_w, cb.x, cb.w) <= 0 ||
@@ -2156,9 +2268,8 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
                 }
             }
         }
-        idx += 1
     }
-    if self.style.scroll && scrollbar_visible_for_node(self, b) {
+    if scrollbar_visible_for_node(self, b) {
         var g = scrollbar_geometry_node(self, b)
         out.push(hit_t{
             path: b.path,
@@ -2171,29 +2282,56 @@ fn node_t.collect_hits(self, box_t b, clip_t clip):[hit_t] {
             scrollable: false,
             focusable: false,
             scrollbar: true,
+            scrollbar_x: false,
+            scrolls_y: false,
+            scrolls_x: false,
+        })
+    }
+    if scrollbar_x_visible_for_node(self, b) {
+        var g = scrollbar_x_geometry_node(self, b)
+        out.push(hit_t{
+            path: b.path,
+            x: g.track_x,
+            y: g.track_y,
+            w: g.track_w,
+            h: g.track_h,
+            clickable: false,
+            editable: false,
+            scrollable: false,
+            focusable: false,
+            scrollbar: true,
+            scrollbar_x: true,
+            scrolls_y: false,
+            scrolls_x: false,
         })
     }
     return out
 }
 
 fn node_t.collect_floating_hits(self, box_t b, clip_t clip, [hit_t] out):[hit_t] {
-    var idx = 0
-    for c in self.children {
+    for idx in self.sibling_indices(false) {
         if idx < b.children.len() {
             var cb = b.children[idx]
+            var c = self.children[idx]
             if c.hidden_for_hit() {
                 // Hidden overlays must not expose descendant hit targets.
-            } else if c.style.floating {
+            } else {
+                out = c.collect_floating_hits(cb, clip, out)
+            }
+        }
+    }
+    for idx in self.sibling_indices(true) {
+        if idx < b.children.len() {
+            var cb = b.children[idx]
+            var c = self.children[idx]
+            if !c.hidden_for_hit() {
                 var child_hits = c.collect_hits(cb, clip)
                 for hit in child_hits {
                     out.push(hit)
                 }
                 out = c.collect_floating_hits(cb, clip, out)
-            } else {
-                out = c.collect_floating_hits(cb, clip, out)
             }
         }
-        idx += 1
     }
     return out
 }
@@ -2330,6 +2468,33 @@ pub fn scroll_chain_at([hit_t] hits, int px, int py):[string] {
     return deep
 }
 
+fn scroll_chain_axis_at([hit_t] hits, int px, int py, bool horizontal):[string] {
+    var outer = vec<string>.cap_of(4)
+    for h in hits {
+        var enabled = h.scrolls_y
+        if horizontal {
+            enabled = h.scrolls_x
+        }
+        if h.scrollable && enabled &&
+           px >= h.x && px < h.x + h.w && py >= h.y && py < h.y + h.h {
+            outer.push(h.path)
+        }
+    }
+    var deep = vec<string>.cap_of(outer.len())
+    for int guard = 0; guard < outer.len(); guard += 1 {
+        deep.push(outer[outer.len() - 1 - guard])
+    }
+    return deep
+}
+
+pub fn scroll_chain_y_at([hit_t] hits, int px, int py):[string] {
+    return scroll_chain_axis_at(hits, px, py, false)
+}
+
+pub fn scroll_chain_x_at([hit_t] hits, int px, int py):[string] {
+    return scroll_chain_axis_at(hits, px, py, true)
+}
+
 fn scroll_extent_in_box(node_t n, box_t b):int {
     var top = b.y + n.style.padding_y
     var bottom = top
@@ -2348,8 +2513,34 @@ fn scroll_extent_in_box(node_t n, box_t b):int {
     return extent
 }
 
+fn scroll_extent_x_in_box(node_t n, box_t b):int {
+    var left = b.x + n.style.padding_x
+    var right = left
+    if n.kind == kind_t.VIRTUAL_LIST {
+        right = left + n.value * n.item_height
+    } else {
+        for child in b.children {
+            var cb = child.x + child.w
+            if cb > right {
+                right = cb
+            }
+        }
+    }
+    var extent = right - left + n.style.scroll_x
+    if extent < 0 { extent = 0 }
+    return extent
+}
+
 fn scroll_limit_in_box(node_t n, box_t b, int extent):int {
     var viewport = b.h - n.style.padding_y * 2
+    if viewport < 0 { viewport = 0 }
+    var limit = extent - viewport
+    if limit < 0 { limit = 0 }
+    return limit
+}
+
+fn scroll_limit_x_in_box(node_t n, box_t b, int extent):int {
+    var viewport = b.w - n.style.padding_x * 2
     if viewport < 0 { viewport = 0 }
     var limit = extent - viewport
     if limit < 0 { limit = 0 }
@@ -2397,6 +2588,54 @@ pub fn scroll_limit_at(node_t root, box_t box, string path):int {
     match node_at_path(root, path) {
         is node_t n -> {
             limit = scroll_limit_for_node(n, box, path)
+        }
+        is null -> {
+        }
+    }
+    return limit
+}
+
+pub fn scroll_content_extent_x(node_t root, box_t box, string path):int {
+    var extent = 0
+    match node_at_path(root, path) {
+        is node_t n -> {
+            extent = scroll_extent_x_for_node(n, box, path)
+        }
+        is null -> {
+        }
+    }
+    return extent
+}
+
+fn scroll_extent_x_for_node(node_t n, box_t box, string path):int {
+    var extent = 0
+    match box_at_path(box, path) {
+        is box_t b -> {
+            extent = scroll_extent_x_in_box(n, b)
+        }
+        is null -> {
+        }
+    }
+    return extent
+}
+
+fn scroll_limit_x_for_node(node_t n, box_t box, string path):int {
+    var limit = 0
+    match box_at_path(box, path) {
+        is box_t b -> {
+            limit = scroll_limit_x_in_box(n, b, scroll_extent_x_in_box(n, b))
+        }
+        is null -> {
+        }
+    }
+    return limit
+}
+
+pub fn scroll_limit_x_at(node_t root, box_t box, string path):int {
+    var limit = 0
+    match node_at_path(root, path) {
+        is node_t n -> {
+            limit = scroll_limit_x_for_node(n, box, path)
         }
         is null -> {
         }
@@ -2488,6 +2727,19 @@ pub fn scrollbar_visible_for_node(node_t n, box_t b):bool {
     return extent > viewport
 }
 
+pub fn scrollbar_x_visible_for_node(node_t n, box_t b):bool {
+    if !n.style.scroll_x_enabled || n.disabled || n.hidden_for_hit() {
+        return false
+    }
+    if b.w < 24 || b.h < 24 {
+        return false
+    }
+    var extent = scroll_extent_x_in_box(n, b)
+    var viewport = b.w - n.style.padding_x * 2
+    if viewport < 0 { viewport = 0 }
+    return extent > viewport
+}
+
 fn scrollbar_geometry_node(node_t n, box_t b):scrollbar_geometry_t {
     if !scrollbar_visible_for_node(n, b) {
         return empty_scrollbar_geometry()
@@ -2500,6 +2752,9 @@ fn scrollbar_geometry_node(node_t n, box_t b):scrollbar_geometry_t {
     var track_y = b.y + 2
     var track_w = scrollbar_width()
     var track_h = b.h - 4
+    if scrollbar_x_visible_for_node(n, b) {
+        track_h -= scrollbar_width()
+    }
     if track_h < 0 { track_h = 0 }
     var thumb_h = scrollbar_thumb_h(track_h, extent, viewport)
     var thumb_y = track_y + scrollbar_thumb_y(track_h, extent, viewport, n.style.scroll_y)
@@ -2513,6 +2768,41 @@ fn scrollbar_geometry_node(node_t n, box_t b):scrollbar_geometry_t {
         thumb_y: thumb_y,
         thumb_w: track_w - 4,
         thumb_h: thumb_h,
+        extent: extent,
+        viewport: viewport,
+        limit: limit,
+    }
+}
+
+fn scrollbar_x_geometry_node(node_t n, box_t b):scrollbar_geometry_t {
+    if !scrollbar_x_visible_for_node(n, b) {
+        return empty_scrollbar_geometry()
+    }
+    var extent = scroll_extent_x_in_box(n, b)
+    var viewport = b.w - n.style.padding_x * 2
+    if viewport < 0 { viewport = 0 }
+    var limit = extent - viewport
+    if limit < 0 { limit = 0 }
+    var track_x = b.x + 2
+    var track_y = b.y + b.h - scrollbar_width()
+    var track_w = b.w - 4
+    if scrollbar_visible_for_node(n, b) {
+        track_w -= scrollbar_width()
+    }
+    if track_w < 0 { track_w = 0 }
+    var track_h = scrollbar_width()
+    var thumb_w = scrollbar_thumb_h(track_w, extent, viewport)
+    var thumb_x = track_x + scrollbar_thumb_y(track_w, extent, viewport, n.style.scroll_x)
+    return scrollbar_geometry_t{
+        visible: true,
+        track_x: track_x,
+        track_y: track_y,
+        track_w: track_w,
+        track_h: track_h,
+        thumb_x: thumb_x,
+        thumb_y: track_y + 2,
+        thumb_w: thumb_w,
+        thumb_h: track_h - 4,
         extent: extent,
         viewport: viewport,
         limit: limit,
@@ -2543,6 +2833,30 @@ pub fn scrollbar_geometry_at(node_t root, box_t box, string path):scrollbar_geom
     return g
 }
 
+pub fn scrollbar_x_geometry_at(node_t root, box_t box, string path):scrollbar_geometry_t {
+    var g = empty_scrollbar_geometry()
+    match node_at_path(root, path) {
+        is node_t n -> {
+            g = node_scrollbar_x_geometry(n, box, path)
+        }
+        is null -> {
+        }
+    }
+    return g
+}
+
+fn node_scrollbar_x_geometry(node_t n, box_t box, string path):scrollbar_geometry_t {
+    var g = empty_scrollbar_geometry()
+    match box_at_path(box, path) {
+        is box_t b -> {
+            g = scrollbar_x_geometry_node(n, b)
+        }
+        is null -> {
+        }
+    }
+    return g
+}
+
 pub fn scrollbar_part_at_geometry(scrollbar_geometry_t g, int px, int py):scrollbar_part_t {
     if !g.visible {
         return scrollbar_part_t.NONE
@@ -2564,8 +2878,40 @@ pub fn scrollbar_part_at(node_t root, box_t box, string path, int px, int py):sc
     return scrollbar_part_at_geometry(scrollbar_geometry_at(root, box, path), px, py)
 }
 
+pub fn scrollbar_x_part_at_geometry(scrollbar_geometry_t g, int px, int py):scrollbar_part_t {
+    if !g.visible {
+        return scrollbar_part_t.NONE
+    }
+    if px < g.track_x || px >= g.track_x + g.track_w ||
+       py < g.track_y || py >= g.track_y + g.track_h {
+        return scrollbar_part_t.NONE
+    }
+    if px < g.thumb_x {
+        return scrollbar_part_t.TRACK_BEFORE
+    }
+    if px < g.thumb_x + g.thumb_w {
+        return scrollbar_part_t.THUMB
+    }
+    return scrollbar_part_t.TRACK_AFTER
+}
+
+pub fn scrollbar_x_part_at(node_t root, box_t box, string path, int px, int py):scrollbar_part_t {
+    return scrollbar_x_part_at_geometry(scrollbar_x_geometry_at(root, box, path), px, py)
+}
+
 pub fn scrollbar_track_delta(scrollbar_geometry_t g, int py):int {
     var part = scrollbar_part_at_geometry(g, g.track_x + g.track_w / 2, py)
+    if part == scrollbar_part_t.TRACK_BEFORE {
+        return 0 - g.viewport
+    }
+    if part == scrollbar_part_t.TRACK_AFTER {
+        return g.viewport
+    }
+    return 0
+}
+
+pub fn scrollbar_x_track_delta(scrollbar_geometry_t g, int px):int {
+    var part = scrollbar_x_part_at_geometry(g, px, g.track_y + g.track_h / 2)
     if part == scrollbar_part_t.TRACK_BEFORE {
         return 0 - g.viewport
     }
@@ -2582,6 +2928,18 @@ pub fn scrollbar_scroll_for_thumb_y(scrollbar_geometry_t g, int thumb_y):int {
         return 0
     }
     var local = thumb_y - g.track_y
+    if local < 0 { local = 0 }
+    if local > span { local = span }
+    return local * scroll_span / span
+}
+
+pub fn scrollbar_scroll_for_thumb_x(scrollbar_geometry_t g, int thumb_x):int {
+    var span = g.track_w - g.thumb_w
+    var scroll_span = g.extent - g.viewport
+    if span <= 0 || scroll_span <= 0 {
+        return 0
+    }
+    var local = thumb_x - g.track_x
     if local < 0 { local = 0 }
     if local > span { local = span }
     return local * scroll_span / span
@@ -2628,7 +2986,36 @@ pub fn scroll_viewport_at(node_t root, box_t box, string path):int {
     return viewport
 }
 
+pub fn scroll_viewport_x_at(node_t root, box_t box, string path):int {
+    var viewport = 0
+    match node_at_path(root, path) {
+        is node_t n -> {
+            viewport = node_scroll_viewport_x(n, box, path)
+        }
+        is null -> {
+        }
+    }
+    return viewport
+}
+
+fn node_scroll_viewport_x(node_t n, box_t box, string path):int {
+    var viewport = 0
+    match box_at_path(box, path) {
+        is box_t b -> {
+            viewport = b.w - n.style.padding_x * 2
+            if viewport < 0 { viewport = 0 }
+        }
+        is null -> {
+        }
+    }
+    return viewport
+}
+
 pub fn scroll_chain_for_focus(node_t root, box_t box, string focus):[string] {
+    return scroll_chain_for_focus_axis(root, box, focus, false)
+}
+
+fn scroll_chain_for_focus_axis(node_t root, box_t box, string focus, bool horizontal):[string] {
     var chain = vec<string>.cap_of(4)
     var at = focus
     for int guard = 0; guard < 64; guard += 1 {
@@ -2637,8 +3024,15 @@ pub fn scroll_chain_for_focus(node_t root, box_t box, string focus):[string] {
         }
         match node_at_path(root, at) {
             is node_t n -> {
-                if scroll_node_active(n) && n.style.scroll {
+                var enabled = n.style.scroll
+                if horizontal {
+                    enabled = n.style.scroll_x_enabled
+                }
+                if scroll_node_active(n) && enabled {
                     var limit = scroll_limit_for_node(n, box, at)
+                    if horizontal {
+                        limit = scroll_limit_x_for_node(n, box, at)
+                    }
                     if limit > 0 {
                         chain.push(at)
                     }
@@ -2664,18 +3058,25 @@ pub fn scroll_key_delta(int key, int viewport, int current, int limit):int {
     return 0
 }
 
+pub fn scroll_key_horizontal(int key):bool {
+    return key == 1001 || key == 1002
+}
+
 pub type scroll_key_step_t = struct {
     string path
     bool root
+    bool horizontal
     int requested
     int applied
 }
 
-fn push_scroll_key_step([scroll_key_step_t] steps, string path, bool root, int requested, int applied):[scroll_key_step_t] {
+fn push_scroll_key_step([scroll_key_step_t] steps, string path, bool root, bool horizontal,
+                        int requested, int applied):[scroll_key_step_t] {
     var out = steps
     out.push(scroll_key_step_t{
         path: path,
         root: root,
+        horizontal: horizontal,
         requested: requested,
         applied: applied,
     })
@@ -2683,7 +3084,7 @@ fn push_scroll_key_step([scroll_key_step_t] steps, string path, bool root, int r
 }
 
 pub fn scroll_key_is_navigation(int key):bool {
-    return key == 1005 || key == 1006 || key == 1008 || key == 1009 ||
+    return key == 1001 || key == 1002 || key == 1005 || key == 1006 || key == 1008 || key == 1009 ||
            key == 1003 || key == 1004
 }
 
@@ -2693,30 +3094,60 @@ pub fn scroll_steps_for_key(node_t root, box_t box, string focus, int key,
     if !scroll_key_is_navigation(key) {
         return steps
     }
-    var chain = scroll_chain_for_focus(root, box, focus)
+    var horizontal_key = scroll_key_horizontal(key)
+    var vertical_chain = scroll_chain_for_focus_axis(root, box, focus, false)
+    var horizontal_chain = scroll_chain_for_focus_axis(root, box, focus, true)
     if key == 1003 || key == 1004 {
+        var prefer_horizontal = vertical_chain.len() == 0 && horizontal_chain.len() > 0
+        var boundary_chain = vertical_chain
+        if prefer_horizontal {
+            boundary_chain = horizontal_chain
+        }
         var moved = false
-        for path in chain {
+        for path in boundary_chain {
             var current = style_at(root, path).scroll_y
             var limit = scroll_limit_at(root, box, path)
+            if prefer_horizontal {
+                current = style_at(root, path).scroll_x
+                limit = scroll_limit_x_at(root, box, path)
+            }
             var target = 0
             if key == 1004 { target = limit }
             var applied = target - current
-            steps = push_scroll_key_step(steps, path, false, 0 - current, applied)
+            steps = push_scroll_key_step(steps, path, false, prefer_horizontal, 0 - current, applied)
             if applied != 0 {
                 moved = true
                 break
             }
         }
-        var root_target = 0
-        if key == 1004 { root_target = root_limit }
-        var root_applied = 0
-        if !moved {
-            root_applied = root_target - root_scroll
+        if !prefer_horizontal {
+            var root_target = 0
+            if key == 1004 { root_target = root_limit }
+            var root_applied = 0
+            if !moved {
+                root_applied = root_target - root_scroll
+            }
+            steps = push_scroll_key_step(steps, '', true, false, root_target - root_scroll, root_applied)
         }
-        steps = push_scroll_key_step(steps, '', true, root_target - root_scroll, root_applied)
         return steps
     }
+    if horizontal_key {
+        var remaining = 0
+        if key == 1001 { remaining = 0 - 40 }
+        if key == 1002 { remaining = 40 }
+        for path in horizontal_chain {
+            var current = style_at(root, path).scroll_x
+            var limit = scroll_limit_x_at(root, box, path)
+            var next = current + remaining
+            if next < 0 { next = 0 }
+            if next > limit { next = limit }
+            var applied = next - current
+            steps = push_scroll_key_step(steps, path, false, true, remaining, applied)
+            remaining -= applied
+        }
+        return steps
+    }
+    var chain = vertical_chain
     var first_viewport = root_viewport
     if chain.len() > 0 {
         first_viewport = scroll_viewport_at(root, box, chain[0])
@@ -2729,13 +3160,13 @@ pub fn scroll_steps_for_key(node_t root, box_t box, string focus, int key,
         if next < 0 { next = 0 }
         if next > limit { next = limit }
         var applied = next - current
-        steps = push_scroll_key_step(steps, path, false, remaining, applied)
+        steps = push_scroll_key_step(steps, path, false, false, remaining, applied)
         remaining -= applied
     }
     var next_root = root_scroll + remaining
     if next_root < 0 { next_root = 0 }
     if next_root > root_limit { next_root = root_limit }
-    steps = push_scroll_key_step(steps, '', true, remaining, next_root - root_scroll)
+    steps = push_scroll_key_step(steps, '', true, false, remaining, next_root - root_scroll)
     return steps
 }
 

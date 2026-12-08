@@ -386,8 +386,23 @@ fn position_css(ui.node_t n):string {
         }
         return out
     }
-    if s.sticky {
-        return 'position:sticky;top:' + px(s.sticky_offset) + ';'
+    if s.sticky || s.sticky_x {
+        var out = 'position:sticky;'
+        if s.sticky {
+            if s.sticky_y_edge == 1 {
+                out += 'bottom:' + px(s.sticky_offset) + ';'
+            } else {
+                out += 'top:' + px(s.sticky_offset) + ';'
+            }
+        }
+        if s.sticky_x {
+            if s.sticky_x_edge == 1 {
+                out += 'right:' + px(s.sticky_x_offset) + ';'
+            } else {
+                out += 'left:' + px(s.sticky_x_offset) + ';'
+            }
+        }
+        return out
     }
     if has_absolute_child(n) {
         return 'position:relative;'
@@ -430,6 +445,13 @@ fn flex_css(ui.node_t n):string {
     }
     if s.align_set {
         out += 'justify-self:' + justify_css(s.align) + ';'
+    }
+    if s.z_index != 0 {
+        if s.floating {
+            out += 'z-index:' + fmt.sprintf('%d', 100000 + s.z_index) + ';'
+        } else {
+            out += 'z-index:' + fmt.sprintf('%d', s.z_index) + ';'
+        }
     }
     return out
 }
@@ -522,12 +544,20 @@ fn data_attrs(ui.node_t n, string path):string {
     if n.toggles.len() > 0 {
         out += ' data-toggle="1"'
     }
-    if n.style.scroll {
-        out += ' data-scroll="1"'
+    if n.style.scroll || n.style.scroll_x_enabled {
+        if n.style.scroll {
+            out += ' data-scroll="1"'
+        }
+        if n.style.scroll_x_enabled {
+            out += ' data-scroll-x="1"'
+        }
         if n.style.scroll_y > 0 {
             out += ' data-scroll-y="' + fmt.sprintf('%d', n.style.scroll_y) + '"'
         }
-        if n.scrolls.len() > 0 {
+        if n.style.scroll_x > 0 {
+            out += ' data-scroll-left="' + fmt.sprintf('%d', n.style.scroll_x) + '"'
+        }
+        if n.scrolls.len() > 0 || n.scroll_x_events.len() > 0 {
             out += ' data-scroll-handler="1"'
         }
     }
@@ -1802,8 +1832,12 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     } else {
         out = '<div class="nax-' + direction + '"' + extra + ' style="' + container_css(n, direction) + motion_css(n, path, styles) + '">'
     }
-    if n.style.scroll {
-        out = out.replace(' style="', ' style="overflow:auto;')
+    if n.style.scroll || n.style.scroll_x_enabled {
+        if n.style.scroll {
+            out = out.replace(' style="', ' style="overflow:auto;')
+        } else {
+            out = out.replace(' style="', ' style="overflow-x:auto;overflow-y:hidden;')
+        }
     }
     var idx = 0
     for child in n.children {
@@ -1980,33 +2014,43 @@ return headers;
 }
 function rememberScrolling(){
 const scrolls={};
-document.querySelectorAll("[data-scroll]").forEach(function(el){
-scrolls[el.getAttribute("data-path")]=el.scrollTop;
+document.querySelectorAll("[data-scroll],[data-scroll-x]").forEach(function(el){
+scrolls[el.getAttribute("data-path")]={y:el.scrollTop,x:el.scrollLeft};
 el.setAttribute("data-scroll-top",String(el.scrollTop));
+el.setAttribute("data-scroll-left",String(el.scrollLeft));
 });
 return scrolls;
 }
 function restoreScrolling(scrolls){
-document.querySelectorAll("[data-scroll]").forEach(function(el){
+document.querySelectorAll("[data-scroll],[data-scroll-x]").forEach(function(el){
 const p=el.getAttribute("data-path");
 const y=el.getAttribute("data-scroll-y");
-let target=el.scrollTop;
-if(y!==null){target=parseInt(y,10)||0;}
-else if(scrolls[p]!==undefined){target=scrolls[p];}
-el.setAttribute("data-scroll-top",String(target));
-if(el.scrollTop!==target){
-expectedScrolls[p]=target;
-el.scrollTop=target;
+const x=el.getAttribute("data-scroll-left");
+const previous=scrolls[p];
+let targetY=el.scrollTop;
+let targetX=el.scrollLeft;
+if(y!==null){targetY=parseInt(y,10)||0;}
+else if(previous!==undefined){targetY=previous.y;}
+if(x!==null){targetX=parseInt(x,10)||0;}
+else if(previous!==undefined){targetX=previous.x;}
+el.setAttribute("data-scroll-top",String(targetY));
+el.setAttribute("data-scroll-left",String(targetX));
+if(el.scrollTop!==targetY||el.scrollLeft!==targetX){
+expectedScrolls[p]={y:targetY,x:targetX};
+el.scrollTop=targetY;
+el.scrollLeft=targetX;
 }
 el.setAttribute("data-scroll-top",String(el.scrollTop));
+el.setAttribute("data-scroll-left",String(el.scrollLeft));
 });
 }
 function consumeProgrammaticScroll(el){
-if(!el||!el.matches||!el.matches("[data-scroll]")){return false;}
+if(!el||!el.matches||(!el.matches("[data-scroll]")&&!el.matches("[data-scroll-x]"))){return false;}
 const path=el.getAttribute("data-path")||"";
 const expected=expectedScrolls[path];
 if(expected===undefined){return false;}
-if(Math.abs(el.scrollTop-expected)>1){return false;}
+if(el.matches("[data-scroll]")&&Math.abs(el.scrollTop-expected.y)>1){return false;}
+if(el.matches("[data-scroll-x]")&&Math.abs(el.scrollLeft-expected.x)>1){return false;}
 delete expectedScrolls[path];
 return true;
 }
@@ -3027,77 +3071,102 @@ if(el.matches("[data-change]")){send(el.getAttribute("data-path"),"change",el.ch
 else if(el.matches("[data-select]")){send(el.getAttribute("data-path"),"select",el.value);}
 else if(el.matches("[data-range]")){send(el.getAttribute("data-path"),"range",el.value);}
 });
-function scrollChainForElement(target, skipDisabled){
+function scrollChainForElement(target, axis, skipDisabled){
+if(typeof axis==="boolean"){skipDisabled=axis;axis="y";}
+if(axis!=="x"){axis="y";}
+if(skipDisabled===undefined){skipDisabled=false;}
 if(!target||!target.closest){return [];}
-const start=target.closest("[data-scroll]");
+const selector=axis==="x"?"[data-scroll-x]":"[data-scroll]";
+const start=target.closest(selector);
 if(!start){return [];}
 const chain=[];
 for(let el=start;el;el=el.parentElement){
-if(!el.matches||!el.matches("[data-scroll]")){continue;}
+if(!el.matches||!el.matches(selector)){continue;}
 if(skipDisabled&&(el.hasAttribute("data-disabled")||el.getAttribute("aria-disabled")==="true")){continue;}
 chain.push(el);
 }
 return chain;
 }
-function applyScrollRouteDelta(chain, delta){
+function applyScrollRouteDelta(chain, delta, axis){
+if(axis!=="x"){axis="y";}
 let remaining=delta;
 let applied=false;
 for(let i=0;i<chain.length&&remaining!==0;i++){
 const el=chain[i];
-const max=Math.max(0,el.scrollHeight-el.clientHeight);
-const current=el.scrollTop;
+const max=axis==="x"?Math.max(0,el.scrollWidth-el.clientWidth):Math.max(0,el.scrollHeight-el.clientHeight);
+const current=axis==="x"?el.scrollLeft:el.scrollTop;
 const next=Math.max(0,Math.min(max,current+remaining));
 const step=next-current;
 if(step!==0){
-el.scrollTop=next;
+if(axis==="x"){el.scrollLeft=next;}else{el.scrollTop=next;}
 remaining-=step;
 applied=true;
 }
 }
 if(remaining!==0){
 const root=document.scrollingElement||document.documentElement;
-const max=Math.max(0,root.scrollHeight-root.clientHeight);
-const current=root.scrollTop;
+const max=axis==="x"?Math.max(0,root.scrollWidth-root.clientWidth):Math.max(0,root.scrollHeight-root.clientHeight);
+const current=axis==="x"?root.scrollLeft:root.scrollTop;
 const next=Math.max(0,Math.min(max,current+remaining));
-if(next!==current){root.scrollTop=next;applied=true;}
+if(next!==current){
+if(axis==="x"){root.scrollLeft=next;}else{root.scrollTop=next;}
+applied=true;
+}
 }
 return applied;
 }
-function applyScrollRouteBoundary(chain, toEnd){
+function applyScrollRouteBoundary(chain, toEnd, axis){
+if(axis!=="x"){axis="y";}
 for(let i=0;i<chain.length;i++){
 const el=chain[i];
-const max=Math.max(0,el.scrollHeight-el.clientHeight);
+const max=axis==="x"?Math.max(0,el.scrollWidth-el.clientWidth):Math.max(0,el.scrollHeight-el.clientHeight);
 const next=toEnd?max:0;
-if(next!==el.scrollTop){
-el.scrollTop=next;
+const current=axis==="x"?el.scrollLeft:el.scrollTop;
+if(next!==current){
+if(axis==="x"){el.scrollLeft=next;}else{el.scrollTop=next;}
 return true;
 }
 }
 const root=document.scrollingElement||document.documentElement;
-const max=Math.max(0,root.scrollHeight-root.clientHeight);
+const max=axis==="x"?Math.max(0,root.scrollWidth-root.clientWidth):Math.max(0,root.scrollHeight-root.clientHeight);
 const next=toEnd?max:0;
-if(next===root.scrollTop){return false;}
-root.scrollTop=next;
+const current=axis==="x"?root.scrollLeft:root.scrollTop;
+if(next===current){return false;}
+if(axis==="x"){root.scrollLeft=next;}else{root.scrollTop=next;}
 return true;
 }
 function applyNestedScrollKey(e){
 const key=e.key;
-if(key!=="ArrowUp"&&key!=="ArrowDown"&&key!=="PageUp"&&key!=="PageDown"&&key!=="Home"&&key!=="End"){return false;}
+if(key!=="ArrowUp"&&key!=="ArrowDown"&&key!=="ArrowLeft"&&key!=="ArrowRight"&&
+key!=="PageUp"&&key!=="PageDown"&&key!=="Home"&&key!=="End"){return false;}
 if(e.ctrlKey||e.metaKey||e.altKey){return false;}
 if(e.target.closest("input,textarea,select,[contenteditable],[data-range],[data-tree-item],.nax-tree")){return false;}
-const chain=scrollChainForElement(e.target,true);
+const horizontal=key==="ArrowLeft"||key==="ArrowRight";
+const boundary=key==="Home"||key==="End";
+let axis=horizontal?"x":"y";
+let chain=scrollChainForElement(e.target,axis,true);
+if(boundary){
+const yChain=scrollChainForElement(e.target,"y",true);
+const yScrollable=yChain.some(function(el){return Math.max(0,el.scrollHeight-el.clientHeight)>0;});
+if(!yScrollable){
+const xChain=scrollChainForElement(e.target,"x",true);
+const xScrollable=xChain.some(function(el){return Math.max(0,el.scrollWidth-el.clientWidth)>0;});
+if(xScrollable){axis="x";chain=xChain;}
+}
+}
 if(chain.length===0){return false;}
 const hasScrollable=chain.some(function(el){
-return Math.max(0,el.scrollHeight-el.clientHeight)>0;
+return axis==="x"?Math.max(0,el.scrollWidth-el.clientWidth)>0:Math.max(0,el.scrollHeight-el.clientHeight)>0;
 });
 let applied=false;
 if(key==="Home"||key==="End"){
-applied=applyScrollRouteBoundary(chain,key==="End");
+applied=applyScrollRouteBoundary(chain,key==="End",axis);
 } else {
-const viewport=chain[0].clientHeight;
-const delta=key==="ArrowUp"?-40:key==="ArrowDown"?40:
+const viewport=axis==="x"?chain[0].clientWidth:chain[0].clientHeight;
+const delta=key==="ArrowUp"||key==="ArrowLeft"?-40:
+key==="ArrowDown"||key==="ArrowRight"?40:
 key==="PageUp"?-Math.max(40,viewport-40):Math.max(40,viewport-40);
-applied=applyScrollRouteDelta(chain,delta);
+applied=applyScrollRouteDelta(chain,delta,axis);
 }
 if(!applied&&!hasScrollable){return false;}
 e.preventDefault();
@@ -3213,22 +3282,41 @@ document.addEventListener("scroll",function(e){
 const el=e.target;
 if(!consumeProgrammaticScroll(el)){hideAllTooltips(true);}
 refreshPopoverLayout();
-if(!el||!el.matches||!el.matches("[data-scroll]")){return;}
+if(!el||!el.matches||(!el.matches("[data-scroll]")&&!el.matches("[data-scroll-x]"))){return;}
 const prev=parseInt(el.getAttribute("data-scroll-top")||"0",10)||0;
+const prevLeft=parseInt(el.getAttribute("data-scroll-left")||"0",10)||0;
 const current=Math.round(el.scrollTop);
+const currentLeft=Math.round(el.scrollLeft);
 el.setAttribute("data-scroll-top",String(current));
+el.setAttribute("data-scroll-left",String(currentLeft));
 const delta=current-prev;
-if(delta!==0&&el.getAttribute("data-scroll-handler")==="1"){send(el.getAttribute("data-path"),"scroll",String(delta));}
+const deltaLeft=currentLeft-prevLeft;
+if(el.getAttribute("data-scroll-handler")==="1"){
+if(delta!==0){send(el.getAttribute("data-path"),"scroll",String(delta));}
+if(deltaLeft!==0){send(el.getAttribute("data-path"),"scroll-x",String(deltaLeft));}
+}
 },true);
 window.addEventListener("scroll",function(){refreshPopoverLayout();},{passive:true});
 document.addEventListener("wheel",function(e){
+let dx=Number(e.deltaX)||0;
 let dy=Number(e.deltaY)||0;
-if(dy===0){return;}
-if(Number(e.deltaMode)===1){dy*=16;}
-else if(Number(e.deltaMode)===2){dy*=(e.target&&e.target.clientHeight)||window.innerHeight||1;}
-const chain=scrollChainForElement(e.target,false);
-if(chain.length===0){return;}
-if(applyScrollRouteDelta(chain,dy)){e.preventDefault();}
+if(e.shiftKey&&dy!==0){dx+=dy;dy=0;}
+if(dx===0&&dy===0){return;}
+if(Number(e.deltaMode)===1){dx*=16;dy*=16;}
+else if(Number(e.deltaMode)===2){
+dx*=(e.target&&e.target.clientWidth)||window.innerWidth||1;
+dy*=(e.target&&e.target.clientHeight)||window.innerHeight||1;
+}
+let applied=false;
+if(dx!==0){
+const xchain=scrollChainForElement(e.target,"x",false);
+if(xchain.length>0&&applyScrollRouteDelta(xchain,dx,"x")){applied=true;}
+}
+if(dy!==0){
+const ychain=scrollChainForElement(e.target,"y",false);
+if(ychain.length>0&&applyScrollRouteDelta(ychain,dy,"y")){applied=true;}
+}
+if(applied){e.preventDefault();}
 },{passive:false});
 window.addEventListener("blur",function(){
 pointerInWindow=false;

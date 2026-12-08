@@ -41,7 +41,7 @@ def rgb_at(image, x, y):
 def main():
     if len(sys.argv) < 2:
         raise SystemExit(
-            f"usage: {sys.argv[0]} <sample|colors|diff> ..."
+            f"usage: {sys.argv[0]} <sample|colors|diff|diff-region> ..."
         )
     command = sys.argv[1]
     if command == "sample":
@@ -90,6 +90,34 @@ def main():
                     x1 = max(x1, x)
                     y1 = max(y1, y)
         print(f"{x0} {y0} {x1} {y1} {count}")
+        return
+    if command == "diff-region":
+        if len(sys.argv) != 8:
+            raise SystemExit(
+                f"usage: {sys.argv[0]} diff-region <bmp-a> <bmp-b> <x> <y> <w> <h>"
+            )
+        first = load_bmp(sys.argv[2])
+        second = load_bmp(sys.argv[3])
+        if first[2:4] != second[2:4]:
+            raise SystemExit("images have different dimensions")
+        width = first[2]
+        height = first[3]
+        x0 = int(sys.argv[4])
+        y0 = int(sys.argv[5])
+        region_w = int(sys.argv[6])
+        region_h = int(sys.argv[7])
+        x1 = x0 + region_w
+        y1 = y0 + region_h
+        if x0 < 0 or y0 < 0 or x1 > width or y1 > height:
+            raise SystemExit(
+                f"region outside image: {x0},{y0} {region_w}x{region_h}"
+            )
+        count = 0
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                if rgb_at(first, x, y) != rgb_at(second, x, y):
+                    count += 1
+        print(count)
         return
     raise SystemExit(f"unknown command {command!r}")
 

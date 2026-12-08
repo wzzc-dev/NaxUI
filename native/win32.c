@@ -98,6 +98,7 @@ typedef struct {
     int y;
     int key;
     int scroll;
+    int scroll_x;
     int width;
     int height;
     int shift;
@@ -985,13 +986,15 @@ static void event_push_drag_end(int window_id) {
     event_push(window_id, &event);
 }
 
-static void event_push_scroll(int window_id, int x, int y, int amount) {
+static void event_push_scroll(int window_id, int x, int y, int amount,
+                              int amount_x) {
     nu_event_t event;
     event_clear(&event);
     event.code = 5;
     event.x = x;
     event.y = y;
     event.scroll = amount;
+    event.scroll_x = amount_x;
     event_push(window_id, &event);
 }
 
@@ -5719,7 +5722,21 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
             int delta = (int) (short) HIWORD(wparam);
             int steps = delta / WHEEL_DELTA;
             if (steps == 0 && delta != 0) steps = delta > 0 ? 1 : -1;
-            event_push_scroll(window_id, point.x, point.y, steps);
+            if (GET_KEYSTATE_WPARAM(wparam) & MK_SHIFT)
+                event_push_scroll(window_id, point.x, point.y, 0, steps);
+            else
+                event_push_scroll(window_id, point.x, point.y, steps, 0);
+            return 0;
+        }
+        case WM_MOUSEHWHEEL: {
+            POINT point;
+            point.x = GET_X_LPARAM(lparam);
+            point.y = GET_Y_LPARAM(lparam);
+            ScreenToClient(hwnd, &point);
+            int delta = (int) (short) HIWORD(wparam);
+            int steps = delta / WHEEL_DELTA;
+            if (steps == 0 && delta != 0) steps = delta > 0 ? 1 : -1;
+            event_push_scroll(window_id, point.x, point.y, 0, steps);
             return 0;
         }
         case WM_KEYDOWN: {
@@ -6623,6 +6640,7 @@ int nu_event_width(void) { return g_current.width; }
 int nu_event_height(void) { return g_current.height; }
 int nu_event_key(void) { return g_current.key; }
 int nu_event_scroll(void) { return g_current.scroll; }
+int nu_event_scroll_x(void) { return g_current.scroll_x; }
 int nu_event_shift(void) { return g_current.shift; }
 int nu_event_ctrl(void) { return g_current.ctrl; }
 int nu_event_alt(void) { return g_current.alt; }

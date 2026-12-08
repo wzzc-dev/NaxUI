@@ -4,103 +4,115 @@ import fmt
 import naxui.core as ui
 import naxui.native as native
 
-fn solid(int w, int h):ui.node_t {
-    return ui.column().w(w).h(h).bg(ui.track_color())
+fn solid(int w, int h, ui.color_t color):ui.node_t {
+    return ui.column().w(w).h(h).bg(color)
 }
 
-fn aspect_card():ui.node_t {
-    return ui.card().w(420).gap(10).with_children([
-        ui.text('Aspect ratio').bold().font(18),
-        ui.muted_text('Known row height and known column width derive the other axis; min/max clamps apply after derivation.'),
-        ui.row().h(52).gap(12).with_children([
-            ui.column().h(52).aspect(16, 9).bg(ui.accent_soft()).center().with_children([
-                ui.text('row 16:9').font(12).fg(ui.primary_color()),
-            ]),
-            ui.column().w(180).with_children([
-                ui.column().aspect(16, 9).fill().bg(ui.accent_soft()).center().with_children([
-                    ui.text('column 16:9').font(12).fg(ui.primary_color()),
+fn z_card(ref<ui.signal_t<int>> z_clicked):ui.node_t {
+    return ui.card().w(500).gap(8).with_children([
+        ui.text('Explicit sibling z-index').bold().font(18),
+        ui.muted_text('Red z=5 paints and hits above blue z=0; green z=-2 stays in the same parent.'),
+        ui.column().w(480).h(180).bg(ui.white()).radius(10).border(ui.line_color(), 1).with_children([
+            solid(478, 140, ui.track_color()),
+            ui.column().absolute(20, 20).w(220).h(100).bg(ui.rgb(220, 70, 70)).z(5)
+                .on_click(fn() { z_clicked.set(5) }),
+            ui.column().absolute(40, 50).w(220).h(100).bg(ui.rgb(70, 170, 90)).z(-2)
+                .on_click(fn() { z_clicked.set(-2) }),
+            ui.column().absolute(80, 80).w(220).h(70).bg(ui.rgb(70, 100, 220)).z(0)
+                .on_click(fn() { z_clicked.set(0) }),
+        ]),
+    ])
+}
+
+fn scroll_card(ref<ui.signal_t<int>> scroll_x, ref<ui.signal_t<int>> scroll_y):ui.node_t {
+    return ui.card().w(500).gap(8).with_children([
+        ui.text('Horizontal and dual-axis scroll').bold().font(18),
+        ui.muted_text('The bottom track drags and pages; Left/Right and wheel-x use the x chain.'),
+        ui.row().w(480).h(210).bg(ui.white()).radius(10).border(ui.line_color(), 1).scroll_both()
+            .on_scroll(fn(int delta) { scroll_y.set(scroll_y.get() + delta) })
+            .on_scroll_x(fn(int delta) { scroll_x.set(scroll_x.get() + delta) })
+            .with_children([
+                ui.column().w(900).h(480).with_children([
+                    ui.button('horizontal focus').w(110).h(32).on_click(fn() {}),
+                    solid(880, 400, ui.accent_soft()),
                 ]),
             ]),
-        ]),
     ])
 }
 
-fn absolute_card():ui.node_t {
-    return ui.card().w(420).gap(10).with_children([
-        ui.text('Absolute positioning').bold().font(18),
-        ui.muted_text('Absolute children leave the normal flow but retain child-order hit testing.'),
-        ui.column().w(380).h(130).bg(ui.white()).radius(10).border(ui.line_color(), 1).with_children([
-            solid(378, 42),
-            ui.column().absolute(250, 18).w(112).h(48).bg(ui.primary_color()).center().with_children([
-                ui.text('absolute 1').font(12).fg(ui.white()),
+fn top_left_sticky_card():ui.node_t {
+    return ui.card().w(245).gap(6).with_children([
+        ui.text('top + left').bold().font(15),
+        ui.column().w(220).h(145).bg(ui.white()).radius(8).border(ui.line_color(), 1)
+            .scroll_both().scroll_to(100).scroll_x_to(30).with_children([
+                solid(300, 100, ui.track_color()),
+                ui.column().w(100).h(20).sticky_top(8).sticky_left(8).bg(ui.primary_color())
+                    .on_click(fn() {}),
+                solid(300, 150, ui.accent_soft()),
             ]),
-            ui.column().absolute(24, 76).w(150).h(40).bg(ui.accent_soft()).center().with_children([
-                ui.text('absolute 2').font(12).fg(ui.primary_color()),
-            ]),
-        ]),
     ])
 }
 
-fn sticky_card():ui.node_t {
-    return ui.card().w(420).gap(10).with_children([
-        ui.text('Sticky in scroll').bold().font(18),
-        ui.muted_text('The bar is already stuck at viewport_top + 8 while its natural position is above the fold.'),
-        ui.column().w(380).h(150).scroll().scroll_to(112).bg(ui.white()).radius(10).border(ui.line_color(), 1).with_children([
-            ui.column().w(378).h(112).bg(ui.track_color()).center().with_children([
-                ui.text('content above').font(12).fg(ui.muted()),
+fn bottom_sticky_card():ui.node_t {
+    return ui.card().w(245).gap(6).with_children([
+        ui.text('bottom').bold().font(15),
+        ui.column().w(220).h(145).bg(ui.white()).radius(8).border(ui.line_color(), 1).scroll()
+            .scroll_to(40)
+            .with_children([
+                solid(218, 220, ui.track_color()),
+                ui.column().w(120).h(22).sticky_bottom(10).bg(ui.rgb(220, 120, 40))
+                    .on_click(fn() {}),
             ]),
-            ui.column().w(378).h(28).sticky(8).bg(ui.primary_color()).center().with_children([
-                ui.text('sticky 8px').font(12).fg(ui.white()),
-            ]),
-            ui.column().w(378).h(210).bg(ui.accent_soft()).center().with_children([
-                ui.text('content below').font(12).fg(ui.primary_color()),
-            ]),
-        ]),
     ])
 }
 
-fn nested_card():ui.node_t {
-    return ui.card().w(420).gap(10).with_children([
-        ui.text('Nested scroll routing').bold().font(18),
-        ui.muted_text('Wheel input targets the deepest scroll container, then chains any residual delta.'),
-        ui.column().w(380).h(150).scroll().bg(ui.white()).radius(10).border(ui.line_color(), 1).with_children([
-            ui.column().w(340).h(96).scroll().scroll_to(42).bg(ui.card_color()).radius(8).with_children([
-                solid(338, 48),
-                solid(338, 48),
-                solid(338, 48),
-                solid(338, 48),
+fn left_sticky_card():ui.node_t {
+    return ui.card().w(245).gap(6).with_children([
+        ui.text('left').bold().font(15),
+        ui.row().w(220).h(80).bg(ui.white()).radius(8).border(ui.line_color(), 1).scroll_x()
+            .scroll_x_to(40).with_children([
+                ui.column().w(50).h(78).sticky_left(10).bg(ui.primary_color()).on_click(fn() {}),
+                solid(160, 78, ui.track_color()),
+                solid(160, 78, ui.accent_soft()),
             ]),
-            solid(378, 190),
-        ]),
     ])
 }
 
-fn baseline_card():ui.node_t {
-    return ui.card().w(860).gap(10).with_children([
-        ui.text('Metrics-gated baseline').bold().font(18),
-        ui.muted_text('Native macOS CoreText ascent positions different font sizes on one real baseline; missing metrics fall back to START.'),
-        ui.row().h(76).gap(18).align(ui.align_t.BASELINE).with_children([
-            ui.text('small').font(10),
-            ui.text('BIG').font(26),
-            ui.button('Baseline button').font(16).pad_xy(12, 8),
-            ui.text('descender gjpq').font(18),
-        ]),
+fn right_sticky_card():ui.node_t {
+    return ui.card().w(245).gap(6).with_children([
+        ui.text('right').bold().font(15),
+        ui.row().w(220).h(80).bg(ui.white()).radius(8).border(ui.line_color(), 1).scroll_x()
+            .scroll_x_to(40).with_children([
+                solid(300, 78, ui.track_color()),
+                ui.column().w(50).h(78).sticky_right(10).bg(ui.rgb(220, 120, 40))
+                    .on_click(fn() {}),
+                solid(80, 78, ui.accent_soft()),
+            ]),
     ])
 }
 
-fn demo():ui.node_t {
-    return ui.column().pad(24).gap(14).fill().with_children([
-        ui.heading('NaxUI Layout Primitives'),
-        ui.muted_text('Aspect ratio, absolute placement, sticky scroll, nested wheel routing, and real-metric baseline alignment.'),
-        ui.row().gap(16).with_children([
-            aspect_card(),
-            absolute_card(),
+fn demo(ref<ui.signal_t<int>> z_clicked, ref<ui.signal_t<int>> scroll_x,
+        ref<ui.signal_t<int>> scroll_y):ui.node_t {
+    var status = fmt.sprintf(
+        'state z=%d x=%d y=%d',
+        z_clicked.get(),
+        scroll_x.get(),
+        scroll_y.get(),
+    )
+    return ui.column().pad(24).gap(12).fill().with_children([
+        ui.heading('NaxUI Layout Maturity'),
+        ui.text(status).font(13).fg(ui.muted()),
+        ui.muted_text('Sibling z-index, four-edge sticky, and horizontal/dual-axis scrolling share core paint and hit geometry.'),
+        ui.row().gap(12).with_children([
+            z_card(z_clicked),
+            scroll_card(scroll_x, scroll_y),
         ]),
-        ui.row().gap(16).with_children([
-            sticky_card(),
-            nested_card(),
+        ui.row().gap(12).with_children([
+            top_left_sticky_card(),
+            bottom_sticky_card(),
+            left_sticky_card(),
+            right_sticky_card(),
         ]),
-        baseline_card(),
     ])
 }
 
@@ -118,46 +130,39 @@ fn log_box(string label, ui.box_t root, string path) {
 fn log_geometry(ui.node_t root, int window_w) {
     var avail = window_w - 48
     var box = ui.layout(root, 24, 24, avail)
-    log_box('aspect.row', box, '0.2.0.2.0')
-    log_box('aspect.column', box, '0.2.0.2.1.0')
-    log_box('absolute.stage', box, '0.2.1.2')
-    log_box('absolute.normal', box, '0.2.1.2.0')
-    log_box('absolute.first', box, '0.2.1.2.1')
-    log_box('absolute.second', box, '0.2.1.2.2')
-    log_box('sticky.scroll', box, '0.3.0.2')
-    log_box('sticky.bar', box, '0.3.0.2.1')
-    log_box('nested.outer', box, '0.3.1.2')
-    log_box('nested.inner', box, '0.3.1.2.0')
-    log_box('baseline.row', box, '0.4.2')
-    log_box('baseline.small', box, '0.4.2.0')
-    log_box('baseline.big', box, '0.4.2.1')
-    log_box('baseline.button', box, '0.4.2.2')
-    var metric_state = 'no'
-    if ui.text_metrics_available() {
-        metric_state = 'yes'
-    }
-    println(fmt.sprintf(
-        '[NaxUI metrics] available=%s ascent10=%d ascent26=%d',
-        metric_state,
-        ui.text_ascent('small', 10, false),
-        ui.text_ascent('BIG', 26, false),
-    ))
+    log_box('z.stage', box, '0.3.0.2')
+    log_box('z.red', box, '0.3.0.2.1')
+    log_box('z.green', box, '0.3.0.2.2')
+    log_box('z.blue', box, '0.3.0.2.3')
+    log_box('scroll.dual', box, '0.3.1.2')
+    log_box('sticky.top-left', box, '0.4.0.1')
+    log_box('sticky.bottom', box, '0.4.1.1')
+    log_box('sticky.left', box, '0.4.2.1')
+    log_box('sticky.right', box, '0.4.3.1')
 }
 
-fn make_view(ref<ui.signal_t<bool>> logged):fn():ui.node_t {
+fn make_view(ref<ui.signal_t<int>> z_clicked, ref<ui.signal_t<int>> scroll_x,
+             ref<ui.signal_t<int>> scroll_y,
+             ref<ui.signal_t<bool>> logged):fn():ui.node_t {
     return fn():ui.node_t {
-        var root = demo()
+        var root = demo(z_clicked, scroll_x, scroll_y)
         if !logged.get() {
             logged.set(true)
-            log_geometry(root, 920)
+            log_geometry(root, 1080)
         }
         return root
     }
 }
 
 fn main() {
-    var width = 920
-    var height = 820
+    var z_clicked = ui.signal<int>(0)
+    var scroll_x = ui.signal<int>(0)
+    var scroll_y = ui.signal<int>(0)
     var logged = ui.signal<bool>(false)
-    native.run('NaxUI Layout Primitives', width, height, make_view(logged))
+    native.run(
+        'NaxUI Layout Maturity',
+        1080,
+        760,
+        make_view(z_clicked, scroll_x, scroll_y, logged),
+    )
 }

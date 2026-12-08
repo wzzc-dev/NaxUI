@@ -1,0 +1,67 @@
+state initial
+a11y initial
+click 198 372
+a11y z-all
+click 168 392
+a11y z-blue-green
+click 118 402
+a11y z-green
+scroll 178 623 100
+a11y sticky-top-natural
+scroll 179 623 -100
+a11y sticky-top-pinned
+scroll-x 692 591 100
+a11y sticky-left-zero
+scroll-x 693 591 -100
+a11y sticky-left-pinned
+scroll-x 949 591 -1000
+a11y sticky-right-end
+scroll-x 950 591 1000
+a11y sticky-right-restored
+scroll 435 623 -1000
+a11y sticky-bottom-end
+scroll 198 372 1000
+move 880 412
+state hover-off-state
+move 682 467
+state hover-on-state-1
+down 850 467
+dragmove 1038 467
+state drag-active
+up 1038 467
+a11y drag-x
+click 587 467
+a11y page-left
+click 1043 467
+a11y page-right
+click 1055 455
+a11y page-down
+click 1055 269
+a11y page-up
+click 587 467
+a11y reset-x
+scroll-x 680 362 -40
+a11y wheel-x
+scroll 681 362 -40
+a11y wheel-y
+click 587 467
+a11y reset-x2
+click 1055 269
+a11y reset-y2
+click 635 278
+key right
+a11y key-right
+key down
+a11y key-down
+key home
+a11y key-home
+key end
+a11y key-end
+key left
+a11y key-left
+key up
+a11y key-up
+click 587 467
+click 1055 269
+scroll 198 372 1000
+state final

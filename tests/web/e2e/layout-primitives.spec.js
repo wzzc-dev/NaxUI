@@ -63,6 +63,8 @@ async function scrollState(page, selector) {
   return page.locator(selector).evaluate((el) => ({
     top: el.scrollTop,
     max: el.scrollHeight - el.clientHeight,
+    left: el.scrollLeft,
+    maxLeft: el.scrollWidth - el.clientWidth,
   }));
 }
 
@@ -356,4 +358,124 @@ test("layout primitives: baseline alignment shares a real text baseline", async 
   expect(Math.abs(small.baseline - big.baseline)).toBeLessThanOrEqual(1.5);
   expect(Math.abs(big.baseline - button.baseline)).toBeLessThanOrEqual(1.5);
   await expect(page.locator('[data-path="0.7"]')).toHaveCSS("align-items", "baseline");
+});
+
+test("layout primitives: explicit z-index changes real hit priority", async ({
+  page,
+}) => {
+  await openFixture(page);
+  await page.locator('[data-path="0.10"]').scrollIntoViewIfNeeded();
+  const stage = await box(page, '[data-path="0.10"]');
+  const x = stage.x + 80;
+  const y = stage.y + 70;
+  const hitPath = await page.evaluate(({ x, y }) => {
+    const target = document.elementFromPoint(x, y);
+    return target ? target.getAttribute("data-path") : "";
+  }, { x, y });
+  expect(hitPath).toBe("0.10.1");
+  await page.locator('[data-path="0.10.1"]').click({ position: { x: 30, y: 30 } });
+  await expect(page.locator('[data-path="0.10.1"]')).toBeVisible();
+});
+
+test("layout primitives: four-edge sticky pins bottom, left, right, and both axes", async ({
+  page,
+}) => {
+  await openFixture(page);
+  await page.locator('[data-path="0.11"]').scrollIntoViewIfNeeded();
+  const bottomContainer = await box(page, '[data-path="0.11"]');
+  const bottom = await box(page, '[data-path="0.11.1"]');
+  expect(bottom.y).toBeCloseTo(bottomContainer.y + 105, 0);
+  await page.locator('[data-path="0.11"]').evaluate((el) => {
+    el.scrollTop = 80;
+  });
+  await page.waitForTimeout(60);
+  const bottomAfter = await box(page, '[data-path="0.11.1"]');
+  expect(bottomAfter.y).toBeCloseTo(bottomContainer.y + 105, 0);
+
+  await page.locator('[data-path="0.12"]').scrollIntoViewIfNeeded();
+  const horizontal = await box(page, '[data-path="0.12"]');
+  const left = await box(page, '[data-path="0.12.0"]');
+  const right = await box(page, '[data-path="0.12.3"]');
+  expect(left.x).toBeCloseTo(horizontal.x + 11, 0);
+  expect(right.x).toBeCloseTo(horizontal.x + 249, 0);
+  await page.locator('[data-path="0.12"]').evaluate((el) => {
+    el.scrollLeft = 120;
+  });
+  await page.waitForTimeout(60);
+  const leftAfter = await box(page, '[data-path="0.12.0"]');
+  const rightAfter = await box(page, '[data-path="0.12.3"]');
+  expect(leftAfter.x).toBeCloseTo(horizontal.x + 11, 0);
+  expect(rightAfter.x).toBeCloseTo(horizontal.x + 249, 0);
+
+  await page.locator('[data-path="0.15"]').scrollIntoViewIfNeeded();
+  const both = await box(page, '[data-path="0.15"]');
+  await page.locator('[data-path="0.15"]').evaluate((el) => {
+    el.scrollTop = 80;
+    el.scrollLeft = 80;
+  });
+  await page.waitForTimeout(60);
+  const topLeft = await box(page, '[data-path="0.15.0"]');
+  const bottomRight = await box(page, '[data-path="0.15.2"]');
+  expect(topLeft.x).toBeCloseTo(both.x + 9, 0);
+  expect(topLeft.y).toBeCloseTo(both.y + 9, 0);
+  expect(bottomRight.x).toBeCloseTo(both.x + 9, 0);
+  expect(bottomRight.y).toBeCloseTo(both.y + 140 - 1 - 8 - 30, 0);
+});
+
+test("layout primitives: horizontal wheel, Shift+wheel, and arrow keys really scroll", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const horizontal = '[data-path="0.13"]';
+  await page.locator('[data-path="0.13.0"]').scrollIntoViewIfNeeded();
+  const target = await box(page, '[data-path="0.13.0"]');
+  await page.mouse.move(target.x + 80, target.y + 40);
+  await page.mouse.wheel(80, 0);
+  await expect.poll(async () => (await scrollState(page, horizontal)).left).toBeGreaterThan(30);
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0, 80);
+  await page.keyboard.up("Shift");
+  await expect.poll(async () => (await scrollState(page, horizontal)).left).toBeGreaterThan(70);
+
+  const button = page.locator('[data-path="0.13.0.0"]');
+  await button.focus();
+  await installDefaultPreventedProbe(page);
+  expect(await keyDefaultPrevented(page, "End")).toBe(true);
+  await expect.poll(async () => (await scrollState(page, horizontal)).left).toBeGreaterThan(100);
+  expect(await keyDefaultPrevented(page, "Home")).toBe(true);
+  await expect.poll(async () => (await scrollState(page, horizontal)).left).toBe(0);
+  expect(await keyDefaultPrevented(page, "ArrowRight")).toBe(true);
+  await expect.poll(async () => (await scrollState(page, horizontal)).left).toBe(40);
+  expect(await keyDefaultPrevented(page, "ArrowLeft")).toBe(true);
+  await expect.poll(async () => (await scrollState(page, horizontal)).left).toBe(0);
+});
+
+test("layout primitives: dual-axis container scrolls both axes and keeps vertical Home/End priority", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const dual = '[data-path="0.14"]';
+  await page.locator('[data-path="0.14.0.0"]').scrollIntoViewIfNeeded();
+  const target = await box(page, '[data-path="0.14.0.0"]');
+  await page.mouse.move(target.x + 40, target.y + 20);
+  await page.mouse.wheel(70, 0);
+  await expect.poll(async () => (await scrollState(page, dual)).left).toBeGreaterThan(30);
+  await page.mouse.wheel(0, 90);
+  await expect.poll(async () => (await scrollState(page, dual)).top).toBeGreaterThan(50);
+
+  const button = page.locator('[data-path="0.14.0.0"]');
+  await button.focus();
+  await page.locator(dual).evaluate((el) => {
+    el.scrollLeft = 70;
+  });
+  await installDefaultPreventedProbe(page);
+  expect(await keyDefaultPrevented(page, "End")).toBe(true);
+  const endState = await scrollState(page, dual);
+  expect(endState.top).toBe(endState.max);
+  expect(endState.left).toBeGreaterThan(30);
+  expect(await keyDefaultPrevented(page, "Home")).toBe(true);
+  expect((await scrollState(page, dual)).top).toBe(0);
+  expect((await scrollState(page, dual)).left).toBeGreaterThan(30);
+  expect(await keyDefaultPrevented(page, "ArrowRight")).toBe(true);
+  await expect.poll(async () => (await scrollState(page, dual)).left).toBeGreaterThan(60);
 });

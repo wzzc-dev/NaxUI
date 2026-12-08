@@ -149,6 +149,7 @@ int nu_event_height(void) { return 0; }
 int nu_event_key(void) { return 0; }
 const char *nu_event_text(void) { return ""; }
 int nu_event_scroll(void) { return 0; }
+int nu_event_scroll_x(void) { return 0; }
 int nu_event_shift(void) { return 0; }
 int nu_event_ctrl(void) { return 0; }
 int nu_event_alt(void) { return 0; }

@@ -112,6 +112,9 @@ fn nu_event_text():libc.cstr
 #linkid nu_event_scroll
 fn nu_event_scroll():i32
 
+#linkid nu_event_scroll_x
+fn nu_event_scroll_x():i32
+
 #linkid nu_event_width
 fn nu_event_width():int
 
@@ -1007,6 +1010,9 @@ type run_window_t = struct {
     int pointer_y
     string scrollbar_hover
     string scrollbar_drag
+    bool scrollbar_drag_x
+    int scrollbar_drag_pointer_x
+    int scrollbar_drag_thumb_x
     int scrollbar_drag_pointer_y
     int scrollbar_drag_thumb_y
     ui.tooltip_session_t pointer_tip
@@ -1020,24 +1026,25 @@ type run_window_t = struct {
 fn apply_saved_scroll_offsets(ui.node_t root, [ui.scroll_offset_t] offsets):ui.node_t {
     var out = root
     for off in offsets {
+        out = ui.with_scroll_x(out, off.path, off.x)
         out = ui.with_scroll_y(out, off.path, off.y)
     }
     return out
 }
 
-fn save_scroll_offset(ref<run_window_t> w, string path, int y) {
+fn save_scroll_offset(ref<run_window_t> w, string path, int x, int y) {
     var offsets = w.scroll_offsets
     var found = false
     var idx = 0
     for off in offsets {
         if off.path == path {
-            offsets[idx] = ui.scroll_offset_t{path: path, y: y}
+            offsets[idx] = ui.scroll_offset_t{path: path, x: x, y: y}
             found = true
         }
         idx += 1
     }
     if !found {
-        offsets.push(ui.scroll_offset_t{path: path, y: y})
+        offsets.push(ui.scroll_offset_t{path: path, x: x, y: y})
     }
     w.scroll_offsets = offsets
 }
@@ -1074,14 +1081,33 @@ fn apply_scroll_delta(ref<run_window_t> w, string path, int delta):int {
     if delta == 0 {
         return 0
     }
-    var current = ui.style_at(w.root, path).scroll_y
+    var style = ui.style_at(w.root, path)
+    var current = style.scroll_y
     var limit = ui.scroll_limit_at(w.root, w.box, path)
     var next = clamp_scroll(current + delta, limit)
     var applied = next - current
     if applied != 0 {
-        save_scroll_offset(w, path, next)
+        save_scroll_offset(w, path, style.scroll_x, next)
         w.root = ui.with_scroll_y(w.root, path, next)
         ui.dispatch(w.root, ui.scroll(path, applied))
+        rebuild_window(w)
+    }
+    return applied
+}
+
+fn apply_scroll_x_delta(ref<run_window_t> w, string path, int delta):int {
+    if delta == 0 {
+        return 0
+    }
+    var style = ui.style_at(w.root, path)
+    var current = style.scroll_x
+    var limit = ui.scroll_limit_x_at(w.root, w.box, path)
+    var next = clamp_scroll(current + delta, limit)
+    var applied = next - current
+    if applied != 0 {
+        save_scroll_offset(w, path, next, style.scroll_y)
+        w.root = ui.with_scroll_x(w.root, path, next)
+        ui.dispatch(w.root, ui.scroll_x(path, applied))
         rebuild_window(w)
     }
     return applied
@@ -1112,7 +1138,13 @@ fn apply_scroll_key_steps(ref<run_window_t> w, [ui.scroll_key_step_t] steps):boo
                 applied_any = true
             }
         } else {
-            if apply_scroll_delta(w, step.path, step.applied) != 0 {
+            var applied = 0
+            if step.horizontal {
+                applied = apply_scroll_x_delta(w, step.path, step.applied)
+            } else {
+                applied = apply_scroll_delta(w, step.path, step.applied)
+            }
+            if applied != 0 {
                 applied_any = true
             }
         }
@@ -1141,43 +1173,73 @@ fn scrollbar_hit_at([ui.hit_t] hits, int px, int py):ui.hit_t? {
 
 fn begin_scrollbar_or_page(ref<run_window_t> w, ui.hit_t hit, int px, int py):bool {
     var g = ui.scrollbar_geometry_at(w.root, w.box, hit.path)
+    if hit.scrollbar_x {
+        g = ui.scrollbar_x_geometry_at(w.root, w.box, hit.path)
+    }
     if !g.visible {
         return false
     }
     var part = ui.scrollbar_part_at_geometry(g, px, py)
+    if hit.scrollbar_x {
+        part = ui.scrollbar_x_part_at_geometry(g, px, py)
+    }
     if part == ui.scrollbar_part_t.THUMB {
         w.scrollbar_drag = hit.path
-        w.scrollbar_drag_pointer_y = py
-        w.scrollbar_drag_thumb_y = g.thumb_y
+        w.scrollbar_drag_x = hit.scrollbar_x
+        if hit.scrollbar_x {
+            w.scrollbar_drag_pointer_x = px
+            w.scrollbar_drag_thumb_x = g.thumb_x
+        } else {
+            w.scrollbar_drag_pointer_y = py
+            w.scrollbar_drag_thumb_y = g.thumb_y
+        }
         w.scrollbar_hover = hit.path
         w.state.dirty = true
         return true
     }
     if part == ui.scrollbar_part_t.TRACK_BEFORE || part == ui.scrollbar_part_t.TRACK_AFTER {
-        apply_scroll_delta(w, hit.path, ui.scrollbar_track_delta(g, py))
+        if hit.scrollbar_x {
+            apply_scroll_x_delta(w, hit.path, ui.scrollbar_x_track_delta(g, px))
+        } else {
+            apply_scroll_delta(w, hit.path, ui.scrollbar_track_delta(g, py))
+        }
         w.state.dirty = true
         return true
     }
     return true
 }
 
-fn drag_scrollbar(ref<run_window_t> w, int py):bool {
+fn drag_scrollbar(ref<run_window_t> w, int px, int py):bool {
     if w.scrollbar_drag.len() == 0 {
         return false
     }
     var g = ui.scrollbar_geometry_at(w.root, w.box, w.scrollbar_drag)
+    if w.scrollbar_drag_x {
+        g = ui.scrollbar_x_geometry_at(w.root, w.box, w.scrollbar_drag)
+    }
     if !g.visible {
         w.scrollbar_drag = ''
         return true
     }
-    var min_y = g.track_y
-    var max_y = g.track_y + g.track_h - g.thumb_h
-    var thumb_y = w.scrollbar_drag_thumb_y + (py - w.scrollbar_drag_pointer_y)
-    if thumb_y < min_y { thumb_y = min_y }
-    if thumb_y > max_y { thumb_y = max_y }
-    var target = ui.scrollbar_scroll_for_thumb_y(g, thumb_y)
-    var current = ui.style_at(w.root, w.scrollbar_drag).scroll_y
-    apply_scroll_delta(w, w.scrollbar_drag, target - current)
+    if w.scrollbar_drag_x {
+        var min_x = g.track_x
+        var max_x = g.track_x + g.track_w - g.thumb_w
+        var thumb_x = w.scrollbar_drag_thumb_x + (px - w.scrollbar_drag_pointer_x)
+        if thumb_x < min_x { thumb_x = min_x }
+        if thumb_x > max_x { thumb_x = max_x }
+        var target_x = ui.scrollbar_scroll_for_thumb_x(g, thumb_x)
+        var current_x = ui.style_at(w.root, w.scrollbar_drag).scroll_x
+        apply_scroll_x_delta(w, w.scrollbar_drag, target_x - current_x)
+    } else {
+        var min_y = g.track_y
+        var max_y = g.track_y + g.track_h - g.thumb_h
+        var thumb_y = w.scrollbar_drag_thumb_y + (py - w.scrollbar_drag_pointer_y)
+        if thumb_y < min_y { thumb_y = min_y }
+        if thumb_y > max_y { thumb_y = max_y }
+        var target = ui.scrollbar_scroll_for_thumb_y(g, thumb_y)
+        var current = ui.style_at(w.root, w.scrollbar_drag).scroll_y
+        apply_scroll_delta(w, w.scrollbar_drag, target - current)
+    }
     w.scrollbar_hover = w.scrollbar_drag
     w.state.dirty = true
     return true
@@ -1636,28 +1698,38 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
     if ev == 5 {
         var px = nu_event_x()
         var py = nu_event_y()
-        var delta = 0 - (nu_event_scroll() as int)
+        var delta_x = 0 - (nu_event_scroll_x() as int)
+        var delta_y = 0 - (nu_event_scroll() as int)
         w.pointer_tip = ui.tooltip_session_clear()
         w.focus_tip = ui.tooltip_session_clear()
         w.state.dirty = true
-        var chain = ui.scroll_chain_at(w.hits, px, py)
-        var remaining = delta
-        for target in chain {
-            if remaining == 0 {
+        var remaining_x = delta_x
+        for target in ui.scroll_chain_x_at(w.hits, px, py) {
+            if remaining_x == 0 {
                 break
             }
-            var applied = apply_scroll_delta(w, target, remaining)
+            var applied = apply_scroll_x_delta(w, target, remaining_x)
             if applied != 0 {
-                remaining -= applied
+                remaining_x -= applied
             }
         }
-        if remaining != 0 {
-            apply_root_scroll_delta(w, remaining)
+        var remaining_y = delta_y
+        for target in ui.scroll_chain_y_at(w.hits, px, py) {
+            if remaining_y == 0 {
+                break
+            }
+            var applied = apply_scroll_delta(w, target, remaining_y)
+            if applied != 0 {
+                remaining_y -= applied
+            }
+        }
+        if remaining_y != 0 {
+            apply_root_scroll_delta(w, remaining_y)
         }
         return
     }
     if ev == 13 {
-        if drag_scrollbar(w, nu_event_y()) {
+        if drag_scrollbar(w, nu_event_x(), nu_event_y()) {
             return
         }
         if w.state.drag_slider.len() > 0 {
@@ -1688,6 +1760,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
     if ev == 12 {
         w.state.drag_slider = ''
         w.scrollbar_drag = ''
+        w.scrollbar_drag_x = false
         w.scrollbar_hover = ''
         w.state.dirty = true
         return

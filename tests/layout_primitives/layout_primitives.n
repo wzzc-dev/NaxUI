@@ -15,6 +15,40 @@ fn tracked(string name):ui.node_t {
     })
 }
 
+type order_canvas_t:ui.canvas_t = struct {
+    [int] rects
+}
+
+fn order_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
+}
+
+fn order_canvas_t.rect(&self, int x, int y, int w, int h, int radius, ui.color_t c) {
+    self.rects.push(c.pack())
+}
+
+fn order_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int width, ui.color_t c) {
+}
+
+fn order_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c) {
+}
+
+fn order_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+}
+
+fn order_canvas_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
+    return false
+}
+
+fn order_canvas_t.svg(&self, int x, int y, int w, int h, string commands, int opacity):bool {
+    return false
+}
+
+fn order_canvas_t.push_clip(&self, int x, int y, int w, int h) {
+}
+
+fn order_canvas_t.pop_clip(&self) {
+}
+
 fn fake_metrics(string s, int size, bool bold, int which):int {
     if which == 1 {
         return size * 4 / 5
@@ -148,6 +182,53 @@ test 'absolute hit testing respects clipping and child order' {
     testing.assert(ui.hit_at(lhits, 20, 20) == '0.1')
 }
 
+test 'z orders sibling paint and hit testing with stable ties and floating last' {
+    var red = ui.rgb(255, 0, 0)
+    var green = ui.rgb(0, 255, 0)
+    var blue = ui.rgb(0, 0, 255)
+    var root = ui.column().w(100).h(100).with_children([
+        ui.column().absolute(0, 0).w(80).h(80).bg(red).z(5).on_click(fn() {}),
+        ui.column().absolute(0, 0).w(80).h(80).bg(green).z(-1).on_click(fn() {}),
+        ui.column().absolute(0, 0).w(80).h(80).bg(blue).z(5).on_click(fn() {}),
+    ])
+    var b = ui.layout(root, 0, 0, 100)
+    var canvas_impl = new order_canvas_t()
+    ui.canvas_t canvas = canvas_impl
+    ui.paint_root(root, b, canvas, 100, 100)
+    testing.assert(canvas_impl.rects.len() == 3)
+    testing.assert(canvas_impl.rects[0] == green.pack())
+    testing.assert(canvas_impl.rects[1] == red.pack())
+    testing.assert(canvas_impl.rects[2] == blue.pack())
+    var hits = ui.hit_test(root, b)
+    testing.assert(ui.hit_at(hits, 10, 10) == '0.2')
+
+    var hidden_behind = ui.column().w(100).h(100).with_children([
+        ui.column().absolute(0, 0).w(100).h(100).bg(red).z(1000).on_click(fn() {}),
+        ui.layer(ui.column().w(100).h(100).bg(ui.rgb(255, 255, 0)).on_click(fn() {})).z(-1000),
+    ])
+    var hb = ui.layout(hidden_behind, 0, 0, 100)
+    var layer_canvas = new order_canvas_t()
+    ui.canvas_t layer_surface = layer_canvas
+    ui.paint_root(hidden_behind, hb, layer_surface, 100, 100)
+    testing.assert(layer_canvas.rects.len() == 2)
+    testing.assert(layer_canvas.rects[0] == red.pack())
+    testing.assert(layer_canvas.rects[1] == ui.rgb(255, 255, 0).pack())
+    var layer_hits = ui.hit_test(hidden_behind, hb)
+    testing.assert(ui.hit_at(layer_hits, 10, 10) == '0.1.0')
+
+    var nested = ui.column().w(100).h(100).with_children([
+        ui.column().absolute(0, 0).w(100).h(100).z(10).with_children([
+            ui.column().absolute(0, 0).w(80).h(80).z(-999).on_click(fn() {}),
+        ]),
+        ui.column().absolute(0, 0).w(100).h(100).z(0).with_children([
+            ui.column().absolute(0, 0).w(80).h(80).z(999).on_click(fn() {}),
+        ]),
+    ])
+    var nb = ui.layout(nested, 0, 0, 100)
+    var nested_hits = ui.hit_test(nested, nb)
+    testing.assert(ui.hit_at(nested_hits, 10, 10) == '0.0.0')
+}
+
 test 'sticky sticks to the top and clamps at the container end' {
     var root = ui.column().w(200).h(100).scroll().with_children([
         solid(200, 90),
@@ -175,6 +256,109 @@ test 'sticky sticks to the top and clamps at the container end' {
     testing.assert(tb.children[1].y == 5)
 }
 
+test 'four-edge sticky pins per axis and supports both axes on one child' {
+    var bottom = ui.column().w(200).h(100).scroll().with_children([
+        solid(200, 80),
+        ui.column().w(80).h(20).sticky_bottom(10).on_click(fn() {}),
+        solid(200, 100),
+    ])
+    var bb = ui.layout(bottom, 0, 0, 200)
+    testing.assert(bb.children[1].y == 70)
+    var bottom_hits = ui.hit_test(bottom, bb)
+    testing.assert(ui.hit_at(bottom_hits, 10, 75) == '0.1')
+
+    var bottom_mid = ui.column().w(200).h(100).scroll().scroll_to(60).with_children([
+        solid(200, 80),
+        ui.column().w(80).h(20).sticky_bottom(10),
+        solid(200, 100),
+    ])
+    var bmb = ui.layout(bottom_mid, 0, 0, 200)
+    testing.assert(bmb.children[1].y == 20)
+
+    var bottom_oversized = ui.column().w(200).h(100).scroll().with_children([
+        solid(200, 90),
+        ui.column().w(80).h(95).sticky_bottom(10),
+    ])
+    var bob = ui.layout(bottom_oversized, 0, 0, 200)
+    testing.assert(bob.children[1].y == 0)
+
+    var left = ui.row().w(200).h(50).scroll_x().scroll_x_to(20).with_children([
+        ui.column().w(40).h(50).sticky_left(10).on_click(fn() {}),
+        solid(120, 50),
+        solid(100, 50),
+    ])
+    var lb = ui.layout(left, 0, 0, 200)
+    testing.assert(lb.children[0].x == 10)
+    var left_hits = ui.hit_test(left, lb)
+    testing.assert(ui.hit_at(left_hits, 15, 10) == '0.0')
+
+    var right = ui.row().w(200).h(50).scroll_x().with_children([
+        solid(260, 50),
+        ui.column().w(40).h(50).sticky_right(10).on_click(fn() {}),
+        solid(100, 50),
+    ])
+    var rb = ui.layout(right, 0, 0, 200)
+    testing.assert(rb.children[1].x == 150)
+    var right_mid = ui.row().w(200).h(50).scroll_x().scroll_x_to(160).with_children([
+        solid(260, 50),
+        ui.column().w(40).h(50).sticky_right(10),
+        solid(100, 50),
+    ])
+    var rmb = ui.layout(right_mid, 0, 0, 200)
+    testing.assert(rmb.children[1].x == 100)
+
+    var both = ui.column().w(200).h(120).scroll_both().scroll_x_to(30).scroll_to(120).with_children([
+        solid(240, 100),
+        ui.column().w(60).h(20).sticky_top(8).sticky_left(8).on_click(fn() {}),
+        solid(240, 200),
+    ])
+    var both_box = ui.layout(both, 0, 0, 200)
+    testing.assert(both_box.children[1].x == 8)
+    testing.assert(both_box.children[1].y == 8)
+    var both_hits = ui.hit_test(both, both_box)
+    testing.assert(ui.hit_at(both_hits, 10, 10) == '0.1')
+
+    var x_only = ui.column().w(200).h(100).scroll_x().scroll_x_to(30).with_children([
+        solid(240, 50),
+        ui.column().w(60).h(20).sticky(10),
+    ])
+    var xb = ui.layout(x_only, 0, 0, 200)
+    testing.assert(xb.children[1].y == 50)
+
+    var y_only = ui.column().w(200).h(100).scroll().scroll_to(50).with_children([
+        solid(200, 80),
+        ui.column().w(60).h(20).sticky_left(10),
+    ])
+    var yb = ui.layout(y_only, 0, 0, 200)
+    testing.assert(yb.children[1].x == 0)
+}
+
+test 'sticky edge setters are deterministic and remain direct-child-only' {
+    var edges = ui.column().with_children([
+        ui.column().sticky_bottom(5).sticky_top(20),
+        ui.column().sticky_top(20).sticky_bottom(5),
+        ui.column().sticky_right(6).sticky_left(12),
+        ui.column().sticky_left(12).sticky_right(6),
+    ])
+    testing.assert(ui.style_at(edges, '0.0').sticky_y_edge == 0)
+    testing.assert(ui.style_at(edges, '0.0').sticky_offset == 20)
+    testing.assert(ui.style_at(edges, '0.1').sticky_y_edge == 1)
+    testing.assert(ui.style_at(edges, '0.1').sticky_offset == 5)
+    testing.assert(ui.style_at(edges, '0.2').sticky_x_edge == 0)
+    testing.assert(ui.style_at(edges, '0.2').sticky_x_offset == 12)
+    testing.assert(ui.style_at(edges, '0.3').sticky_x_edge == 1)
+    testing.assert(ui.style_at(edges, '0.3').sticky_x_offset == 6)
+
+    var nested = ui.column().w(200).h(100).scroll().scroll_to(50).with_children([
+        ui.column().w(100).h(80).with_children([
+            ui.column().w(80).h(20).sticky(10).on_click(fn() {}),
+        ]),
+    ])
+    var b = ui.layout(nested, 0, 0, 200)
+    testing.assert(b.children[0].y == -50)
+    testing.assert(b.children[0].children[0].y == -50)
+}
+
 test 'nested scroll exposes deepest-first routing and extents' {
     var inner = ui.column().w(180).h(100).scroll().with_children([
         solid(180, 40),
@@ -197,6 +381,199 @@ test 'nested scroll exposes deepest-first routing and extents' {
     testing.assert(ui.scroll_limit_at(outer, b, '0.0') == 60)
     testing.assert(ui.scroll_content_extent(outer, b, '0') == 300)
     testing.assert(ui.scroll_limit_at(outer, b, '0') == 150)
+}
+
+test 'horizontal and dual-axis geometry reserve the corner and block child hits' {
+    var both = ui.column().w(200).h(100).scroll_both().with_children([
+        ui.column().w(300).h(260).on_click(fn() {}),
+    ])
+    var b = ui.layout(both, 0, 0, 200)
+    testing.assert(b.children[0].w == 300)
+    testing.assert(b.children[0].h == 260)
+    testing.assert(ui.scroll_content_extent_x(both, b, '0') == 300)
+    testing.assert(ui.scroll_limit_x_at(both, b, '0') == 100)
+    testing.assert(ui.scroll_content_extent(both, b, '0') == 260)
+    testing.assert(ui.scroll_limit_at(both, b, '0') == 160)
+
+    var gx = ui.scrollbar_x_geometry_at(both, b, '0')
+    testing.assert(gx.visible)
+    testing.assert(gx.track_x == 2)
+    testing.assert(gx.track_y == 90)
+    testing.assert(gx.track_w == 186)
+    testing.assert(gx.track_h == 10)
+    testing.assert(gx.thumb_x == 2)
+    testing.assert(gx.thumb_w == 124)
+    testing.assert(gx.thumb_h == 6)
+    testing.assert(gx.extent == 300)
+    testing.assert(gx.viewport == 200)
+    testing.assert(gx.limit == 100)
+    var gy = ui.scrollbar_geometry_at(both, b, '0')
+    testing.assert(gy.track_x == 190)
+    testing.assert(gy.track_y == 2)
+    testing.assert(gy.track_w == 10)
+    testing.assert(gy.track_h == 86)
+    testing.assert(gy.thumb_h == 33)
+    testing.assert(ui.scrollbar_x_part_at(both, b, '0', 10, 95) == ui.scrollbar_part_t.THUMB)
+    testing.assert(ui.scrollbar_x_part_at(both, b, '0', 150, 95) == ui.scrollbar_part_t.TRACK_AFTER)
+    testing.assert(ui.scrollbar_x_track_delta(gx, 150) == 200)
+    testing.assert(ui.scrollbar_scroll_for_thumb_x(gx, gx.track_x + gx.track_w - gx.thumb_w) == 100)
+
+    var hits = ui.hit_test(both, b)
+    match ui.hit_node_at(hits, 195, 50) {
+        is ui.hit_t vertical -> {
+            testing.assert(vertical.scrollbar)
+            testing.assert(!vertical.scrollbar_x)
+            testing.assert(vertical.path == '0')
+        }
+        is null -> {
+            testing.assert(false)
+        }
+    }
+    match ui.hit_node_at(hits, 100, 95) {
+        is ui.hit_t horizontal -> {
+            testing.assert(horizontal.scrollbar)
+            testing.assert(horizontal.scrollbar_x)
+            testing.assert(horizontal.path == '0')
+        }
+        is null -> {
+            testing.assert(false)
+        }
+    }
+    match ui.hit_node_at(hits, 195, 95) {
+        is ui.hit_t corner -> {
+            testing.assert(!corner.scrollbar)
+            testing.assert(corner.path == '0')
+        }
+        is null -> {
+            testing.assert(false)
+        }
+    }
+    match ui.hit_node_at(hits, 100, 50) {
+        is ui.hit_t content -> {
+            testing.assert(!content.scrollbar)
+            testing.assert(content.path == '0.0')
+        }
+        is null -> {
+            testing.assert(false)
+        }
+    }
+
+    var shifted = ui.column().w(200).h(100).scroll_both().scroll_x_to(30).scroll_to(60).with_children([
+        ui.column().w(300).h(260).on_click(fn() {}),
+    ])
+    var sb = ui.layout(shifted, 0, 0, 200)
+    testing.assert(sb.children[0].x == -30)
+    testing.assert(sb.children[0].y == -60)
+    testing.assert(ui.scroll_content_extent_x(shifted, sb, '0') == 300)
+    var sgx = ui.scrollbar_x_geometry_at(shifted, sb, '0')
+    var sgy = ui.scrollbar_geometry_at(shifted, sb, '0')
+    testing.assert(sgx.thumb_x == 20)
+    testing.assert(sgy.thumb_y == 21)
+}
+
+fn horizontal_keyboard_fixture(int inner_scroll):ui.node_t {
+    return ui.column().w(220).with_children([
+        ui.row().w(200).h(80).scroll_x().scroll_x_to(inner_scroll).with_children([
+            ui.button('focus').w(80).h(30).on_click(fn() {}),
+            solid(200, 50),
+            solid(200, 50),
+        ]),
+    ])
+}
+
+test 'horizontal routing and keyboard use the requested axis and chain leftovers' {
+    var inner = ui.row().w(200).h(80).scroll_x().with_children([
+        ui.button('focus').w(80).h(30).on_click(fn() {}),
+        solid(200, 50),
+        solid(200, 50),
+    ])
+    var outer = ui.column().w(220).h(160).scroll_both().with_children([
+        inner,
+        solid(300, 200),
+    ])
+    var root = ui.column().w(240).with_children([
+        outer,
+    ])
+    var b = ui.layout(root, 0, 0, 240)
+    var hits = ui.hit_test(root, b)
+    var xchain = ui.scroll_chain_x_at(hits, 10, 10)
+    var ychain = ui.scroll_chain_y_at(hits, 10, 10)
+    testing.assert(xchain.len() == 2)
+    testing.assert(xchain[0] == '0.0.0')
+    testing.assert(xchain[1] == '0.0')
+    testing.assert(ychain.len() == 1)
+    testing.assert(ychain[0] == '0.0')
+    testing.assert(ui.scroll_chain_at(hits, 10, 10).len() == 2)
+
+    var focus_chains = ui.scroll_chain_for_focus(root, b, '0.0.0.0')
+    testing.assert(focus_chains.len() == 1)
+    testing.assert(focus_chains[0] == '0.0')
+    var right_steps = ui.scroll_steps_for_key(root, b, '0.0.0.0', 1002, 160, 0, 0)
+    testing.assert(right_steps.len() == 2)
+    testing.assert(right_steps[0].path == '0.0.0')
+    testing.assert(right_steps[0].horizontal)
+    testing.assert(right_steps[0].applied == 40)
+    testing.assert(right_steps[1].path == '0.0')
+    testing.assert(right_steps[1].applied == 0)
+
+    var xfull = horizontal_keyboard_fixture(280)
+    var xb = ui.layout(xfull, 0, 0, 220)
+    var right_full = ui.scroll_steps_for_key(xfull, xb, '0.0.0', 1002, 200, 0, 0)
+    testing.assert(right_full.len() == 1)
+    testing.assert(right_full[0].applied == 0)
+
+    var end_fixture = horizontal_keyboard_fixture(0)
+    var eb = ui.layout(end_fixture, 0, 0, 220)
+    var end_steps = ui.scroll_steps_for_key(end_fixture, eb, '0.0.0', 1004, 200, 0, 0)
+    testing.assert(end_steps.len() == 1)
+    testing.assert(end_steps[0].horizontal)
+    testing.assert(end_steps[0].applied > 0)
+    var home_fixture = horizontal_keyboard_fixture(50)
+    var hb = ui.layout(home_fixture, 0, 0, 220)
+    var home_steps = ui.scroll_steps_for_key(home_fixture, hb, '0.0.0', 1003, 200, 0, 0)
+    testing.assert(home_steps.len() == 1)
+    testing.assert(home_steps[0].horizontal)
+    testing.assert(home_steps[0].applied == -50)
+
+    var disabled_inner = ui.row().w(200).h(80).scroll_x().set_disabled(true).with_children([
+        ui.button('focus').w(80).h(30).on_click(fn() {}),
+        solid(200, 50),
+        solid(200, 50),
+    ])
+    var disabled_root = ui.column().w(220).with_children([
+        disabled_inner,
+    ])
+    var db = ui.layout(disabled_root, 0, 0, 220)
+    var disabled_steps = ui.scroll_steps_for_key(disabled_root, db, '0.0.0', 1002, 200, 0, 0)
+    testing.assert(disabled_steps.len() == 0)
+    var disabled_hits = ui.hit_test(disabled_root, db)
+    testing.assert(ui.scroll_chain_x_at(disabled_hits, 10, 10).len() == 0)
+
+    var short = ui.column().w(220).with_children([
+        ui.row().w(200).h(80).scroll_x().with_children([
+            ui.button('focus').w(80).h(30).on_click(fn() {}),
+        ]),
+    ])
+    var short_box = ui.layout(short, 0, 0, 220)
+    var short_steps = ui.scroll_steps_for_key(short, short_box, '0.0.0', 1002, 200, 0, 0)
+    testing.assert(short_steps.len() == 0)
+}
+
+test 'horizontal scroll events expose the x delta through callbacks and state helpers' {
+    var got = ui.signal<int>(0)
+    var root = ui.row().w(200).h(50).scroll_x().scroll_x_to(25).on_scroll_x(fn(int delta) {
+        got.set(got.get() + delta)
+    }).with_children([
+        solid(300, 50),
+    ])
+    var ev = ui.scroll_x('0', 12)
+    testing.assert(ui.event_path(ev) == '0')
+    ui.dispatch(root, ev)
+    testing.assert(got.get() == 12)
+    testing.assert(ui.with_scroll_x(root, '0', 40).style.scroll_x == 40)
+    var off = ui.scroll_offset_t{path: '0', x: 40, y: 9}
+    testing.assert(off.x == 40)
+    testing.assert(off.y == 9)
 }
 
 test 'scrollbar thumb geometry is deterministic' {

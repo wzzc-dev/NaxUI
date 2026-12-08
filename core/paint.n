@@ -224,13 +224,6 @@ fn paint_missing_svg(node_t n, int x, int y, int w, int h, canvas_t c, int alpha
 
 fn paint_scrollbar(node_t n, box_t b, canvas_t c, int alpha, int offset_x, int offset_y,
                    string scrollbar_hover, string scrollbar_drag) {
-    if !scrollbar_visible_for_node(n, b) {
-        return
-    }
-    var g = scrollbar_geometry_node(n, b)
-    if !g.visible {
-        return
-    }
     var track = scaled(track_color(), alpha)
     var thumb = scaled(muted(), alpha * 130 / 255)
     if scrollbar_hover == b.path {
@@ -241,8 +234,16 @@ fn paint_scrollbar(node_t n, box_t b, canvas_t c, int alpha, int offset_x, int o
         track = scaled(line_color(), alpha)
         thumb = scaled(primary_hover(), alpha)
     }
-    c.rect(g.track_x + offset_x, g.track_y + offset_y, g.track_w, g.track_h, g.track_w / 2, track)
-    c.rect(g.thumb_x + offset_x, g.thumb_y + offset_y, g.thumb_w, g.thumb_h, g.thumb_w / 2, thumb)
+    if scrollbar_visible_for_node(n, b) {
+        var g = scrollbar_geometry_node(n, b)
+        c.rect(g.track_x + offset_x, g.track_y + offset_y, g.track_w, g.track_h, g.track_w / 2, track)
+        c.rect(g.thumb_x + offset_x, g.thumb_y + offset_y, g.thumb_w, g.thumb_h, g.thumb_w / 2, thumb)
+    }
+    if scrollbar_x_visible_for_node(n, b) {
+        var gx = scrollbar_x_geometry_node(n, b)
+        c.rect(gx.track_x + offset_x, gx.track_y + offset_y, gx.track_w, gx.track_h, gx.track_h / 2, track)
+        c.rect(gx.thumb_x + offset_x, gx.thumb_y + offset_y, gx.thumb_w, gx.thumb_h, gx.thumb_h / 2, thumb)
+    }
 }
 
 fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int offset_x, int offset_y,
@@ -540,32 +541,45 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
     }
 
     var scroll_clip_w = b.w
-    if n.style.scroll && scrollbar_visible_for_node(n, b) {
+    var scroll_clip_h = b.h
+    if scrollbar_visible_for_node(n, b) {
         scroll_clip_w -= scrollbar_width()
         if scroll_clip_w < 0 { scroll_clip_w = 0 }
     }
-    if n.style.scroll {
-        c.push_clip(x, y, scroll_clip_w, b.h)
+    if scrollbar_x_visible_for_node(n, b) {
+        scroll_clip_h -= scrollbar_width()
+        if scroll_clip_h < 0 { scroll_clip_h = 0 }
     }
     var hidden = (n.kind == kind_t.MODAL || n.kind == kind_t.TOAST) && !n.open
     if !hidden {
-        for int pass = 0; pass < 2; pass += 1 {
-            var idx = 0
-            for child in n.children {
-                if idx < b.children.len() {
-                    var floating = child.style.floating
-                    if (pass == 0 && !floating) || (pass == 1 && floating) {
-                        paint_alpha(child, b.children[idx], c, at_ms, alpha, own_x, own_y,
-                                    scrollbar_hover, scrollbar_drag)
-                    }
-                }
-                idx += 1
+        var clipped = scrolls_any(n)
+        if clipped {
+            c.push_clip(x, y, scroll_clip_w, scroll_clip_h)
+        }
+        for idx in n.sibling_indices(false) {
+            if idx < b.children.len() {
+                paint_alpha(n.children[idx], b.children[idx], c, at_ms, alpha, own_x, own_y,
+                            scrollbar_hover, scrollbar_drag)
             }
         }
-    }
-    if n.style.scroll {
-        c.pop_clip()
-        paint_scrollbar(n, b, c, alpha, own_x, own_y, scrollbar_hover, scrollbar_drag)
+        if clipped {
+            c.pop_clip()
+        }
+        if scrolls_any(n) {
+            paint_scrollbar(n, b, c, alpha, own_x, own_y, scrollbar_hover, scrollbar_drag)
+        }
+        if clipped {
+            c.push_clip(x, y, scroll_clip_w, scroll_clip_h)
+        }
+        for idx in n.sibling_indices(true) {
+            if idx < b.children.len() {
+                paint_alpha(n.children[idx], b.children[idx], c, at_ms, alpha, own_x, own_y,
+                            scrollbar_hover, scrollbar_drag)
+            }
+        }
+        if clipped {
+            c.pop_clip()
+        }
     }
 }
 

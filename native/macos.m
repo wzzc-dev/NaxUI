@@ -134,6 +134,7 @@ typedef struct {
     int y;
     int key;
     int scroll;
+    int scroll_x;
     int width;
     int height;
     int shift;
@@ -351,7 +352,8 @@ static void nui_event_push_key(int window_id, int key, int shift, int ctrl, int 
 static void nui_event_push_text(int window_id, const char *text);
 static void nui_event_push_resize(int window_id, int width, int height);
 static void nui_event_push_close(int window_id);
-static void nui_event_push_scroll(int window_id, int x, int y, int amount);
+static void nui_event_push_scroll(int window_id, int x, int y, int amount,
+                                 int amount_x);
 static void nui_event_push_paste(int window_id, const char *text);
 static void nui_event_push_redraw(int window_id);
 static void nui_event_push_desktop(int window_id, int token, int kind);
@@ -1309,7 +1311,8 @@ static void nui_event_push_close(int window_id) {
     nui_event_push(&event);
 }
 
-static void nui_event_push_scroll(int window_id, int x, int y, int amount) {
+static void nui_event_push_scroll(int window_id, int x, int y, int amount,
+                                 int amount_x) {
     nu_event_t event;
     nui_event_clear(&event);
     event.code = 5;
@@ -1317,6 +1320,7 @@ static void nui_event_push_scroll(int window_id, int x, int y, int amount) {
     event.x = x;
     event.y = y;
     event.scroll = amount;
+    event.scroll_x = amount_x;
     nui_event_push(&event);
 }
 
@@ -3699,17 +3703,23 @@ static void nui_publish_frame(void) {
 - (void)scrollWheel:(NSEvent *)event {
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     int window_id = nui_window_id_for_view(self);
-    double delta = event.scrollingDeltaY;
-    int amount;
+    double delta_x = event.scrollingDeltaX;
+    double delta_y = event.scrollingDeltaY;
+    int amount_x = 0;
+    int amount_y = 0;
     nu_select_window(window_id);
-    if (event.hasPreciseScrollingDeltas) {
-        amount = (int) lround(delta * 4.0);
+    if (event.modifierFlags & NSEventModifierFlagShift) {
+        amount_x = (int) lround((event.hasPreciseScrollingDeltas ? delta_y * 4.0 : delta_y * 40.0));
+        delta_x = delta_y;
+        delta_y = 0;
     } else {
-        amount = (int) lround(delta * 40.0);
+        amount_x = (int) lround((event.hasPreciseScrollingDeltas ? delta_x * 4.0 : delta_x * 40.0));
+        amount_y = (int) lround((event.hasPreciseScrollingDeltas ? delta_y * 4.0 : delta_y * 40.0));
     }
-    if (amount == 0) amount = (delta > 0) ? 40 : -40;
+    if (amount_x == 0 && delta_x != 0) amount_x = delta_x > 0 ? 40 : -40;
+    if (amount_y == 0 && delta_y != 0) amount_y = delta_y > 0 ? 40 : -40;
     nui_event_push_scroll(window_id, (int) floor(point.x), (int) floor(point.y),
-                          amount);
+                          amount_y, amount_x);
 }
 
 @end
@@ -6335,6 +6345,7 @@ int nu_event_width(void) { return g_current.width; }
 int nu_event_height(void) { return g_current.height; }
 int nu_event_key(void) { return g_current.key; }
 int nu_event_scroll(void) { return g_current.scroll; }
+int nu_event_scroll_x(void) { return g_current.scroll_x; }
 int nu_event_shift(void) { return g_current.shift; }
 int nu_event_ctrl(void) { return g_current.ctrl; }
 int nu_event_alt(void) { return g_current.alt; }
@@ -7360,7 +7371,7 @@ static void nui_test_pump(void) {
             int amount = 0;
             if (sscanf(line + 14, "%d %d %d %d", &id, &x, &y, &amount) == 4 &&
                 nu_select_window(id)) {
-                nui_event_push_scroll(id, x, y, amount);
+                nui_event_push_scroll(id, x, y, amount, 0);
                 printf("SMOKE action=scroll-window id=%d x=%d y=%d amount=%d\n",
                        id, x, y, amount);
                 fflush(stdout);
@@ -7373,8 +7384,21 @@ static void nui_test_pump(void) {
             if (sscanf(line + 7, "%d %d %d", &x, &y, &amount) == 3) {
                 int window_id = nui_active_window_id();
                 if (window_id >= 0)
-                    nui_event_push_scroll(window_id, x, y, amount);
+                    nui_event_push_scroll(window_id, x, y, amount, 0);
                 printf("SMOKE action=scroll x=%d y=%d amount=%d\n",
+                       x, y, amount);
+                fflush(stdout);
+                return;
+            }
+        } else if (strncmp(line, "scroll-x ", 9) == 0) {
+            int x = 0;
+            int y = 0;
+            int amount = 0;
+            if (sscanf(line + 9, "%d %d %d", &x, &y, &amount) == 3) {
+                int window_id = nui_active_window_id();
+                if (window_id >= 0)
+                    nui_event_push_scroll(window_id, x, y, 0, amount);
+                printf("SMOKE action=scroll-x x=%d y=%d amount=%d\n",
                        x, y, amount);
                 fflush(stdout);
                 return;

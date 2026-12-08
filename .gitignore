@@ -31,6 +31,7 @@
 
 # Local macOS build output
 /build-macos/
+/build-web/
 
 # Python bytecode
 __pycache__/
@@ -40,6 +41,7 @@ __pycache__/
 *.log
 !/docs/evidence/linux-runtime-p3/*.log
 !/docs/evidence/layout-primitives/*.log
+!/docs/evidence/layout-maturity/*.log
 !/docs/evidence/overlays/*.log
 !/docs/a11y-evidence/*.log
 

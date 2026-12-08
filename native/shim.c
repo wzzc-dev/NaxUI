@@ -107,6 +107,7 @@ static int g_event_width = 0;
 static int g_event_height = 0;
 static int g_event_key = 0;
 static int g_event_scroll = 0;
+static int g_event_scroll_x = 0;
 static char g_event_text[65536];
 static int g_event_shift = 0;
 static int g_event_ctrl = 0;
@@ -2262,6 +2263,7 @@ int nu_event_width(void) { return g_event_width; }
 int nu_event_height(void) { return g_event_height; }
 int nu_event_key(void) { return g_event_key; }
 int nu_event_scroll(void) { return g_event_scroll; }
+int nu_event_scroll_x(void) { return g_event_scroll_x; }
 int nu_event_shift(void) { return g_event_shift; }
 int nu_event_ctrl(void) { return g_event_ctrl; }
 int nu_event_alt(void) { return g_event_alt; }

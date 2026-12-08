@@ -570,6 +570,7 @@ pub type style_t = struct {
     int max_height
     int grid_columns
     int scroll_y
+    int scroll_x
     int font_size
     int radius
     int rows
@@ -579,6 +580,7 @@ pub type style_t = struct {
     bool stretch
     bool wrap
     bool scroll
+    bool scroll_x_enabled
     bool floating
     bool absolute
     int abs_x
@@ -590,6 +592,11 @@ pub type style_t = struct {
     bool abs_inset
     bool sticky
     int sticky_offset
+    int sticky_y_edge
+    bool sticky_x
+    int sticky_x_edge
+    int sticky_x_offset
+    int z_index
     bool align_set
     align_t align
     color_t bg
@@ -627,6 +634,7 @@ fn base_style():style_t {
         max_height: -1,
         grid_columns: 0,
         scroll_y: 0,
+        scroll_x: 0,
         font_size: 16,
         radius: 0,
         rows: 1,
@@ -636,6 +644,7 @@ fn base_style():style_t {
         stretch: false,
         wrap: false,
         scroll: false,
+        scroll_x_enabled: false,
         floating: false,
         absolute: false,
         abs_x: 0,
@@ -647,6 +656,11 @@ fn base_style():style_t {
         abs_inset: false,
         sticky: false,
         sticky_offset: 0,
+        sticky_y_edge: 0,
+        sticky_x: false,
+        sticky_x_edge: 0,
+        sticky_x_offset: 0,
+        z_index: 0,
         align_set: false,
         align: align_t.START,
         bg: rgba(0, 0, 0, 0),
@@ -760,6 +774,7 @@ pub type node_t = struct {
     vec<fn(bool)> changes
     vec<fn(int)> ranges
     vec<fn(int)> scrolls
+    vec<fn(int)> scroll_x_events
     vec<fn(int)> selects
     vec<fn([int])> multi_selects
     vec<fn(int)> row_clicks
@@ -827,6 +842,7 @@ fn new_node(kind_t kind):node_t {
         changes: vec<fn(bool)>.cap_of(0),
         ranges: vec<fn(int)>.cap_of(0),
         scrolls: vec<fn(int)>.cap_of(0),
+        scroll_x_events: vec<fn(int)>.cap_of(0),
         selects: vec<fn(int)>.cap_of(0),
         multi_selects: vec<fn([int])>.cap_of(0),
         row_clicks: vec<fn(int)>.cap_of(0),
@@ -1869,10 +1885,49 @@ pub fn node_t.absolute_inset(self, int top, int right, int bottom, int left):nod
     return self
 }
 
-// v1 supports top-sticky direct children of a .scroll() container.
+// Explicit sibling stacking within one parent. Negative values paint first,
+// positive values last, and equal values keep the original child order.
+// This is not a full CSS stacking context model.
+pub fn node_t.z(self, int value):node_t {
+    self.style.z_index = value
+    return self
+}
+
+// Sticky applies only to direct children of the matching scroll container.
+// .sticky() is the compatibility alias for .sticky_top(). On each axis the
+// last edge set wins deterministically.
 pub fn node_t.sticky(self, int offset):node_t {
     self.style.sticky = true
     self.style.sticky_offset = offset
+    self.style.sticky_y_edge = 0
+    return self
+}
+
+pub fn node_t.sticky_top(self, int offset):node_t {
+    self.style.sticky = true
+    self.style.sticky_offset = offset
+    self.style.sticky_y_edge = 0
+    return self
+}
+
+pub fn node_t.sticky_bottom(self, int offset):node_t {
+    self.style.sticky = true
+    self.style.sticky_offset = offset
+    self.style.sticky_y_edge = 1
+    return self
+}
+
+pub fn node_t.sticky_left(self, int offset):node_t {
+    self.style.sticky_x = true
+    self.style.sticky_x_edge = 0
+    self.style.sticky_x_offset = offset
+    return self
+}
+
+pub fn node_t.sticky_right(self, int offset):node_t {
+    self.style.sticky_x = true
+    self.style.sticky_x_edge = 1
+    self.style.sticky_x_offset = offset
     return self
 }
 
@@ -1931,8 +1986,24 @@ pub fn node_t.scroll(self):node_t {
     return self
 }
 
+pub fn node_t.scroll_x(self):node_t {
+    self.style.scroll_x_enabled = true
+    return self
+}
+
+pub fn node_t.scroll_both(self):node_t {
+    self.style.scroll = true
+    self.style.scroll_x_enabled = true
+    return self
+}
+
 pub fn node_t.scroll_to(self, int y):node_t {
     self.style.scroll_y = y
+    return self
+}
+
+pub fn node_t.scroll_x_to(self, int x):node_t {
+    self.style.scroll_x = x
     return self
 }
 
@@ -2425,6 +2496,13 @@ pub fn node_t.on_scroll(self, fn(int) f):node_t {
     return self
 }
 
+pub fn node_t.on_scroll_x(self, fn(int) f):node_t {
+    var fs = self.scroll_x_events
+    fs.push(f)
+    self.scroll_x_events = fs
+    return self
+}
+
 pub fn node_t.on_select(self, fn(int) f):node_t {
     if self.kind == kind_t.TAB || self.kind == kind_t.RADIO ||
        self.kind == kind_t.SELECT || self.kind == kind_t.TREE_ITEM {
@@ -2623,6 +2701,11 @@ pub type scroll_ev_t = struct {
     int delta
 }
 
+pub type scroll_x_ev_t = struct {
+    string path
+    int delta
+}
+
 pub type range_value_ev_t = struct {
     string path
     int value
@@ -2657,6 +2740,7 @@ pub type event_t = union {
     change_ev_t change
     range_value_ev_t range_value
     scroll_ev_t scroll
+    scroll_x_ev_t scroll_x_event
     select_value_ev_t select_value
     multi_toggle_ev_t multi_toggle
     toggle_ev_t toggle
@@ -2673,6 +2757,7 @@ pub fn event_path(event_t ev):string {
         is event_t.change c -> c.path
         is event_t.range_value r -> r.path
         is event_t.scroll s -> s.path
+        is event_t.scroll_x_event s -> s.path
         is event_t.select_value s -> s.path
         is event_t.multi_toggle s -> s.path
         is event_t.toggle t -> t.path
@@ -2747,6 +2832,7 @@ pub fn style_at(node_t root, string path):style_t {
 pub type scroll_offset_t = struct {
     string path
     int y
+    int x
 }
 
 fn node_t.with_scroll_y_at(self, [int] path, int depth, int y):node_t {
@@ -2769,6 +2855,30 @@ pub fn with_scroll_y(node_t root, string path, int y):node_t {
     var parts = parse_path(path)
     if parts.len() > 0 && parts[0] == 0 {
         return root.with_scroll_y_at(parts, 1, y)
+    }
+    return root
+}
+
+fn node_t.with_scroll_x_at(self, [int] path, int depth, int x):node_t {
+    var n = self
+    if depth >= path.len() {
+        n.style.scroll_x = x
+        return n
+    }
+    var idx = path[depth]
+    if idx >= 0 && idx < n.children.len() {
+        var kids = n.children
+        var child = kids[idx]
+        kids[idx] = child.with_scroll_x_at(path, depth + 1, x)
+        n.children = kids
+    }
+    return n
+}
+
+pub fn with_scroll_x(node_t root, string path, int x):node_t {
+    var parts = parse_path(path)
+    if parts.len() > 0 && parts[0] == 0 {
+        return root.with_scroll_x_at(parts, 1, x)
     }
     return root
 }
@@ -3003,6 +3113,11 @@ fn node_t.fire(self, event_t ev) {
                 f(s.delta)
             }
         }
+        is event_t.scroll_x_event s -> {
+            for f in self.scroll_x_events {
+                f(s.delta)
+            }
+        }
     }
 }
 
@@ -3222,6 +3337,10 @@ pub fn dismiss(string path):event_t {
 
 pub fn scroll(string path, int delta):event_t {
     return event_t.scroll(scroll_ev_t{path: path, delta: delta})
+}
+
+pub fn scroll_x(string path, int delta):event_t {
+    return event_t.scroll_x_event(scroll_x_ev_t{path: path, delta: delta})
 }
 
 pub fn path_within(string path, string ancestor):bool {
