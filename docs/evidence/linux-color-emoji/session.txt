@@ -1,6 +1,6 @@
-date=2026-12-08T12:18:33+08:00
+date=2026-12-08T16:54:29+08:00
 host=Linux 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64 GNU/Linux
-display=:262
+display=:271
 title=NaxUI Color Emoji
 window=0x200003
 geometry=760x600
@@ -14,7 +14,7 @@ font_list_end
 app_log_begin
 native: color-emoji state=color font="Noto Color Emoji" file="/tmp/naxui-emoji-font/root/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
 [NaxUI] color-emoji state=color font=Noto Color Emoji file=/tmp/naxui-emoji-font/root/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf
-native: GTK3 + GtkGLArea window backend (:262)
+native: GTK3 + GtkGLArea window backend (:271)
 native: GL_VENDOR=Mesa
 native: GL_RENDERER=llvmpipe (LLVM 20.1.2, 256 bits)
 native: GL_VERSION=4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.4 GLSL=4.50
@@ -24,7 +24,7 @@ monochrome_state=native: color-emoji state=monochrome font="" file=""
 monochrome_app_log_begin
 native: color-emoji state=monochrome font="" file=""
 [NaxUI] color-emoji state=monochrome font= file=
-native: GTK3 + GtkGLArea window backend (:262)
+native: GTK3 + GtkGLArea window backend (:271)
 native: GL_VENDOR=Mesa
 native: GL_RENDERER=llvmpipe (LLVM 20.1.2, 256 bits)
 native: GL_VERSION=4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.4 GLSL=4.50
