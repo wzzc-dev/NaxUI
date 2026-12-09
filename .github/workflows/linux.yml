@@ -134,6 +134,24 @@ jobs:
           echo "CI covers the Linux x86_64 rich-editor ELF build and shared value/editor/textbox/multiline markers."
           echo "This is compile/static evidence only; no independent Linux rich-editor GUI interaction claim is made."
 
+      - name: Build RTL/transform example and verify fail-closed boundary
+        run: |
+          ./scripts/build-native.sh examples/rtl_transform/rtl_transform.n \
+            build-linux/rtl_transform
+          test -x build-linux/rtl_transform
+          file build-linux/rtl_transform
+          file build-linux/rtl_transform | grep -F "ELF 64-bit" >/dev/null
+          for marker in "NaxUI RTL Transform" "Limited 2D transforms" \
+                        "transform-hit" "Explicit transition target"; do
+            strings build-linux/rtl_transform | grep -F "$marker" >/dev/null
+          done
+          nm build-linux/rtl_transform | grep -F "nu_transform_supported" >/dev/null
+          grep -F "Report transforms as unsupported" native/win32.c >/dev/null
+          grep -F "Keep transforms explicitly unsupported" native/shim.c >/dev/null
+          echo "CI covers the Linux x86_64 RTL/transform ELF build and shared direction/transform/transition markers."
+          echo "The Linux GTK/X11 backend returns nu_transform_supported()==0; paint transforms stay identity and hit geometry remains in the same coordinate space."
+          echo "This is compile/static evidence only; there is no Linux GUI parity claim for transforms or the new motion paths."
+
       - name: Headless snapshot
         run: |
           ./headless_report > /tmp/headless-report.txt

@@ -213,6 +213,29 @@ Web 端把同一组约束翻译成内联 `flex-grow`/`flex-shrink`/`flex-basis`/
 | nested scroll | 纵向 `scroll` 与横向 `scroll_x` 各自 inner→outer；`scroll_both` 两轴；wheel/keyboard 按轴 chain | core/Native/Web 最深层路由、分段消费、边界、Shift/横向 delta 与纵向根回退；Aqua smoke + Playwright 三引擎 |
 | scrollbar | Native 纵向 + 横向 track/thumb、拖动/页进/hover、双轴角落与 hit strip；Web 原生 overflow | macOS Aqua 真实双轴交互；Linux/Windows 仅共享代码/CI 编译，不声明 GUI parity |
 
+### 5.1.1 方向解析、受限 transform 与 transition
+
+方向不是每个绘制分支各自猜一次，而是在布局/序列化/a11y 前对整棵树做一次值语义解析：
+
+1. `resolve_directions` 从根开始以 LTR 为默认，节点显式 `.direction(...)` 覆盖继承值，子树继承最近的显式值，离开子树后恢复祖先方向。解析结果写入 `resolved_direction`，布局、裁剪、命中、焦点、Web `dir` 和 Native a11y 都读取它。
+2. `.text_direction(...)` 独立解析为 `resolved_text_direction`；未设置时等于布局方向，设置后只改变该文本节点的测量、换行、start/end 对齐、caret/selection 和绘制，不镜像兄弟布局。文本仍使用真实后端 metrics；方向解析不会把 UTF-8 文本改写成反转字符串。
+3. 逻辑 padding/margin 在布局前映射为 left/right。`padding_start/end` 只覆盖 `.pad()/.pad_xy()` 中对应的一个物理侧，`.margin_start/end` 在 RTL 交换左右；`inset_start/end` 只覆盖 `absolute_inset` 同一物理侧，另一侧保持显式物理值。这样物理 API 和逻辑 API 可以同时存在，且没有“后写整个 shorthand”式覆盖。
+4. row 主轴、row wrap 的行内排列、grid 的列填充和 column/row/text 的逻辑 start/end 对齐共用这个方向值。absolute inset、滚动跟随、裁剪、hit 和 focus chain 仍读取布局后的同一几何，不在 draw 阶段单独翻转。
+
+受限 transform 是在布局完成后叠加的视觉层，而不是新的布局输入：
+
+- 只公开 `translate`、正数 `scale_centered` 和有限 `rotate_centered`。固定组合顺序为 translate → centered scale → centered rotate；布局盒、兄弟占位和 sibling z 顺序不变。scale 夹紧到 `[0.01,100]`，rotate 夹紧到 `[-3600,3600]` 度；NaN/非法 scale fail closed 到 identity，NaN rotate 到 0。
+- `resolved_transform`/`hit_transform` 使用同一变换参数生成命中逆变换、AABB、裁剪 quad 和 a11y bounds；旋转在纯 Nax hit 数学中量化为整度，Web 保留 CSS 的小数角度，macOS 保留 CoreGraphics 浮点 CTM，这是文档化的视觉差异而不是像素 parity 承诺。
+- Web 用固定顺序 CSS `transform` 和 `transform-origin:center`；macOS 用 CoreGraphics CTM 与变换后的裁剪 quad；文本继续走真实文本绘制路径，不用 bitmap/伪文本。无共享变换路径的 Linux GTK/X11、Windows DIB 和 portable 返回 `nu_transform_supported()==0`，绘制保持 identity、命中保持同一坐标空间，明确 fail-closed，不伪造“看起来动但点不到”的节点。
+- transform 不创建新的 stacking context、3D/透视、任意矩阵、skew 或独立 transform-origin；popover/modal/toast 的现有 sibling layer 顺序和裁剪边界仍是唯一层级规则。
+
+transition 也是显式值语义：
+
+- `transition_t` 记录 duration/easing 与 background、foreground、border、opacity、transform 开关；只有显式 `.transition(...)` 的节点参与，普通控件不默认动。
+- `transition_tree(previous, next, at_ms)` 按 sibling index/kind 匹配节点，以 `previous` 在 `at_ms` 的当前视觉值作为起点，目标是 `next` 的状态值。状态树仍是唯一真源；快速更新会从当前插值值重新出发，不保留旧动画，也不创建宿主 timer。数值/颜色插值由已有 `ui.clock`/motion clock 驱动，Native 在动画期间继续按当前逻辑状态处理输入。
+- Web 只序列化 CSS transition；`prefers-reduced-motion: reduce` 下关闭 transition 并立即显示目标。Native 从平台 motion setting 调用 `ui.set_motion_reduced`，reduced motion 时 `transition_tree` 直接返回目标树。结束值精确等于状态目标值，不依赖浮点累加或 DOM retention。
+- 未实现任意 CSS transition-property 列表、delay、per-property duration、spring/keyframe timeline 或布局尺寸动画；这些边界不改变现有 overlay/scroll/form 事件和焦点契约。
+
 ### 5.2 富文本 runs：值语义、真实 advance 与显式回退
 
 富文本没有引入 retained editor，也没有新增 `canvas_t` 方法；该接口在 SVG 之后仍保持既有的九个原语。`text_run_t` 是普通 `struct`，保存 `text`、`is_bold`、`is_italic`、可选 `font_size`、literal color 或 theme token；`ui.text_run` 和链式 builder 都返回值。`ui.rich_text(runs)` 把 run 数组复制进新的 `node_t`，并把 `rich_plain_text(runs)` 同时写入 `node_t.text`。因此 `ui.text` 仍是原来的 `TEXT` 节点，现有 plain text ABI/行为不变；`RICH_TEXT` 只复用已有 plain projection 供 accessibility、默认 label 和 hit-test 使用。
@@ -705,6 +728,7 @@ toast episode 各一次 `Draft saved` 朗读；Linux/Windows 的 overlay GUI/读
 - 控件广度 wave 1 的 accordion/avatar/badge/breadcrumbs/segmented/stepper/rating/skeleton 共用 core 值语义、布局、绘制、命中和 Native/Web 事件路径，但没有平台原生主题控件。avatar 只支持 initials；breadcrumb 没有 overflow menu；rating 只有整数星；stepper 只有整数 step；skeleton 只有 pulse。Native 交互式证据只在 macOS arm64 Aqua/Metal（`tests/smoke/controls_wave1_macos_smoke.sh`），Web 由 Playwright Chromium/Firefox/WebKit 覆盖，Linux/Windows 只证明共享 core/CI 编译，不声称 GUI parity；
 - Native 已支持 IME 提交/preedit、剪贴板、多行输入、选区、Home/End/Delete、鼠标定位和滚轮；Web 输入逐键提交并在重渲染后恢复焦点、光标和选区；
 - 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表、纵向/横向/双轴滚动容器、aspect、absolute、sibling z-index、四边 direct-child sticky、按轴 wheel/键盘滚动链、Native 横纵自定义 scrollbar 和 row baseline；剩余 gap 是完整 CSS stacking context/transform context、嵌套 sticky 或任意祖先 overflow 的 CSS sticky、column/grid baseline、通用 CSS scrollbar 与惯性/回弹、Web 仍使用原生 overflow scrollbar，以及仍非完整 CSS flex/grid 语义。Native scrollbar 的真实交互证据只在 macOS arm64 Aqua，Linux/Windows 仅共享代码/CI 编译，不声称 GUI parity；
+- 方向感知布局只实现 LTR/RTL 最近祖先继承、逻辑 start/end 边、row/row wrap/grid 主轴镜像和文本 start/end 对齐，不是完整 Unicode BiDi/CSS `unicode-bidi` 引擎；混合方向文本 shaping、bidi reordering 和完整 logical border/shadow 未实现。受限 transform 只有 translate/centered scale/centered rotate 的固定顺序，没有任意矩阵、skew、3D、独立 transform-origin、透视、祖先 context 或完整 stacking context；Linux/Windows/portable 当前是无变换路径的 identity fail-closed。Transition 只插值已存在的数值/颜色/token 与 transform，不动画布局尺寸，只有显式 `.transition()` 节点参与；真实交互证据只在 macOS arm64 Aqua 和 Playwright 三引擎，Linux/Windows 不声称 GUI parity；
 - SVG 只支持 `svg/g/rect/circle/line/polyline/polygon/path M/L/C/Q/Z`、viewBox、translate/positive-uniform-scale、fill/stroke/stroke-width 和 basic opacity；Web 输出真实 inline SVG，macOS arm64 用 CoreGraphics `CGPath` 真实光栅，Linux/Windows native、GPU/Cairo 和 portable 明确 fail-closed。没有 text、rounded rect、CSS、gradients/filters/masks/clipPath/patterns、images/use、animation、fonts、external fetch、nested svg 或 `preserveAspectRatio` 变体；group opacity 是逐 shape alpha 近似而不是隔离组合成，不能声称与浏览器 SVG 视觉等价。Aqua 运行证据只在 macOS，Web 由 Playwright 三引擎验证受限子集；
 - Native 已生成 role/label/hint/checked/expanded/selected/range/focused/liveRegion 语义树并发布 `_NAXUI_A11Y`，AT-SPI 已解析表单状态和真实焦点；Orca 46.1 在 Xvfb/Openbox 中完成了 counter/form/overlay 的端到端语音审计，slider 标签+值和 select Banana 朗读已通过，但 Linux 仍记录 Space/多选 toggle、隐藏 dialog、Popover ATK role、toast 朗读和 widgets ATK role/focus 失败；精确 blocker 是 `native/atspi.c::role_for_name` 缺 dialog/menu/menuitem/alert 映射且解析忽略 `liveRegion`，真实 Linux 复测需交给 NaxUI Bot/Linux host。macOS 26.3 Aqua 的 2026-12-09 复测则对 counter/form/widgets/overlays 四个 native 场景通过 public AX 递归、真实 VoiceOver 控件级 name/role/value/state、Space/Enter、Tab/Shift-Tab、roving focus、dialog/popover 开闭和 toast live-region 公告断言；segmented、Safari/Web VoiceOver 与其他版本仍未覆盖，边界见 `docs/a11y-audit.md`；Web 有对应 `aria-*` 和真实表单元素，但没有 NVDA/VoiceOver Web 实机审计；
 - Linux 窗口 GPU 路径仍是 Pango + 每字符串纹理缓存（新增 fontconfig 彩色字体探测/选择和显式状态），Windows 文本路径走 DirectWrite/D2D color-glyph 或 GDI 回退写入 DIB、D3D11 仍是整帧纹路上传，离屏 GPU 后端仍是矩形/线段批处理 + Pango/Cairo 文字合成；macOS Metal 窗口普通文本已改为 CoreText 逐字形 R8 glyph atlas + textured quads，颜色 emoji 走独立 RGBA texture/cache/pipeline，圆角、描边等非文字图元仍由 CoreGraphics 软件帧缓冲生成；动画 v1 由 `node_t` 补间参数和时钟驱动 native redraw / Web CSS keyframes，图片由 ImageIO 或 vendored `stb_image` 解码并缓存；

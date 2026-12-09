@@ -1,0 +1,350 @@
+mod rtl_transform
+
+import naxui.core as ui
+import naxui.web.html
+import testing
+
+type record_canvas_t:ui.canvas_t = struct {
+    int last_text_x
+    int last_text_y
+    [int] text_xs
+    [int] rects
+}
+
+fn record_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
+}
+
+fn record_canvas_t.rect(&self, int x, int y, int w, int h, int radius, ui.color_t c) {
+    self.rects.push(x)
+}
+
+fn record_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int width, ui.color_t c) {
+}
+
+fn record_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c) {
+}
+
+fn record_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+    self.last_text_x = x
+    self.last_text_y = y
+    self.text_xs.push(x)
+}
+
+fn record_canvas_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
+    return false
+}
+
+fn record_canvas_t.svg(&self, int x, int y, int w, int h, string commands, int opacity):bool {
+    return false
+}
+
+fn record_canvas_t.push_clip(&self, int x, int y, int w, int h) {
+}
+
+fn record_canvas_t.pop_clip(&self) {
+}
+
+fn record_canvas_t.push_transform(&self, int center_x, int center_y, int translate_x, int translate_y,
+                                  int scale_milli, int rotate_milli) {
+}
+
+fn record_canvas_t.pop_transform(&self) {
+}
+
+fn record_canvas_t.push_affine(&self, int a, int b, int c, int d, int tx, int ty) {
+}
+
+fn record_canvas_t.pop_affine(&self) {
+}
+
+fn clickable(int w, int h):ui.node_t {
+    return ui.column().w(w).h(h).on_click(fn() {})
+}
+
+test 'direction inherits nearest explicit ancestor and restores ltr' {
+    var root = ui.column().w(300).with_children([
+        ui.column().w(100).h(20),
+        ui.column().w(100).h(20).direction(ui.direction_t.RTL).with_children([
+            ui.column().w(50).h(20).with_children([
+                ui.column().w(20).h(20),
+            ]),
+        ]),
+        ui.column().w(100).h(20),
+    ])
+    var resolved = ui.resolve_directions(root)
+    testing.assert(resolved.resolved_direction == ui.direction_t.LTR)
+    testing.assert(resolved.children[0].resolved_direction == ui.direction_t.LTR)
+    testing.assert(resolved.children[1].resolved_direction == ui.direction_t.RTL)
+    testing.assert(resolved.children[1].children[0].resolved_direction == ui.direction_t.RTL)
+    testing.assert(resolved.children[1].children[0].children[0].resolved_direction == ui.direction_t.RTL)
+    testing.assert(resolved.children[2].resolved_direction == ui.direction_t.LTR)
+}
+
+test 'logical padding, margin, and inset resolve per direction' {
+    var ltr = ui.column().w(200).h(100).padding_start(10).padding_end(20).with_children([
+        ui.column().w(30).h(20),
+        ui.column().w(40).h(20).margin_start(8).margin_end(12),
+    ])
+    var lb = ui.layout(ltr, 0, 0, 200)
+    testing.assert(lb.padding_left == 10)
+    testing.assert(lb.padding_right == 20)
+    testing.assert(lb.children[1].y == 20)
+    testing.assert(lb.children[1].x == 10 + 8)
+
+    var rtl = ui.column().w(200).h(100).direction(ui.direction_t.RTL)
+        .padding_start(10).padding_end(20).with_children([
+            ui.column().w(30).h(20),
+            ui.column().w(40).h(20).margin_start(8).margin_end(12),
+        ])
+    var rb = ui.layout(rtl, 0, 0, 200)
+    testing.assert(rb.padding_left == 20)
+    testing.assert(rb.padding_right == 10)
+    testing.assert(rb.children[1].x == 142)
+
+    var ltr_abs = ui.column().w(200).h(100).with_children([
+        ui.column().w(40).h(20).inset_start(15),
+    ])
+    var la = ui.layout(ltr_abs, 0, 0, 200)
+    testing.assert(la.children[0].x == 15)
+
+    var rtl_abs = ui.column().w(200).h(100).direction(ui.direction_t.RTL).with_children([
+        ui.column().w(40).h(20).inset_start(15),
+    ])
+    var ra = ui.layout(rtl_abs, 0, 0, 200)
+    testing.assert(ra.children[0].x == 200 - 15 - 40)
+}
+
+test 'row, wrap, and grid mirror their logical main axis' {
+    var row = ui.row().w(300).h(40).direction(ui.direction_t.RTL).with_children([
+        ui.column().w(50).h(20),
+        ui.column().w(60).h(20),
+        ui.column().w(70).h(20),
+    ])
+    var rb = ui.layout(row, 0, 0, 300)
+    testing.assert(rb.children[0].x == 250)
+    testing.assert(rb.children[1].x == 190)
+    testing.assert(rb.children[2].x == 120)
+
+    var grid = ui.grid(2).w(220).h(100).gap(10).direction(ui.direction_t.RTL).with_children([
+        ui.column().w(40).h(20),
+        ui.column().w(40).h(20),
+        ui.column().w(40).h(20),
+    ])
+    var gb = ui.layout(grid, 0, 0, 220)
+    testing.assert(gb.children[0].x > gb.children[1].x)
+    testing.assert(gb.children[2].x == gb.children[0].x)
+    testing.assert(gb.children[2].y > gb.children[0].y)
+}
+
+test 'text start and end alignment follow text direction' {
+    var root = ui.column().w(100).with_children([
+        ui.text('hello').font(10).w(100).align_start(),
+        ui.text('hello').font(10).w(100).align_end(),
+        ui.text('hello').font(10).w(100).align(ui.align_t.LEFT),
+        ui.text('hello').font(10).w(100).text_direction(ui.direction_t.RTL).align_start(),
+    ])
+    var b = ui.layout(root, 0, 0, 100)
+    var fake = new record_canvas_t()
+    ui.canvas_t canvas = fake
+    ui.paint_root(root, b, canvas, 100, 200)
+    var width = ui.text_width('hello', 10)
+    testing.assert(fake.text_xs.len() == 4)
+    testing.assert(fake.text_xs[0] == 0)
+    testing.assert(fake.text_xs[1] == 100 - width)
+    testing.assert(fake.text_xs[2] == 0)
+    testing.assert(fake.text_xs[3] == 100 - width)
+
+    var rtl_root = ui.column().w(100).direction(ui.direction_t.RTL).with_children([
+        ui.text('hello').font(10).w(100).align_start(),
+        ui.text('hello').font(10).w(100).align_end(),
+        ui.text('hello').font(10).w(100).align(ui.align_t.LEFT),
+    ])
+    var r = ui.layout(rtl_root, 0, 0, 100)
+    var rtl_fake = new record_canvas_t()
+    ui.canvas_t rtl_canvas = rtl_fake
+    ui.paint_root(rtl_root, r, rtl_canvas, 100, 200)
+    testing.assert(rtl_fake.text_xs.len() == 3)
+    testing.assert(rtl_fake.text_xs[0] == 100 - width)
+    testing.assert(rtl_fake.text_xs[1] == 0)
+    testing.assert(rtl_fake.text_xs[2] == 0)
+}
+
+test 'transform keeps layout and maps hit geometry' {
+    var plain = ui.column().w(250).with_children([
+        clickable(100, 100).translate(30, 10),
+    ])
+    var moved = ui.column().w(250).with_children([
+        clickable(100, 100).translate(30, 10),
+    ])
+    var pb = ui.layout(plain, 0, 0, 250)
+    var mb = ui.layout(moved, 0, 0, 250)
+    testing.assert(pb.children[0].x == mb.children[0].x)
+    testing.assert(pb.children[0].w == mb.children[0].w)
+    var hits = ui.hit_test(moved, mb)
+    testing.assert(ui.hit_at(hits, 120, 50) == '0.0')
+    testing.assert(ui.hit_at(hits, 10, 50) == '')
+    match ui.hit_at_path(hits, '0.0') {
+        is ui.hit_t hit -> {
+            var screen = ui.hit_screen_point(hit, 10, 10)
+            testing.assert(screen.x == 40)
+            testing.assert(screen.y == 20)
+        }
+        is null -> {
+            testing.assert(false)
+        }
+    }
+
+    var scaled = ui.column().w(250).h(250).with_children([
+        clickable(100, 100).translate(50, 50).scale_centered(1.5),
+    ])
+    var sb = ui.layout(scaled, 0, 0, 250)
+    var shits = ui.hit_test(scaled, sb)
+    testing.assert(ui.hit_at(shits, 40, 100) == '0.0')
+    testing.assert(ui.hit_at(shits, 20, 100) == '')
+
+    var rotated = ui.column().w(250).h(250).with_children([
+        clickable(100, 100).translate(50, 50).rotate_centered(45.0),
+    ])
+    var rob = ui.layout(rotated, 0, 0, 250)
+    var rhits = ui.hit_test(rotated, rob)
+    testing.assert(ui.hit_at(rhits, 100, 100) == '0.0')
+    testing.assert(ui.hit_at(rhits, 55, 55) == '')
+}
+
+test 'accessibility bounds use the same transformed geometry as hit testing' {
+    var root = ui.column().w(250).h(200).with_children([
+        clickable(100, 100).label('moved').translate(30, 10),
+        clickable(100, 100).label('scaled').scale_centered(1.5),
+    ])
+    var box = ui.layout(root, 0, 0, 250)
+    var hits = ui.hit_test_at(root, box, 0)
+    var moved = ui.hit_at_path(hits, '0.0')
+    var scaled = ui.hit_at_path(hits, '0.1')
+    match moved {
+        is ui.hit_t hit -> {
+            testing.assert(hit.x == 30)
+            testing.assert(hit.y == 10)
+            testing.assert(hit.w == 100)
+            testing.assert(hit.h == 100)
+        }
+        is null -> {
+            testing.assert(false)
+        }
+    }
+    match scaled {
+        is ui.hit_t hit -> {
+            testing.assert(hit.x == -25)
+            testing.assert(hit.y == 75)
+            testing.assert(hit.w == 150)
+            testing.assert(hit.h == 150)
+        }
+        is null -> {
+            testing.assert(false)
+        }
+    }
+    var json = ui.a11y_json_with_bounds_at(root, box, 0)
+    testing.assert(json.contains('"path":"0.0"'))
+    testing.assert(json.contains(',"x":30,"y":10,"w":100,"h":100'))
+    testing.assert(json.contains(',"x":-25,"y":75,"w":150,"h":150'))
+}
+
+test 'transformed scroll clip blocks hits outside its bounds' {
+    var root = ui.column().w(260).h(200).with_children([
+        ui.column().w(100).h(100).scroll().translate(100, 0).with_children([
+            clickable(100, 300),
+        ]),
+    ])
+    var b = ui.layout(root, 0, 0, 260)
+    var hits = ui.hit_test(root, b)
+    testing.assert(ui.hit_at(hits, 150, 50) == '0.0.0')
+    testing.assert(ui.hit_at(hits, 50, 50) == '')
+    testing.assert(ui.hit_at(hits, 150, 150) == '')
+}
+
+test 'sibling hit clips remain isolated' {
+    var root = ui.row().w(300).h(40).gap(8).with_children([
+        clickable(50, 40),
+        clickable(50, 40),
+        clickable(80, 40),
+    ])
+    var b = ui.layout(root, 0, 0, 300)
+    var hits = ui.hit_test(root, b)
+    testing.assert(ui.hit_at(hits, 25, 20) == '0.0')
+    testing.assert(ui.hit_at(hits, 60, 20) == '0.1')
+    testing.assert(ui.hit_at(hits, 140, 20) == '0.2')
+}
+
+test 'transition settles exactly at its terminal value' {
+    ui.freeze_clock(1000)
+    var policy = ui.transition(1000, ui.easing_t.LINEAR)
+    var before = ui.column().w(100).h(100).bg(ui.rgb(255, 0, 0))
+    var after = ui.column().w(100).h(100).bg(ui.rgb(0, 0, 255))
+        .translate(40, 0).opacity(128).transition(policy)
+    var tree = ui.transition_tree(before, after, 1000)
+    var mid = ui.style_bg_at(tree.style, 1500)
+    testing.assert(mid.r > 100 && mid.r < 160)
+    testing.assert(mid.b > 100 && mid.b < 160)
+    testing.assert(ui.style_translate_x_at(tree.style, 1500) == 20)
+    testing.assert(ui.style_opacity_at(tree.style, 1500) > 160)
+    var end = ui.style_bg_at(tree.style, 2000)
+    testing.assert(end.r == 0)
+    testing.assert(end.g == 0)
+    testing.assert(end.b == 255)
+    testing.assert(ui.style_translate_x_at(tree.style, 2000) == 40)
+    testing.assert(ui.style_opacity_at(tree.style, 2000) == 128)
+    testing.assert(!ui.animations_active_at(tree, 2000))
+}
+
+test 'repeated transition starts from the current visual value' {
+    ui.freeze_clock(1000)
+    var policy = ui.transition(1000, ui.easing_t.LINEAR)
+    var first = ui.column().w(100).h(20).translate(0, 0).transition(policy)
+    var second = ui.column().w(100).h(20).translate(40, 0).transition(policy)
+    var third = ui.column().w(100).h(20).translate(100, 0).transition(policy)
+    var first_tree = ui.transition_tree(first, second, 1000)
+    var mid = ui.style_translate_x_at(first_tree.style, 1500)
+    testing.assert(mid == 20)
+    var switched = ui.transition_tree(first_tree, third, 1500)
+    testing.assert(ui.style_translate_x_at(switched.style, 1500) == 20)
+    testing.assert(ui.style_translate_x_at(switched.style, 2000) == 60)
+    testing.assert(ui.style_translate_x_at(switched.style, 2500) == 100)
+}
+
+test 'reduced motion resolves transitions immediately' {
+    ui.freeze_clock(1000)
+    ui.set_motion_reduced(true)
+    var policy = ui.transition(1000, ui.easing_t.LINEAR)
+    var before = ui.column().w(100).h(20).translate(0, 0)
+    var after = ui.column().w(100).h(20).translate(40, 0).transition(policy)
+    var tree = ui.transition_tree(before, after, 1000)
+    testing.assert(ui.style_translate_x_at(tree.style, 1000) == 40)
+    testing.assert(!ui.animations_active_at(tree, 1000))
+    ui.set_motion_reduced(false)
+}
+
+test 'web css keeps direction, logical edges, transform order, and motion policy' {
+    var root = ui.column().w(300).direction(ui.direction_t.RTL).with_children([
+        ui.column().w(100).h(50).padding_start(10).padding_end(20)
+            .margin_start(4).inset_start(6).inset_end(8)
+            .translate(12, 4).scale_centered(1.5).rotate_centered(30.0)
+            .bg(ui.rgb(255, 0, 0)).transition(ui.transition(200, ui.easing_t.EASE_OUT)),
+        ui.text('مرحبا').w(120).align_start(),
+    ])
+    var out = html.render_root(root)
+    var full = html.page('RTL', root)
+    testing.assert(out.contains('dir="rtl"'))
+    testing.assert(out.contains('padding-inline-start:10px;'))
+    testing.assert(out.contains('padding-inline-end:20px;'))
+    testing.assert(out.contains('margin-inline-start:4px;'))
+    testing.assert(out.contains('inset-inline-start:6px;'))
+    testing.assert(out.contains('inset-inline-end:8px;'))
+    testing.assert(out.contains('text-align:start;'))
+    testing.assert(out.contains('translate(12px,4px) scale(1.500) rotate(30deg)'))
+    testing.assert(out.contains('transition-property:'))
+    testing.assert(out.contains('transition-duration:200ms;'))
+    testing.assert(out.contains('data-nax-transition="1"'))
+    testing.assert(full.contains('prefers-reduced-motion:reduce'))
+}
+
+fn main() {
+}

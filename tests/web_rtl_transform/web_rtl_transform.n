@@ -1,0 +1,153 @@
+mod web_rtl_transform
+
+import fmt
+import naxui.core as ui
+import naxui.web
+import os
+
+fn active_direction(bool rtl):ui.direction_t {
+    if rtl {
+        return ui.direction_t.RTL
+    }
+    return ui.direction_t.LTR
+}
+
+fn direction_text(bool rtl):string {
+    if rtl {
+        return 'rtl'
+    }
+    return 'ltr'
+}
+
+fn transition_text(bool target):string {
+    if target {
+        return 'target'
+    }
+    return 'base'
+}
+
+fn transition_color(bool target):ui.color_t {
+    if target {
+        return ui.rgb(30, 100, 220)
+    }
+    return ui.rgb(220, 80, 70)
+}
+
+fn transition_offset(bool target):int {
+    if target {
+        return 80
+    }
+    return 0
+}
+
+fn transition_opacity(bool target):int {
+    if target {
+        return 255
+    }
+    return 160
+}
+
+fn make_session():fn():ui.node_t {
+    var rtl = ui.signal<bool>(false)
+    var click_count = ui.signal<int>(0)
+    var transition_target = ui.signal<bool>(false)
+    var transition_count = ui.signal<int>(0)
+
+    return fn():ui.node_t {
+        var target = transition_target.get()
+        return ui.column().pad(28).gap(16).fill().direction(active_direction(rtl.get())).with_children([
+            ui.heading('NaxUI RTL + Transform'),
+            ui.muted_text('Logical direction, transformed hit geometry, and explicit transitions.'),
+            ui.row().gap(8).with_children([
+                ui.button('LTR').named('set-ltr').on_click(fn() {
+                    rtl.set(false)
+                }),
+                ui.button('RTL').named('set-rtl').on_click(fn() {
+                    rtl.set(true)
+                }),
+                ui.primary_button('Toggle transition').named('transition-toggle').on_click(fn() {
+                    transition_target.set(!transition_target.get())
+                    transition_count.set(transition_count.get() + 1)
+                }),
+            ]),
+            ui.text(fmt.sprintf('state dir=%s hits=%d transition=%s toggles=%d',
+                                direction_text(rtl.get()), click_count.get(),
+                                transition_text(target), transition_count.get()))
+                .named('state-label'),
+
+            ui.card().named('axis-card').with_children([
+                ui.text('Row main axis').bold(),
+                ui.row().named('axis-row').w(300).h(40).gap(10).with_children([
+                    ui.column().named('axis-a').w(50).h(30).bg(ui.rgb(220, 70, 70)),
+                    ui.column().named('axis-b').w(60).h(30).bg(ui.rgb(70, 150, 90)),
+                    ui.column().named('axis-c').w(70).h(30).bg(ui.rgb(70, 100, 220)),
+                ]),
+                ui.text('Grid columns').bold(),
+                ui.grid(2).named('mirror-grid').w(220).h(100).gap(10).with_children([
+                    ui.column().named('grid-a').w(40).h(20).bg(ui.rgb(220, 70, 70)),
+                    ui.column().named('grid-b').w(40).h(20).bg(ui.rgb(70, 150, 90)),
+                    ui.column().named('grid-c').w(40).h(20).bg(ui.rgb(70, 100, 220)),
+                ]),
+            ]),
+
+            ui.card().named('logical-edge-card').with_children([
+                ui.text('Logical inset and padding').bold(),
+                ui.column().named('inset-stage').w(240).h(80).bg(ui.rgb(238, 241, 246)).with_children([
+                    ui.column().named('inset-target').w(40).h(30)
+                        .absolute_inset(12, -1, -1, -1).inset_start(20)
+                        .bg(ui.rgb(220, 120, 40)),
+                ]),
+                ui.column().named('padding-box').w(240).h(42)
+                    .padding_start(24).padding_end(8)
+                    .bg(ui.rgb(238, 241, 246)).with_children([
+                        ui.column().named('padding-inner').fill().h(10).bg(ui.rgb(70, 100, 220)),
+                    ]),
+            ]),
+
+            ui.card().named('text-card').with_children([
+                ui.text('Logical text alignment').bold(),
+                ui.text('start aligned sample').named('text-start').w(180).align_start(),
+                ui.text('end aligned sample').named('text-end').w(180).align_end(),
+                ui.text('forced rtl sample').named('text-forced-rtl').w(180)
+                    .text_direction(ui.direction_t.RTL).align_start(),
+            ]),
+
+            ui.card().named('transform-card').with_children([
+                ui.text('Limited 2D transforms').bold(),
+                ui.row().named('transform-row').w(420).h(120).gap(24).with_children([
+                    ui.column().named('transform-translate').w(80).h(60)
+                        .translate(40, 20).bg(ui.rgb(220, 70, 70)),
+                    ui.column().named('transform-scale').w(80).h(60)
+                        .scale_centered(1.5).bg(ui.rgb(70, 150, 90)),
+                    ui.column().named('transform-rotate').w(80).h(60)
+                        .rotate_centered(90.0).bg(ui.rgb(70, 100, 220)),
+                ]),
+                ui.column().named('hit-stage').w(320).h(96).with_children([
+                    ui.button('Transformed hit').named('transform-hit')
+                        .translate(50, 10).on_click(fn() {
+                            click_count.set(click_count.get() + 1)
+                        }),
+                ]),
+            ]),
+
+            ui.card().named('transition-card').with_children([
+                ui.text('Explicit transition target').bold(),
+                ui.column().named('transition-target').w(180).h(50)
+                    .bg(transition_color(target))
+                    .translate(transition_offset(target), 0)
+                    .opacity(transition_opacity(target))
+                    .border(ui.rgb(40, 46, 58), 1)
+                    .transition(ui.transition(240, ui.easing_t.EASE_OUT)),
+            ]),
+        ])
+    }
+}
+
+fn main() {
+    var port = 8098
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    web.serve_sessions(make_session, port, 'NaxUI RTL Transform E2E')
+}

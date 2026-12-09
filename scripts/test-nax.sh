@@ -16,6 +16,10 @@ echo "== tests/alignment/alignment.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/alignment/alignment.n
 echo "== tests/layout_primitives/layout_primitives.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/layout_primitives/layout_primitives.n
+echo "== tests/web_layout_primitives/serializer/serializer.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/web_layout_primitives/serializer/serializer.n
+echo "== tests/rtl_transform/rtl_transform.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/rtl_transform/rtl_transform.n
 echo "== tests/widgets/widgets.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/widgets/widgets.n
 echo "== tests/controls_wave1/controls_wave1.n =="

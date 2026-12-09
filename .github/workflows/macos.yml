@@ -60,6 +60,7 @@ jobs:
           bash -n tests/smoke/color_emoji_macos_smoke.sh
           bash -n tests/smoke/scroll_interaction_macos_smoke.sh
           bash -n tests/smoke/rich_editor_macos_smoke.sh
+          bash -n tests/smoke/rtl_transform_macos_smoke.sh
 
       - name: Build macOS targets
         run: |
@@ -88,6 +89,9 @@ jobs:
           NAXUI_MACOS_SMOKE_OUTPUT=build-macos/rich_editor_smoke \
             ./scripts/build-native-macos.sh examples/rich_editor/native.n \
               build-macos/rich_editor
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/rtl_transform_smoke \
+            ./scripts/build-native-macos.sh examples/rtl_transform/rtl_transform.n \
+              build-macos/rtl_transform
           ./scripts/build-portable-macos.sh
           ./scripts/build-headless-macos.sh
           ./scripts/build-web.sh
@@ -162,6 +166,24 @@ jobs:
           done
           echo "CI covers the arm64 Cocoa rich-editor build, semantic textbox/multiline core markers, and the deterministic Aqua smoke driver."
           echo "Real typing, selection, style toggles, IME, paste escaping, focus/blur, and screenshot evidence are matching-host local-only."
+
+      - name: Verify RTL/transform Mach-O identity and test-control markers
+        run: |
+          for binary in build-macos/rtl_transform build-macos/rtl_transform_smoke; do
+            test -x "$binary"
+            file "$binary"
+            file "$binary" | grep -F "Mach-O 64-bit executable arm64"
+            strings "$binary" | grep -F "macos-cocoa-metal-coregraphics" >/dev/null
+            strings "$binary" | grep -F "NaxUI RTL Transform" >/dev/null
+            strings "$binary" | grep -F "Limited 2D transforms" >/dev/null
+            strings "$binary" | grep -F "transform-hit" >/dev/null
+          done
+          strings build-macos/rtl_transform_smoke | grep -F "SMOKE control=%s" >/dev/null
+          strings build-macos/rtl_transform_smoke | grep -F "SMOKE action=reduce-motion" >/dev/null
+          strings build-macos/rtl_transform_smoke \
+            | grep -F "SMOKE a11y-native label=%s count=%lu" >/dev/null
+          echo "CI covers the arm64 Cocoa/Metal RTL/transform example, CoreGraphics transform path, and deterministic test-control/a11y/reduced-motion markers."
+          echo "Real Aqua clicks, keyboard focus, screenshots, transformed hit/clip geometry, and transition end-state evidence are matching-host local-only."
 
       - name: Verify desktop-shell Mach-O identity and native API markers
         run: |

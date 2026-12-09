@@ -1366,6 +1366,13 @@ pub type align_t = enum {
     CENTER,
     END,
     BASELINE,
+    LEFT,
+    RIGHT,
+}
+
+pub type direction_t = enum {
+    LTR,
+    RTL,
 }
 
 pub type toast_level_t = enum {
@@ -1409,6 +1416,20 @@ pub type easing_t = enum {
     LINEAR,
     EASE_OUT,
     EASE_IN_OUT,
+}
+
+// Explicit opt-in transition policy. One duration and easing apply to every
+// enabled property; zero duration or reduced motion resolves immediately.
+// Children without an explicit transition never animate implicitly.
+pub type transition_t = struct {
+    bool enabled
+    int duration_ms
+    easing_t easing
+    bool background
+    bool foreground
+    bool border
+    bool opacity
+    bool transform
 }
 
 pub type anim_t = struct {
@@ -1529,6 +1550,61 @@ pub fn animate_color_at(int start_ms, color_t from, color_t to, int duration_ms,
     }
 }
 
+pub fn transition(int duration_ms, easing_t easing):transition_t {
+    var duration = duration_ms
+    if duration < 0 { duration = 0 }
+    return transition_t{
+        enabled: true,
+        duration_ms: duration,
+        easing: easing,
+        background: true,
+        foreground: true,
+        border: true,
+        opacity: true,
+        transform: true,
+    }
+}
+
+pub fn transition_t.with_background(self):transition_t {
+    self.background = true
+    return self
+}
+
+pub fn transition_t.with_foreground(self):transition_t {
+    self.foreground = true
+    return self
+}
+
+pub fn transition_t.with_border(self):transition_t {
+    self.border = true
+    return self
+}
+
+pub fn transition_t.with_opacity(self):transition_t {
+    self.opacity = true
+    return self
+}
+
+pub fn transition_t.with_transform(self):transition_t {
+    self.transform = true
+    return self
+}
+
+pub fn clamp_scale_factor(float factor):float {
+    if factor != factor { return 1.0 }
+    if factor <= 0.0 { return 1.0 }
+    if factor < 0.01 { factor = 0.01 }
+    if factor > 100.0 { factor = 100.0 }
+    return factor
+}
+
+pub fn clamp_rotate_degrees(float degrees):float {
+    if degrees != degrees { return 0.0 }
+    if degrees < -3600.0 { degrees = -3600.0 }
+    if degrees > 3600.0 { degrees = 3600.0 }
+    return degrees
+}
+
 fn clamp_int(int value, int lo, int hi):int {
     if value < lo { value = lo }
     if value > hi { value = hi }
@@ -1604,6 +1680,14 @@ fn color_anim_t.active(self, int at_ms):bool {
 pub type style_t = struct {
     int padding_x
     int padding_y
+    int padding_start
+    int padding_end
+    bool padding_start_set
+    bool padding_end_set
+    int margin_start
+    int margin_end
+    bool margin_start_set
+    bool margin_end_set
     int gap
     int width
     int height
@@ -1637,6 +1721,10 @@ pub type style_t = struct {
     int abs_right
     int abs_bottom
     int abs_left
+    int abs_inset_start
+    int abs_inset_end
+    bool abs_inset_start_set
+    bool abs_inset_end_set
     bool abs_inset
     bool sticky
     int sticky_offset
@@ -1656,18 +1744,35 @@ pub type style_t = struct {
     int opacity
     int offset_x
     int offset_y
+    int translate_x
+    int translate_y
+    float scale_factor
+    float rotate_degrees
     anim_t? opacity_anim
     anim_t? offset_x_anim
     anim_t? offset_y_anim
+    anim_t? translate_x_anim
+    anim_t? translate_y_anim
+    anim_t? scale_anim
+    anim_t? rotate_anim
     color_anim_t? bg_anim
     color_anim_t? fg_anim
     color_anim_t? border_anim
+    transition_t transition
 }
 
 fn base_style():style_t {
     return style_t{
         padding_x: 0,
         padding_y: 0,
+        padding_start: 0,
+        padding_end: 0,
+        padding_start_set: false,
+        padding_end_set: false,
+        margin_start: 0,
+        margin_end: 0,
+        margin_start_set: false,
+        margin_end_set: false,
         gap: 0,
         width: -1,
         height: -1,
@@ -1701,6 +1806,10 @@ fn base_style():style_t {
         abs_right: -1,
         abs_bottom: -1,
         abs_left: -1,
+        abs_inset_start: -1,
+        abs_inset_end: -1,
+        abs_inset_start_set: false,
+        abs_inset_end_set: false,
         abs_inset: false,
         sticky: false,
         sticky_offset: 0,
@@ -1720,12 +1829,30 @@ fn base_style():style_t {
         opacity: 255,
         offset_x: 0,
         offset_y: 0,
+        translate_x: 0,
+        translate_y: 0,
+        scale_factor: 1.0,
+        rotate_degrees: 0.0,
         opacity_anim: null,
         offset_x_anim: null,
         offset_y_anim: null,
+        translate_x_anim: null,
+        translate_y_anim: null,
+        scale_anim: null,
+        rotate_anim: null,
         bg_anim: null,
         fg_anim: null,
         border_anim: null,
+        transition: transition_t{
+            enabled: false,
+            duration_ms: 0,
+            easing: easing_t.LINEAR,
+            background: false,
+            foreground: false,
+            border: false,
+            opacity: false,
+            transform: false,
+        },
     }
 }
 
@@ -1847,6 +1974,12 @@ pub type node_t = struct {
     bool toast_pause_on_hover
     align_t vertical_align
     bool vertical_align_set
+    bool layout_direction_set
+    direction_t layout_direction
+    bool explicit_text_direction_set
+    direction_t explicit_text_direction
+    direction_t resolved_direction
+    direction_t resolved_text_direction
     int overlay_gap
     popover_placement_t popover_preference
     bool popover_preference_set
@@ -1921,6 +2054,12 @@ fn new_node(kind_t kind):node_t {
         toast_pause_on_hover: true,
         vertical_align: align_t.END,
         vertical_align_set: false,
+        layout_direction_set: false,
+        layout_direction: direction_t.LTR,
+        explicit_text_direction_set: false,
+        explicit_text_direction: direction_t.LTR,
+        resolved_direction: direction_t.LTR,
+        resolved_text_direction: direction_t.LTR,
         overlay_gap: 6,
         popover_preference: popover_placement_t.AUTO,
         popover_preference_set: false,
@@ -3483,8 +3622,53 @@ pub fn node_t.pad_xy(self, int x, int y):node_t {
     return self
 }
 
+// Logical padding resolves to left/right from the node's layout direction.
+// An explicit logical side wins over the corresponding side of padding_x;
+// the other side keeps padding_x. No physical side is overwritten silently.
+pub fn node_t.padding_start(self, int p):node_t {
+    self.style.padding_start = p
+    self.style.padding_start_set = true
+    return self
+}
+
+pub fn node_t.padding_end(self, int p):node_t {
+    self.style.padding_end = p
+    self.style.padding_end_set = true
+    return self
+}
+
+// Logical margins consume horizontal space in row/grid/column cross-axis
+// layout. There is no physical margin API today, so these fields never
+// conflict with an older value.
+pub fn node_t.margin_start(self, int m):node_t {
+    self.style.margin_start = m
+    self.style.margin_start_set = true
+    return self
+}
+
+pub fn node_t.margin_end(self, int m):node_t {
+    self.style.margin_end = m
+    self.style.margin_end_set = true
+    return self
+}
+
 pub fn node_t.gap(self, int g):node_t {
     self.style.gap = g
+    return self
+}
+
+// Layout direction is inherited from the nearest explicit ancestor; the root
+// defaults to LTR. Text direction defaults to the same resolved layout
+// direction but can be set independently for text metrics/alignment/drawing.
+pub fn node_t.direction(self, direction_t d):node_t {
+    self.layout_direction = d
+    self.layout_direction_set = true
+    return self
+}
+
+pub fn node_t.text_direction(self, direction_t d):node_t {
+    self.explicit_text_direction = d
+    self.explicit_text_direction_set = true
     return self
 }
 
@@ -3536,6 +3720,25 @@ pub fn node_t.absolute_inset(self, int top, int right, int bottom, int left):nod
     self.style.abs_right = right
     self.style.abs_bottom = bottom
     self.style.abs_left = left
+    return self
+}
+
+// Logical absolute insets map to left/right under LTR and right/left under
+// RTL. If a logical side is set it wins over the same physical side; the
+// opposite physical side remains available.
+pub fn node_t.inset_start(self, int value):node_t {
+    self.style.absolute = true
+    self.style.abs_inset = true
+    self.style.abs_inset_start = value
+    self.style.abs_inset_start_set = true
+    return self
+}
+
+pub fn node_t.inset_end(self, int value):node_t {
+    self.style.absolute = true
+    self.style.abs_inset = true
+    self.style.abs_inset_end = value
+    self.style.abs_inset_end_set = true
     return self
 }
 
@@ -3808,6 +4011,34 @@ pub fn node_t.offset(self, int x, int y):node_t {
     return self
 }
 
+// Limited 2D visual transform. Composition is fixed at
+// translate -> centered scale -> centered rotate. Layout size never changes.
+pub fn node_t.translate(self, int x, int y):node_t {
+    self.style.translate_x = x
+    self.style.translate_y = y
+    return self
+}
+
+// Positive factors only. Invalid/NaN input fails closed to identity, then the
+// stable range is clamped to [0.01, 100.0].
+pub fn node_t.scale_centered(self, float factor):node_t {
+    self.style.scale_factor = clamp_scale_factor(factor)
+    return self
+}
+
+// Finite degrees only. NaN fails closed to zero; infinities clamp to
+// [-3600, 3600] so repeated rotations cannot grow without bound.
+pub fn node_t.rotate_centered(self, float degrees):node_t {
+    self.style.rotate_degrees = clamp_rotate_degrees(degrees)
+    return self
+}
+
+// Explicit-only transition policy. No widget opts in by default.
+pub fn node_t.transition(self, transition_t t):node_t {
+    self.style.transition = t
+    return self
+}
+
 pub fn node_t.animate_opacity(self, anim_t a):node_t {
     self.style.opacity_anim = a
     return self
@@ -3845,6 +4076,18 @@ pub fn node_t.alt(self, string value):node_t {
 
 pub fn node_t.align(self, align_t a):node_t {
     self.style.align = a
+    self.style.align_set = true
+    return self
+}
+
+pub fn node_t.align_start(self):node_t {
+    self.style.align = align_t.START
+    self.style.align_set = true
+    return self
+}
+
+pub fn node_t.align_end(self):node_t {
+    self.style.align = align_t.END
     self.style.align_set = true
     return self
 }
@@ -4674,6 +4917,127 @@ pub fn style_at(node_t root, string path):style_t {
     return base_style()
 }
 
+fn node_t.with_resolved_directions(self, direction_t parent):node_t {
+    var n = self
+    if n.layout_direction_set {
+        n.resolved_direction = n.layout_direction
+    } else {
+        n.resolved_direction = parent
+    }
+    if n.explicit_text_direction_set {
+        n.resolved_text_direction = n.explicit_text_direction
+    } else {
+        n.resolved_text_direction = n.resolved_direction
+    }
+    var kids = n.children
+    var i = 0
+    for child in kids {
+        kids[i] = child.with_resolved_directions(n.resolved_direction)
+        i += 1
+    }
+    n.children = kids
+    return n
+}
+
+// Resolve nearest-explicit-ancestor direction once. The returned tree carries
+// resolved fields used by layout, Web serialization, and accessibility.
+pub fn resolve_directions(node_t root):node_t {
+    return root.with_resolved_directions(direction_t.LTR)
+}
+
+pub fn direction_is_rtl(direction_t d):bool {
+    return d == direction_t.RTL
+}
+
+pub type edges_t = struct {
+    int left
+    int right
+    int top
+    int bottom
+}
+
+// Logical padding has a per-side override over symmetric padding_x. This is
+// the documented precedence: explicit start/end wins on that side only.
+pub fn resolved_padding(node_t n):edges_t {
+    var left = n.style.padding_x
+    var right = n.style.padding_x
+    if n.resolved_direction == direction_t.RTL {
+        if n.style.padding_start_set { right = n.style.padding_start }
+        if n.style.padding_end_set { left = n.style.padding_end }
+    } else {
+        if n.style.padding_start_set { left = n.style.padding_start }
+        if n.style.padding_end_set { right = n.style.padding_end }
+    }
+    return edges_t{
+        left: left,
+        right: right,
+        top: n.style.padding_y,
+        bottom: n.style.padding_y,
+    }
+}
+
+pub fn resolved_margins(node_t n):edges_t {
+    var left = 0
+    var right = 0
+    if n.resolved_direction == direction_t.RTL {
+        if n.style.margin_start_set { right = n.style.margin_start }
+        if n.style.margin_end_set { left = n.style.margin_end }
+    } else {
+        if n.style.margin_start_set { left = n.style.margin_start }
+        if n.style.margin_end_set { right = n.style.margin_end }
+    }
+    return edges_t{left: left, right: right, top: 0, bottom: 0}
+}
+
+// Integer degree trig for shared transform hit geometry and AABBs. Values are
+// scaled by 1e6 so inverse hit tests stay deterministic with no host math
+// dependency. Rotation is quantized to whole degrees for hit testing only;
+// Web keeps the original CSS fraction and macOS keeps the float CTM angle.
+pub fn cos_scaled_deg(int degrees):int {
+    var d = ((degrees % 360) + 360) % 360
+    var table = [
+        1000000, 999848, 999391, 998630, 997564, 996195, 994522, 992546,
+        990268, 987688, 984808, 981627, 978148, 974370, 970296, 965926,
+        961262, 956305, 951057, 945519, 939693, 933580, 927184, 920505,
+        913545, 906308, 898794, 891007, 882948, 874620, 866025, 857167,
+        848048, 838671, 829038, 819152, 809017, 798636, 788011, 777146,
+        766044, 754710, 743145, 731354, 719340, 707107, 694658, 681998,
+        669131, 656059, 642788, 629320, 615661, 601815, 587785, 573576,
+        559193, 544639, 529919, 515038, 500000, 484810, 469472, 453990,
+        438371, 422618, 406737, 390731, 374607, 358368, 342020, 325568,
+        309017, 292372, 275637, 258819, 241922, 224951, 207912, 190809,
+        173648, 156434, 139173, 121869, 104528, 87156, 69756, 52336,
+        34899, 17452, 0,
+    ]
+    if d <= 90 {
+        return table[d]
+    }
+    if d <= 180 {
+        return -table[180 - d]
+    }
+    if d <= 270 {
+        return -table[d - 180]
+    }
+    return table[360 - d]
+}
+
+pub fn sin_scaled_deg(int degrees):int {
+    return cos_scaled_deg(degrees - 90)
+}
+
+pub fn cos_scaled_mdeg(int milli_degrees):int {
+    var normalized = ((milli_degrees % 360000) + 360000) % 360000
+    var whole = normalized / 1000
+    var fraction = normalized % 1000
+    var from = cos_scaled_deg(whole)
+    var to = cos_scaled_deg(whole + 1)
+    return from + (to - from) * fraction / 1000
+}
+
+pub fn sin_scaled_mdeg(int milli_degrees):int {
+    return cos_scaled_mdeg(milli_degrees - 90000)
+}
+
 pub type scroll_offset_t = struct {
     string path
     int y
@@ -4836,6 +5200,72 @@ pub fn style_offset_y_at(style_t s, int at_ms):int {
     return s.offset_y
 }
 
+pub fn style_translate_x_at(style_t s, int at_ms):int {
+    match s.translate_x_anim {
+        is anim_t a -> {
+            return a.value_at(at_ms)
+        }
+        is null -> {
+        }
+    }
+    return s.translate_x
+}
+
+pub fn style_translate_y_at(style_t s, int at_ms):int {
+    match s.translate_y_anim {
+        is anim_t a -> {
+            return a.value_at(at_ms)
+        }
+        is null -> {
+        }
+    }
+    return s.translate_y
+}
+
+pub fn style_scale_at(style_t s, int at_ms):float {
+    match s.scale_anim {
+        is anim_t a -> {
+            return clamp_scale_factor((a.value_at(at_ms) as float) / 1000.0)
+        }
+        is null -> {
+        }
+    }
+    return clamp_scale_factor(s.scale_factor)
+}
+
+pub fn style_rotate_degrees_at(style_t s, int at_ms):float {
+    match s.rotate_anim {
+        is anim_t a -> {
+            return clamp_rotate_degrees(a.value_at(at_ms) as float)
+        }
+        is null -> {
+        }
+    }
+    return clamp_rotate_degrees(s.rotate_degrees)
+}
+
+pub type resolved_transform_t = struct {
+    int translate_x
+    int translate_y
+    float scale
+    float rotate_degrees
+}
+
+pub fn resolved_transform(style_t s, int at_ms):resolved_transform_t {
+    return resolved_transform_t{
+        translate_x: style_translate_x_at(s, at_ms),
+        translate_y: style_translate_y_at(s, at_ms),
+        scale: style_scale_at(s, at_ms),
+        rotate_degrees: style_rotate_degrees_at(s, at_ms),
+    }
+}
+
+pub fn transform_is_identity(resolved_transform_t t):bool {
+    return t.translate_x == 0 && t.translate_y == 0 &&
+           t.scale > 0.9999 && t.scale < 1.0001 &&
+           t.rotate_degrees > -0.0001 && t.rotate_degrees < 0.0001
+}
+
 fn style_motion_active(style_t s, int at_ms):bool {
     match s.opacity_anim {
         is anim_t a -> {
@@ -4852,6 +5282,34 @@ fn style_motion_active(style_t s, int at_ms):bool {
         }
     }
     match s.offset_y_anim {
+        is anim_t a -> {
+            if a.active(at_ms) { return true }
+        }
+        is null -> {
+        }
+    }
+    match s.translate_x_anim {
+        is anim_t a -> {
+            if a.active(at_ms) { return true }
+        }
+        is null -> {
+        }
+    }
+    match s.translate_y_anim {
+        is anim_t a -> {
+            if a.active(at_ms) { return true }
+        }
+        is null -> {
+        }
+    }
+    match s.scale_anim {
+        is anim_t a -> {
+            if a.active(at_ms) { return true }
+        }
+        is null -> {
+        }
+    }
+    match s.rotate_anim {
         is anim_t a -> {
             if a.active(at_ms) { return true }
         }
@@ -4903,6 +5361,98 @@ pub fn animations_active_at(node_t root, int at_ms):bool {
 
 pub fn animations_active(node_t root):bool {
     return root.animations_active_at(now_ms())
+}
+
+fn transition_style(style_t previous_style, style_t next_style, int at_ms):style_t {
+    var out = next_style
+    var policy = next_style.transition
+    if !policy.enabled || policy.duration_ms <= 0 || motion_reduced() {
+        return out
+    }
+    out.bg_anim = null
+    out.fg_anim = null
+    out.border_anim = null
+    out.opacity_anim = null
+    out.translate_x_anim = null
+    out.translate_y_anim = null
+    out.scale_anim = null
+    out.rotate_anim = null
+    if policy.background {
+        var before = style_bg_at(previous_style, at_ms)
+        var after = style_bg_at(next_style, at_ms)
+        if before.pack() != after.pack() {
+            out.bg_anim = animate_color_at(at_ms, before, after, policy.duration_ms, policy.easing)
+        }
+    }
+    if policy.foreground {
+        var before = style_fg_at(previous_style, at_ms)
+        var after = style_fg_at(next_style, at_ms)
+        if before.pack() != after.pack() {
+            out.fg_anim = animate_color_at(at_ms, before, after, policy.duration_ms, policy.easing)
+        }
+    }
+    if policy.border {
+        var before = style_border_at(previous_style, at_ms)
+        var after = style_border_at(next_style, at_ms)
+        if before.pack() != after.pack() {
+            out.border_anim = animate_color_at(at_ms, before, after, policy.duration_ms, policy.easing)
+        }
+    }
+    if policy.opacity {
+        var before = style_opacity_at(previous_style, at_ms)
+        var after = clamp_int(next_style.opacity, 0, 255)
+        if before != after {
+            out.opacity_anim = animate_at(at_ms, before, after, policy.duration_ms, policy.easing)
+        }
+    }
+    if policy.transform {
+        var before_tx = style_translate_x_at(previous_style, at_ms)
+        var before_ty = style_translate_y_at(previous_style, at_ms)
+        var before_scale = (style_scale_at(previous_style, at_ms) * 1000.0) as int
+        var before_rotate = style_rotate_degrees_at(previous_style, at_ms) as int
+        var after_scale = (clamp_scale_factor(next_style.scale_factor) * 1000.0) as int
+        var after_rotate = clamp_rotate_degrees(next_style.rotate_degrees) as int
+        if before_tx != next_style.translate_x {
+            out.translate_x_anim = animate_at(at_ms, before_tx, next_style.translate_x, policy.duration_ms, policy.easing)
+        }
+        if before_ty != next_style.translate_y {
+            out.translate_y_anim = animate_at(at_ms, before_ty, next_style.translate_y, policy.duration_ms, policy.easing)
+        }
+        if before_scale != after_scale {
+            out.scale_anim = animate_at(at_ms, before_scale, after_scale, policy.duration_ms, policy.easing)
+        }
+        if before_rotate != after_rotate {
+            out.rotate_anim = animate_at(at_ms, before_rotate, after_rotate, policy.duration_ms, policy.easing)
+        }
+    }
+    return out
+}
+
+fn node_t.transition_from(self, node_t previous, int at_ms):node_t {
+    var n = self
+    if n.kind == previous.kind {
+        n.style = transition_style(previous.style, n.style, at_ms)
+    }
+    var next_kids = n.children
+    var i = 0
+    for child in next_kids {
+        if i < previous.children.len() {
+            next_kids[i] = child.transition_from(previous.children[i], at_ms)
+        }
+        i += 1
+    }
+    n.children = next_kids
+    return n
+}
+
+// Start opt-in transitions from the previous tree's current visual values.
+// Paths are matched by sibling index; a changed kind never carries motion
+// across widgets. State targets in `next` remain the only source of truth.
+pub fn transition_tree(node_t previous, node_t next, int at_ms):node_t {
+    if motion_reduced() {
+        return next
+    }
+    return next.transition_from(previous, at_ms)
 }
 
 fn node_t.fire(self, event_t ev) {
@@ -5337,7 +5887,7 @@ pub fn path_depth(string path):int {
 pub fn hover_chain([hit_t] hits, int px, int py):[string] {
     var top = ''
     for h in hits {
-        if px >= h.x && px < h.x + h.w && py >= h.y && py < h.y + h.h {
+        if hit_contains(h, px, py) {
             top = h.path
         }
     }
@@ -5346,7 +5896,7 @@ pub fn hover_chain([hit_t] hits, int px, int py):[string] {
         return chain
     }
     for h in hits {
-        if px >= h.x && px < h.x + h.w && py >= h.y && py < h.y + h.h &&
+        if hit_contains(h, px, py) &&
            path_within(top, h.path) {
             chain.push(h.path)
         }
@@ -5400,8 +5950,7 @@ pub fn hit_path_visible([hit_t] hits, string path):bool {
 
 pub fn hover_path_visible([hit_t] hits, string path, int px, int py):bool {
     for h in hits {
-        if h.path == path && px >= h.x && px < h.x + h.w &&
-           py >= h.y && py < h.y + h.h {
+        if h.path == path && hit_contains(h, px, py) {
             return true
         }
     }
@@ -6505,7 +7054,7 @@ pub fn a11y_json_focused(node_t root, string focus):string {
     return a11y_tree_focused(root, focus).to_json()
 }
 
-fn a11y_node_t.to_json_with_bounds(self, box_t box):string {
+fn a11y_node_t.to_json_with_bounds(self, node_t root, box_t box, int at_ms):string {
     var x = 0
     var y = 0
     var w = 0
@@ -6526,6 +7075,16 @@ fn a11y_node_t.to_json_with_bounds(self, box_t box):string {
             }
             is null -> {
             }
+        }
+    }
+    match visual_bounds_at_path(root, box, self.path, at_ms) {
+        is hit_bounds_t visual -> {
+            x = visual.x
+            y = visual.y
+            w = visual.w
+            h = visual.h
+        }
+        is null -> {
         }
     }
     var out = '{"path":' + json_quote(self.path)
@@ -6607,7 +7166,7 @@ fn a11y_node_t.to_json_with_bounds(self, box_t box):string {
     var idx = 0
     for c in self.children {
         if idx > 0 { out += ',' }
-        out += c.to_json_with_bounds(box)
+        out += c.to_json_with_bounds(root, box, at_ms)
         idx += 1
     }
     out += ']}'
@@ -6615,11 +7174,19 @@ fn a11y_node_t.to_json_with_bounds(self, box_t box):string {
 }
 
 pub fn a11y_json_with_bounds(node_t root, box_t box):string {
-    return a11y_tree(root).to_json_with_bounds(box)
+    return a11y_json_with_bounds_at(root, box, now_ms())
+}
+
+pub fn a11y_json_with_bounds_at(node_t root, box_t box, int at_ms):string {
+    return a11y_tree(root).to_json_with_bounds(root, box, at_ms)
 }
 
 pub fn a11y_json_with_bounds_focused(node_t root, box_t box, string focus):string {
-    return a11y_tree_focused(root, focus).to_json_with_bounds(box)
+    return a11y_json_with_bounds_focused_at(root, box, focus, now_ms())
+}
+
+pub fn a11y_json_with_bounds_focused_at(node_t root, box_t box, string focus, int at_ms):string {
+    return a11y_tree_focused(root, focus).to_json_with_bounds(root, box, at_ms)
 }
 
 pub fn a11y_json_with_bounds_focused_popup(node_t root, box_t box,
@@ -6640,13 +7207,13 @@ pub fn a11y_json_with_bounds_focused_popup(node_t root, box_t box,
                     item_y,
                     item_w,
                     row_height,
-                ).to_json_with_bounds(box)
+                ).to_json_with_bounds(root, box, now_ms())
             }
         }
         is null -> {
         }
     }
-    return tree.to_json_with_bounds(box)
+    return tree.to_json_with_bounds(root, box, now_ms())
 }
 
 // ---------------------------------------------------------------------------
