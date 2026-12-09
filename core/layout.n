@@ -2497,8 +2497,8 @@ pub fn layout_scrolled_in_viewport(node_t root, int x, int y, int avail, int scr
 // ---------------------------------------------------------------------------
 
 pub type hit_point_t = struct {
-    int x
-    int y
+    i32 x
+    i32 y
 }
 
 pub type hit_bounds_t = struct {
@@ -2615,24 +2615,24 @@ fn compose_transform(hit_transform_t parent, hit_transform_t local):hit_transfor
 
 fn transform_point(hit_transform_t t, int x, int y):hit_point_t {
     return hit_point_t{
-        x: (t.a * x + t.c * y) / 1000000 + t.tx,
-        y: (t.b * x + t.d * y) / 1000000 + t.ty,
+        x: ((t.a * x + t.c * y) / 1000000 + t.tx) as i32,
+        y: ((t.b * x + t.d * y) / 1000000 + t.ty) as i32,
     }
 }
 
 fn inverse_transform_point(hit_transform_t t, int x, int y):hit_point_t {
     if !t.active {
-        return hit_point_t{x: x, y: y}
+        return hit_point_t{x: x as i32, y: y as i32}
     }
     var determinant = t.a * t.d - t.c * t.b
     if determinant == 0 {
-        return hit_point_t{x: x, y: y}
+        return hit_point_t{x: x as i32, y: y as i32}
     }
     var dx = x - t.tx
     var dy = y - t.ty
     return hit_point_t{
-        x: (t.d * dx - t.c * dy) * 1000000 / determinant,
-        y: (0 - t.b * dx + t.a * dy) * 1000000 / determinant,
+        x: ((t.d * dx - t.c * dy) * 1000000 / determinant) as i32,
+        y: ((0 - t.b * dx + t.a * dy) * 1000000 / determinant) as i32,
     }
 }
 
@@ -2667,10 +2667,10 @@ fn transformed_bounds(hit_transform_t t, int x, int y, int w, int h):hit_bounds_
     var p1 = transform_point(t, x + w, y)
     var p2 = transform_point(t, x + w, y + h)
     var p3 = transform_point(t, x, y + h)
-    var left = min_int(min_int(p0.x, p1.x), min_int(p2.x, p3.x))
-    var right = max_int(max_int(p0.x, p1.x), max_int(p2.x, p3.x))
-    var top = min_int(min_int(p0.y, p1.y), min_int(p2.y, p3.y))
-    var bottom = max_int(max_int(p0.y, p1.y), max_int(p2.y, p3.y))
+    var left = min_int(min_int(p0.x as int, p1.x as int), min_int(p2.x as int, p3.x as int))
+    var right = max_int(max_int(p0.x as int, p1.x as int), max_int(p2.x as int, p3.x as int))
+    var top = min_int(min_int(p0.y as int, p1.y as int), min_int(p2.y as int, p3.y as int))
+    var bottom = max_int(max_int(p0.y as int, p1.y as int), max_int(p2.y as int, p3.y as int))
     return hit_bounds_t{x: left, y: top, w: right - left, h: bottom - top}
 }
 
@@ -2683,14 +2683,14 @@ fn append_clip_quad([int] quads, hit_transform_t t, int x, int y, int w, int h):
     var p1 = transform_point(t, x + w, y)
     var p2 = transform_point(t, x + w, y + h)
     var p3 = transform_point(t, x, y + h)
-    out.push(p0.x)
-    out.push(p0.y)
-    out.push(p1.x)
-    out.push(p1.y)
-    out.push(p2.x)
-    out.push(p2.y)
-    out.push(p3.x)
-    out.push(p3.y)
+    out.push(p0.x as int)
+    out.push(p0.y as int)
+    out.push(p1.x as int)
+    out.push(p1.y as int)
+    out.push(p2.x as int)
+    out.push(p2.y as int)
+    out.push(p3.x as int)
+    out.push(p3.y as int)
     return out
 }
 
@@ -2726,8 +2726,8 @@ fn clip_contains([int] quads, int px, int py):bool {
 
 pub fn hit_contains(hit_t h, int px, int py):bool {
     var local = inverse_transform_point(h.transform, px, py)
-    if local.x < h.local_x || local.x >= h.local_x + h.local_w ||
-       local.y < h.local_y || local.y >= h.local_y + h.local_h {
+    if (local.x as int) < h.local_x || (local.x as int) >= h.local_x + h.local_w ||
+       (local.y as int) < h.local_y || (local.y as int) >= h.local_y + h.local_h {
         return false
     }
     return clip_contains(h.clip_quads, px, py)
