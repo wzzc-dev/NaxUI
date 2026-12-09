@@ -481,7 +481,7 @@ static HRESULT STDMETHODCALLTYPE add_script_handler_Invoke(
     HRESULT error_code, LPCWSTR script_id) {
     add_script_handler_t *h = (add_script_handler_t *) This;
     webview_t *w = h->owner;
-    if (script_id) wv_co_task_mem_free((LPVOID) script_id);
+    (void) script_id;
     if (!w) return S_OK;
     if (FAILED(error_code)) {
         w->failed = 1;
