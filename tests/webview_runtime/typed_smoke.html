@@ -1,0 +1,310 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>NaxUI Typed WebView Smoke</title>
+  <style>
+    body{background:#0f172a;color:#e2e8f0;font:16px/1.45 sans-serif;padding:28px}
+    h1{font-size:26px;margin:0 0 12px;color:#5eead4}
+    #status{font-size:20px;font-weight:700;color:#f8fafc}
+    #last{white-space:pre-wrap;background:#1e293b;border-radius:8px;padding:12px;margin-top:14px}
+    a{color:#93c5fd}
+  </style>
+</head>
+<body>
+  <h1>NaxUI typed WebView smoke</h1>
+  <p id="status">booting</p>
+  <div id="last">waiting for typed bridge</div>
+  <a id="new-window" href="https://allowed.example/new-window" target="_blank" rel="noreferrer">new window probe</a>
+  <script>
+    (function () {
+      "use strict";
+
+      var statusNode = document.getElementById("status");
+      var lastNode = document.getElementById("last");
+      var hostEventCount = 0;
+      var hostEventUnsubscribe = null;
+      var typedStartResolve = null;
+      var dropStartResolve = null;
+
+      window.__naxuiSmoke = { listener: false, detail: null };
+
+      function post(text) {
+        window.naxui.post(String(text));
+      }
+
+      function mark(name, value) {
+        var line = "typed-" + name + (value === undefined ? "" : "=" + value);
+        lastNode.textContent = line;
+        post(line);
+      }
+
+      function fail(stage, error) {
+        var detail = error && error.code ? error.code : String(error || "unknown");
+        post("typed-fail=" + stage + ":" + detail);
+      }
+
+      function delay(ms) {
+        return new Promise(function (resolve) { setTimeout(resolve, ms); });
+      }
+
+      function decodeBase64Url(text) {
+        var value = String(text || "").replace(/-/g, "+").replace(/_/g, "/");
+        while (value.length % 4) value += "=";
+        return atob(value);
+      }
+
+      window.addEventListener("naxui-message", function (event) {
+        window.__naxuiSmoke.listener = true;
+        window.__naxuiSmoke.detail = event.detail;
+        post("ack:" + event.detail);
+      });
+
+      async function subscribe(name) {
+        return window.naxui.request("events.subscribe", { event: name });
+      }
+
+      function listen(name, predicate, timeoutMs) {
+        return new Promise(function (resolve, reject) {
+          var unsubscribe = null;
+          var timer = setTimeout(function () {
+            if (unsubscribe) unsubscribe();
+            reject(new Error("event timeout: " + name));
+          }, timeoutMs || 8000);
+          unsubscribe = window.naxui.on(name, function (payload) {
+            if (predicate && !predicate(payload)) return;
+            clearTimeout(timer);
+            if (unsubscribe) unsubscribe();
+            resolve(payload);
+          });
+        });
+      }
+
+      window.addEventListener("naxui-message", function (event) {
+        if (event.detail === "typed-start-now" && typedStartResolve) {
+          typedStartResolve();
+          typedStartResolve = null;
+        }
+        if (event.detail === "typed-unsubscribe-now" && hostEventUnsubscribe) {
+          hostEventUnsubscribe();
+          hostEventUnsubscribe = null;
+          window.naxui.request("events.unsubscribe", { event: "host.event" })
+            .then(function () {
+              post("typed-unsubscribe-ready");
+              var countBeforeWait = hostEventCount;
+              setTimeout(function () {
+                post("typed-unsubscribed=" +
+                  (hostEventCount === countBeforeWait ? "no-extra" : "extra"));
+              }, 350);
+            })
+            .catch(function (error) { fail("unsubscribe", error); });
+        }
+        if (event.detail === "typed-drop-start-now" && dropStartResolve) {
+          dropStartResolve();
+          dropStartResolve = null;
+        }
+      });
+
+      window.addEventListener("load", async function () {
+        document.getElementById("status").textContent = "page-ready";
+        post("page-ready");
+
+        try {
+          var params = new URLSearchParams(location.search);
+          var port = params.get("port");
+          var protocolRoot = decodeBase64Url(params.get("root"));
+          var origin = "http://127.0.0.1:" + port;
+          var allowedUrl = origin + "/allowed.html";
+
+          if (!window.naxui || !window.naxui.request ||
+              !window.NaxUIWebView || !port || !protocolRoot) {
+            throw new Error("typed client injection is incomplete");
+          }
+          await new Promise(function (resolve) {
+            typedStartResolve = resolve;
+          });
+          mark("client", "ready");
+
+          var echo = await window.naxui.request(
+            "host.echo", { text: "typed" }, { id: "smoke-echo" });
+          mark("echo", echo.text);
+
+          var ping = await window.naxui.request(
+            "host.ping", { value: "ping" }, { id: "smoke-ping" });
+          mark("host-ping", ping.value);
+
+          window.naxui.emit("host.event",
+            { name: "page-to-host", payload: { n: 2 } });
+          mark("event-outbound", "sent");
+
+          await subscribe("host.event");
+          hostEventUnsubscribe = window.naxui.on("host.event", function (payload) {
+            hostEventCount += 1;
+            var n = payload && payload.payload ? payload.payload.n : "missing";
+            mark("event-received", n);
+          });
+          post("typed-event-ready");
+
+          var camera = await window.naxui.request(
+            "permission.request", { permission: "camera" },
+            { id: "smoke-perm-camera" });
+          mark("permission-camera", camera.decision);
+          var microphone = await window.naxui.request(
+            "permission.request", { permission: "microphone" },
+            { id: "smoke-perm-microphone" });
+          mark("permission-microphone", microphone.decision);
+          var notifications = await window.naxui.request(
+            "permission.request", { permission: "notifications" },
+            { id: "smoke-perm-notifications" });
+          mark("permission-absent", notifications.decision);
+
+          var registered = await window.naxui.request(
+            "protocol.register", { scheme: "naxui", root: protocolRoot },
+            { id: "smoke-protocol-register" });
+          mark("protocol-register",
+            registered.scheme === "naxui" ? "ok" : "wrong");
+          try {
+            await window.naxui.request(
+              "protocol.register", { scheme: "evil", root: protocolRoot },
+              { id: "smoke-protocol-denied" });
+            mark("protocol-denied", "unexpected-allow");
+          } catch (error) {
+            mark("protocol-denied", error.code || "error");
+          }
+
+          var protocolResponse = await fetch(
+            "naxui://smoke/data.txt", { cache: "no-store" });
+          var protocolText = (await protocolResponse.text()).trim();
+          mark("protocol-fetch",
+            protocolText === "protocol-ok" ? "protocol-ok" : "bad-payload");
+          try {
+            await fetch("naxui://smoke/missing.txt", { cache: "no-store" });
+            mark("protocol-missing", "unexpected-allow");
+          } catch (error) {
+            mark("protocol-missing", "denied");
+          }
+
+          var printed = await window.naxui.request(
+            "print.pdf", { filename: "typed-smoke.pdf" },
+            { id: "smoke-print", timeoutMs: 15000 });
+          mark("print", printed.bytes > 1000 ? "ok" : "small:" + printed.bytes);
+
+          await subscribe("download.completed");
+          var downloadCompleted = listen(
+            "download.completed",
+            function (payload) { return payload.path.indexOf("ok.bin") >= 0; },
+            12000);
+          var download = await window.naxui.request(
+            "download.start",
+            { url: origin + "/ok.bin", filename: "ok.bin" },
+            { id: "smoke-download-ok", timeoutMs: 10000 });
+          mark("download-start", download.downloadId ? "ok" : "missing");
+          var completed = await downloadCompleted;
+          mark("download-completed", completed.bytes);
+
+          await subscribe("download.error");
+          var tooLarge = listen(
+            "download.error",
+            function (payload) { return payload.code === "DOWNLOAD_TOO_LARGE"; },
+            12000);
+          await window.naxui.request(
+            "download.start",
+            { url: origin + "/large.bin", filename: "large.bin" },
+            { id: "smoke-download-large", timeoutMs: 10000 });
+          var tooLargeError = await tooLarge;
+          mark("download-too-large", tooLargeError.code);
+
+          var slowStart = await window.naxui.request(
+            "download.start",
+            { url: origin + "/slow.bin", filename: "slow.bin" },
+            { id: "smoke-download-slow", timeoutMs: 10000 });
+          await subscribe("download.cancelled");
+          var cancelledEvent = listen(
+            "download.cancelled",
+            function (payload) {
+              return payload.downloadId === slowStart.downloadId;
+            },
+            10000);
+          var cancelled = await window.naxui.request(
+            "download.cancel", { downloadId: slowStart.downloadId },
+            { id: "smoke-download-cancel", timeoutMs: 10000 });
+          var cancelledPayload = await cancelledEvent;
+          mark("download-cancelled",
+            cancelled.cancelled && cancelledPayload.downloadId ===
+              slowStart.downloadId ? "1" : "0");
+
+          await new Promise(function (resolve) {
+            dropStartResolve = resolve;
+          });
+          await subscribe("files.dropped");
+          await subscribe("bridge.error");
+          var dropPromise = listen(
+            "files.dropped",
+            function (payload) { return payload.count === 1; },
+            10000);
+          var dropRejected = new Promise(function (resolve) {
+            var unsubscribe = null;
+            var timer = setTimeout(function () {
+              if (unsubscribe) unsubscribe();
+              resolve(null);
+            }, 8000);
+            unsubscribe = window.naxui.on("bridge.error", function (payload) {
+              if (payload.code !== "PATH_REJECTED") return;
+              clearTimeout(timer);
+              if (unsubscribe) unsubscribe();
+              resolve(payload);
+            });
+          });
+          post("typed-drop-ready");
+          var dropPayload = await dropPromise;
+          mark("drop", dropPayload.count + ":" + dropPayload.paths[0]);
+          var dropError = await dropRejected;
+          mark("drop-denied", dropError ? dropError.code : "missing");
+
+          try {
+            await window.naxui.request(
+              "navigation.navigate", { url: "https://evil.example/page" },
+              { id: "smoke-nav-denied" });
+            mark("navigation-denied", "unexpected-allow");
+          } catch (error) {
+            mark("navigation-denied", error.code || "error");
+          }
+          try {
+            await window.naxui.request(
+              "navigation.navigate", { url: "javascript:alert(1)" },
+              { id: "smoke-nav-malformed" });
+            mark("navigation-malformed", "unexpected-allow");
+          } catch (error) {
+            mark("navigation-malformed", error.code || "error");
+          }
+
+          await subscribe("navigation.denied");
+          var windowDenied = listen(
+            "navigation.denied",
+            function (payload) {
+              return payload.url &&
+                payload.url.indexOf("/new-window") >= 0;
+            },
+            8000);
+          document.getElementById("new-window").click();
+          var windowDeniedPayload = await windowDenied;
+          mark("window-denied", windowDeniedPayload.url);
+
+          mark("tests", "complete");
+          await delay(100);
+          post("typed-navigation-requested=" + allowedUrl);
+          window.naxui.request(
+            "navigation.navigate", { url: allowedUrl },
+            { id: "smoke-nav-allowed", timeoutMs: 4000 })
+            .then(function () { post("typed-navigation-response=ok"); })
+            .catch(function (error) {
+              post("typed-navigation-response=" + (error.code || "error"));
+            });
+        } catch (error) {
+          fail("typed-sequence", error);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

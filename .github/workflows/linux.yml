@@ -51,12 +51,25 @@ jobs:
                       tests/smoke/gtk_ime_a11y_probe.c \
                       tests/smoke/egl_probe.c; do
             echo "checking ${file}"
-            gcc -fsyntax-only -std=c11 "${file}"
+            gcc -fsyntax-only -std=c11 -Iwebview "${file}"
           done
           gcc -fsyntax-only -std=c11 $(pkg-config --cflags gtk+-3.0 atk) \
             native/atspi.c
           gcc -fsyntax-only -std=c11 -DNAXUI_TEST_HOOKS \
             -DNAXUI_TEST_NO_DSO_HANDLE native/shim.c
+
+      - name: WebView typed bridge checks
+        run: |
+          node --test tests/webview_ipc/client_test.mjs
+          mkdir -p build-linux/webview-ipc
+          gcc -std=c11 -Wall -Wextra -Werror -Iwebview \
+            tests/webview_ipc/bridge_security_test.c webview/bridge.c \
+            -o build-linux/webview-ipc/bridge_security_test
+          ./build-linux/webview-ipc/bridge_security_test
+          node webview/tools/generate.mjs
+          git diff --exit-code -- webview/generated
+          gcc -std=c11 -Wall -Wextra -Werror -Iwebview -fsyntax-only \
+            webview/bridge.c webview/shim.c
 
       - name: Nax test suites
         run: ./scripts/test-nax.sh

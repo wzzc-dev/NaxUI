@@ -1,0 +1,243 @@
+{
+  "version": 1,
+  "methods": [
+    {
+      "name": "bridge.info",
+      "handler": "shared",
+      "params": {},
+      "result": {
+        "protocolVersion": "number",
+        "methods": "string[]",
+        "events": "string[]"
+      }
+    },
+    {
+      "name": "host.echo",
+      "handler": "shared",
+      "params": {
+        "text": "string"
+      },
+      "result": {
+        "text": "string"
+      }
+    },
+    {
+      "name": "host.ping",
+      "handler": "host",
+      "params": {
+        "value": "string"
+      },
+      "result": {
+        "value": "string"
+      }
+    },
+    {
+      "name": "events.subscribe",
+      "handler": "shared",
+      "params": {
+        "event": "string"
+      },
+      "result": {
+        "subscribed": "boolean"
+      }
+    },
+    {
+      "name": "events.unsubscribe",
+      "handler": "shared",
+      "params": {
+        "event": "string"
+      },
+      "result": {
+        "subscribed": "boolean"
+      }
+    },
+    {
+      "name": "files.drop",
+      "handler": "shared",
+      "params": {
+        "paths": "string[]"
+      },
+      "result": {
+        "accepted": "string[]"
+      }
+    },
+    {
+      "name": "permission.request",
+      "handler": "shared",
+      "params": {
+        "permission": "string"
+      },
+      "result": {
+        "permission": "string",
+        "decision": "string"
+      }
+    },
+    {
+      "name": "navigation.navigate",
+      "handler": "native",
+      "params": {
+        "url": "string"
+      },
+      "result": {
+        "url": "string"
+      }
+    },
+    {
+      "name": "download.start",
+      "handler": "native",
+      "params": {
+        "url": "string",
+        "filename": "string"
+      },
+      "result": {
+        "downloadId": "string",
+        "path": "string"
+      }
+    },
+    {
+      "name": "download.cancel",
+      "handler": "native",
+      "params": {
+        "downloadId": "string"
+      },
+      "result": {
+        "cancelled": "boolean"
+      }
+    },
+    {
+      "name": "print.pdf",
+      "handler": "native",
+      "params": {
+        "filename": "string"
+      },
+      "result": {
+        "path": "string",
+        "bytes": "number"
+      }
+    },
+    {
+      "name": "print.dialog",
+      "handler": "native",
+      "params": {},
+      "result": {
+        "started": "boolean"
+      }
+    },
+    {
+      "name": "protocol.register",
+      "handler": "native",
+      "params": {
+        "scheme": "string",
+        "root": "string"
+      },
+      "result": {
+        "scheme": "string",
+        "root": "string"
+      }
+    }
+  ],
+  "events": [
+    {
+      "name": "download.started",
+      "payload": {
+        "downloadId": "string",
+        "url": "string",
+        "path": "string",
+        "totalBytes": "number"
+      }
+    },
+    {
+      "name": "download.progress",
+      "payload": {
+        "downloadId": "string",
+        "receivedBytes": "number",
+        "totalBytes": "number"
+      }
+    },
+    {
+      "name": "download.completed",
+      "payload": {
+        "downloadId": "string",
+        "path": "string",
+        "bytes": "number"
+      }
+    },
+    {
+      "name": "download.cancelled",
+      "payload": {
+        "downloadId": "string"
+      }
+    },
+    {
+      "name": "download.error",
+      "payload": {
+        "downloadId": "string",
+        "code": "string",
+        "message": "string"
+      }
+    },
+    {
+      "name": "permission.decided",
+      "payload": {
+        "permission": "string",
+        "decision": "string"
+      }
+    },
+    {
+      "name": "print.completed",
+      "payload": {
+        "path": "string",
+        "bytes": "number"
+      }
+    },
+    {
+      "name": "protocol.request",
+      "payload": {
+        "scheme": "string",
+        "path": "string",
+        "status": "string"
+      }
+    },
+    {
+      "name": "files.dropped",
+      "payload": {
+        "paths": "string[]",
+        "count": "number"
+      }
+    },
+    {
+      "name": "navigation.allowed",
+      "payload": {
+        "url": "string"
+      }
+    },
+    {
+      "name": "navigation.denied",
+      "payload": {
+        "url": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "name": "navigation.external",
+      "payload": {
+        "url": "string",
+        "opened": "boolean"
+      }
+    },
+    {
+      "name": "bridge.error",
+      "payload": {
+        "code": "string",
+        "message": "string"
+      }
+    },
+    {
+      "name": "host.event",
+      "payload": {
+        "name": "string",
+        "payload": "unknown"
+      }
+    }
+  ]
+}

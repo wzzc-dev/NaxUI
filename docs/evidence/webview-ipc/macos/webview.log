@@ -1,0 +1,75 @@
+[webview-smoke] diagnostic: WKWebView available on macOS Version 26.3 (Build 25D125) with 1 active display(s); creating a window also requires main-thread AppKit and a logged-in Aqua session.
+webview: webview-macos-wkwebview macOS Version 26.3 (Build 25D125) window id=34970 content=800x600 ready=1
+[webview-smoke] runtime=ready visible=1
+[webview-smoke] window-visible=1
+webview: navigate naxui://smoke/index.html?port=52631&root=L1VzZXJzL3pjL29yY2Evd29ya3NwYWNlcy9OYXhVSS9uYXh1aS13ZWJ2aWV3LWlwYy9kb2NzL2V2aWRlbmNlL3dlYnZpZXctaXBjL21hY29zL3Byb3RvY29scw
+webview: protocol request naxui://smoke/index.html?port=52631&root=L1VzZXJzL3pjL29yY2Evd29ya3NwYWNlcy9OYXhVSS9uYXh1aS13ZWJ2aWV3LWlwYy9kb2NzL2V2aWRlbmNlL3dlYnZpZXctaXBjL21hY29zL3Byb3RvY29scw
+[webview-smoke] typed-page-probe="{\"ready\":\"complete\",\"title\":\"NaxUI Typed WebView Smoke\",\"naxui\":\"object\",\"body\":\"\\n  <h1>NaxUI typed WebView smoke<\/h1>\\n  <p id=\\\"status\\\">page-ready<\/p>\\n  <div id=\\\"last\\\">waiting for typed bridge<\/div>\\n  \"}"
+[webview-smoke] message=page-ready
+[webview-smoke] page->native=page-ready
+[webview-smoke] message=eval:42
+[webview-smoke] eval=eval:42
+[webview-smoke] last-eval=42
+[webview-smoke] message=ack:native->page
+[webview-smoke] native->page=ack:native->page
+[webview-smoke] listener=naxui-message detail=native->page
+[webview-smoke] message=ack:native->page-2
+[webview-smoke] native->page-2=ack:native->page-2
+[webview-smoke] ready
+[webview-smoke] message=ack:typed-start-now
+[webview-smoke] message=typed-client=ready
+[webview-smoke] host-request={"naxui":1,"kind":"request","id":"smoke-ping","method":"host.ping","payload":{"value":"ping"}}
+[webview-smoke] message=typed-echo=typed
+[webview-smoke] typed-echo=typed
+[webview-smoke] native-event={"naxui":1,"kind":"event","event":"navigation.allowed","payload":{"url":"naxui:\/\/smoke\/index.html?port=52631&root=L1VzZXJzL3pjL29yY2Evd29ya3NwYWNlcy9OYXhVSS9uYXh1aS13ZWJ2aWV3LWlwYy9kb2NzL2V2aWRlbmNlL3dlYnZpZXctaXBjL21hY29zL3Byb3RvY29scw"}}
+[webview-smoke] native-event={"naxui":1,"kind":"event","event":"host.event","payload":{"name":"page-to-host","payload":{"n":2}}}
+[webview-smoke] typed-event-page-to-host=host.event
+[webview-smoke] message=typed-host-ping=pong
+[webview-smoke] typed-host-ping=pong
+[webview-smoke] message=typed-event-outbound=sent
+[webview-smoke] message=typed-event-ready
+[webview-smoke] message=typed-permission-camera=allow
+[webview-smoke] message=typed-permission-microphone=deny
+[webview-smoke] message=typed-event-received=7
+[webview-smoke] typed-event-host-to-page=7
+[webview-smoke] message=typed-permission-absent=deny
+webview: protocol request naxui://smoke/data.txt
+[webview-smoke] message=typed-protocol-register=ok
+webview: protocol request naxui://smoke/missing.txt
+webview: protocol denied naxui://smoke/missing.txt: path does not exist
+[webview-smoke] message=typed-protocol-denied=POLICY_REJECTED
+[webview-smoke] message=ack:typed-unsubscribe-now
+[webview-smoke] message=typed-protocol-fetch=protocol-ok
+[webview-smoke] message=typed-unsubscribe-ready
+[webview-smoke] typed-event-after-unsubscribe=denied
+[webview-smoke] message=typed-protocol-missing=denied
+[webview-smoke] message=typed-print=ok
+[webview-smoke] message=typed-download-start=ok
+[webview-smoke] message=typed-download-completed=12
+[webview-smoke] message=typed-download-too-large=DOWNLOAD_TOO_LARGE
+[webview-smoke] message=typed-download-cancelled=1
+[webview-smoke] message=typed-unsubscribed=no-extra
+[webview-smoke] typed-event-unsubscribe=no-extra
+[webview-smoke] typed-permission=camera:allow microphone:deny absent:deny
+[webview-smoke] typed-protocol=served denied-missing
+[webview-smoke] typed-print=ok
+[webview-smoke] typed-download=allow deny cancel
+[webview-smoke] message=ack:typed-drop-start-now
+[webview-smoke] message=typed-drop-ready
+[webview-smoke] message=typed-drop=1:/Users/zc/orca/workspaces/NaxUI/naxui-webview-ipc/docs/evidence/webview-ipc/macos/drops/allowed.txt
+[webview-smoke] typed-drop-outside=denied
+[webview-smoke] typed-drop-symlink=denied
+[webview-smoke] message=typed-drop-denied=PATH_REJECTED
+[webview-smoke] typed-drop=allow outside-deny symlink-deny
+[webview-smoke] message=typed-navigation-denied=NAVIGATION_DENIED
+[webview-smoke] message=typed-navigation-malformed=NAVIGATION_DENIED
+[webview-smoke] message=typed-window-denied=https://allowed.example/new-window
+[webview-smoke] typed-navigation=allowlisted deny malformed window-blocked
+[webview-smoke] message=typed-tests=complete
+webview: navigate http://127.0.0.1:52631/allowed.html
+[webview-smoke] message=typed-navigation-requested=http://127.0.0.1:52631/allowed.html
+[webview-smoke] native-event={"naxui":1,"kind":"event","event":"navigation.allowed","payload":{"url":"http:\/\/127.0.0.1:52631\/allowed.html"}}
+[webview-smoke] message=typed-navigation-loaded=http://127.0.0.1:52631/allowed.html
+[webview-smoke] typed-navigation-loaded=http://127.0.0.1:52631/allowed.html
+[webview-smoke] typed=complete
+[webview-smoke] clean-exit

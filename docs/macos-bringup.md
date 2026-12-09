@@ -691,7 +691,7 @@ resize、VoiceOver 或完整输入法矩阵。真实 desktop/shell services 证�
 | `naxui.headless` | 是 | 通过 | 节点树和布局盒 |
 | `naxui.gpu`（EGL/GLES2） | Linux 基线 | Linux 历史验证 | macOS 的 GPU 路径只做帧缓冲 present，不复用 EGL |
 | `naxui.web` | 是 | 通过 | macOS HTTP smoke；真实浏览器矩阵见 `docs/web-bringup.md` |
-| `naxui.webview`（macOS Cocoa + WKWebView） | 是 | 是 | 真实窗口、HTML 首屏、`evaluateJavaScript`/`last_eval=42`、双向消息、窗口截图和干净退出；本机目标验证，CI 只做构建/静态检查 |
+| `naxui.webview`（macOS Cocoa + WKWebView） | 是 | 是 | 真实窗口、HTML 首屏、`evaluateJavaScript`/`last_eval=42`、双向消息、窗口截图和干净退出；2026-12-09 又验证 typed IPC/events、navigation、download、permission、print.pdf、protocol 和 dropped files。CI 只做构建/静态检查 |
 
 ## 7. 已知限制与交接
 
@@ -1010,6 +1010,51 @@ Mach-O arm64、WebKit framework 链接和 `webview-macos-wkwebview` marker
 检查。GitHub Actions 不运行真实 WKWebView GUI、JS eval、双向消息或
 `screencapture`；这些是 matching-host local-only 证据，不写成 CI runtime
 claim。
+
+### 8.5 Typed IPC 与受控 host boundary（2026-12-09）
+
+`webview/macos.m` 复用共享 `webview/bridge.c`，在真实 WKWebView 中增加
+schema typed carrier：`webview/schema.json` 生成 C method table、页面 client
+JS 和 `.d.ts`；`naxui.request/on/emit` 使用 JSON request/response/event
+envelope 和稳定 id，不使用方法名拼接或 `eval` dispatch。共享 bridge 负责
+未知方法/事件、非法 id、重复/迟到 response、超时、消息上限和 bounded queue；
+macOS backend 执行 native navigation、download、permission、print、custom
+protocol 和 dropped-file 操作。
+
+Policy 在 construction 时安装，custom protocol 必须使用
+`webview.create_with_policy`；因为 WKWebView 的 scheme handler 只能在
+configuration 阶段注册。`webview.configure` 可在运行中替换 policy，候选
+policy 校验失败时保留旧 policy。根目录必须是绝对路径；navigation 使用
+scheme/origin allowlist，external 默认关闭，download/print 使用 safe
+filename，drop/protocol 路径做 percent-decode、`..`、realpath、root
+containment 和 symlink escape 检查；permission 缺失时默认 deny。macOS 的
+WKWebView permission callback、download `WKDownload` delegate、PDF
+`WKPDFConfiguration`、`WKURLSchemeHandler` 和 OS dropped paths 都走这些
+边界，不把拒绝路径静默转成允许。
+
+复现命令：
+
+```sh
+NAXUI_WEBVIEW_SMOKE_ARTIFACT_DIR=docs/evidence/webview-ipc/macos \
+  ./tests/smoke/webview_smoke_macos.sh --require
+```
+
+本轮 matching-host 运行（macOS 26.3，arm64）实际通过：真实窗口和
+1120×1024 截图；legacy `window.naxui.post`/`naxui-message`/`eval`/`poll`/
+`pump`；typed echo/host ping；page→native 和 native→page events 及
+unsubscribe；camera allow、microphone deny、absent deny；custom protocol
+serve/missing deny；`print.pdf`（`%PDF-` header）；download allow、
+too-large deny、cancel；drop allow、outside deny、symlink deny；navigation
+allow/deny、malformed deny、target=_blank deny 和后续 allowed navigation。
+证据、日志、PDF、PNG 和复现说明在
+[`docs/evidence/webview-ipc/macos/README.md`](evidence/webview-ipc/macos/README.md)
+及同目录 artifact。
+
+精确边界：自动 smoke 不调用交互式 `print.dialog`；没有 Windows/Linux GUI
+parity、Safari 多浏览器矩阵、WKWebView 内 IME/点击自动化或未来 macOS
+版本保证。共享 bridge 的消息上限是 65536 bytes；native/page event queue
+各 64 项，pending request 记录最多 256 项，每侧订阅最多 32 项；队列溢出
+按 oldest-first 丢弃并计数，因此 request 仍必须设置 timeout。
 
 ## 9. Desktop application lifecycle（2026-12-09）
 

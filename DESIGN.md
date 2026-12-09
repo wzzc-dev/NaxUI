@@ -378,6 +378,46 @@ Mobile/PWA 是 Web target 的窄视口外壳，不是新的 native 后端。服�
   UIKit/Android UI、原生输入/IME、mobile GPU、商店打包或原生 App 路径；
   `tests/smoke/mobile_native_blocker.sh` 在每次 Web E2E 前真实执行这些检查。
 
+### 7.2 WebView typed IPC 与受控 host boundary
+
+WebView 的页面边界不再以“字符串进、字符串出”作为唯一契约，而是在保留旧
+carrier 的前提下增加一个 schema 驱动的 typed layer。`webview/schema.json`
+同时生成 C method table、页面 client JS 和 `.d.ts`；生成器
+`webview/tools/generate.mjs` 不依赖网络，CI 重新生成并比较
+`webview/generated/`。client 只对 schema 中存在的方法/事件工作，通过
+固定 envelope（request/response/event）和稳定 id 传输 JSON，不使用方法名
+拼接、`eval` 或 `Function` dispatch；超限、非法 id、未知方法、重复/迟到
+response 和超时都由 client 或 native 返回明确错误。
+
+共享实现位于 `webview/bridge.c`，三个平台 backend 只负责把消息交给它并执行
+平台能力。Policy 是显式 JSON，包含 navigation scheme/origin、external
+scheme、download root/origin/maxBytes、print root、drop root、permission
+allow/deny 和 custom protocol scheme/root。没有 policy 或 policy 校验失败时
+相关操作默认拒绝；候选 policy 校验成功后才原子替换旧 policy。URL 解析要求
+absolute hierarchical URL，拒绝 `javascript:`/`data:`/`file:`/backslash、
+origin suffix spoof 和非 allowlist scheme；external 默认关闭，target=_blank
+走 external policy 而不是静默放行。
+
+路径边界以 approved root 为唯一 authority。download/print 只接受 safe
+filename；drop/protocol 对路径做 percent-decode、`..` 检查、realpath 和
+root containment，symlink 跳出 root 一律拒绝。drop/path 拒绝会排队
+`bridge.error`/`PATH_REJECTED`，download/print 拒绝返回显式 code；permission
+请求在 policy 缺失时返回 `deny`，不会静默 grant。队列上限为 64 项，pending
+request 记录上限 256 项，每侧订阅上限 32 项，消息上限固定 65536 bytes；
+队列满时按 oldest-first 丢弃并记录 dropped counter，调用方仍应设置 request
+timeout。
+
+macOS arm64 的 matching-host Aqua smoke 真实执行了 typed request/response、
+host callback、双向 events、subscribe/unsubscribe、navigation allow/deny、
+download allow/deny/cancel、permission allow/deny/absent、`print.pdf`、
+custom protocol、dropped files 和截图；证据在
+`docs/evidence/webview-ipc/macos/`。Windows/Linux 共享同一 bridge，Windows
+backend 已交叉编译/链接，Linux 的 typed IPC/navigation 共享路径已编译；本轮
+没有真实 Windows/Linux GUI parity 声明。`print.dialog` 是交互式路径，自动
+smoke 未调用；Linux native download/print/protocol 方法仍是显式
+`UNSUPPORTED_PLATFORM`（Windows 的 `download.start` 同样明确 unsupported），
+不把共享编译结果写成平台运行时证据。
+
 ## 8. 0.2.x 对 MyGo 的参照
 
 MyGo 在 Linux 上的原生后端使用 GTK 3、`GtkGLArea`、OpenGL 和 Pango，能力完整但也把窗口、GPU、字体和输入法的平台细节带进框架。NaxUI 先用 X11 + EGL/GLES2 验证 GPU 加速，0.2.4 再把默认窗口后端切到 GTK3 + `GtkGLArea` + `GtkIMContext`，同时覆盖 X11 和 Wayland，并保留旧路径作为回退。无头 CI 继续用 Cairo image surface 输出 PNG，并参照 MyGo 把 WebKitGTK WebView 留在仓库内。
