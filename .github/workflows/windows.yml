@@ -57,6 +57,15 @@ jobs:
       - name: Bootstrap pinned Nax
         run: pwsh -NoProfile -File scripts/bootstrap-nax.ps1
 
+      - name: WebView typed client and generator checks
+        shell: pwsh
+        run: |
+          node --test tests/webview_ipc/client_test.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'WebView client tests failed' }
+          node webview/tools/generate.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'WebView generator failed' }
+          git diff --ignore-cr-at-eol --exit-code -- webview/generated
+
       - name: Developer CLI smoke (PowerShell)
         shell: pwsh
         run: ./tests/cli/naxui_cli_smoke.ps1
@@ -128,6 +137,29 @@ jobs:
       - name: Build WebView2 backend
         shell: pwsh
         run: ./scripts/build-webview.ps1
+
+      - name: WebView strict Zig compile/link probes
+        shell: pwsh
+        run: |
+          $zig = (Get-Command zig -ErrorAction Stop).Source
+          $include = Join-Path $PWD '.toolchain\webview2\pkg4370\build\native\include'
+          $compat = Join-Path $PWD 'webview\win32_compat'
+          $probe = Join-Path $PWD 'build-win\webview-ipc'
+          New-Item -ItemType Directory -Force -Path $probe | Out-Null
+          & $zig cc -target x86_64-windows-gnu -O2 -Wall -Wextra -Werror `
+            -Wno-unknown-pragmas -c -I webview -I $include -I $compat `
+            webview/bridge.c -o (Join-Path $probe 'bridge.obj')
+          if ($LASTEXITCODE -ne 0) { throw 'strict bridge.c cross-compile failed' }
+          & $zig cc -target x86_64-windows-gnu -O2 -Wall -Wextra -Werror `
+            -Wno-unknown-pragmas -c -I webview -I $include -I $compat `
+            webview/win32.c -o (Join-Path $probe 'win32.obj')
+          if ($LASTEXITCODE -ne 0) { throw 'strict win32.c cross-compile failed' }
+          & $zig cc -target x86_64-windows-gnu -shared `
+            -o (Join-Path $probe 'naxui-webview-probe.dll') `
+            (Join-Path $probe 'bridge.obj') (Join-Path $probe 'win32.obj') `
+            -lole32 -lshlwapi -lshell32
+          if ($LASTEXITCODE -ne 0) { throw 'WebView cross-link probe failed' }
+          Write-Host 'WebView bridge/win32 strict cross-compile and link probe passed'
 
       - name: WebView2 runtime probe
         shell: pwsh

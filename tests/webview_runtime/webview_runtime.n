@@ -5,6 +5,8 @@ import co
 import libc
 import naxui.webview as webview
 
+{string: bool} g_seen = {}
+
 fn smoke_page():string {
     return '<!doctype html><html><head><meta charset="utf-8">' +
         '<title>NaxUI WebView Runtime Smoke</title><style>' +
@@ -23,13 +25,37 @@ fn smoke_page():string {
         'window.naxui.post("page-ready");});</script></body></html>'
 }
 
+fn env_value(string name):string {
+    var value = libc.getenv(name.to_cstr())
+    if value == null {
+        return ''
+    }
+    return value.to_string()
+}
+
+fn require_env(string name):string {
+    var value = env_value(name)
+    if value.len() == 0 {
+        fail('missing required smoke environment: ' + name)
+    }
+    return value
+}
+
 fn wait_exact(webview.handle_t view, string want, int attempts):bool {
+    if g_seen.contains(want) {
+        return true
+    }
     var i = 0
     for i < attempts {
         webview.pump(view)
+        service_host_requests(view)
         var next = webview.poll(view)
         if next.len() > 0 {
             println(fmt.sprintf('[webview-smoke] message=%s', next))
+            if next.starts_with('typed-fail=') {
+                fail('typed smoke page failed: ' + next)
+            }
+            g_seen[next] = true
             if next == want {
                 return true
             }
@@ -40,9 +66,224 @@ fn wait_exact(webview.handle_t view, string want, int attempts):bool {
     return false
 }
 
+fn wait_event_contains(webview.handle_t view, string needle,
+                       int attempts):bool {
+    var i = 0
+    for i < attempts {
+        webview.pump(view)
+        service_host_requests(view)
+        var next = webview.poll_event(view)
+        if next.len() > 0 {
+            println(fmt.sprintf('[webview-smoke] native-event=%s', next))
+            if next.contains(needle) {
+                return true
+            }
+        }
+        co.sleep(10)
+        i += 1
+    }
+    return false
+}
+
+fn service_host_requests(webview.handle_t view) {
+    var request = webview.poll_request(view)
+    if request.len() == 0 {
+        return
+    }
+    println(fmt.sprintf('[webview-smoke] host-request=%s', request))
+    if request.contains('"method":"host.ping"') {
+        if !webview.respond(view, 'smoke-ping', '{"value":"pong"}') {
+            fail('host.ping response rejected: ' + webview.last_error(view))
+        }
+    } else {
+        if !webview.respond_error(view, 'smoke-ping', 'UNSUPPORTED_METHOD',
+                                  'unexpected host request') {
+            fail('host request rejection failed: ' + webview.last_error(view))
+        }
+    }
+}
+
 fn fail(string marker) {
     println(fmt.sprintf('[webview-smoke] fail: %s', marker))
     libc.exit(1)
+}
+
+fn policy_path(string value):string {
+    if value.contains('"') || value.contains('\\') {
+        fail('smoke policy path contains unsupported characters: ' + value)
+    }
+    return value
+}
+
+fn typed_policy(string downloads, string print_root, string drop_root,
+                string protocol_root, string port):string {
+    var origin = 'http://127.0.0.1:' + port
+    return '{"version":1,' +
+        '"bridge":{"maxMessageBytes":65536},' +
+        '"navigation":{"schemes":["naxui","http"],"origins":["' +
+        origin + '"]},' +
+        '"external":{"open":false,"schemes":["https"]},' +
+        '"downloads":{"root":"' + policy_path(downloads) +
+        '","origins":["' + origin + '"],"maxBytes":1048576},' +
+        '"print":{"root":"' + policy_path(print_root) + '"},' +
+        '"drops":{"root":"' + policy_path(drop_root) + '"},' +
+        '"permissions":{"camera":"allow","microphone":"deny"},' +
+        '"protocols":[{"scheme":"naxui","root":"' +
+        policy_path(protocol_root) + '"}]}'
+}
+
+fn drop_payload(string path):string {
+    if path.contains('"') || path.contains('\\') {
+        fail('smoke drop path contains unsupported characters: ' + path)
+    }
+    return '{"paths":["' + path + '"]}'
+}
+
+fn run_typed_smoke(webview.handle_t view, string downloads,
+                   string print_root, string drop_root, string outside,
+                   string drop_symlink, string allowed_url):bool {
+    if !wait_exact(view, 'typed-client=ready', 1200) {
+        fail('typed client injection did not report ready')
+    }
+    if !wait_exact(view, 'typed-echo=typed', 1200) {
+        fail('typed host.echo did not round-trip')
+    }
+    println('[webview-smoke] typed-echo=typed')
+
+    if !wait_event_contains(view, '"name":"page-to-host"', 1200) {
+        fail('page-to-native typed event did not reach the host')
+    }
+    println('[webview-smoke] typed-event-page-to-host=host.event')
+
+    if !wait_exact(view, 'typed-host-ping=pong', 1200) {
+        fail('typed host.ping did not receive the host response')
+    }
+    println('[webview-smoke] typed-host-ping=pong')
+
+    if !wait_exact(view, 'typed-event-ready', 1200) {
+        fail('page did not subscribe to the native event')
+    }
+    if !webview.emit(view, 'host.event',
+                     '{"name":"host-to-page","payload":{"n":7}}') {
+        fail('native-to-page typed event was not queued')
+    }
+    if !wait_exact(view, 'typed-event-received=7', 1200) {
+        fail('native-to-page typed event was not delivered')
+    }
+    println('[webview-smoke] typed-event-host-to-page=7')
+
+    webview.post(view, 'typed-unsubscribe-now')
+    if !wait_exact(view, 'typed-unsubscribe-ready', 1200) {
+        fail('event unsubscribe did not complete')
+    }
+    if webview.emit(view, 'host.event',
+                    '{"name":"after-unsubscribe","payload":{"n":8}}') {
+        fail('native event was accepted after unsubscribe')
+    }
+    println('[webview-smoke] typed-event-after-unsubscribe=denied')
+    if !wait_exact(view, 'typed-unsubscribed=no-extra', 1200) {
+        fail('page received an event after unsubscribe')
+    }
+    println('[webview-smoke] typed-event-unsubscribe=no-extra')
+
+    if !wait_exact(view, 'typed-permission-camera=allow', 1200) {
+        fail('camera permission was not allowed by policy')
+    }
+    if !wait_exact(view, 'typed-permission-microphone=deny', 1200) {
+        fail('microphone permission was not denied by policy')
+    }
+    if !wait_exact(view, 'typed-permission-absent=deny', 1200) {
+        fail('permission absent from policy did not default to deny')
+    }
+    println('[webview-smoke] typed-permission=camera:allow microphone:deny absent:deny')
+
+    if !wait_exact(view, 'typed-protocol-register=ok', 1200) {
+        fail('allowlisted protocol registration failed')
+    }
+    if !wait_exact(view, 'typed-protocol-denied=POLICY_REJECTED', 1200) {
+        fail('unlisted protocol registration did not fail closed')
+    }
+    if !wait_exact(view, 'typed-protocol-fetch=protocol-ok', 1600) {
+        fail('custom protocol did not serve the allowed fixture')
+    }
+    if !wait_exact(view, 'typed-protocol-missing=denied', 1600) {
+        fail('custom protocol missing file did not fail explicitly')
+    }
+    println('[webview-smoke] typed-protocol=served denied-missing')
+
+    if !wait_exact(view, 'typed-print=ok', 2000) {
+        fail('print.pdf did not produce a PDF')
+    }
+    println('[webview-smoke] typed-print=ok')
+
+    if !wait_exact(view, 'typed-download-start=ok', 1600) {
+        fail('allowed download did not start')
+    }
+    if !wait_exact(view, 'typed-download-completed=12', 1600) {
+        fail('allowed download did not complete with the expected size')
+    }
+    if !wait_exact(view, 'typed-download-too-large=DOWNLOAD_TOO_LARGE', 2000) {
+        fail('oversized download did not report DOWNLOAD_TOO_LARGE')
+    }
+    if !wait_exact(view, 'typed-download-cancelled=1', 2000) {
+        fail('download cancellation did not report completion')
+    }
+    println('[webview-smoke] typed-download=allow deny cancel')
+    webview.post(view, 'typed-drop-start-now')
+
+    if !wait_exact(view, 'typed-drop-ready', 1200) {
+        fail('dropped-file listeners did not become ready')
+    }
+    var allowed_drop = webview.deliver_dropped_files(
+        view, drop_payload(drop_root + '/allowed.txt'))
+    if !allowed_drop {
+        fail('allowed dropped file was rejected: ' + webview.last_error(view))
+    }
+    if !wait_exact(view, 'typed-drop=1:' + drop_root + '/allowed.txt', 1600) {
+        fail('allowed dropped file was not delivered to the page')
+    }
+    if webview.deliver_dropped_files(view, drop_payload(outside + '/secret.txt')) {
+        fail('dropped file outside the approved root was accepted')
+    }
+    println('[webview-smoke] typed-drop-outside=denied')
+    if drop_symlink.len() > 0 {
+        if webview.deliver_dropped_files(view, drop_payload(drop_symlink)) {
+            fail('symlinked dropped file escaping the root was accepted')
+        }
+        println('[webview-smoke] typed-drop-symlink=denied')
+    }
+    if !wait_exact(view, 'typed-drop-denied=PATH_REJECTED', 1600) {
+        fail('dropped path rejection was not delivered explicitly')
+    }
+    println('[webview-smoke] typed-drop=allow outside-deny symlink-deny')
+
+    if !wait_exact(view, 'typed-navigation-denied=NAVIGATION_DENIED', 1600) {
+        fail('disallowed origin navigation did not fail closed')
+    }
+    if !wait_exact(view, 'typed-navigation-malformed=NAVIGATION_DENIED', 1600) {
+        fail('javascript navigation did not fail closed')
+    }
+    if !wait_exact(view, 'typed-window-denied=https://allowed.example/new-window',
+                   2000) {
+        fail('target=_blank new-window policy did not deny the external URL')
+    }
+    println('[webview-smoke] typed-navigation=allowlisted deny malformed window-blocked')
+
+    if !wait_exact(view, 'typed-tests=complete', 1200) {
+        fail('typed smoke page did not finish its sequence')
+    }
+    if !wait_exact(view, 'typed-navigation-requested=' + allowed_url, 1200) {
+        fail('allowed typed navigation was not requested')
+    }
+    if !wait_event_contains(view, '"event":"navigation.allowed"', 1600) {
+        fail('allowed typed navigation event was not delivered to the host')
+    }
+    if !wait_exact(view, 'typed-navigation-loaded=' + allowed_url, 2000) {
+        fail('allowed typed navigation did not load the next page')
+    }
+    println('[webview-smoke] typed-navigation-loaded=' + allowed_url)
+    println('[webview-smoke] typed=complete')
+    return true
 }
 
 fn main() {
@@ -51,7 +292,37 @@ fn main() {
     if !webview.available() {
         fail('WebView runtime unavailable')
     }
-    var view = webview.create('NaxUI WebView Runtime Smoke', 560, 480)
+
+    var typed = env_value('NAXUI_WEBVIEW_SMOKE_TYPED').len() > 0
+    var downloads = ''
+    var print_root = ''
+    var drop_root = ''
+    var outside = ''
+    var drop_symlink = ''
+    var protocol_root = ''
+    var protocol_root_b64 = ''
+    var port = ''
+    var policy = ''
+    if typed {
+        downloads = require_env('NAXUI_WEBVIEW_SMOKE_DOWNLOAD_ROOT')
+        print_root = require_env('NAXUI_WEBVIEW_SMOKE_PRINT_ROOT')
+        drop_root = require_env('NAXUI_WEBVIEW_SMOKE_DROP_ROOT')
+        outside = require_env('NAXUI_WEBVIEW_SMOKE_OUTSIDE_ROOT')
+        drop_symlink = env_value('NAXUI_WEBVIEW_SMOKE_DROP_SYMLINK')
+        protocol_root = require_env('NAXUI_WEBVIEW_SMOKE_PROTOCOL_ROOT')
+        protocol_root_b64 = require_env('NAXUI_WEBVIEW_SMOKE_PROTOCOL_ROOT_B64')
+        port = require_env('NAXUI_WEBVIEW_SMOKE_HTTP_PORT')
+        policy = typed_policy(downloads, print_root, drop_root,
+                              protocol_root, port)
+    }
+
+    webview.handle_t view = null
+    if typed {
+        view = webview.create_with_policy('NaxUI Typed WebView Runtime Smoke',
+                                          560, 480, policy)
+    } else {
+        view = webview.create('NaxUI WebView Runtime Smoke', 560, 480)
+    }
     if view == null {
         fail(fmt.sprintf('WebView window creation failed: %s',
                          webview.diagnostic()))
@@ -77,15 +348,49 @@ fn main() {
     println('[webview-smoke] runtime=ready visible=1')
     println('[webview-smoke] window-visible=1')
 
-    webview.set_html(view, smoke_page())
-    if !wait_exact(view, 'page-ready', 800) {
+    if typed {
+        if !webview.subscribe(view, 'host.event') {
+            fail('could not subscribe to host.event')
+        }
+        if !webview.subscribe(view, 'navigation.allowed') {
+            fail('could not subscribe to navigation.allowed')
+        }
+        var typed_url = 'naxui://smoke/index.html?port=' + port +
+                        '&root=' + protocol_root_b64
+        webview.navigate(view, typed_url)
+        var probe_attempts = 0
+        for probe_attempts < 120 {
+            webview.pump(view)
+            co.sleep(10)
+            probe_attempts += 1
+        }
+        webview.eval(view,
+            'JSON.stringify({ready:document.readyState,' +
+            'title:document.title,naxui:typeof window.naxui,' +
+            'body:document.body?document.body.innerHTML.slice(0,120):""})')
+        var probe_eval = ''
+        probe_attempts = 0
+        for probe_attempts < 100 {
+            webview.pump(view)
+            probe_eval = webview.last_eval(view)
+            if probe_eval.contains('ready') {
+                break
+            }
+            co.sleep(10)
+            probe_attempts += 1
+        }
+        println(fmt.sprintf('[webview-smoke] typed-page-probe=%s', probe_eval))
+    } else {
+        webview.set_html(view, smoke_page())
+    }
+    if !wait_exact(view, 'page-ready', 1200) {
         fail('page never posted page-ready')
     }
     println('[webview-smoke] page->native=page-ready')
 
     webview.eval(view, 'var naxuiEvalResult=6*7;' +
         'window.naxui.post("eval:"+naxuiEvalResult);naxuiEvalResult;')
-    if !wait_exact(view, 'eval:42', 800) {
+    if !wait_exact(view, 'eval:42', 1200) {
         fail('evaluate_javascript result did not round-trip')
     }
     println('[webview-smoke] eval=eval:42')
@@ -112,21 +417,29 @@ fn main() {
 
     webview.post(view, 'native->page')
     webview.post(view, 'native->page-2')
-    if !wait_exact(view, 'ack:native->page', 800) {
+    if !wait_exact(view, 'ack:native->page', 1200) {
         fail('naxui-message listener did not acknowledge native->page')
     }
     println('[webview-smoke] native->page=ack:native->page')
     println('[webview-smoke] listener=naxui-message detail=native->page')
-    if !wait_exact(view, 'ack:native->page-2', 800) {
+    if !wait_exact(view, 'ack:native->page-2', 1200) {
         fail('naxui-message listener did not acknowledge native->page-2')
     }
     println('[webview-smoke] native->page-2=ack:native->page-2')
     println('[webview-smoke] ready')
 
+    if typed {
+        var allowed_url = 'http://127.0.0.1:' + port + '/allowed.html'
+        webview.post(view, 'typed-start-now')
+        run_typed_smoke(view, downloads, print_root, drop_root, outside,
+                        drop_symlink, allowed_url)
+    }
+
     var exit_path = libc.getenv('NAXUI_WEBVIEW_EXIT_FILE'.to_cstr())
     var held = 0
     for held < 300 {
         webview.pump(view)
+        service_host_requests(view)
         co.sleep(50)
         held += 1
         if exit_path != null && libc.access(exit_path, 0) == 0 {

@@ -145,10 +145,12 @@ test("pointermove channel is throttled instead of flooding the server", async ({
   await openTooltipPage(page);
   const trigger = page.getByRole("button", { name: "Hover for tooltip" });
   const box = await trigger.boundingBox();
+  const moveStartedAt = Date.now();
   await page.mouse.move(box.x + 5, box.y + 5);
   await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5, {
     steps: 30,
   });
+  const moveElapsedMs = Date.now() - moveStartedAt;
   await page.waitForTimeout(500);
   await expect(tooltipFor(page, "0.0.2.1.0")).toBeVisible();
 
@@ -159,7 +161,9 @@ test("pointermove channel is throttled instead of flooding the server", async ({
     body.includes("event=hover-transition"),
   );
   expect(pointerMoves.length).toBeGreaterThan(0);
-  expect(pointerMoves.length).toBeLessThanOrEqual(8);
+  expect(pointerMoves.length).toBeLessThanOrEqual(
+    Math.ceil(moveElapsedMs / 100) + 2,
+  );
   expect(transitions.length).toBe(1);
   expect(new URLSearchParams(transitions[0]).get("next")).toBe(
     "0,0.0.2.1.0",

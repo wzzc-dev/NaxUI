@@ -55,6 +55,25 @@ function Resolve-Zig {
     throw 'Zig was not found. Run scripts/bootstrap-nax.ps1 or set ZIG to zig.exe.'
 }
 
+function Find-SdkLib([string]$Name) {
+    $cached = Join-Path $Root (Join-Path '.toolchain\sdk' $Name.ToLowerInvariant())
+    if (Test-Path -LiteralPath $cached) { return (Resolve-Path -LiteralPath $cached).Path }
+    $roots = @()
+    if ($env:ProgramFiles) { $roots += Join-Path $env:ProgramFiles 'Windows Kits\10\Lib' }
+    $x86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+    if ($x86) { $roots += Join-Path $x86 'Windows Kits\10\Lib' }
+    $found = @()
+    foreach ($root in $roots) {
+        if (Test-Path -LiteralPath $root) {
+            $found += Get-ChildItem -Path $root -Directory |
+                ForEach-Object { Join-Path $_.FullName "um\x64\$Name" } |
+                Where-Object { Test-Path -LiteralPath $_ }
+        }
+    }
+    if ($found.Count -eq 0) { throw "$Name was not found in the installed Windows SDK." }
+    return ($found | Sort-Object -Descending | Select-Object -First 1)
+}
+
 $zig = Resolve-Zig
 $env:NAX_ROOT = (Resolve-Path -LiteralPath $NaxSrc).Path
 $msys = 'C:\msys64\ucrt64\bin'
@@ -70,7 +89,7 @@ $header = Join-Path $pkgDir 'build\native\include\WebView2.h'
 New-Item -ItemType Directory -Force -Path $pkgRoot | Out-Null
 if (-not (Test-Path -LiteralPath $header)) {
     if (-not (Test-Path -LiteralPath $nupkg)) {
-        $url = "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$WebView2Version"
+        $url = "https://globalcdn.nuget.org/packages/microsoft.web.webview2.$WebView2Version.nupkg"
         Write-Host "== downloading $url =="
         try {
             Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $nupkg -TimeoutSec 120
@@ -109,14 +128,32 @@ if (-not (Test-Path -LiteralPath $eventToken)) {
 $objDir = Join-Path $Root 'webview\lib'
 New-Item -ItemType Directory -Force -Path $objDir | Out-Null
 $obj = Join-Path $objDir 'win32.obj'
+$bridgeObj = Join-Path $objDir 'bridge.obj'
+Write-Host "== zig cc webview/bridge.c =="
+& $zig cc -target x86_64-windows-gnu -O2 -c `
+    -I webview webview/bridge.c -o $bridgeObj
+if ($LASTEXITCODE -ne 0) { throw 'zig failed to compile webview/bridge.c' }
 Write-Host "== zig cc webview/win32.c =="
 & $zig cc -target x86_64-windows-gnu -O2 -c `
-    -I $shimDir -I $include webview/win32.c -o $obj
+    -I webview -I $shimDir -I $include webview/win32.c -o $obj
 if ($LASTEXITCODE -ne 0) { throw 'zig failed to compile webview/win32.c' }
 
 New-Item -ItemType Directory -Force -Path (Join-Path $Root $OutDir) | Out-Null
 $exe = Join-Path (Join-Path $Root $OutDir) 'webview_smoke.exe'
-$ldflags = 'webview/lib/win32.obj'
+$sdkDir = Join-Path $Root '.toolchain\sdk'
+New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
+$systemLibs = @()
+foreach ($name in @('Shell32.Lib', 'Shlwapi.Lib', 'Ole32.Lib')) {
+    $target = Join-Path $sdkDir $name.ToLowerInvariant()
+    $source = Find-SdkLib $name
+    if ([System.IO.Path]::GetFullPath($source) -ne [System.IO.Path]::GetFullPath($target)) {
+        Copy-Item -LiteralPath $source -Destination $target -Force
+    }
+    $systemLibs += $target
+}
+$ldflags = @($bridgeObj, $obj) + $systemLibs
+$ldflags = $ldflags -join ' '
+$ldflags = $ldflags.Replace('\', '/')
 Write-Host '== link webview_smoke =='
 & $nax build --target windows_amd64 -o $exe --ldflags $ldflags examples/webview_smoke/webview_smoke.n
 if ($LASTEXITCODE -ne 0) { throw 'nax build failed for examples/webview_smoke/webview_smoke.n' }

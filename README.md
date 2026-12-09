@@ -650,7 +650,7 @@ var root = ui.card()
 - `naxui.gpu`：EGL/GLES2 pbuffer 离屏渲染和 PNG 快照；缺少 EGL 时回退 Cairo。
 - `naxui.headless`：不创建窗口或 DOM，直接输出节点树和布局盒，适合无头 CI 和界面审查。
 - `naxui.web`：Nax `std/http` 服务端 HTML、逐键 input、滚动事件、焦点/光标恢复、独立会话、CSRF 与同源校验、PBKDF2 认证和磁盘持久化。
-- `naxui.webview`：Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2、macOS arm64 Cocoa/WKWebView；支持 HTML 注入、JS 执行和 page ↔ native 双向消息。
+- `naxui.webview`：Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2、macOS arm64 Cocoa/WKWebView；支持 HTML 注入、JS 执行、page ↔ native 双向消息，以及 schema 生成的 typed request/response、事件订阅和受控导航/下载/打印/权限/协议/拖放 host boundary。
 - `naxui.portable`：保留全部 `nu_*` 符号的编译期脚手架；它不创建窗口，也不是可用的 native 后端。
 - `naxui.desktop` / `naxui.desktop.model`：`menu_item_t`、菜单栏/右键菜单、native 文件/消息对话框、通知和全局快捷键 facade；菜单回调经事件码 `11` 回到同一个 immediate-mode 视图函数。
 
@@ -1325,6 +1325,61 @@ macOS 窗口 smoke 需要 GUI 和截图权限，`-Require` 会拒绝静默跳过
 ./tests/smoke/webview_smoke_macos.sh -Require
 ```
 
+#### Typed IPC 与受控 host boundary
+
+`webview/schema.json` 是 method/event 的唯一 schema。`node
+webview/tools/generate.mjs` 可重复生成 `webview/generated/` 下的 C method
+表、浏览器 client JS 和 TypeScript 声明；生成结果已提交，CI 会重新生成并
+比较工作树。Client 只使用
+`{naxui:1,kind:"request",id,method,payload}`、
+`{naxui:1,kind:"response",id,ok,result|error}` 和
+`{naxui:1,kind:"event",event,payload}` 这些 JSON envelope，不做方法名拼接或
+`eval`/`Function` dispatch；未知 method/event、非法 id、超限消息和重复 id
+都会返回显式错误。
+
+```js
+const echo = await window.naxui.request(
+  "host.echo", { text: "hello" }, { id: "demo-echo" }
+);
+const unsubscribe = window.naxui.on("host.event", (payload) => {
+  console.log(payload);
+});
+unsubscribe();
+```
+
+Nax 宿主侧用 `webview.create_with_policy(title, w, h, policy)` 在构造
+WebView 前安装 policy；`configure` 可在运行中替换 policy，但候选 policy
+校验失败时保留旧 policy，不会把旧限制清空。`poll_request` /
+`respond` / `respond_error` 处理 `handler:"host"` 方法，`subscribe` /
+`unsubscribe` / `poll_event` 处理 native 事件，`emit` 只向已订阅的页面
+发送事件。`create` 保持旧 API；需要自定义 protocol 的 macOS 路径必须使用
+`create_with_policy`，因为 WKWebView 的 scheme handler 在 construction
+阶段注册。
+
+Policy 的根目录必须是绝对路径。Navigation 使用 scheme/origin allowlist；
+external 默认关闭；download/print 使用 approved root 和 safe filename；
+drop/protocol 路径会 realpath 并拒绝 `..`、超出 root 和 symlink escape；
+permission 未出现在 policy 时默认 deny；未知或 malformed URL 返回显式
+`NAVIGATION_DENIED`，不会回退到 unrestricted navigation。消息上限固定为
+65536 bytes；native/page 事件队列各 64 项，pending request 记录最多 256 项，
+每侧订阅最多 32 项，队列溢出按 oldest-first 丢弃并计数。
+
+Legacy 兼容路径仍保留：`window.naxui.post`、`naxui-message`、
+`webview.eval`、`poll`、`pump`、旧 smoke/example 不需要迁移。现有页面可以
+逐步增加 `window.naxui.request/on/emit`；host 未订阅的 native event 和未知
+typed method 仍是显式拒绝。生成的 client 和声明位于
+[`webview/generated/`](webview/generated/)。
+
+macOS arm64 的真实 Aqua/WKWebView smoke 覆盖 typed request/response、host
+callback、双向 events、navigation allow/deny、download allow/deny/cancel、
+permission allow/deny/absent-deny、`print.pdf`、custom protocol、dropped
+files、截图和 clean exit；证据、复现命令和精确限制见
+[`docs/evidence/webview-ipc/macos/README.md`](docs/evidence/webview-ipc/macos/README.md)。
+`print.dialog` 是交互式路径，自动 smoke 未调用。Linux 共享 typed IPC 和
+navigation validation 已接通，但没有本轮新增的真实 GUI parity 声明；
+Windows WebView2 backend 已交叉编译/链接，`download.start` 在该平台返回
+`UNSUPPORTED_PLATFORM`，也没有 GUI runtime parity 声明。
+
 Windows 上使用 `scripts\build-webview.ps1`；真实 WebView2 窗口需要 Session 1，CI 只运行 unverified-runtime probe：
 
 ```powershell
@@ -1584,7 +1639,7 @@ macOS arm64 上的三框架 UI 性能基准、每轮原始测量、profile 和�
 | macOS multi-window smoke | `NAXUI_SMOKE_BIN="$PWD/build-macos/multiwindow_smoke" ./tests/smoke/multiwindow_macos_smoke.sh` | Aqua 两个真实 Cocoa/Metal 窗口：独立计数/输入/焦点/滚动/modal、两窗口截图、关闭一个后另一个仍响应、最后关闭退出 0 |
 | macOS desktop-shell smoke | `./tests/smoke/desktop_shell_macos_smoke.sh` | 真实 `NSStatusItem`/菜单、LaunchServices cold/running URL、recent-document round-trip、`SMAppService` toggle/cleanup、隐藏窗口重开和 tray Quit；截图/日志在 `build-macos/smoke/desktop_shell/` |
 | macOS desktop lifecycle smoke | `./tests/smoke/desktop_lifecycle_macos_smoke.sh` | 真实打包 `.app` 的 document/UTI/URL scheme、cold/running open-file/open-url、`open -n` 同 PID、raw 锁、`.naxdoc` 原子往返、Documents/Close/recent、dirty quit-cancel、relaunch 新 PID/新窗口、Dock menu 和截图；日志在 `build-macos/smoke/desktop_lifecycle/` |
-| macOS WKWebView smoke | `./tests/smoke/webview_smoke_macos.sh -Require` | 真实 WKWebView 窗口、eval、双向消息、截图 |
+| macOS WKWebView smoke | `./tests/smoke/webview_smoke_macos.sh -Require` | 真实 WKWebView 窗口、eval、双向 legacy 消息、typed IPC/events、navigation/download/permission/print/protocol/drop、截图；证据见 `docs/evidence/webview-ipc/macos/` |
 | macOS app/DMG packaging | `./scripts/test-macos-app-bundle.sh` | ad-hoc app/DMG 构建、挂载、Applications symlink、卷名、strict codesign、fail-closed |
 | Update manifest verifier | `./scripts/test-update-manifest.sh` | 临时 Ed25519 key、签名成功、size/SHA tamper、错误 platform/arch、unsigned-when-required |
 | Runtime updater (POSIX) | `./tests/updater/test-naxui-update.sh` | macOS arm64 本地真实执行；临时 Ed25519 key、目录/单文件 apply/backup/rollback、file/local HTTP、多 key、size/SHA/signature/version 和 archive 安全负例；证据写入 `test-results/updater/` |

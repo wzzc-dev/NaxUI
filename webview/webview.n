@@ -14,6 +14,9 @@ fn webview_available():int
 #linkid webview_create
 fn webview_create(int debug, anyptr parent):handle_t
 
+#linkid webview_create_with_policy
+fn webview_create_with_policy(int debug, anyptr parent, libc.cstr policy):handle_t
+
 #linkid webview_destroy
 fn webview_destroy(handle_t w)
 
@@ -46,6 +49,45 @@ fn webview_poll_message(handle_t w):libc.cstr
 
 #linkid webview_post
 fn webview_post(handle_t w, libc.cstr text)
+
+#linkid webview_configure_policy
+fn webview_configure_policy(handle_t w, libc.cstr policy):int
+
+#linkid webview_policy_error
+fn webview_policy_error(handle_t w):libc.cstr
+
+// Oldest typed host-handler request not consumed by the platform backend, or
+// ''. The host answers with respond_ok/respond_error using the request id.
+#linkid webview_poll_request
+fn webview_poll_request(handle_t w):libc.cstr
+
+// Oldest subscribed native event, or ''. Events are bounded and oldest-first.
+#linkid webview_poll_event
+fn webview_poll_event(handle_t w):libc.cstr
+
+#linkid webview_respond_ok
+fn webview_respond_ok(handle_t w, libc.cstr id, libc.cstr result_json):int
+
+#linkid webview_respond_error
+fn webview_respond_error(handle_t w, libc.cstr id, libc.cstr code,
+                         libc.cstr message):int
+
+#linkid webview_subscribe
+fn webview_subscribe(handle_t w, libc.cstr event):int
+
+#linkid webview_unsubscribe
+fn webview_unsubscribe(handle_t w, libc.cstr event):int
+
+#linkid webview_emit
+fn webview_emit(handle_t w, libc.cstr event, libc.cstr payload_json):int
+
+#linkid webview_last_error
+fn webview_last_error(handle_t w):libc.cstr
+
+// Validate OS-dropped paths against the configured drop root. Successful
+// delivery queues files.dropped for the host and subscribed page.
+#linkid webview_deliver_drop_paths
+fn webview_deliver_drop_paths(handle_t w, libc.cstr paths_json):int
 
 // 1 once the carrier is ready. Linux GTK creates the view synchronously;
 // Windows waits for the WebView2 controller; macOS requires an on-screen
@@ -90,6 +132,34 @@ pub fn create(string title, int w, int h):handle_t {
     return handle
 }
 
+// Create a view with a fail-closed policy applied before the platform WebView
+// is constructed. This is required for custom-protocol schemes on macOS,
+// because WKWebView registers scheme handlers at configuration time.
+pub fn create_with_policy(string title, int w, int h, string policy):handle_t {
+    var handle = webview_create_with_policy(0, null, policy.to_cstr())
+    if handle == null {
+        return null
+    }
+    webview_set_title(handle, title.to_cstr())
+    webview_set_size(handle, w, h, 0)
+    return handle
+}
+
+// Apply or replace the policy. A valid policy replaces the active policy
+// atomically; invalid JSON is rejected and leaves the prior policy intact.
+// Before any valid policy is installed, policy-dependent operations deny.
+pub fn configure(handle_t w, string policy):bool {
+    if w == null { return false }
+    return webview_configure_policy(w, policy.to_cstr()) == 1
+}
+
+pub fn policy_error(handle_t w):string {
+    if w == null { return 'no WebView handle' }
+    var text = webview_policy_error(w)
+    if text == null { return '' }
+    return text.to_string()
+}
+
 pub fn set_html(handle_t w, string html) {
     if w == null { return }
     webview_set_html(w, html.to_cstr())
@@ -124,6 +194,63 @@ pub fn poll(handle_t w):string {
     var msg = webview_poll_message(w)
     if msg == null { return '' }
     return msg.to_string()
+}
+
+// Typed host request from a schema method with handler="host", or ''.
+pub fn poll_request(handle_t w):string {
+    if w == null { return '' }
+    var msg = webview_poll_request(w)
+    if msg == null { return '' }
+    return msg.to_string()
+}
+
+// Oldest typed native event the host subscribed to, or ''.
+pub fn poll_event(handle_t w):string {
+    if w == null { return '' }
+    var msg = webview_poll_event(w)
+    if msg == null { return '' }
+    return msg.to_string()
+}
+
+pub fn respond(handle_t w, string id, string result_json):bool {
+    if w == null { return false }
+    return webview_respond_ok(w, id.to_cstr(), result_json.to_cstr()) == 0
+}
+
+pub fn respond_error(handle_t w, string id, string code, string message):bool {
+    if w == null { return false }
+    return webview_respond_error(w, id.to_cstr(), code.to_cstr(),
+                                 message.to_cstr()) == 0
+}
+
+pub fn subscribe(handle_t w, string event):bool {
+    if w == null { return false }
+    return webview_subscribe(w, event.to_cstr()) == 1
+}
+
+pub fn unsubscribe(handle_t w, string event):bool {
+    if w == null { return false }
+    return webview_unsubscribe(w, event.to_cstr()) == 1
+}
+
+// Queue a native event to the page only when it has an explicit subscription.
+// Returns false when the event name, payload, or subscription is invalid.
+pub fn emit(handle_t w, string event, string payload_json):bool {
+    if w == null { return false }
+    return webview_emit(w, event.to_cstr(), payload_json.to_cstr()) == 1
+}
+
+pub fn last_error(handle_t w):string {
+    if w == null { return '' }
+    var text = webview_last_error(w)
+    if text == null { return '' }
+    return text.to_string()
+}
+
+// Deliver already OS-dropped absolute paths through the configured drop root.
+pub fn deliver_dropped_files(handle_t w, string paths_json):bool {
+    if w == null { return false }
+    return webview_deliver_drop_paths(w, paths_json.to_cstr()) == 1
 }
 
 pub fn ready(handle_t w):bool {

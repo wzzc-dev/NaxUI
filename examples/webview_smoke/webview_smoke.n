@@ -62,6 +62,27 @@ fn main() {
     var hello = wait_for(view, 'hello from page', 600)
     if hello.len() == 0 {
         println('[webview-smoke] FAIL no page load message')
+        webview.eval(view, 'JSON.stringify({ready:document.readyState,title:document.title,naxui:String(typeof window.naxui),chrome:!!window.chrome&&!!window.chrome.webview})')
+        var probe = ''
+        var probe_attempts = 0
+        for probe_attempts < 100 {
+            webview.pump(view)
+            probe = webview.last_eval(view)
+            if probe.len() > 0 {
+                break
+            }
+            co.sleep(10)
+            probe_attempts += 1
+        }
+        println(fmt.sprintf('[webview-smoke] page probe: %s', probe))
+        if probe.contains('"naxui":"object"') {
+            webview.eval(view, 'window.naxui.post("probe-after-load")')
+            var probe_message = wait_for(view, 'probe-after-load', 100)
+            println(fmt.sprintf('[webview-smoke] probe message: %s',
+                                probe_message))
+        }
+        println(fmt.sprintf('[webview-smoke] last error: %s',
+                            webview.last_error(view)))
         webview.destroy(view)
         return
     }

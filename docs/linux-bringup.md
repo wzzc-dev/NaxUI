@@ -221,6 +221,26 @@ native 侧收到后执行 `webview.eval('window.naxui.post("eval:" + (6 * 7))')`
 
 证据图：[`docs/screenshots/linux/linux-webview-runtime.png`](screenshots/linux/linux-webview-runtime.png)。
 
+#### 4.1.1 Typed IPC shared bridge（2026-12-09）
+
+Linux GTK3/WebKitGTK backend 现在也编译并接入共享
+`webview/bridge.c`。`webview/schema.json` 生成的 C method/event 表与页面
+client 提供 stable-id 的 typed request/response、events、显式错误、64 KiB
+上限和 bounded queue；旧 `window.naxui.post`、`naxui-message`、`eval`、
+`poll`、`pump` 和既有 smoke 路径保持不变。共享 policy 对 navigation URL
+做 scheme/origin allowlist、拒绝 `javascript:`/`data:`/`file:`/backslash
+和 malformed URL；unknown method/event、非法 id、重复/迟到 response、
+permission 缺失时 deny、drop/protocol traversal/symlink escape 都有显式
+negative test。
+
+本轮 Linux 证据是共享代码编译和 `tests/webview_ipc` 测试，不是新增的真实
+GUI parity 运行。当前 `webview/shim.c` 只实现 typed navigation；native
+download、print、custom protocol 和 permission UI 方法仍返回明确的
+`UNSUPPORTED_PLATFORM`，不会静默允许。旧 WebKitGTK window smoke 仍覆盖
+真实页面、eval、双向 legacy 消息和截图；新的 typed GUI smoke 没有在
+Linux 主机上执行，因此不能声称 typed GUI parity。CI 会编译 strict C
+bridge/shim 并运行 client、generator 和 bridge security tests。
+
 ### 4.2 Wayland：Weston 嵌套 compositor
 
 命令：
@@ -491,7 +511,7 @@ Wayland。完整探测记录见
 | `naxui.headless` | 是 | 通过 | 输出节点树和布局盒 |
 | `naxui.gpu` | 是 | 通过 | EGL/GLES2 pbuffer + PNG |
 | `naxui.web` | 是 | HTTP + Chromium smoke 通过 | 本地 CDP smoke；Playwright 三引擎 E2E 在 `.github/workflows/web.yml` |
-| `naxui.webview` | 是 | Xvfb/X11 与 Weston Wayland 均通过 | 真实 WebKitGTK 页面、JS eval、双向消息、非空截图 |
+| `naxui.webview` | 是 | Xvfb/X11 与 Weston Wayland 均通过旧 carrier；typed IPC/navigation 仅共享编译 | 真实 WebKitGTK 页面、JS eval、双向消息、非空截图；新增 typed GUI smoke 未在 Linux 主机运行 |
 | Native IME commit/preedit | 是 | GTK signal + 真实 IBus/libpinyin 通过 | forced signal smoke 与真实 engine smoke 分开记录；Fcitx 未验证 |
 | Native a11y / AT-SPI | 是 | X11 property + AT-SPI tree/action 通过；Xvfb/Openbox 中真实 Orca 语音捕获 | 真实 ATK bridge + Orca 46.1/speech-dispatcher；counter/form/overlay partial，widgets role/focus 失败；Space/多选、隐藏 dialog/Popover、toast 仍是缺口，详见 [`a11y-audit.md`](a11y-audit.md) |
 | Native color emoji | 是 | Xvfb + 本地解包 Noto Color Emoji 像素检查通过 | `state=color`、简单 😀 黄色连通域；空 fontconfig 对照 `state=monochrome`；ZWJ family 受该字体灰度占位限制 |

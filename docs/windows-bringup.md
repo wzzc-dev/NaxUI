@@ -762,11 +762,48 @@ Runtime boundary and diagnostics:
   library either.
 
 Honest limits: the host uses the installed Evergreen WebView2 runtime; it does
-not pin or bundle a runtime.  There is no DevTools, download, new-window,
-navigation-filter, permission-UI, or IME bridge yet.  CI runs only the
-unverified-runtime probe because GitHub's service session has no visible
-desktop; the PASS above is Session 1 desktop evidence.  Linux WebKitGTK
-behavior is not revalidated by this work.
+not pin or bundle a runtime.  There is no DevTools or IME bridge.  The backend
+does implement typed IPC, navigation filtering, new-window routing,
+`WindowCloseRequested`, permission handling and controlled
+`DownloadStarting` interception through the shared bridge, but direct
+`download.start` remains explicitly `UNSUPPORTED_PLATFORM` on Windows.  CI
+runs only the unverified-runtime probe because GitHub's service session has no
+visible desktop; the PASS above is Session 1 desktop evidence.  Linux
+WebKitGTK behavior is not revalidated by this work.
+
+### 12.1 Typed IPC and controlled host boundary (2026-12-09)
+
+`webview/win32.c` links the same `webview/bridge.c` as macOS and Linux.  The
+shared schema (`webview/schema.json`) generates the C method/event tables,
+browser client JS and `.d.ts`; the client uses JSON envelopes with stable ids
+and does not dispatch methods through string concatenation or `eval`.
+`webview.ps1` builds `bridge.c` and `win32.c` together, and the Windows CI job
+repeats strict Zig cross-target compile/link probes for both translation units
+and checks generated output reproducibility.
+
+The WebView2 path applies the same fail-closed policy to navigation,
+external/new-window URLs, downloads, permission requests, print requests,
+custom protocol paths and dropped paths.  The navigation allowlist compares
+the parsed origin exactly; `javascript:`/`data:`/`file:`/backslash URLs and
+unknown schemes are denied.  Dropped paths are realpath-checked against the
+approved root, including reparse points.  Permission policy absent from JSON
+means deny.  `download.start` is not exposed on this platform because the
+WebView2 download object does not provide a portable, synchronous way to
+choose a destination before `DownloadStarting`; the controlled event path
+still enforces origin/root/max-size policy when the page initiates a download.
+The explicit `UNSUPPORTED_PLATFORM` error is preferable to pretending a
+destination policy exists.
+
+This work does not claim a Windows GUI runtime PASS: the CI runner is a
+service session and the local host could not exercise a visible WebView2
+window.  The reproducible `scripts/build-webview.ps1`,
+`tests/smoke/webview_smoke.ps1 -AllowUnverifiedRuntime`, strict Zig compile/link
+probes and PE marker checks are the actual evidence.  The pinned WebView2
+NuGet package is downloaded from `globalcdn.nuget.org` and verified against
+SHA-256
+`1C0DACAC84B70109B3FD42F90C53A0BA942ABC3A87590D7A4E0CCD86E4A06CF4`;
+hash mismatch fails closed.  `print.dialog` is wired to the WebView2 print
+UI, while the automated smoke does not invoke that interactive path.
 
 ## 13. Win32 desktop services (2026-12-07)
 
