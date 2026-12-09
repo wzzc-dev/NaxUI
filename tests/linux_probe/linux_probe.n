@@ -1,0 +1,205 @@
+mod linux_probe
+
+import fmt
+import naxui.core as ui
+
+fn check(string label, bool cond) {
+    if cond {
+        println('PASS ' + label)
+    } else {
+        println('FAIL ' + label)
+    }
+}
+
+type probe_canvas_t:ui.canvas_t = struct {
+    int clips
+    int pops
+    int last_clip_x
+    int last_clip_y
+    int last_clip_w
+    int last_clip_h
+}
+
+fn probe_canvas_t.clear(&self, int w, int h, ui.color_t bg) {
+}
+
+fn probe_canvas_t.rect(&self, int x, int y, int w, int h, int radius, ui.color_t c) {
+}
+
+fn probe_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int width, ui.color_t c) {
+}
+
+fn probe_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c) {
+}
+
+fn probe_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+}
+
+fn probe_canvas_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
+    return false
+}
+
+fn probe_canvas_t.svg(&self, int x, int y, int w, int h, string commands, int opacity):bool {
+    return false
+}
+
+fn probe_canvas_t.push_clip(&self, int x, int y, int w, int h) {
+    self.clips += 1
+    self.last_clip_x = x
+    self.last_clip_y = y
+    self.last_clip_w = w
+    self.last_clip_h = h
+}
+
+fn probe_canvas_t.pop_clip(&self) {
+    self.pops += 1
+}
+
+fn probe_canvas_t.push_transform(&self, int center_x, int center_y, int translate_x, int translate_y,
+                                  int scale_milli, int rotate_milli) {
+}
+
+fn probe_canvas_t.pop_transform(&self) {
+}
+
+fn probe_canvas_t.push_affine(&self, int a, int b, int c, int d, int tx, int ty) {
+}
+
+fn probe_canvas_t.pop_affine(&self) {
+}
+
+fn box_line(string label, ui.box_t b) {
+    println(fmt.sprintf('%s=(%d,%d,%d,%d) path=%s',
+        label, b.x, b.y, b.w, b.h, b.path))
+}
+
+fn path_line([ui.hit_t] hits, string path, int px, int py) {
+    var value = ui.hit_at(hits, px, py)
+    match ui.hit_at_path(hits, path) {
+        is ui.hit_t hit -> {
+            println(fmt.sprintf(
+                'hits=%d %s at(%d,%d)=%s rect=(%d,%d,%d,%d) local=(%d,%d,%d,%d) transform=%s/%d/%d/%d/%d/%d',
+                hits.len(), path, px, py, value,
+                hit.x, hit.y, hit.w, hit.h,
+                hit.local_x, hit.local_y, hit.local_w, hit.local_h,
+                uf(hit.transform.active), hit.transform.a, hit.transform.b,
+                hit.transform.c, hit.transform.d, hit.transform.tx, hit.transform.ty))
+        }
+        is null -> {
+            println(fmt.sprintf('hits=%d %s missing at(%d,%d)=%s', hits.len(), path, px, py, value))
+        }
+    }
+}
+
+fn uf(bool value):string {
+    if value { return '1' }
+    return '0'
+}
+
+test 'viewport probe' {
+    var root = ui.column().w(200).with_children([
+        ui.button('a').h(60).on_click(fn() {}),
+        ui.button('b').h(60).on_click(fn() {}),
+    ])
+    var base = ui.layout(root, 0, 0, 200)
+    var scrolled = ui.layout_scrolled(root, 0, 0, 200, 30)
+    box_line('base', base)
+    box_line('scrolled', scrolled)
+    println(fmt.sprintf('base child0=(%d,%d,%d,%d) scrolled child0=(%d,%d,%d,%d)',
+        base.children[0].x, base.children[0].y, base.children[0].w, base.children[0].h,
+        scrolled.children[0].x, scrolled.children[0].y, scrolled.children[0].w, scrolled.children[0].h))
+    check('scrolled y', scrolled.y == base.y - 30)
+    check('scrolled h', scrolled.h == base.h)
+    check('child y', scrolled.children[0].y == base.children[0].y - 30)
+    var hits = ui.hit_test_viewport(root, scrolled, 0, 0, 200, 80)
+    println(fmt.sprintf('viewport hit at5=[%s] at35=[%s] at85=[%s]',
+        ui.hit_at(hits, 10, 5), ui.hit_at(hits, 10, 35), ui.hit_at(hits, 10, 85)))
+    check('hit 0.0', ui.hit_at(hits, 10, 5) == '0.0')
+    check('hit 0.1', ui.hit_at(hits, 10, 35) == '0.1')
+    check('hit outside', ui.hit_at(hits, 10, 85) == '')
+    path_line(hits, '0.0', 10, 5)
+    path_line(hits, '0.1', 10, 35)
+    var card = ui.card().with_children([
+        ui.text('NaxUI'),
+    ])
+    var card_box = ui.layout(card, 24, 24, 320)
+    var fake = new probe_canvas_t()
+    ui.canvas_t canvas = fake
+    ui.paint_root_viewport(card, card_box, canvas, 400, 300, 24, 24, 352, 252)
+    println(fmt.sprintf('paint clips=%d pops=%d last=(%d,%d,%d,%d)',
+        fake.clips, fake.pops, fake.last_clip_x, fake.last_clip_y,
+        fake.last_clip_w, fake.last_clip_h))
+    check('paint clips', fake.clips == 1)
+    check('paint pops', fake.pops == 1)
+    check('paint clip x', fake.last_clip_x == 24)
+    check('paint clip y', fake.last_clip_y == 24)
+    check('paint clip w', fake.last_clip_w == 352)
+    check('paint clip h', fake.last_clip_h == 252)
+}
+
+test 'transform probe' {
+    var root = ui.column().w(250).with_children([
+        ui.column().w(100).h(100).translate(30, 10).on_click(fn() {}),
+    ])
+    var b = ui.layout(root, 0, 0, 250)
+    var hits = ui.hit_test(root, b)
+    println(fmt.sprintf('translate hit120=[%s] hit10=[%s]', ui.hit_at(hits, 120, 50), ui.hit_at(hits, 10, 50)))
+    check('translate layout x', b.children[0].x == 0)
+    check('translate layout w', b.children[0].w == 100)
+    check('translate hit moved', ui.hit_at(hits, 120, 50) == '0.0')
+    check('translate hit original', ui.hit_at(hits, 10, 50) == '')
+    path_line(hits, '0.0', 120, 50)
+    var scaled = ui.column().w(250).h(250).with_children([
+        ui.column().w(100).h(100).translate(50, 50).scale_centered(1.5).on_click(fn() {}),
+    ])
+    var sb = ui.layout(scaled, 0, 0, 250)
+    var shits = ui.hit_test(scaled, sb)
+    println(fmt.sprintf('scale hit40=[%s] hit20=[%s]', ui.hit_at(shits, 40, 100), ui.hit_at(shits, 20, 100)))
+    check('scale hit inside', ui.hit_at(shits, 40, 100) == '0.0')
+    check('scale hit outside', ui.hit_at(shits, 20, 100) == '')
+    path_line(shits, '0.0', 40, 100)
+
+    match ui.hit_at_path(hits, '0.0') {
+        is ui.hit_t hit -> {
+            var screen = ui.hit_screen_point(hit, 10, 10)
+            println(fmt.sprintf('translate screen point=(%d,%d) rect=(%d,%d,%d,%d)',
+                screen.x, screen.y, hit.x, hit.y, hit.w, hit.h))
+            check('translate screen x', screen.x == 40)
+            check('translate screen y', screen.y == 20)
+        }
+        is null -> {
+            println('FAIL translate hit path missing')
+        }
+    }
+}
+
+test 'tooltip probe' {
+    var root = ui.column().with_children([
+        ui.column().w(200).h(80).scroll().scroll_to(80).with_children([
+            ui.button('First').h(60).tooltip('First tip'),
+            ui.button('Second').h(60).tooltip('Second tip'),
+        ]),
+    ])
+    var b = ui.layout(root, 0, 0, 240)
+    var hits = ui.hit_test(root, b)
+    var chain = ui.hover_chain(hits, 10, 5)
+    println(fmt.sprintf('tooltip hits=%d chain=%d first_visible=%s second_visible=%s p0=%s p1=%s',
+        hits.len(), chain.len(), ui.hit_path_visible(hits, '0.0.0'),
+        ui.hit_path_visible(hits, '0.0.1'), ui.hit_at(hits, 10, 5), ui.hit_at(hits, 10, 35)))
+    for path in chain {
+        println('chain: ' + path)
+    }
+    check('tooltip clipped first hidden', !ui.hit_path_visible(hits, '0.0.0'))
+    check('tooltip second visible', ui.hit_path_visible(hits, '0.0.1'))
+    check('tooltip chain length', chain.len() == 2)
+    if chain.len() >= 2 {
+        check('tooltip chain container', chain[0] == '0.0')
+        check('tooltip chain target', chain[1] == '0.0.1')
+    }
+    path_line(hits, '0.0', 10, 5)
+    path_line(hits, '0.0.0', 10, 5)
+    path_line(hits, '0.0.1', 10, 35)
+}
+
+fn main() {
+}
