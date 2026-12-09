@@ -265,6 +265,26 @@ test 'Web serialization emits semantic tags only inside the Markdown document' {
     testing.assert(!plain_html.contains('<article class="nax-markdown"'))
 }
 
+test 'deep Markdown inside layout containers does not exhaust the render stack' {
+    var source = '# Nested\n\n'
+    var quote = ''
+    var i = 0
+    for i < 20 {
+        quote += '> '
+        i += 1
+    }
+    source += quote + 'deep quote\n\n'
+    source += '- item\n  - child\n\n'
+    var root = ui.column().pad(24).gap(16).fill().scroll().with_children([
+        ui.markdown(source),
+        ui.divider(),
+    ])
+    var rendered = html.render_root(root)
+    testing.assert(rendered.contains('<article class="nax-markdown"'))
+    testing.assert(rendered.contains('<blockquote'))
+    testing.assert(rendered.contains('deep quote'))
+}
+
 test 'Markdown never changes the rich editor or plain Text contracts' {
     var plain = ui.text('<b>body</b>')
     testing.assert(plain.kind == ui.kind_t.TEXT)

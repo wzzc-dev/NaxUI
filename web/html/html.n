@@ -2240,7 +2240,12 @@ fn markdown_children_html(ui.node_t n, string path,
     var out = ''
     var idx = 0
     for child in n.children {
-        out += render(child, path + '.' + fmt.sprintf('%d', idx), styles)
+        var child_path = path + '.' + fmt.sprintf('%d', idx)
+        if child.markdown_role.len() > 0 {
+            out += render_markdown(child, child_path, styles)
+        } else {
+            out += render(child, child_path, styles)
+        }
         idx += 1
     }
     return out
