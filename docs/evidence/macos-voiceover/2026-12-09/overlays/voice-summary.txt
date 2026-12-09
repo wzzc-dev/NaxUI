@@ -1,0 +1,15 @@
+VOICE overlay-initial [none] overlays_smoke NaxUI Overlays 窗口 layer · pinned text
+VOICE overlay-tab-dialog [Tab] Open dialog button
+VOICE overlay-modal-open [Enter] Save dialog button
+VOICE overlay-modal-cancel [Tab] Cancel dialog button
+VOICE overlay-modal-escape [Escape] Open dialog button
+VOICE overlay-tab-popover [Tab x5] Open menu 已折叠 button
+VOICE overlay-popover-open [Enter] Duplicate item button
+VOICE overlay-popover-close-menu [Tab] Close menu button
+VOICE overlay-popover-escape [Escape] Open menu 已折叠 button
+VOICE overlay-tab-toast [Shift-Tab x4] Show toast button
+VOICE overlay-toast-open [Enter] Draft saved
+VOICE overlay-tab-clock [Tab x3] Test clock +6s button
+VOICE overlay-toast-back [Shift-Tab x3] Show toast button
+VOICE overlay-toast-reopen [Enter] Draft saved
+VOICE overlay-toast-second-clock [Tab x3] Test clock +6s button

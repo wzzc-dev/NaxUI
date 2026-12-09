@@ -1089,6 +1089,15 @@ fn settle_run_view(ui.node_t root, int w, int h, int scroll_y, string active_mod
                 next_focus = ''
             }
             next_return = ''
+        } else if next_focus.len() > 0 &&
+                  !ui.focusable_path(hits, next_focus) {
+            var popover_owner = ui.popover_ancestor_for_path(root, next_focus)
+            if popover_owner.len() > 0 {
+                var trigger_path = popover_owner + '.0'
+                if ui.focusable_path(hits, trigger_path) {
+                    next_focus = trigger_path
+                }
+            }
         }
     } else {
         if active_modal.len() == 0 {
@@ -2750,6 +2759,45 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         if !w.state.focus_editable {
             match ui.node_at_path(w.root, w.state.focus) {
                 is ui.node_t node -> {
+                    var popover_owner = ui.popover_ancestor_for_path(
+                        w.root, w.state.focus,
+                    )
+                    if (key == 13 || key == 32) &&
+                       popover_owner.len() > 0 &&
+                       !ui.path_within(w.state.focus, popover_owner + '.1') {
+                        match ui.node_at_path(w.root, popover_owner) {
+                            is ui.node_t popover -> {
+                                if !node.disabled && !popover.disabled &&
+                                   popover.kind == ui.kind_t.POPOVER {
+                                    ui.dispatch(w.root, ui.toggle_value(
+                                        popover_owner, 0, !popover.open,
+                                    ))
+                                    settle_window_event(w)
+                                    if ui.open_popover_path(w.root) == popover_owner {
+                                        var panel_focus = ui.first_focusable_in(
+                                            w.hits, popover_owner + '.1',
+                                        )
+                                        if panel_focus.len() > 0 {
+                                            w.state.focus = panel_focus
+                                            w.state.focus_editable =
+                                                focus_is_editable(
+                                                    w.hits, panel_focus,
+                                                )
+                                            w.state.caret = -1
+                                            w.state.anchor = 0
+                                            publish_a11y(
+                                                w.root, w.box, panel_focus,
+                                            )
+                                            w.state.dirty = true
+                                        }
+                                    }
+                                    return
+                                }
+                            }
+                            is null -> {
+                            }
+                        }
+                    }
                     if node.kind == ui.kind_t.ACCORDION_HEADER {
                         if key == 13 || key == 32 {
                             ui.tap(w.root, w.state.focus)

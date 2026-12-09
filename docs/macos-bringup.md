@@ -282,13 +282,19 @@ error messaging the mach port for IMKCFRunLoopWakeUpReliable
 
 确定性验证使用 `nu_a11y_selftest()` 和 `a11y-native` Cocoa test hook，直接
 查询 `g_view.accessibilityChildren`，检查 root、嵌套 group、button、
-textbox、role、label、hint 和 value。2026-12-08 又在 macOS 26.3 arm64
-Aqua 中用真实 VoiceOver 10 做了 last-phrase 审计：internal tree 完整，
-但 public AX/VoiceOver 对大多数 focused controls 不暴露，标题之外没有
-控件名/值/状态朗读，结论和证据见
-[`docs/a11y-audit.md`](a11y-audit.md#macos-voiceover-审计2026-12-08)。
-该结果不是 VoiceOver parity；popover、toast announcement 和 Safari 仍未
-覆盖。
+textbox、role、label、hint 和 value。2026-12-08 的 public AX/VoiceOver
+基线只暴露窗口标题和 group；2026-12-09 在 macOS 26.3 arm64 Aqua 中用
+真实 VoiceOver 10 复测后，`counter`、`form_widgets` 和 `widgets` 的
+public AX 可递归到控件，真实 last phrase 读到控件 name/role/state。
+`overlays_smoke` 的独立复测还验证：关闭的 modal/popover panel 和 toast
+从公开树移除；打开的 modal 与 popover panel 暴露 label、`AXDialog`
+subrole 和 expanded；trigger 是带 expanded 的 `AXButton`；Enter 打开
+popover 后焦点进入第一个 panel item，Escape 关闭并把焦点还给 trigger；
+toast 以 live region 在两个独立 episode 中各朗读一次 `Draft saved`，
+timeout 后不残留且不重复公告。public AX dump 只作辅助，真实语音证据见
+[`docs/evidence/macos-voiceover/2026-12-09/`](evidence/macos-voiceover/2026-12-09/)。
+这些结果是上述 native 场景的控件级 PASS，不是 full VoiceOver parity；
+segmented、Safari/Web VoiceOver 和其他 macOS/VoiceOver 版本仍未覆盖。
 
 ### 3.4 事件、resize 与回退
 
@@ -705,11 +711,14 @@ resize、VoiceOver 或完整输入法矩阵。真实 desktop/shell services 证�
   自动化矩阵，不能声称完整 IME parity。
 - 本机出现非致命 `IMKCFRunLoopWakeUpReliable` mach port 日志；成功路径不受
   影响，但仍是 macOS IMK 的观察项。
-- NSAccessibility 是 JSON → `NSAccessibilityElement` 的最小桥接；子元素 frame
-  由父 frame 的纵向切分近似，不是 Nax 布局盒的精确映射。2026-12-08 的
-  VoiceOver 10 审计显示 public AX/VoiceOver 对大多数 focused controls
-  不暴露；标题之外没有控件级朗读，popover、toast announcement 和 Safari
-  仍未覆盖，见 [`docs/a11y-audit.md`](a11y-audit.md#macos-voiceover-审计2026-12-08)。
+- NSAccessibility 是 JSON → `NSAccessibilityElement` 的 Cocoa public AX
+  桥接；节点带实际 Nax bounds/frame 时使用精确矩形，缺失时才回退到父
+  frame 的切分近似。2026-12-09 的真实 VoiceOver 10 复测已覆盖
+  counter/form/widgets 控件级朗读，以及 overlay 的 modal/popover
+  role/state/focus 和 toast live-region 公告；public AX dump 只是辅助，
+  Safari + VoiceOver、segmented 和其他版本/缩放仍未覆盖，见
+  [`docs/a11y-audit.md`](a11y-audit.md) 与
+  [`docs/evidence/macos-voiceover/2026-12-09/`](evidence/macos-voiceover/2026-12-09/)。
 - Desktop services smoke 不使用合成右键菜单选择作为通过条件。explicit
   `popup_context_menu` 的 `shown=1`、全屏 popup 截图和 `menu-id` 的
   `found=1 invoked=1` 是自动化证据；真实右键选择、物理 `Cmd+Shift+K` 和
@@ -1157,14 +1166,16 @@ Accessibility automation consent，脚本会 fail-closed；本机本轮未被 co
 ### 9.6 回归与诚实边界
 
 `NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 的纯 Nax 部分为
-**228/228**（新增 `desktop_lifecycle` **14/14**）；本机 Aqua driver 依次通过
-form-widgets、SVG 和 scroll，随后停在既有 overlay smoke 的
-`[NaxUI] a11y JSON exceeded 16384 bytes` 上限处（四 toast 的 AX 状态 JSON 超过
-test-control 固定 buffer）。该上限和 overlay 失败在 `origin/main` 上同样存在，
-与本轮生命周期改动无关，因此不能声称这条 full driver 全绿；lifecycle smoke
-以独立命令完整 PASS，desktop-shell、tray、deep-link/recent 和 multiwindow
-另以独立 smoke 回归。macOS CI 仍只做编译/static marker，不运行 Aqua 生命周期
-smoke；本轮真实证据只来自 matching-host macOS arm64 Aqua 会话。
+**229/229**（其中 `overlays` **19/19**，新增 overlay 公开 AX 剪枝、
+dialog/popover state 和 toast live-region 字段断言）。本机还在干净的
+`build-macos/smoke/overlays-clean-2` 输出目录完整运行
+`tests/smoke/overlays_macos_smoke.sh`，得到 full `SUMMARY PASS`；产物已
+提升到 `build-macos/smoke/overlay_ax/`，不再使用旧输出目录中被 race
+污染的 overlay 结果。此次没有把完整 Aqua driver 序列作为一个命令重新
+全绿，不能据此声称整条 driver 通过；lifecycle、desktop-shell、tray、
+deep-link/recent 和 multiwindow 仍以各自独立 smoke 回归。macOS CI 只做
+编译/static marker，不运行 Aqua 生命周期、VoiceOver 或 overlay 交互
+smoke；真实证据来自 matching-host macOS arm64 Aqua 会话。
 
 未交付：崩溃恢复、自动保存、文件锁/外部修改冲突、iCloud/`NSDocument` 版本浏览、
 Windows/Linux GUI parity、Windows jump list、Linux launcher actions 和 delta update。

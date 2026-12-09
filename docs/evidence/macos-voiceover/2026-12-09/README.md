@@ -1,8 +1,8 @@
 # macOS VoiceOver AX fix evidence (2026-12-09)
 
-This directory is the post-fix re-audit for the three native scenarios
-`counter`, `form`, and `widgets`. It is not a full VoiceOver matrix and does
-not cover the separate overlays example, Safari/Web, or other macOS versions.
+This directory is the post-fix re-audit for the four native scenarios
+`counter`, `form`, `widgets`, and `overlays`. It is not a full VoiceOver
+matrix and does not cover Safari/Web or other macOS versions.
 
 ## Environment
 
@@ -26,7 +26,7 @@ only as supporting evidence and is never treated as speech.
 
 - `before-counter-public-ax.txt`: the historical 2026-12-08 counter public
   AX baseline, retained to show the pre-fix `1 container group` surface.
-- `counter/`, `form/`, `widgets/`: each contains `app.log`, `controls.txt`,
+- `counter/`, `form/`, `widgets/`, `overlays/`: each contains `app.log`, `controls.txt`,
   `ax-dump.log`, `osascript.log`, `activation.log`,
   `voiceover-phrases.log`, `voiceover-speech.log`, `voice-summary.txt`,
   public AX JSON snapshots, and PNG screenshots.
@@ -39,6 +39,10 @@ only as supporting evidence and is never treated as speech.
 
 The reproducible runner is
 [`tests/smoke/voiceover_macos_ax_fix.sh`](../../../../tests/smoke/voiceover_macos_ax_fix.sh).
+The overlay-specific runner is
+[`tests/smoke/voiceover_macos_overlay_ax.sh`](../../../../tests/smoke/voiceover_macos_overlay_ax.sh);
+its full evidence and boundaries are in
+[`overlays/README.md`](overlays/README.md).
 The build/test commands used for this evidence are:
 
 ```sh
@@ -52,12 +56,15 @@ NAXUI_MACOS_SMOKE_OUTPUT="$PWD/build-macos/widgets_smoke" \
 ./tests/smoke/voiceover_macos_ax_fix.sh
 ```
 
-Current evidence result: counter, form, and widgets PASS at the control
-level. The public tree contains concrete `AXButton`, `AXCheckBox`,
+Current evidence result: counter, form, widgets, and overlays PASS at the
+control level. The public tree contains concrete `AXButton`, `AXCheckBox`,
 `AXTextField`, `AXTextArea`, `AXRadioGroup`, `AXRadioButton`, `AXSlider`,
 `AXComboBox`, `AXOutline`, `AXRow`, `AXTabGroup`, `AXTable`, `AXCell`, and
 `AXList` nodes as applicable. VoiceOver read control names/roles/values and
 state changes, and focused/roving controls had one public focused element.
+For overlays, the modal and popover panel exposed `AXGroup` + `AXDialog`
+subrole state, closed entries were pruned, and two separate toast episodes
+each produced one real `Draft saved` VoiceOver phrase.
 
-Still uncovered: overlays modal/popover/toast, segmented, Safari + VoiceOver,
-and other macOS/VoiceOver versions or display scales.
+Still uncovered: segmented, Safari + VoiceOver, and other macOS/VoiceOver
+versions or display scales.

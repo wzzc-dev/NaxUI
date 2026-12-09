@@ -515,7 +515,12 @@ Wayland。完整探测记录见
   action；4.5.1 又在 Xvfb/Openbox 中运行了真实 Orca 46.1 并捕获语音，
   slider 标签+值和 select Banana 朗读已通过，但 counter/form/overlay
   仍有 Space/多选、隐藏 dialog、Popover ATK role 和 toast 朗读失败，
-  widgets 的 ATK role/focus 失败；Wayland 会话下仍未重复验证。
+  widgets 的 ATK role/focus 失败；Wayland 会话下仍未重复验证。2026-12-09
+  代码核对的精确 blocker 是 `native/atspi.c::role_for_name` 缺少
+  `dialog`/`menu`/`menuitem`/`alert` 映射且节点解析忽略 `liveRegion`；
+  当前 HEAD 的隐藏 modal 剪枝、toast 朗读和焦点行为仍需真实 Linux
+  GUI/Orca 复测，交给 NaxUI Bot/Linux host，不用共享 core、静态检查或
+  macOS public AX 冒充 Linux 证据。
 - 硬件 Wayland/GPU 没有本机证据；4.6 的 harness 是给 GPU 主机的可复现入口，
   只有 renderer 不含 llvmpipe/softpipe 且来自真实 render node 时才报告
   `status=hardware`。

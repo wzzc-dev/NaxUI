@@ -54,6 +54,7 @@ jobs:
           bash -n tests/smoke/multiwindow_macos_smoke.sh
           bash -n tests/smoke/desktop_shell_macos_smoke.sh
           bash -n tests/smoke/voiceover_macos_audit.sh
+          bash -n tests/smoke/voiceover_macos_overlay_ax.sh
           bash -n tests/smoke/desktop_lifecycle_macos_smoke.sh
           bash -n tests/smoke/svg_macos_smoke.sh
           bash -n tests/smoke/color_emoji_macos_smoke.sh

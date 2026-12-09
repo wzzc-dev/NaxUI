@@ -208,6 +208,7 @@ typedef struct {
 @property(nonatomic, strong) NSArray *a11yChildren;
 @property(nonatomic, strong) NSString *a11yRootLabel;
 @property(nonatomic, strong) NSString *a11yRootHint;
+@property(nonatomic, strong) NSArray *a11yLiveNodes;
 @property(nonatomic, assign) NSUInteger a11yLayoutHash;
 @property(nonatomic, strong) NSAccessibilityElement *a11yFocusedElement;
 @property(nonatomic, strong) NSString *a11yFocusPath;
@@ -216,6 +217,7 @@ typedef struct {
 
 @interface NaxA11yElement : NSAccessibilityElement
 @property(nonatomic, assign) BOOL naxExpandedRelevant;
+@property(nonatomic, assign) BOOL naxLiveRegion;
 @property(nonatomic, assign) BOOL naxSelectedRelevant;
 @property(nonatomic, assign) BOOL naxValueRelevant;
 @property(nonatomic, assign) BOOL naxRangeRelevant;
@@ -477,6 +479,8 @@ static void nui_clear_text_commands(void);
 static void nui_draw_text_software(const nu_text_command_t *command);
 static BOOL nui_a11y_rebuild(BOOL *layout_changed);
 static BOOL nui_a11y_should_announce_value_change(id element);
+static void nui_a11y_announce_new_live_nodes(NSArray *previous,
+                                             NSArray *current);
 static int nui_desktop_show_context_menu(NSPoint point);
 #ifdef NAXUI_MACOS_TEST_CONTROL
 static void nui_test_log_key_down(NSEvent *event);
@@ -3311,6 +3315,84 @@ static NSRect nui_a11y_screen_rect(NSView *view, NSRect local) {
     return [view.window convertRectToScreen:window_rect];
 }
 
+static void nui_a11y_collect_live_nodes(NSArray *elements,
+                                        NSMutableArray *live_nodes) {
+    NSUInteger i;
+    for (i = 0; i < elements.count; i++) {
+        id child = elements[i];
+        id<NSAccessibility> element;
+        if (![child conformsToProtocol:@protocol(NSAccessibility)]) continue;
+        element = child;
+        if ([child isKindOfClass:[NaxA11yElement class]] &&
+            ((NaxA11yElement *) child).naxLiveRegion) {
+            NSString *path = [element accessibilityIdentifier];
+            if (path.length > 0) {
+                [live_nodes addObject:@{
+                    @"path" : path,
+                    @"element" : child,
+                }];
+            }
+        }
+        {
+            NSArray *nested = [element accessibilityChildren];
+            nui_a11y_collect_live_nodes(nested ? nested : @[], live_nodes);
+        }
+    }
+}
+
+static NSString *nui_a11y_live_node_text(NSDictionary *node) {
+    id element = node[@"element"];
+    NSString *label;
+    id value;
+    if (![element isKindOfClass:[NaxA11yElement class]]) return nil;
+    label = [(NaxA11yElement *) element accessibilityLabel];
+    value = [(NaxA11yElement *) element accessibilityValue];
+    if (label.length > 0) return label;
+    if ([value isKindOfClass:[NSString class]] &&
+        [(NSString *) value length] > 0) {
+        return (NSString *) value;
+    }
+    return nil;
+}
+
+static void nui_a11y_announce_new_live_nodes(NSArray *previous,
+                                             NSArray *current) {
+    NSMutableSet *previous_paths = [NSMutableSet set];
+    NSUInteger i;
+    for (i = 0; i < previous.count; i++) {
+        NSDictionary *node = [previous[i] isKindOfClass:[NSDictionary class]]
+                                 ? previous[i]
+                                 : nil;
+        NSString *path = [node[@"path"] isKindOfClass:[NSString class]]
+                             ? node[@"path"]
+                             : nil;
+        if (path.length > 0) [previous_paths addObject:path];
+    }
+    for (i = 0; i < current.count; i++) {
+        NSDictionary *node = [current[i] isKindOfClass:[NSDictionary class]]
+                                 ? current[i]
+                                 : nil;
+        NSString *path = [node[@"path"] isKindOfClass:[NSString class]]
+                             ? node[@"path"]
+                             : nil;
+        NSString *text;
+        if (path.length == 0 || [previous_paths containsObject:path]) continue;
+        text = nui_a11y_live_node_text(node);
+        if (text.length == 0) continue;
+#ifdef NAXUI_MACOS_TEST_CONTROL
+        printf("SMOKE announcement text=%s\n", text.UTF8String);
+        fflush(stdout);
+#endif
+        NSAccessibilityPostNotificationWithUserInfo(
+            NSApp, NSAccessibilityAnnouncementRequestedNotification,
+            @{
+                NSAccessibilityAnnouncementKey : text,
+                NSAccessibilityPriorityKey :
+                    @(NSAccessibilityPriorityMedium),
+            });
+    }
+}
+
 static NSUInteger nui_utf16_length_for_utf8_bytes(NSString *value, int bytes);
 
 static BOOL nui_a11y_label_matches_role(NSString *label, NSString *role) {
@@ -3341,6 +3423,8 @@ static NSAccessibilityElement *nui_a11y_build_node(
     NSNumber *selection_start;
     NSNumber *selection_end;
     NSNumber *focused;
+    id expanded_relevant;
+    id live_region;
     NSUInteger i;
     NSRect parent_space;
     NaxUIWindowContext *ctx = nui_active_context();
@@ -3373,6 +3457,8 @@ static NSAccessibilityElement *nui_a11y_build_node(
     focused = [node[@"focused"] isKindOfClass:[NSNumber class]]
                   ? node[@"focused"]
                   : nil;
+    expanded_relevant = node[@"expandedRelevant"];
+    live_region = node[@"liveRegion"];
 
     element = [NaxA11yElement
         accessibilityElementWithRole:nui_a11y_role_for(role)
@@ -3380,10 +3466,15 @@ static NSAccessibilityElement *nui_a11y_build_node(
                                label:label
                               parent:parent];
     if (!element) return nil;
-    element.naxExpandedRelevant =
-        [role isEqualToString:@"treeitem"] ||
-        [role isEqualToString:@"combobox"] ||
-        [role isEqualToString:@"dialog"];
+    element.naxExpandedRelevant = [expanded_relevant respondsToSelector:
+                                      @selector(boolValue)]
+                                      ? [expanded_relevant boolValue]
+                                      : ([role isEqualToString:@"treeitem"] ||
+                                         [role isEqualToString:@"combobox"] ||
+                                         [role isEqualToString:@"dialog"]);
+    element.naxLiveRegion = [live_region respondsToSelector:@selector(boolValue)]
+                                ? [live_region boolValue]
+                                : NO;
     element.naxSelectedRelevant =
         [role isEqualToString:@"radio"] ||
         [role isEqualToString:@"tab"] ||
@@ -3461,6 +3552,8 @@ static NSAccessibilityElement *nui_a11y_build_node(
     }
     if ([role isEqualToString:@"switch"])
         element.accessibilitySubrole = NSAccessibilitySwitchSubrole;
+    if ([role isEqualToString:@"dialog"])
+        element.accessibilitySubrole = NSAccessibilityDialogSubrole;
     if (checked && ([role isEqualToString:@"checkbox"] ||
                     [role isEqualToString:@"radio"] ||
                     [role isEqualToString:@"switch"] ||
@@ -3558,20 +3651,28 @@ static BOOL nui_a11y_rebuild(BOOL *layout_changed) {
     NSRect frame;
     NSUInteger i;
     NSString *previous_focus;
+    NSMutableArray *live_nodes;
+    NSArray *previous_live_nodes;
     NaxUIWindowContext *ctx = nui_active_context();
     NSUInteger previous_layout = g_a11y_layout_hash;
     NSUInteger layout_hash;
 
     if (layout_changed) *layout_changed = NO;
     previous_focus = ctx.a11yFocusPath ? [ctx.a11yFocusPath copy] : nil;
+    previous_live_nodes = ctx.a11yLiveNodes
+                              ? [ctx.a11yLiveNodes copy]
+                              : [NSArray array];
     g_a11y_children = nil;
     g_a11y_root_label = nil;
     g_a11y_root_hint = nil;
+    live_nodes = [NSMutableArray array];
+    ctx.a11yLiveNodes = @[];
     ctx.a11yFocusedElement = nil;
     ctx.a11yFocusPath = nil;
     ctx.a11yFocusEditable = NO;
     if (!g_a11y_json[0]) {
         g_a11y_layout_hash = 0;
+        nui_a11y_announce_new_live_nodes(previous_live_nodes, @[]);
         if (layout_changed && previous_layout != 0) *layout_changed = YES;
         return NO;
     }
@@ -3579,6 +3680,7 @@ static BOOL nui_a11y_rebuild(BOOL *layout_changed) {
     if (!json) {
         fprintf(stderr, "[NaxUI] a11y JSON is not valid UTF-8\n");
         g_a11y_layout_hash = 0;
+        nui_a11y_announce_new_live_nodes(previous_live_nodes, @[]);
         if (layout_changed && previous_layout != 0) *layout_changed = YES;
         return NO;
     }
@@ -3588,6 +3690,7 @@ static BOOL nui_a11y_rebuild(BOOL *layout_changed) {
         fprintf(stderr, "[NaxUI] a11y JSON parse failed: %s\n",
                 error ? error.localizedDescription.UTF8String : "not-an-object");
         g_a11y_layout_hash = 0;
+        nui_a11y_announce_new_live_nodes(previous_live_nodes, @[]);
         if (layout_changed && previous_layout != 0) *layout_changed = YES;
         return NO;
     }
@@ -3626,6 +3729,9 @@ static BOOL nui_a11y_rebuild(BOOL *layout_changed) {
         if (child) [built addObject:child];
     }
     g_a11y_children = [built copy];
+    nui_a11y_collect_live_nodes(built, live_nodes);
+    ctx.a11yLiveNodes = [live_nodes copy];
+    nui_a11y_announce_new_live_nodes(previous_live_nodes, ctx.a11yLiveNodes);
     return ![previous_focus isEqualToString:ctx.a11yFocusPath];
 }
 
@@ -7046,6 +7152,7 @@ static void nui_window_teardown(int id) {
     ctx.a11yChildren = nil;
     ctx.a11yRootLabel = nil;
     ctx.a11yRootHint = nil;
+    ctx.a11yLiveNodes = @[];
     ctx.a11yLayoutHash = 0;
     ctx.a11yFocusedElement = nil;
     ctx.a11yFocusPath = nil;
@@ -7852,6 +7959,7 @@ void nu_set_a11y_json(const char *json) {
         g_a11y_children = nil;
         g_a11y_root_label = nil;
         g_a11y_root_hint = nil;
+        ctx.a11yLiveNodes = @[];
         g_a11y_layout_hash = 0;
         fprintf(stderr, "[NaxUI] a11y JSON exceeded %lu bytes\n",
                 (unsigned long) sizeof(g_a11y_json));

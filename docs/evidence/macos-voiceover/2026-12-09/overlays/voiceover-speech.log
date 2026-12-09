@@ -1,0 +1,16 @@
+timestamp	event	input	voiceover_last_phrase
+2026-12-09T10:52:09+0800	overlay-initial	none	overlays_smoke NaxUI Overlays 窗口 layer · pinned text
+2026-12-09T10:52:10+0800	overlay-tab-dialog	Tab	Open dialog button
+2026-12-09T10:52:11+0800	overlay-modal-open	Enter	Save dialog button
+2026-12-09T10:52:12+0800	overlay-modal-cancel	Tab	Cancel dialog button
+2026-12-09T10:52:13+0800	overlay-modal-escape	Escape	Open dialog button
+2026-12-09T10:52:15+0800	overlay-tab-popover	Tab x5	Open menu 已折叠 button
+2026-12-09T10:52:16+0800	overlay-popover-open	Enter	Duplicate item button
+2026-12-09T10:52:17+0800	overlay-popover-close-menu	Tab	Close menu button
+2026-12-09T10:52:18+0800	overlay-popover-escape	Escape	Open menu 已折叠 button
+2026-12-09T10:52:20+0800	overlay-tab-toast	Shift-Tab x4	Show toast button
+2026-12-09T10:52:21+0800	overlay-toast-open	Enter	Draft saved
+2026-12-09T10:52:23+0800	overlay-tab-clock	Tab x3	Test clock +6s button
+2026-12-09T10:52:26+0800	overlay-toast-back	Shift-Tab x3	Show toast button
+2026-12-09T10:52:26+0800	overlay-toast-reopen	Enter	Draft saved
+2026-12-09T10:52:27+0800	overlay-toast-second-clock	Tab x3	Test clock +6s button

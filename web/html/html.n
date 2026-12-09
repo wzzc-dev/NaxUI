@@ -3625,8 +3625,11 @@ renderTooltipState();
 }
 async function send(path,kind,value,expanded,originPath,fields,options){
 const active=document.activeElement;
+const activePopover=active&&active.closest?active.closest('[data-overlay="popover"][data-open]'):null;
+const activePopoverPath=activePopover?activePopover.getAttribute("data-overlay-path")||"":"";
 const focusPath=(options&&options.focusEditorPath)?String(options.focusEditorPath):
 ((active&&active.getAttribute)?active.getAttribute("data-path"):"");
+const focusPopoverPath=(options&&options.focusPopoverPath)?String(options.focusPopoverPath):"";
 const caret=(active&&active.matches&&active.matches("[data-input]"))?active.selectionStart:null;
 const caretEnd=(active&&active.matches&&active.matches("[data-input]"))?active.selectionEnd:null;
 const scrolls=rememberScrolling();
@@ -3667,6 +3670,19 @@ const modal=topModal();
 if(modal){
 if(!hadModal){modalReturnFocus=focusBefore;}
 focusModal(modal,focusBefore);
+} else if(focusPopoverPath){
+const wrapper=document.querySelector('[data-overlay="popover"][data-open][data-overlay-path="'+CSS.escape(focusPopoverPath)+'"]');
+const panel=wrapper?wrapper.querySelector("[data-popover-panel]"):null;
+const items=panel?focusables(panel):[];
+if(items.length){
+items[0].focus({preventScroll:true});
+} else {
+const trigger=document.querySelector('[data-popover-toggle="'+CSS.escape(focusPopoverPath)+'"]');
+if(trigger){trigger.focus({preventScroll:true});}
+}
+} else if(activePopoverPath&&!document.querySelector('[data-overlay="popover"][data-open]')){
+const trigger=document.querySelector('[data-popover-toggle="'+CSS.escape(activePopoverPath)+'"]');
+if(trigger){trigger.focus({preventScroll:true});}
 } else if(hadModal&&modalReturnFocus){
 const target=elementForFocus(modalReturnFocus);
 if(target){target.focus();}
@@ -4138,6 +4154,14 @@ lastKeyAt=performance.now();
 const selectTrigger=e.target.closest("[data-select-trigger]");
 if(selectTrigger&&handleSelectKeydown(e,selectTrigger)){
 e.preventDefault();
+return;
+}
+const popoverTrigger=e.target.closest("[data-popover-toggle]");
+if(popoverTrigger&&(e.key==="Enter"||e.key===" ")){
+e.preventDefault();
+const path=popoverTrigger.getAttribute("data-popover-toggle");
+const expanded=popoverTrigger.getAttribute("aria-expanded")==="true";
+send(path,"toggle","0",!expanded,undefined,undefined,{focusPopoverPath:path});
 return;
 }
 const accordionHeader=e.target.closest("[data-accordion-toggle]");

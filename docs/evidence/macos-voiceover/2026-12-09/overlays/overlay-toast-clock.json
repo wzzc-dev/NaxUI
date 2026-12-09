@@ -1,0 +1,810 @@
+{
+  "windows" : [
+    {
+      "frame" : {
+        "y" : 54,
+        "w" : 820,
+        "type" : 3,
+        "x" : 128,
+        "h" : 932
+      },
+      "title" : "NaxUI Overlays",
+      "role" : "AXWindow",
+      "subrole" : "AXStandardWindow"
+    }
+  ],
+  "focusedNode" : {
+    "enabled" : true,
+    "frame" : {
+      "y" : 639,
+      "w" : 128,
+      "type" : 3,
+      "x" : 176,
+      "h" : 44
+    },
+    "role" : "AXButton",
+    "children" : [
+
+    ],
+    "identifier" : "0.0.3.1.2.0",
+    "description" : "Test clock +6s",
+    "focused" : true
+  },
+  "trusted" : 1,
+  "focused" : "AXElement(role=AXButton, label=Test clock +6s, title=)",
+  "pid" : 31645,
+  "window" : {
+    "children" : [
+      {
+        "children" : [
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 187,
+              "w" : 820,
+              "type" : 3,
+              "x" : 128,
+              "h" : 799
+            },
+            "role" : "AXGroup",
+            "children" : [
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 916,
+                  "w" : 215,
+                  "type" : 3,
+                  "x" : 156,
+                  "h" : 42
+                },
+                "role" : "AXHeading",
+                "children" : [
+
+                ],
+                "identifier" : "0.0.0",
+                "description" : "NaxUI Overlays",
+                "focused" : false
+              },
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 883,
+                  "w" : 739,
+                  "type" : 3,
+                  "x" : 156,
+                  "h" : 19
+                },
+                "role" : "AXStaticText",
+                "children" : [
+
+                ],
+                "identifier" : "0.0.1",
+                "description" : "One value-semantic tree drives the native window and Web HTML with modal, popover, layer, and toast semantics.",
+                "focused" : false
+              },
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 833,
+                  "w" : 764,
+                  "type" : 3,
+                  "x" : 156,
+                  "h" : 36
+                },
+                "role" : "AXStaticText",
+                "children" : [
+
+                ],
+                "identifier" : "0.0.2",
+                "description" : "state modal=closed popover=closed toast=open started=100000 clock=100000 toast-action=0 saved=0 canceled=0 duplicate=0 scroll=0 edge=closed queue=closed burst=0 burst-dismiss=0 burst-b-remaining=-1",
+                "focused" : false
+              },
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 619,
+                  "w" : 651,
+                  "type" : 3,
+                  "x" : 156,
+                  "h" : 200
+                },
+                "role" : "AXGroup",
+                "children" : [
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 774,
+                      "w" : 97,
+                      "type" : 3,
+                      "x" : 176,
+                      "h" : 25
+                    },
+                    "role" : "AXStaticText",
+                    "children" : [
+
+                    ],
+                    "identifier" : "0.0.3.0",
+                    "description" : "Overlay lab",
+                    "focused" : false
+                  },
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 639,
+                      "w" : 611,
+                      "type" : 3,
+                      "x" : 176,
+                      "h" : 123
+                    },
+                    "role" : "AXGroup",
+                    "children" : [
+                      {
+                        "enabled" : true,
+                        "frame" : {
+                          "y" : 718,
+                          "w" : 486,
+                          "type" : 3,
+                          "x" : 176,
+                          "h" : 44
+                        },
+                        "role" : "AXGroup",
+                        "children" : [
+                          {
+                            "enabled" : true,
+                            "frame" : {
+                              "y" : 720,
+                              "w" : 108,
+                              "type" : 3,
+                              "x" : 176,
+                              "h" : 42
+                            },
+                            "role" : "AXButton",
+                            "children" : [
+
+                            ],
+                            "identifier" : "0.0.3.1.0.0",
+                            "description" : "Open dialog",
+                            "focused" : false
+                          },
+                          {
+                            "enabled" : true,
+                            "frame" : {
+                              "y" : 718,
+                              "w" : 103,
+                              "type" : 3,
+                              "x" : 294,
+                              "h" : 44
+                            },
+                            "role" : "AXButton",
+                            "children" : [
+
+                            ],
+                            "identifier" : "0.0.3.1.0.1",
+                            "description" : "Show toast",
+                            "focused" : false
+                          },
+                          {
+                            "enabled" : true,
+                            "frame" : {
+                              "y" : 718,
+                              "w" : 124,
+                              "type" : 3,
+                              "x" : 407,
+                              "h" : 44
+                            },
+                            "role" : "AXButton",
+                            "children" : [
+
+                            ],
+                            "identifier" : "0.0.3.1.0.2",
+                            "description" : "Burst 4 toasts",
+                            "focused" : false
+                          },
+                          {
+                            "enabled" : true,
+                            "frame" : {
+                              "y" : 718,
+                              "w" : 121,
+                              "type" : 3,
+                              "x" : 541,
+                              "h" : 44
+                            },
+                            "role" : "AXButton",
+                            "children" : [
+
+                            ],
+                            "identifier" : "0.0.3.1.0.3",
+                            "description" : "Toggle queue",
+                            "focused" : false
+                          }
+                        ],
+                        "identifier" : "0.0.3.1.0",
+                        "description" : "",
+                        "focused" : false
+                      },
+                      {
+                        "enabled" : true,
+                        "frame" : {
+                          "y" : 691,
+                          "w" : 611,
+                          "type" : 3,
+                          "x" : 176,
+                          "h" : 19
+                        },
+                        "role" : "AXStaticText",
+                        "children" : [
+
+                        ],
+                        "identifier" : "0.0.3.1.1",
+                        "description" : "Escape dismisses the top overlay; a modal backdrop or an outside click dismisses the popover.",
+                        "focused" : false
+                      },
+                      {
+                        "enabled" : true,
+                        "frame" : {
+                          "y" : 639,
+                          "w" : 498,
+                          "type" : 3,
+                          "x" : 176,
+                          "h" : 44
+                        },
+                        "role" : "AXGroup",
+                        "children" : [
+                          {
+                            "enabled" : true,
+                            "frame" : {
+                              "y" : 639,
+                              "w" : 128,
+                              "type" : 3,
+                              "x" : 176,
+                              "h" : 44
+                            },
+                            "role" : "AXButton",
+                            "children" : [
+
+                            ],
+                            "identifier" : "0.0.3.1.2.0",
+                            "description" : "Test clock +6s",
+                            "focused" : true
+                          },
+                          {
+                            "enabled" : true,
+                            "frame" : {
+                              "y" : 664,
+                              "w" : 360,
+                              "type" : 3,
+                              "x" : 314,
+                              "h" : 19
+                            },
+                            "role" : "AXStaticText",
+                            "children" : [
+
+                            ],
+                            "identifier" : "0.0.3.1.2.1",
+                            "description" : "Deterministic clock drives toast expiry without sleeping.",
+                            "focused" : false
+                          }
+                        ],
+                        "identifier" : "0.0.3.1.2",
+                        "description" : "",
+                        "focused" : false
+                      }
+                    ],
+                    "identifier" : "0.0.3.1",
+                    "description" : "",
+                    "focused" : false
+                  }
+                ],
+                "identifier" : "0.0.3",
+                "description" : "",
+                "focused" : false
+              },
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 377,
+                  "w" : 569,
+                  "type" : 3,
+                  "x" : 156,
+                  "h" : 228
+                },
+                "role" : "AXGroup",
+                "children" : [
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 560,
+                      "w" : 159,
+                      "type" : 3,
+                      "x" : 176,
+                      "h" : 25
+                    },
+                    "role" : "AXStaticText",
+                    "children" : [
+
+                    ],
+                    "identifier" : "0.0.4.0",
+                    "description" : "Anchored popover",
+                    "focused" : false
+                  },
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 531,
+                      "w" : 529,
+                      "type" : 3,
+                      "x" : 176,
+                      "h" : 19
+                    },
+                    "role" : "AXStaticText",
+                    "children" : [
+
+                    ],
+                    "identifier" : "0.0.4.1",
+                    "description" : "The panel follows its trigger and is included in topmost hit testing only while open.",
+                    "focused" : false
+                  },
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 397,
+                      "w" : 423,
+                      "type" : 3,
+                      "x" : 176,
+                      "h" : 124
+                    },
+                    "role" : "AXGroup",
+                    "children" : [
+                      {
+                        "enabled" : true,
+                        "frame" : {
+                          "y" : 477,
+                          "w" : 107,
+                          "type" : 3,
+                          "x" : 176,
+                          "h" : 44
+                        },
+                        "role" : "AXGroup",
+                        "expanded" : false,
+                        "children" : [
+                          {
+                            "enabled" : true,
+                            "frame" : {
+                              "y" : 477,
+                              "w" : 107,
+                              "type" : 3,
+                              "x" : 176,
+                              "h" : 44
+                            },
+                            "role" : "AXButton",
+                            "expanded" : false,
+                            "children" : [
+
+                            ],
+                            "identifier" : "0.0.4.2.0.0",
+                            "description" : "Open menu",
+                            "focused" : false
+                          }
+                        ],
+                        "identifier" : "0.0.4.2.0",
+                        "description" : "Popover trigger",
+                        "focused" : false
+                      },
+                      {
+                        "enabled" : true,
+                        "frame" : {
+                          "y" : 397,
+                          "w" : 300,
+                          "type" : 3,
+                          "x" : 299,
+                          "h" : 124
+                        },
+                        "role" : "AXGroup",
+                        "children" : [
+                          {
+                            "enabled" : true,
+                            "frame" : {
+                              "y" : 481.66666666666663,
+                              "w" : 292,
+                              "type" : 3,
+                              "x" : 303,
+                              "h" : 37.333333333333336
+                            },
+                            "role" : "AXGroup",
+                            "children" : [
+
+                            ],
+                            "identifier" : "0.0.4.2.1.0",
+                            "description" : "",
+                            "focused" : false
+                          },
+                          {
+                            "enabled" : true,
+                            "frame" : {
+                              "y" : 401,
+                              "w" : 126,
+                              "type" : 3,
+                              "x" : 299,
+                              "h" : 44
+                            },
+                            "role" : "AXGroup",
+                            "expanded" : false,
+                            "children" : [
+                              {
+                                "enabled" : true,
+                                "frame" : {
+                                  "y" : 401,
+                                  "w" : 126,
+                                  "type" : 3,
+                                  "x" : 299,
+                                  "h" : 44
+                                },
+                                "role" : "AXButton",
+                                "expanded" : false,
+                                "children" : [
+
+                                ],
+                                "identifier" : "0.0.4.2.1.1.0",
+                                "description" : "Scrolled menu",
+                                "focused" : false
+                              }
+                            ],
+                            "identifier" : "0.0.4.2.1.1",
+                            "description" : "Popover trigger",
+                            "focused" : false
+                          },
+                          {
+                            "enabled" : true,
+                            "frame" : {
+                              "y" : 399,
+                              "w" : 292,
+                              "type" : 3,
+                              "x" : 303,
+                              "h" : 37.333333333333336
+                            },
+                            "role" : "AXGroup",
+                            "children" : [
+
+                            ],
+                            "identifier" : "0.0.4.2.1.2",
+                            "description" : "",
+                            "focused" : false
+                          }
+                        ],
+                        "identifier" : "0.0.4.2.1",
+                        "description" : "",
+                        "focused" : false
+                      }
+                    ],
+                    "identifier" : "0.0.4.2",
+                    "description" : "",
+                    "focused" : false
+                  }
+                ],
+                "identifier" : "0.0.4",
+                "description" : "",
+                "focused" : false
+              },
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 215,
+                  "w" : 764,
+                  "type" : 3,
+                  "x" : 156,
+                  "h" : 148
+                },
+                "role" : "AXGroup",
+                "children" : [
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 318,
+                      "w" : 154,
+                      "type" : 3,
+                      "x" : 746,
+                      "h" : 25
+                    },
+                    "role" : "AXStaticText",
+                    "children" : [
+
+                    ],
+                    "identifier" : "0.0.5.0",
+                    "description" : "Viewport collision",
+                    "focused" : false
+                  },
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 289,
+                      "w" : 618,
+                      "type" : 3,
+                      "x" : 282,
+                      "h" : 19
+                    },
+                    "role" : "AXStaticText",
+                    "children" : [
+
+                    ],
+                    "identifier" : "0.0.5.1",
+                    "description" : "A wide panel starts below the trigger, then flips above and clamps inside the viewport safe area.",
+                    "focused" : false
+                  },
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 235,
+                      "w" : 104,
+                      "type" : 3,
+                      "x" : 796,
+                      "h" : 44
+                    },
+                    "role" : "AXGroup",
+                    "expanded" : false,
+                    "children" : [
+                      {
+                        "enabled" : true,
+                        "frame" : {
+                          "y" : 235,
+                          "w" : 104,
+                          "type" : 3,
+                          "x" : 796,
+                          "h" : 44
+                        },
+                        "role" : "AXButton",
+                        "expanded" : false,
+                        "children" : [
+
+                        ],
+                        "identifier" : "0.0.5.2.0",
+                        "description" : "Edge menu",
+                        "focused" : false
+                      }
+                    ],
+                    "identifier" : "0.0.5.2",
+                    "description" : "Popover trigger",
+                    "focused" : false
+                  }
+                ],
+                "identifier" : "0.0.5",
+                "description" : "",
+                "focused" : false
+              }
+            ],
+            "identifier" : "0.0",
+            "description" : "",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 86,
+              "w" : 820,
+              "type" : 3,
+              "x" : 128,
+              "h" : 900
+            },
+            "role" : "AXGroup",
+            "children" : [
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 86,
+                  "w" : 820,
+                  "type" : 3,
+                  "x" : 128,
+                  "h" : 900
+                },
+                "role" : "AXGroup",
+                "children" : [
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 930,
+                      "w" : 100,
+                      "type" : 3,
+                      "x" : 824,
+                      "h" : 32
+                    },
+                    "role" : "AXStaticText",
+                    "children" : [
+
+                    ],
+                    "identifier" : "0.1.0.0",
+                    "description" : "layer · pinned",
+                    "focused" : false
+                  }
+                ],
+                "identifier" : "0.1.0",
+                "description" : "",
+                "focused" : false
+              }
+            ],
+            "identifier" : "0.1",
+            "description" : "",
+            "focused" : false
+          },
+          {
+            "enabled" : true,
+            "frame" : {
+              "y" : 86,
+              "w" : 820,
+              "type" : 3,
+              "x" : 128,
+              "h" : 900
+            },
+            "role" : "AXGroup",
+            "children" : [
+              {
+                "enabled" : true,
+                "frame" : {
+                  "y" : 110,
+                  "w" : 340,
+                  "type" : 3,
+                  "x" : 584,
+                  "h" : 150
+                },
+                "role" : "AXStaticText",
+                "expanded" : true,
+                "children" : [
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 122,
+                      "w" : 62,
+                      "type" : 3,
+                      "x" : 596,
+                      "h" : 32
+                    },
+                    "role" : "AXButton",
+                    "children" : [
+
+                    ],
+                    "identifier" : "0.3.0.0",
+                    "description" : "Undo",
+                    "focused" : false
+                  },
+                  {
+                    "enabled" : true,
+                    "frame" : {
+                      "y" : 122,
+                      "w" : 79,
+                      "type" : 3,
+                      "x" : 833,
+                      "h" : 32
+                    },
+                    "role" : "AXButton",
+                    "children" : [
+
+                    ],
+                    "identifier" : "0.3.0.1",
+                    "description" : "Dismiss",
+                    "focused" : false
+                  }
+                ],
+                "identifier" : "0.3.0",
+                "description" : "Draft saved",
+                "focused" : false
+              }
+            ],
+            "identifier" : "0.3",
+            "description" : "",
+            "focused" : false
+          }
+        ],
+        "frame" : {
+          "y" : 86,
+          "w" : 820,
+          "type" : 3,
+          "x" : 128,
+          "h" : 900
+        },
+        "focused" : false,
+        "description" : "NaxUI Overlays",
+        "role" : "AXGroup"
+      },
+      {
+        "children" : [
+
+        ],
+        "frame" : {
+          "y" : 62,
+          "w" : 16,
+          "type" : 3,
+          "x" : 136,
+          "h" : 16
+        },
+        "enabled" : true,
+        "focused" : false,
+        "role" : "AXButton",
+        "subrole" : "AXCloseButton"
+      },
+      {
+        "help" : "this button also has an action to zoom the window",
+        "enabled" : true,
+        "frame" : {
+          "y" : 62,
+          "w" : 16,
+          "type" : 3,
+          "x" : 182,
+          "h" : 16
+        },
+        "children" : [
+          {
+            "frame" : {
+              "y" : 63,
+              "w" : 14,
+              "type" : 3,
+              "x" : 183,
+              "h" : 14
+            },
+            "focused" : false,
+            "role" : "AXGroup",
+            "children" : [
+              {
+                "frame" : {
+                  "y" : 63,
+                  "w" : 14,
+                  "type" : 3,
+                  "x" : 183,
+                  "h" : 14
+                },
+                "focused" : false,
+                "role" : "AXGroup",
+                "children" : [
+
+                ]
+              }
+            ]
+          }
+        ],
+        "subrole" : "AXFullScreenButton",
+        "role" : "AXButton",
+        "focused" : false
+      },
+      {
+        "children" : [
+
+        ],
+        "frame" : {
+          "y" : 62,
+          "w" : 16,
+          "type" : 3,
+          "x" : 159,
+          "h" : 16
+        },
+        "enabled" : true,
+        "focused" : false,
+        "role" : "AXButton",
+        "subrole" : "AXMinimizeButton"
+      },
+      {
+        "frame" : {
+          "y" : 62,
+          "w" : 103,
+          "type" : 3,
+          "x" : 210,
+          "h" : 16
+        },
+        "enabled" : true,
+        "value" : "NaxUI Overlays",
+        "focused" : false,
+        "role" : "AXStaticText",
+        "children" : [
+
+        ]
+      }
+    ],
+    "frame" : {
+      "y" : 54,
+      "w" : 820,
+      "type" : 3,
+      "x" : 128,
+      "h" : 932
+    },
+    "title" : "NaxUI Overlays",
+    "focused" : false,
+    "role" : "AXWindow",
+    "subrole" : "AXStandardWindow"
+  }
+}

@@ -296,7 +296,7 @@ accordion、avatar、badge、breadcrumbs、segmented、stepper、rating 和 skel
 
 Linux 状态语义是显式的：`color` 只在 offscreen probe 找到饱和像素后返回，选中了彩色字体但 probe 失败的路径保留 `fallback`，fontconfig 找不到彩色字体时返回 `monochrome`，Pango 不可加载时返回 `unavailable`；未知状态不会被描述成 color。`native.color_emoji_font()`/`font_path()` 返回实际 family/fontconfig file 供证据记录。Noto Color Emoji 2.047 把 U+1F468 ZWJ U+1F469 ZWJ U+1F467 ZWJ U+1F466 映射到 glyph02113，其 CBDT 位图全为灰度像素（opaque 像素 `r=g=b`，saturated=0），所以该版本 family 显示为灰色占位，不能据此推断 Pango 路径丢色；简单 😀 的颜色由窗口截图和像素检查证明。
 
-这不是最终形态。跨平台桌面后端还需要 Windows GPU 文本/WebView、Linux/Windows glyph atlas、macOS 非文字图元 GPU 化、AT-SPI/UI Automation 屏幕阅读器和更完整的 GPU 管线；macOS Cocoa public AX 在 2026-12-09 已用真实 VoiceOver 验证 counter/form/widgets 的控件级朗读，但 overlay/popover/toast、segmented、Safari/Web 与其他 macOS/VoiceOver 版本仍待覆盖。`canvas_t`、`surface_t` 与 `text_measure_fn_t` 是这些工作的插入点。
+这不是最终形态。跨平台桌面后端还需要 Windows GPU 文本/WebView、Linux/Windows glyph atlas、macOS 非文字图元 GPU 化、AT-SPI/UI Automation 屏幕阅读器和更完整的 GPU 管线；macOS Cocoa public AX 在 2026-12-09 已用真实 VoiceOver 验证 counter/form/widgets 的控件级朗读，并在 overlay 场景验证 modal/popover role/state/focus 与 toast live-region 公告；segmented、Safari/Web VoiceOver 与其他 macOS/VoiceOver 版本仍待覆盖。`canvas_t`、`surface_t` 与 `text_measure_fn_t` 是这些工作的插入点。
 
 ### 6.1 交付层：归档、安装器与更新清单
 
@@ -605,7 +605,10 @@ MyGo 的 layer/modal/popover/toast 能力被收敛成同一棵 `node_t` 值树�
   trigger box 重新放置 panel，Web 在 scroll/resize 后根据真实
   trigger/panel rect 重定位；trigger 完全被裁剪/隐藏时 panel 不布局/不渲染。
   trigger 点击发 toggle，Escape/outside 发 dismiss，`on_open_change` 把
-  expanded 状态写回视图 signal。
+  expanded 状态写回视图 signal。Native 的 Enter/Space 从 focused trigger
+  打开 popover，并把焦点移到 panel 内第一个可聚焦项；Escape/outside 关闭
+  后把焦点还给 trigger。Web 的 `focusPopoverPath` 走同一语义，避免键盘
+  打开后焦点仍停在 trigger 或落回 body。
 - toast stack 的默认可见上限是 **3**；`.max_visible(n)` 改变上限，`n=0`
   表示不设上限。`.overflow_policy(REPLACE_OLDEST)` 是默认策略，会按 episode
   的 `started_at` dismiss 最旧项（相同时按树中顺序），并保证每个 episode
@@ -617,6 +620,10 @@ MyGo 的 layer/modal/popover/toast 能力被收敛成同一棵 `node_t` 值树�
   `timeout - elapsed - paused_total` 继续；暂停状态按 native window/Web
   session scope 隔离。timeout 仍由共享 `ui.now_ms`/`ui.set_clock` 驱动。
   action/dismiss 都是普通 Nax callback，不把闭包指针塞进 DOM 或平台对象。
+  `TOAST` 在 a11y JSON 中标记 `liveRegion`；macOS 在每次公开树重建时比较
+  当前 live node 路径集合，只有新出现的路径发送
+  `NSAccessibilityAnnouncementRequestedNotification`，因此打开时朗读一次，
+  repaint 不重复，关闭/timeout 后节点从公开树移除，不残留也不再次公告。
 - **未实现**：不支持按 key/level 的分组或合并，也不做跨窗口/跨会话队列协调；
   toast 的 `started_at` 是 episode 身份，若上层视图用同一个时间戳重新打开同路径
   episode，调用方仍需按语义区分新旧 episode。
@@ -683,9 +690,12 @@ MyGo 的 layer/modal/popover/toast 能力被收敛成同一棵 `node_t` 值树�
   测试覆盖，但当前没有交互式 GUI 截图或 parity 声明。
 
 popover placement 已走 viewport collision/flip/clamp 和滚动跟随，toast stack
-已有默认上限 3、REPLACE_OLDEST/QUEUE、hover pause 和 once-only dismissal；
-native modal 仍是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog，Web 也没有
-`<dialog>.showModal()` 的 top-layer。
+已有默认上限 3、REPLACE_OLDEST/QUEUE、hover pause、once-only dismissal 和
+公开 AX/live-region 公告；native modal 仍是 NaxUI 自绘层而不是
+`NSModalPanel`/GTK dialog，Web 也没有 `<dialog>.showModal()` 的 top-layer。
+macOS 真实 VoiceOver 证据覆盖 modal/popover 的开闭 role/state/focus 和两次
+toast episode 各一次 `Draft saved` 朗读；Linux/Windows 的 overlay GUI/读屏
+证据仍未建立。
 
 ## 9. 已知取舍
 
@@ -696,13 +706,13 @@ native modal 仍是 NaxUI 自绘层而不是 `NSModalPanel`/GTK dialog，Web 也
 - Native 已支持 IME 提交/preedit、剪贴板、多行输入、选区、Home/End/Delete、鼠标定位和滚轮；Web 输入逐键提交并在重渲染后恢复焦点、光标和选区；
 - 布局已支持 `basis`、row wrap、grid、tabs、table、虚拟列表、纵向/横向/双轴滚动容器、aspect、absolute、sibling z-index、四边 direct-child sticky、按轴 wheel/键盘滚动链、Native 横纵自定义 scrollbar 和 row baseline；剩余 gap 是完整 CSS stacking context/transform context、嵌套 sticky 或任意祖先 overflow 的 CSS sticky、column/grid baseline、通用 CSS scrollbar 与惯性/回弹、Web 仍使用原生 overflow scrollbar，以及仍非完整 CSS flex/grid 语义。Native scrollbar 的真实交互证据只在 macOS arm64 Aqua，Linux/Windows 仅共享代码/CI 编译，不声称 GUI parity；
 - SVG 只支持 `svg/g/rect/circle/line/polyline/polygon/path M/L/C/Q/Z`、viewBox、translate/positive-uniform-scale、fill/stroke/stroke-width 和 basic opacity；Web 输出真实 inline SVG，macOS arm64 用 CoreGraphics `CGPath` 真实光栅，Linux/Windows native、GPU/Cairo 和 portable 明确 fail-closed。没有 text、rounded rect、CSS、gradients/filters/masks/clipPath/patterns、images/use、animation、fonts、external fetch、nested svg 或 `preserveAspectRatio` 变体；group opacity 是逐 shape alpha 近似而不是隔离组合成，不能声称与浏览器 SVG 视觉等价。Aqua 运行证据只在 macOS，Web 由 Playwright 三引擎验证受限子集；
-- Native 已生成 role/label/hint/checked/expanded/selected/range/focused 语义树并发布 `_NAXUI_A11Y`，AT-SPI 已解析表单状态和真实焦点；Orca 46.1 在 Xvfb/Openbox 中完成了 counter/form/overlay 的端到端语音审计，slider 标签+值和 select Banana 朗读已通过，但仍记录 Space/多选 toggle、隐藏 dialog、Popover ATK role、toast 朗读和 widgets ATK role/focus 失败；macOS 26.3 Aqua 的 2026-12-09 复测则对 counter/form/widgets 的三个 native 场景通过 public AX 递归、真实 VoiceOver 控件级 name/role/value/state、Space/Enter、Tab/Shift-Tab 和 roving focus 断言；overlay/modal、popover/toast announcement、segmented、Safari/Web 与其他版本仍未覆盖，边界见 `docs/a11y-audit.md`；Web 有对应 `aria-*` 和真实表单元素，但没有 NVDA/VoiceOver Web 实机审计；
+- Native 已生成 role/label/hint/checked/expanded/selected/range/focused/liveRegion 语义树并发布 `_NAXUI_A11Y`，AT-SPI 已解析表单状态和真实焦点；Orca 46.1 在 Xvfb/Openbox 中完成了 counter/form/overlay 的端到端语音审计，slider 标签+值和 select Banana 朗读已通过，但 Linux 仍记录 Space/多选 toggle、隐藏 dialog、Popover ATK role、toast 朗读和 widgets ATK role/focus 失败；精确 blocker 是 `native/atspi.c::role_for_name` 缺 dialog/menu/menuitem/alert 映射且解析忽略 `liveRegion`，真实 Linux 复测需交给 NaxUI Bot/Linux host。macOS 26.3 Aqua 的 2026-12-09 复测则对 counter/form/widgets/overlays 四个 native 场景通过 public AX 递归、真实 VoiceOver 控件级 name/role/value/state、Space/Enter、Tab/Shift-Tab、roving focus、dialog/popover 开闭和 toast live-region 公告断言；segmented、Safari/Web VoiceOver 与其他版本仍未覆盖，边界见 `docs/a11y-audit.md`；Web 有对应 `aria-*` 和真实表单元素，但没有 NVDA/VoiceOver Web 实机审计；
 - Linux 窗口 GPU 路径仍是 Pango + 每字符串纹理缓存（新增 fontconfig 彩色字体探测/选择和显式状态），Windows 文本路径走 DirectWrite/D2D color-glyph 或 GDI 回退写入 DIB、D3D11 仍是整帧纹路上传，离屏 GPU 后端仍是矩形/线段批处理 + Pango/Cairo 文字合成；macOS Metal 窗口普通文本已改为 CoreText 逐字形 R8 glyph atlas + textured quads，颜色 emoji 走独立 RGBA texture/cache/pipeline，圆角、描边等非文字图元仍由 CoreGraphics 软件帧缓冲生成；动画 v1 由 `node_t` 补间参数和时钟驱动 native redraw / Web CSS keyframes，图片由 ImageIO 或 vendored `stb_image` 解码并缓存；
 - WebView 覆盖 Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2 和 macOS arm64 Cocoa/WKWebView，三者共享 `window.naxui.post`/`receive` 双向桥接；macOS WKWebView 已在 matching-host Aqua 会话验证，CI 只做构建/静态检查；
-- macOS 已提供 Cocoa + Metal present、CoreText 逐字形 R8 glyph atlas 普通文本、独立 RGBA color-glyph 路径、CoreGraphics 非文字图元与强制回退、`NSTextInputClient` IME、Cocoa public AX 控件树、真实 bounds/frame、focus/value/layout 通知和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 图元仍未实现，VoiceOver 的 counter/form/widgets 控件级复测已通过，但 overlay/popover/toast、segmented、Safari/Web 与其他版本仍未覆盖，不能外推为 full VoiceOver pass。Windows 已提供真实 Win32 窗口后端、DirectWrite/D2D color-glyph 文本路径、GDI/DIB 回退、D3D11/DXGI present 和 WebView2 载体，并在目标机完成 DirectWrite/D2D 像素 smoke 与既有窗口验证，但 GPU 文本/glyph atlas、D3D11 GUI 文本矩阵和更广泛字体/未来系统版本保证仍未实现；Linux color emoji 已接入 fontconfig `color=true` 探测/Pango family fallback、显式状态和 Xvfb 像素证据，但 Noto Color Emoji 2.047 的 ZWJ family 是字体内灰度占位；分别见 `docs/macos-bringup.md`、`docs/windows-bringup.md` 与 README 的平台边界；
+- macOS 已提供 Cocoa + Metal present、CoreText 逐字形 R8 glyph atlas 普通文本、独立 RGBA color-glyph 路径、CoreGraphics 非文字图元与强制回退、`NSTextInputClient` IME、Cocoa public AX 控件树、真实 bounds/frame、focus/value/layout 通知、toast announcement 和 WKWebView 载体，并在 macOS 26.3 arm64 验证；全 GPU 图元仍未实现，VoiceOver 的 counter/form/widgets/overlays 控件级复测已通过，包括 dialog/popover role/state/focus 与两次 toast live-region 朗读，但 segmented、Safari/Web 与其他版本仍未覆盖，不能外推为 full VoiceOver pass。Windows 已提供真实 Win32 窗口后端、DirectWrite/D2D color-glyph 文本路径、GDI/DIB 回退、D3D11/DXGI present 和 WebView2 载体，并在目标机完成 DirectWrite/D2D 像素 smoke 与既有窗口验证，但 GPU 文本/glyph atlas、D3D11 GUI 文本矩阵和更广泛字体/未来系统版本保证仍未实现；Linux color emoji 已接入 fontconfig `color=true` 探测/Pango family fallback、显式状态和 Xvfb 像素证据，但 Noto Color Emoji 2.047 的 ZWJ family 是字体内灰度占位；分别见 `docs/macos-bringup.md`、`docs/windows-bringup.md` 与 README 的平台边界；
 - 表单控件没有平台原生主题/弹层：select 是 NaxUI 绘制的紧凑按钮/搜索输入 + option list，支持受控多选，但不支持异步/远程 options、fuzzy ranking、逐 option disabled 多选或虚拟化；slider 在 macOS/Windows 有连续拖动，Linux shim 只支持点击和键盘；tree 没有虚拟化、多选、typeahead 或拖放；radio group 的 NaxUI 自绘路径已有 roving focus 和 disabled skip；
 - 桌面服务按 key/focused 窗口工作：macOS 有真实 NSMenu/panel/alert/Carbon hotkey、`NSStatusItem`、LaunchServices URL、NSDocumentController 和 SMAppService，Windows 有 Win32 menu/dialog/hotkey 与 `Shell_NotifyIconW` tray，Linux 有 GTK dialog/X11 hotkey；Linux GTK 菜单/通知、Windows 通知和 raw macOS 二进制通知均显式 unsupported，Wayland 全局快捷键 blocked。macOS desktop shell 有 Aqua 运行时证据；Windows tray 和 Linux/Windows 的其余 shell 服务只有编译/static marker 或精确 blocker，不声称 GUI parity。macOS 的自动化菜单选择不作为通过证据，真实右键和物理全局快捷键仍需 bring-up runbook 手测；
-- overlay 复用单一值树和共享 hit/paint/focus 契约；popover 已支持 viewport collision、flip、8 px clamp、显式 placement 和滚动跟随，toast stack 已支持默认上限 3、REPLACE_OLDEST/QUEUE、hover pause、剩余时间恢复和 once-only dismissal。仍未实现按 key/level 的 toast 分组/合并、OS 原生 modal/panel、Web `<dialog>.showModal()` top-layer、跨窗口/跨会话队列协调；tooltip 已使用真实 pointer/hover 链和共享时钟，native 交互式证据只限 macOS Aqua，Windows/Linux 只证明编译/static 与共享 core，不声称 GUI parity；
+- overlay 复用单一值树和共享 hit/paint/focus 契约；popover 已支持 viewport collision、flip、8 px clamp、显式 placement、滚动跟随和键盘打开后的 panel 焦点转移/关闭回焦，toast stack 已支持默认上限 3、REPLACE_OLDEST/QUEUE、hover pause、剩余时间恢复、once-only dismissal 和 live-region 公告。仍未实现按 key/level 的 toast 分组/合并、OS 原生 modal/panel、Web `<dialog>.showModal()` top-layer、跨窗口/跨会话队列协调；macOS Aqua 的 overlay 交互和 VoiceOver 已通过，Windows/Linux 的 overlay GUI 仍只证明编译/static 与共享 core，不声称 parity；
 - 状态在进程内，多用户 Web 会共享；生产需要 session/状态隔离；
 - 没有并发渲染锁；Native 多窗口单线程，每窗口状态隔离但没有跨窗口同步/批处理；Web 由 `std/http` 协程调度；
 - `signal_t<T>` 的订阅是同步调用，没有批处理/去重。

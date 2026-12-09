@@ -371,7 +371,15 @@ widgets: samples=1125355 duration=51.037s min=-30308 max=30308 nonzero=915610
 - `Space` 激活、多选 toggle、隐藏 dialog、Popover ATK role、toast live
   announcement 和 widgets 的 ATK role/focus 是真实产品缺陷，本轮只记录，
   不把它们包装成通过。
-- 没有修改 Windows/macOS 路径；没有验证 Web 读屏器（NVDA/VoiceOver）。
+- 精确 Linux blocker（2026-12-09 代码核对；未在本 Linux seat 复测）：
+  `native/atspi.c::role_for_name` 没有 `dialog`/`menu`/`menuitem`/`alert`
+  映射，AT-SPI 节点解析也不消费 `liveRegion`，所以 popover/panel 保持
+  `ATK_ROLE_UNKNOWN`，toast 不能成为 live announcement。关闭 modal 在
+  当前 HEAD 的初始 AT-SPI 树残留、toast 朗读和焦点行为仍需真实 Linux
+  GUI/Orca 复测；这部分交给 NaxUI Bot/Linux host，不用共享 core、静态
+  检查或 macOS public AX 冒充 Linux 证据。
+- Linux 审计本身没有修改 Windows/macOS 路径；Web 读屏器（NVDA/VoiceOver）
+  仍未验证，不能用 DOM/ARIA 检查代替真实朗读。
 
 ## 9. 证据索引
 
@@ -402,16 +410,16 @@ widgets: samples=1125355 duration=51.037s min=-30308 max=30308 nonzero=915610
 VoiceOver 审计。它与上面的 Linux Orca 审计相互独立；没有把 public
 AX tree、internal NaxUI JSON 或 Web DOM 当作 VoiceOver 语音通过。
 2026-12-08 的审计是明确的 exposure FAIL 基线；2026-12-09 在修复 Cocoa
-AX 桥接后，对 `counter`、`form_widgets` 和 `widgets` 做了同一台主机的
-真实 VoiceOver 复测。后者是**这三个 native 场景的控件级 PASS**，不是
-full VoiceOver、overlay 或 Web/Safari 的通过声明。
+AX 桥接后，对 `counter`、`form_widgets`、`widgets` 和 `overlays` 做了
+同一台主机的真实 VoiceOver 复测。后者是**这四个 native 场景的控件级
+PASS**，不是 full VoiceOver 或 Web/Safari 的通过声明。
 
 ## 0. 修复后复测（2026-12-09）
 
 ### 0.1 结论与范围
 
-本轮回测使用真实的 `native_counter`、`form_widgets` 和 `widgets` Aqua
-窗口、System Events 键码、外部 public AX 查询以及
+本轮回测使用真实的 `native_counter`、`form_widgets`、`widgets` 和
+`overlays_smoke` Aqua 窗口、System Events 键码、外部 public AX 查询以及
 `osascript -e 'tell application "VoiceOver" to get content of last phrase'`。
 public AX 不是 app 内部 `g_a11y_children` dump：新
 `tests/smoke/macos_ax_dump.m` 从 `AXUIElementCreateApplication` 开始，
@@ -421,12 +429,14 @@ public AX 不是 app 内部 `g_a11y_children` dump：新
 min/max 和 frame；递归结果由
 `tests/smoke/macos_public_ax_query.py` 断言。
 
-结果为：counter、form widgets 和 widgets 的焦点控件现在都能被 public
-AX 递归遍历，并由真实 VoiceOver 依次朗读 name、role 和状态；Tab/
-Shift-Tab 与 roving focus 只产生一个 public focused element；button、
+结果为：counter、form widgets、widgets 和 overlays 的焦点控件现在都能
+被 public AX 递归遍历，并由真实 VoiceOver 依次朗读 name、role 和状态；
+Tab/Shift-Tab 与 roving focus 只产生一个 public focused element；button、
 checkbox、switch、select 等非编辑控件的 Space 与 Enter 一样激活 focused
-控件。边界见 §0.5：overlays、popover/toast/modal、Safari/Web 和其他
-macOS/VoiceOver 版本仍未覆盖。
+控件。overlay 的 modal/popover 关闭后从 public AX 树移除，open state 可
+查询；toast 作为 live region 在两个独立 episode 中各朗读一次 `Draft
+saved`，超时后不残留且不重复公告。边界见 §0.5：segmented、Safari/Web
+VoiceOver 和其他 macOS/VoiceOver 版本仍未覆盖。
 
 ### 0.2 控制矩阵
 
@@ -435,7 +445,7 @@ macOS/VoiceOver 版本仍未覆盖。
 | counter | 从 `AXWindow` 递归到 `AXButton`、`AXCheckBox`、`AXTextField`、`AXTextArea`、`AXProgressIndicator`、`AXHeading`、`AXGroup` 和 `AXStaticText`；焦点为具体的 button/checkbox/textfield | `−1 button`、`+1 button`、`Reset button`、`已完成 未勾选 checkbox`、`已完成 已勾选 checkbox`、`你的名字 text field`、`备注（支持多行、Ctrl+C/X/V） 文本` | 控件级 PASS |
 | form widgets | `AXRadioGroup`/`AXRadioButton`、`AXCheckBox`（switch 使用 `AXSwitch` subrole）、`AXSlider`、`AXComboBox`、`AXOutline`/`AXRow`，以及展开 select 的 `AXMenu`/`AXMenuItem` 都可遍历；min/max、value、expanded、selected 与 Nax 状态一致 | `Alpha 已选择 radio button，第1项（共4项）`、`Bravo 已选择 radio button，第2项（共4项）`、`Notifications 关 开关`、`40% Volume slider`、`45% Volume slider`、`Apple Fruit combo box`、菜单项 `Apple`/`Banana`、`Banana Fruit combo box`、`2 selected Fruit picks combo box`、`Root 已展开。内含0个项目。 row` | 控件级 PASS |
 | widgets | `AXTabGroup`、选中 tab 的 `AXRadioButton`、`AXTable`/`AXRow`/`AXCell`、`AXList`、`AXHeading` 和 `AXGroup` 可遍历；Tab 只激活一个控件焦点 | `Overview 已选择 radio button, 组`、`Details 已选择 radio button, 组`，Left 后回到 `Overview` | 控件级 PASS |
-| overlays | 本次未启动 overlay 场景；2026-12-08 的 public AX/Speech FAIL 和未捕获项仍保留 | 未复测 | 未覆盖，不写 PASS |
+| overlays | 关闭的 modal/popover 面板和 toast 从公开树移除；打开的 modal 是 label `Overlay lab dialog` 的 `AXGroup` + `AXDialog` subrole、`AXExpanded=true`，Save/Cancel 为 `AXButton`；popover trigger 是 `AXButton` + expanded，panel 是 label `Popover` 的 `AXGroup` + `AXDialog` subrole，panel items 是 `AXButton`；toast 是 `AXStaticText` `Draft saved` + `Dismiss` | `Open dialog button`、`Save dialog button`、`Cancel dialog button`、`Open dialog button`、`Open menu 已折叠 button`、`Duplicate item button`、`Close menu button`、`Open menu 已折叠 button`、`Show toast button`、`Draft saved`、`Test clock +6s button`；第二个 toast episode 再次朗读 `Draft saved` | 控件级 PASS；dialog/popover/toast 真实语音 |
 
 ### 0.3 修复前后 public AX
 
@@ -494,23 +504,27 @@ heading 均能在同一棵 public tree 中遍历。
 
 - `docs/evidence/macos-voiceover/2026-12-09/`
 - `build-macos/smoke/voiceover_ax_fix/`
+- `docs/evidence/macos-voiceover/2026-12-09/overlays/`
+- `build-macos/smoke/overlay_ax/`
 
 其中每个场景保存了 `app.log`、`controls.txt`、`voiceover-phrases.log`、
 `voiceover-speech.log`、`voice-summary.txt`、public AX JSON/role list、
 `ax-dump.log`、`osascript.log` 和 PNG 截图。复测入口是
 `tests/smoke/voiceover_macos_ax_fix.sh`；它使用真实 Aqua、System
 Events、VoiceOver last phrase 和外部 AX API，不以 internal JSON 代替
-speech。
+speech。overlay 场景的入口是
+`tests/smoke/voiceover_macos_overlay_ax.sh`，完整证据和边界见
+[`docs/evidence/macos-voiceover/2026-12-09/overlays/README.md`](evidence/macos-voiceover/2026-12-09/overlays/README.md)。
 
 仍未覆盖或未完成：
 
-- overlays 的 modal/popover/toast public AX 和真实 VoiceOver；
 - Safari + VoiceOver Web path；Playwright 的 DOM/ARIA 结果不能代替
   Safari 实机朗读；
 - segmented 控件目前没有 native 示例，本次未新增该场景；
 - 其他 macOS 版本、其他 VoiceOver 版本和不同显示器缩放/尺寸；
 - `voiceover_macos_ax_fix.sh` 的 PASS 只覆盖 counter、form widgets 和
-  widgets 三个场景，不延伸到上述未跑路径。
+  widgets 三个场景；overlay 的独立 PASS 来自
+  `voiceover_macos_overlay_ax.sh`，都不延伸到上述未跑路径。
 
 ## 1. 修复前基线结论（2026-12-08）
 

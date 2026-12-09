@@ -90,6 +90,30 @@ fn popover_box(ui.box_t root, string path):ui.box_t {
     }
 }
 
+fn has_a11y_label(ui.a11y_node_t node, string label):bool {
+    if node.label == label {
+        return true
+    }
+    for child in node.children {
+        if has_a11y_label(child, label) {
+            return true
+        }
+    }
+    return false
+}
+
+fn has_live_region(ui.a11y_node_t node):bool {
+    if node.live_region {
+        return true
+    }
+    for child in node.children {
+        if has_live_region(child) {
+            return true
+        }
+    }
+    return false
+}
+
 fn tracked_toast(string title, int started_at, ref<ui.signal_t<int>> dismissals):ui.node_t {
     return ui.toast(title).set_open(true).set_started_at(started_at).timeout(-1).on_dismiss(fn() {
         dismissals.set(dismissals.get() + 1)
@@ -133,6 +157,70 @@ test 'overlay primitives layout above content and hidden entries do not hit' {
     testing.assert(open_box.children[1].children.len() == 1)
     testing.assert(ui.open_modal_path(open_root) == '0.1')
     testing.assert(ui.top_overlay_path(open_root) == '0.1')
+}
+
+test 'overlay accessibility prunes closed entries and publishes open state' {
+    var closed = ui.overlay([
+        ui.dialog('Closed dialog', ui.text('Hidden body')),
+        ui.toast_stack([
+            ui.toast('Hidden toast'),
+        ]),
+        ui.popover(
+            ui.button('Open menu').on_click(fn() {}),
+            ui.column().gap(6).with_children([
+                ui.button('First item').on_click(fn() {}),
+            ]),
+        ),
+    ])
+    var closed_tree = ui.a11y_tree(closed)
+    testing.assert(!has_a11y_label(closed_tree, 'Closed dialog'))
+    testing.assert(!has_a11y_label(closed_tree, 'Hidden toast'))
+    testing.assert(!has_a11y_label(closed_tree, 'First item'))
+    testing.assert(!has_live_region(closed_tree))
+    testing.assert(closed_tree.children.len() == 1)
+    testing.assert(closed_tree.children[0].role == 'group')
+    testing.assert(closed_tree.children[0].children.len() == 1)
+    testing.assert(closed_tree.children[0].children[0].role == 'button')
+    testing.assert(closed_tree.children[0].children[0].expanded == false)
+    testing.assert(closed_tree.children[0].children[0].expanded_relevant)
+
+    var opened = ui.overlay([
+        ui.dialog('Open dialog', ui.text('Visible body')).set_open(true),
+        ui.toast_stack([
+            ui.toast('Saved').set_open(true).set_started_at(1000).timeout(-1),
+        ]),
+        ui.popover(
+            ui.button('Open menu').on_click(fn() {}),
+            ui.column().gap(6).with_children([
+                ui.button('First item').on_click(fn() {}),
+            ]),
+        ).set_open(true),
+    ])
+    var opened_tree = ui.a11y_tree(opened)
+    testing.assert(opened_tree.children[0].role == 'dialog')
+    testing.assert(opened_tree.children[0].label == 'Open dialog')
+    testing.assert(opened_tree.children[0].expanded)
+    testing.assert(opened_tree.children[0].expanded_relevant)
+    testing.assert(opened_tree.children[1].children[0].role == 'status')
+    testing.assert(opened_tree.children[1].children[0].label == 'Saved')
+    testing.assert(opened_tree.children[1].children[0].live_region)
+    testing.assert(opened_tree.children[2].children[0].expanded)
+    testing.assert(opened_tree.children[2].children[0].expanded_relevant)
+    testing.assert(opened_tree.children[2].children[1].role == 'dialog')
+    testing.assert(opened_tree.children[2].children[1].label == 'Popover')
+    testing.assert(opened_tree.children[2].children[1].expanded)
+    testing.assert(has_a11y_label(opened_tree.children[2], 'First item'))
+
+    var closed_again = ui.overlay([
+        ui.dialog('Open dialog', ui.text('Visible body')).set_open(true),
+        ui.toast_stack([
+            ui.toast('Saved').set_open(false),
+        ]),
+    ])
+    var closed_again_tree = ui.a11y_tree(closed_again)
+    testing.assert(has_a11y_label(closed_again_tree, 'Open dialog'))
+    testing.assert(!has_a11y_label(closed_again_tree, 'Saved'))
+    testing.assert(!has_live_region(closed_again_tree))
 }
 
 test 'modal focus scope wraps and excludes the underlay' {

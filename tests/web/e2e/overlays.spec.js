@@ -185,6 +185,38 @@ test("overlays: popover popup semantics, outside click, Escape, and toggling", a
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
 });
 
+test("overlays: keyboard popover opens into panel and restores trigger focus", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const trigger = page.getByRole("button", { name: "Open menu" });
+  const panel = page.getByRole("dialog", { name: "Popover" });
+  const duplicate = page.getByRole("button", { name: "Duplicate item" });
+  const close = page.getByRole("button", { name: "Close menu" });
+
+  await trigger.focus();
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(panel).toBeVisible();
+  await expect(duplicate).toBeFocused();
+
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+  await page.keyboard.press(" ");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(panel).toBeVisible();
+  await expect(duplicate).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
 test("overlays: edge popover flips, clamps, and follows page scroll", async ({
   page,
 }, testInfo) => {

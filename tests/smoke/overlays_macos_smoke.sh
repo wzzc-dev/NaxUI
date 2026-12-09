@@ -33,8 +33,10 @@ mkdir -p "$OUTDIR"
 CONTROL="$OUTDIR/controls.txt"
 LOG="$OUTDIR/app.log"
 WCTL="$OUTDIR/macos_window_ctl"
+AX_DUMP="$OUTDIR/macos_ax_dump"
 STATS="$ROOT/tests/smoke/macos_bmp_stats.py"
 A11Y_QUERY="$ROOT/tests/smoke/macos_a11y_query.py"
+PUBLIC_AX_QUERY="$ROOT/tests/smoke/macos_public_ax_query.py"
 : > "$CONTROL"
 : > "$LOG"
 
@@ -42,6 +44,9 @@ echo "== compile Cocoa window probe =="
 xcrun clang -fobjc-arc -fblocks -O2 -Wall -Wextra \
     "$ROOT/tests/smoke/macos_window_ctl.m" \
     -framework Cocoa -framework CoreGraphics -o "$WCTL"
+xcrun clang -fobjc-arc -fblocks -O2 -Wall -Wextra \
+    "$ROOT/tests/smoke/macos_ax_dump.m" \
+    -framework Foundation -framework ApplicationServices -o "$AX_DUMP"
 
 cleanup() {
     if [[ -n "${APP_PID:-}" ]] && kill -0 "$APP_PID" 2>/dev/null; then
@@ -125,6 +130,49 @@ a11y_after() {
     control "a11y $label"
     wait_log "SMOKE a11y label=$label"
     a11y_json "$label"
+}
+
+focused_label() {
+    local json="$1"
+    printf '%s' "$json" | "$PYTHON" -c 'import json,sys
+def walk(n):
+    yield n
+    for c in n.get("children", []):
+        yield from walk(c)
+d=json.load(sys.stdin)
+for n in walk(d):
+    if n.get("focused"):
+        print(n.get("label", ""))
+        break'
+}
+
+dump_public_ax() {
+    local name="$1"
+    "$AX_DUMP" "$APP_PID" "$TITLE" >"$OUTDIR/$name.json" \
+        2>>"$OUTDIR/ax-dump.log" ||
+        fail "public AX dump failed for $name"
+    [[ -s "$OUTDIR/$name.json" ]] ||
+        fail "public AX dump is empty for $name"
+    "$PYTHON" "$PUBLIC_AX_QUERY" "$OUTDIR/$name.json" role-assert AXWindow - ||
+        fail "public AX dump has no AXWindow for $name"
+}
+
+public_ax() {
+    local dump="$1"
+    shift
+    "$PYTHON" "$PUBLIC_AX_QUERY" "$OUTDIR/$dump.json" "$@"
+}
+
+public_count_is() {
+    local dump="$1"
+    local role="$2"
+    local label="$3"
+    local expected="$4"
+    local actual
+    actual="$(public_ax "$dump" count "$role" "$label")"
+    if [[ "$actual" != "$expected" ]]; then
+        fail "public AX $role '$label' count=$actual, expected $expected in $dump"
+    fi
 }
 
 click_at() {
@@ -239,14 +287,20 @@ model_is clock "$CLOCK_MS" "$INITIAL_JSON"
 
 control "a11y-native initial"
 wait_log "SMOKE a11y-native label=initial"
-for pattern in \
-    "root-role=AXGroup" \
-    "label=Overlay lab dialog"; do
-    if ! grep -Fq "$pattern" "$LOG"; then
-        fail "native accessibility tree is missing: $pattern"
-    fi
-done
-echo "PASS native accessibility root and dialog label"
+if ! grep -Fq "root-role=AXGroup" "$LOG"; then
+    fail "native accessibility tree is missing root-role=AXGroup"
+fi
+if grep -Fq "label=Overlay lab dialog" "$LOG"; then
+    fail "closed modal remained in the private native accessibility tree"
+fi
+dump_public_ax initial
+public_ax initial role-assert AXButton "Open dialog"
+public_count_is initial AXGroup "Overlay lab dialog" 0
+public_count_is initial AXStaticText "Draft saved" 0
+public_count_is initial AXGroup "Popover" 0
+public_count_is initial AXGroup "Scrolled menu panel" 0
+public_count_is initial AXGroup "Edge menu panel" 0
+echo "PASS public AX initial tree omits closed modal, popover panels, and toast"
 
 read -r OPEN_X OPEN_Y OPEN_W OPEN_H <<<"$(bounds_of button 'Open dialog' "$INITIAL_JSON")"
 read -r SHOW_X SHOW_Y SHOW_W SHOW_H <<<"$(bounds_of button 'Show toast' "$INITIAL_JSON")"
@@ -286,6 +340,13 @@ if [[ "$MODAL_OPEN_HASH" == "$INITIAL_HASH" ]]; then
 fi
 MODAL_JSON="$(a11y_after after-modal-open)"
 model_is modal open "$MODAL_JSON"
+dump_public_ax modal-open
+public_ax modal-open role-assert AXGroup "Overlay lab dialog"
+public_ax modal-open state-assert AXGroup "Overlay lab dialog" subrole AXDialog
+public_ax modal-open state-bool-assert AXGroup "Overlay lab dialog" expanded true
+public_ax modal-open role-assert AXButton "Save dialog"
+public_ax modal-open role-assert AXButton "Cancel dialog"
+public_ax modal-open focused-assert AXButton "Save dialog"
 if ! printf '%s' "$MODAL_JSON" | "$PYTHON" -c 'import json,sys
 d=json.load(sys.stdin)
 def walk(n):
@@ -319,6 +380,11 @@ press_key escape
 state_after after-modal-escape
 MODAL_ESCAPE_JSON="$(a11y_after after-modal-escape)"
 model_is modal closed "$MODAL_ESCAPE_JSON"
+dump_public_ax modal-escape
+public_count_is modal-escape AXGroup "Overlay lab dialog" 0
+public_count_is modal-escape AXButton "Save dialog" 0
+public_count_is modal-escape AXButton "Cancel dialog" 0
+public_ax modal-escape focused-assert AXButton "Open dialog"
 echo "PASS Escape dismissed the modal"
 
 click_at "$((OPEN_X + OPEN_W / 2))" "$((OPEN_Y + OPEN_H / 2))"
@@ -333,6 +399,13 @@ click_at "$((MENU_X + MENU_W / 2))" "$((MENU_Y + MENU_H / 2))"
 state_after after-popover-open
 POPOVER_OPEN_JSON="$(a11y_after after-popover-open)"
 model_is popover open "$POPOVER_OPEN_JSON"
+dump_public_ax popover-open
+public_ax popover-open state-bool-assert AXButton "Open menu" expanded true
+public_ax popover-open role-assert AXGroup "Popover"
+public_ax popover-open state-assert AXGroup "Popover" subrole AXDialog
+public_ax popover-open state-bool-assert AXGroup "Popover" expanded true
+public_ax popover-open role-assert AXButton "Duplicate item"
+public_ax popover-open role-assert AXButton "Close menu"
 read -r ITEM_X ITEM_Y ITEM_W ITEM_H <<<"$(bounds_of button 'Duplicate item' "$POPOVER_OPEN_JSON")"
 if [[ "$ITEM_W" -le 0 || "$ITEM_H" -le 0 ]]; then
     fail "open popover item has empty bounds"
@@ -345,6 +418,9 @@ state_after after-popover-item
 POPOVER_ITEM_JSON="$(a11y_after after-popover-item)"
 model_is popover closed "$POPOVER_ITEM_JSON"
 model_is duplicate 1 "$POPOVER_ITEM_JSON"
+if [[ "$(focused_label "$POPOVER_ITEM_JSON")" != "Open menu" ]]; then
+    fail "closing a popover item did not restore focus to its trigger"
+fi
 echo "PASS topmost popover item click dispatched its callback"
 
 click_at "$((MENU_X + MENU_W / 2))" "$((MENU_Y + MENU_H / 2))"
@@ -352,7 +428,42 @@ state_after before-popover-escape
 press_key escape
 state_after after-popover-escape
 model_is popover closed "$(a11y_after after-popover-escape)"
-echo "PASS Escape dismissed the popover"
+dump_public_ax popover-escape
+public_count_is popover-escape AXGroup "Popover" 0
+public_count_is popover-escape AXButton "Duplicate item" 0
+public_ax popover-escape state-bool-assert AXButton "Open menu" expanded false
+if [[ "$(focused_label "$(a11y_after popover-escape-focus)")" != "Open menu" ]]; then
+    fail "Escape did not restore focus to the popover trigger"
+fi
+echo "PASS Escape dismissed the popover and restored trigger focus"
+
+press_key enter
+state_after after-popover-keyboard-open
+POPOVER_KEYBOARD_JSON="$(a11y_after after-popover-keyboard-open)"
+model_is popover open "$POPOVER_KEYBOARD_JSON"
+if [[ "$(focused_label "$POPOVER_KEYBOARD_JSON")" != "Duplicate item" ]]; then
+    fail "Enter on the popover trigger did not focus the first panel item"
+fi
+dump_public_ax popover-keyboard-open
+public_ax popover-keyboard-open state-bool-assert AXButton "Open menu" expanded true
+public_ax popover-keyboard-open role-assert AXGroup "Popover"
+public_ax popover-keyboard-open state-assert AXGroup "Popover" subrole AXDialog
+public_ax popover-keyboard-open role-assert AXButton "Duplicate item"
+public_ax popover-keyboard-open focused-assert AXButton "Duplicate item"
+echo "PASS Enter opened the popover and focused its first public AX panel item"
+
+press_key escape
+state_after after-popover-keyboard-escape
+POPOVER_KEYBOARD_ESCAPE_JSON="$(a11y_after after-popover-keyboard-escape)"
+model_is popover closed "$POPOVER_KEYBOARD_ESCAPE_JSON"
+if [[ "$(focused_label "$POPOVER_KEYBOARD_ESCAPE_JSON")" != "Open menu" ]]; then
+    fail "Escape from a keyboard-opened popover did not restore trigger focus"
+fi
+dump_public_ax popover-keyboard-escape
+public_count_is popover-keyboard-escape AXGroup "Popover" 0
+public_count_is popover-keyboard-escape AXButton "Duplicate item" 0
+public_ax popover-keyboard-escape state-bool-assert AXButton "Open menu" expanded false
+echo "PASS Escape closed the keyboard-opened popover and removed it from public AX"
 
 click_at "$((MENU_X + MENU_W / 2))" "$((MENU_Y + MENU_H / 2))"
 state_after before-popover-outside
@@ -372,6 +483,13 @@ state_after after-toast-open
 TOAST_OPEN_JSON="$(a11y_after after-toast-open)"
 model_is toast open "$TOAST_OPEN_JSON"
 model_is started "$CLOCK_MS" "$TOAST_OPEN_JSON"
+dump_public_ax toast-open
+public_ax toast-open role-assert AXStaticText "Draft saved"
+public_ax toast-open role-assert AXButton Dismiss
+TOAST_ANNOUNCE_OPEN="$(grep -Fc 'SMOKE announcement text=Draft saved' "$LOG")"
+if [[ "$TOAST_ANNOUNCE_OPEN" != 1 ]]; then
+    fail "toast opening posted $TOAST_ANNOUNCE_OPEN announcements, expected 1"
+fi
 read -r UNDO_X UNDO_Y UNDO_W UNDO_H <<<"$(bounds_of button Undo "$TOAST_OPEN_JSON")"
 read -r DISMISS_X DISMISS_Y DISMISS_W DISMISS_H <<<"$(bounds_of button Dismiss "$TOAST_OPEN_JSON")"
 read -r TOAST_X TOAST_Y TOAST_W TOAST_H <<<"$(bounds_of status 'Draft saved' "$TOAST_OPEN_JSON")"
@@ -390,11 +508,18 @@ state_after after-toast-action
 TOAST_ACTION_JSON="$(a11y_after after-toast-action)"
 model_is toast-action 1 "$TOAST_ACTION_JSON"
 model_is toast open "$TOAST_ACTION_JSON"
+TOAST_ANNOUNCE_REPAINT="$(grep -Fc 'SMOKE announcement text=Draft saved' "$LOG")"
+if [[ "$TOAST_ANNOUNCE_REPAINT" != 1 ]]; then
+    fail "toast repaint repeated its announcement: count=$TOAST_ANNOUNCE_REPAINT"
+fi
 echo "PASS toast optional action stayed open and ran its callback"
 
 click_at "$((DISMISS_X + DISMISS_W / 2))" "$((DISMISS_Y + DISMISS_H / 2))"
 state_after after-toast-dismiss
 model_is toast closed "$(a11y_after after-toast-dismiss)"
+dump_public_ax toast-dismiss
+public_count_is toast-dismiss AXStaticText "Draft saved" 0
+public_count_is toast-dismiss AXButton Dismiss 0
 echo "PASS toast dismiss action closed the notification"
 
 click_at "$((SHOW_X + SHOW_W / 2))" "$((SHOW_Y + SHOW_H / 2))"
@@ -404,6 +529,9 @@ state_after after-toast-timeout
 TOAST_TIMEOUT_JSON="$(a11y_after after-toast-timeout)"
 model_is toast closed "$TOAST_TIMEOUT_JSON"
 model_is clock 106000 "$TOAST_TIMEOUT_JSON"
+dump_public_ax toast-timeout
+public_count_is toast-timeout AXStaticText "Draft saved" 0
+public_count_is toast-timeout AXButton Dismiss 0
 echo "PASS deterministic clock expiration closed the toast"
 
 click_at "$((SHOW_X + SHOW_W / 2))" "$((SHOW_Y + SHOW_H / 2))"
