@@ -1,0 +1,35 @@
+name: linux-probe
+
+on:
+  push:
+    branches: [wzzc-dev/naxui-linux-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake curl tar patch xvfb dbus-daemon \
+            libpng-dev libwebkit2gtk-4.1-0 libx11-dev libxcb1-dev \
+            libgl1 libegl1 libpango-1.0-0 libpangocairo-1.0-0 \
+            fonts-noto-cjk pkg-config
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
+      - name: Probe viewport geometry
+        run: |
+          set -o pipefail
+          ./.toolchain/nax-src/build/nax test tests/tests.n 2>&1 | tee /tmp/probe.log
+          grep -E "^(probe|Test \[31/42\])" /tmp/probe.log
+      - name: Probe transform geometry
+        run: |
+          set -o pipefail
+          ./.toolchain/nax-src/build/nax test tests/linux_probe/linux_probe.n 2>&1 | tee /tmp/linux-probe.log
+          grep -E "^(PASS|FAIL|hits=|translate|scale|tooltip|chain:)" /tmp/linux-probe.log

@@ -463,10 +463,22 @@ test 'window viewport scroll shifts the root and clips painting and hit testing'
     ])
     var base = ui.layout(root, 0, 0, 200)
     var scrolled = ui.layout_scrolled(root, 0, 0, 200, 30)
+    println(fmt.sprintf('probe base=(%d,%d,%d,%d) scrolled=(%d,%d,%d,%d)',
+        base.x, base.y, base.w, base.h, scrolled.x, scrolled.y, scrolled.w, scrolled.h))
+    println(fmt.sprintf('probe child0 base=(%d,%d,%d,%d) scrolled=(%d,%d,%d,%d)',
+        base.children[0].x, base.children[0].y, base.children[0].w, base.children[0].h,
+        scrolled.children[0].x, scrolled.children[0].y, scrolled.children[0].w, scrolled.children[0].h))
     testing.assert(scrolled.y == base.y - 30)
     testing.assert(scrolled.h == base.h)
     testing.assert(scrolled.children[0].y == base.children[0].y - 30)
     var hits = ui.hit_test_viewport(root, scrolled, 0, 0, 200, 80)
+    for hit in hits {
+        println(fmt.sprintf('probe hit path=%s screen=(%d,%d,%d,%d) local=(%d,%d,%d,%d) a=%d tx=%d quads=%d',
+            hit.path, hit.x, hit.y, hit.w, hit.h, hit.local_x, hit.local_y, hit.local_w, hit.local_h,
+            hit.transform.a, hit.transform.tx, hit.clip_quads.len()))
+    }
+    println(fmt.sprintf('probe at5=[%s] at35=[%s] at85=[%s]',
+        ui.hit_at(hits, 10, 5), ui.hit_at(hits, 10, 35), ui.hit_at(hits, 10, 85)))
     testing.assert(ui.hit_at(hits, 10, 5) == '0.0')
     testing.assert(ui.hit_at(hits, 10, 35) == '0.1')
     testing.assert(ui.hit_at(hits, 10, 85) == '')
