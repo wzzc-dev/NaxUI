@@ -255,6 +255,7 @@ typedef struct message_handler_s {
 typedef struct add_script_handler_s {
     ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler iface;
     LONG ref;
+    webview_t *owner;
 } add_script_handler_t;
 
 typedef struct exec_handler_s {
@@ -478,9 +479,18 @@ static HRESULT STDMETHODCALLTYPE add_script_handler_QueryInterface(
 static HRESULT STDMETHODCALLTYPE add_script_handler_Invoke(
     ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler *This,
     HRESULT error_code, LPCWSTR script_id) {
-    (void) This;
-    (void) error_code;
-    (void) script_id;
+    add_script_handler_t *h = (add_script_handler_t *) This;
+    webview_t *w = h->owner;
+    if (script_id) wv_co_task_mem_free((LPVOID) script_id);
+    if (!w) return S_OK;
+    if (FAILED(error_code)) {
+        w->failed = 1;
+        set_diag_hr("AddScriptToExecuteOnDocumentCreated failed", error_code);
+        return S_OK;
+    }
+    w->ready = 1;
+    apply_pending(w);
+    flush_typed_outbound(w);
     return S_OK;
 }
 
@@ -2051,22 +2061,21 @@ static HRESULT STDMETHODCALLTYPE controller_handler_Invoke(
     if (sh) {
         sh->iface.lpVtbl = &add_script_handler_vtbl;
         sh->ref = 1;
+        sh->owner = w;
         HRESULT add_hr = ICoreWebView2_AddScriptToExecuteOnDocumentCreated(
             w->webview, script_wide ? script_wide : L"",
             (ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler *) sh);
         add_script_handler_Release(
             (ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler *) sh);
         if (FAILED(add_hr)) {
-            // Older runtimes still support ExecuteScript; the page bridge is
-            // best-effort here and the smoke reports the real failure.
+            w->failed = 1;
             set_diag_hr("AddScriptToExecuteOnDocumentCreated failed", add_hr);
         }
+    } else {
+        w->failed = 1;
+        set_diag("out of memory allocating the WebView2 script handler");
     }
     free(script_wide);
-
-    w->ready = 1;
-    apply_pending(w);
-    flush_typed_outbound(w);
     return S_OK;
 }
 
