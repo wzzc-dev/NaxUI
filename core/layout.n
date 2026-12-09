@@ -2562,14 +2562,10 @@ fn no_clip():clip_t {
     return clip_t{x: 0, y: 0, w: 0, h: 0, active: false, quads: []}
 }
 
-fn identity_transform_coeffs():[int] {
-    return [1000000, 0, 0, 1000000, 0, 0]
-}
-
-// Coefficients are returned as a scalar-backed array. Large aggregate returns
-// are not reliable in the pinned Linux amd64 toolchain, and hit testing runs
-// on every pointer event.
-fn node_transform_coeffs(node_t n, box_t b, int at_ms):[int] {
+// Return one fixed-point coefficient at a time. Aggregate returns are not
+// reliable in the pinned Linux amd64 toolchain, so hit geometry must cross
+// that ABI boundary only as scalar values.
+fn node_transform_part(node_t n, box_t b, int at_ms, int part):int {
     var translate_x = style_translate_x_at(n.style, at_ms)
     var translate_y = style_translate_y_at(n.style, at_ms)
     var scale = style_scale_at(n.style, at_ms)
@@ -2577,7 +2573,10 @@ fn node_transform_coeffs(node_t n, box_t b, int at_ms):[int] {
     if translate_x == 0 && translate_y == 0 &&
        scale > 0.9999 && scale < 1.0001 &&
        rotate_degrees > -0.0001 && rotate_degrees < 0.0001 {
-        return identity_transform_coeffs()
+        if part == 0 || part == 3 {
+            return 1000000
+        }
+        return 0
     }
     var scale_milli = (scale * 1000000.0) as int
     var rotate_milli = (rotate_degrees * 1000.0) as int
@@ -2589,28 +2588,51 @@ fn node_transform_coeffs(node_t n, box_t b, int at_ms):[int] {
     var d = a
     var center_x = b.x + b.w / 2
     var center_y = b.y + b.h / 2
-    var tx = center_x + translate_x -
-             (a * center_x + c * center_y) / 1000000
-    var ty = center_y + translate_y -
-             (bcoef * center_x + d * center_y) / 1000000
-    return [a, bcoef, c, d, tx, ty]
+    if part == 0 {
+        return a
+    }
+    if part == 1 {
+        return bcoef
+    }
+    if part == 2 {
+        return c
+    }
+    if part == 3 {
+        return d
+    }
+    if part == 4 {
+        return center_x + translate_x -
+               (a * center_x + c * center_y) / 1000000
+    }
+    if part == 5 {
+        return center_y + translate_y -
+               (bcoef * center_x + d * center_y) / 1000000
+    }
+    return 0
 }
 
-fn compose_transform(hit_transform_t parent, [int] local):[int] {
-    var local_a = local[0]
-    var local_b = local[1]
-    var local_c = local[2]
-    var local_d = local[3]
-    var local_tx = local[4]
-    var local_ty = local[5]
-    return [
-        (parent.a * local_a + parent.c * local_b) / 1000000,
-        (parent.b * local_a + parent.d * local_b) / 1000000,
-        (parent.a * local_c + parent.c * local_d) / 1000000,
-        (parent.b * local_c + parent.d * local_d) / 1000000,
-        (parent.a * local_tx + parent.c * local_ty) / 1000000 + parent.tx,
-        (parent.b * local_tx + parent.d * local_ty) / 1000000 + parent.ty,
-    ]
+fn compose_transform_part(hit_transform_t parent, int local_a, int local_b,
+                          int local_c, int local_d, int local_tx, int local_ty,
+                          int part):int {
+    if part == 0 {
+        return (parent.a * local_a + parent.c * local_b) / 1000000
+    }
+    if part == 1 {
+        return (parent.b * local_a + parent.d * local_b) / 1000000
+    }
+    if part == 2 {
+        return (parent.a * local_c + parent.c * local_d) / 1000000
+    }
+    if part == 3 {
+        return (parent.b * local_c + parent.d * local_d) / 1000000
+    }
+    if part == 4 {
+        return (parent.a * local_tx + parent.c * local_ty) / 1000000 + parent.tx
+    }
+    if part == 5 {
+        return (parent.b * local_tx + parent.d * local_ty) / 1000000 + parent.ty
+    }
+    return 0
 }
 
 fn transform_point(hit_transform_t t, int x, int y):hit_point_t {
@@ -2796,18 +2818,35 @@ fn node_t.collect_hits_at(self, box_t b, clip_t clip, hit_transform_t parent_tra
     }
     var transform = parent_transform
     if apply_transforms {
-        var coeffs = compose_transform(parent_transform, node_transform_coeffs(self, b, at_ms))
-        var active = coeffs[0] != 1000000 || coeffs[1] != 0 ||
-                     coeffs[2] != 0 || coeffs[3] != 1000000 ||
-                     coeffs[4] != 0 || coeffs[5] != 0
+        var local_a = node_transform_part(self, b, at_ms, 0)
+        var local_b = node_transform_part(self, b, at_ms, 1)
+        var local_c = node_transform_part(self, b, at_ms, 2)
+        var local_d = node_transform_part(self, b, at_ms, 3)
+        var local_tx = node_transform_part(self, b, at_ms, 4)
+        var local_ty = node_transform_part(self, b, at_ms, 5)
+        var a = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                       local_d, local_tx, local_ty, 0)
+        var bcoef = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                           local_d, local_tx, local_ty, 1)
+        var c = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                       local_d, local_tx, local_ty, 2)
+        var d = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                       local_d, local_tx, local_ty, 3)
+        var tx = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                        local_d, local_tx, local_ty, 4)
+        var ty = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                        local_d, local_tx, local_ty, 5)
+        var active = a != 1000000 || bcoef != 0 ||
+                     c != 0 || d != 1000000 ||
+                     tx != 0 || ty != 0
         transform = hit_transform_t{
             active: active,
-            a: coeffs[0],
-            b: coeffs[1],
-            c: coeffs[2],
-            d: coeffs[3],
-            tx: coeffs[4],
-            ty: coeffs[5],
+            a: a,
+            b: bcoef,
+            c: c,
+            d: d,
+            tx: tx,
+            ty: ty,
         }
     }
     var children = self.children
@@ -3013,18 +3052,35 @@ fn node_t.collect_floating_hits_at(self, box_t b, clip_t clip, hit_transform_t p
                                    int at_ms, bool apply_transforms, [hit_t] out):[hit_t] {
     var transform = parent_transform
     if apply_transforms {
-        var coeffs = compose_transform(parent_transform, node_transform_coeffs(self, b, at_ms))
-        var active = coeffs[0] != 1000000 || coeffs[1] != 0 ||
-                     coeffs[2] != 0 || coeffs[3] != 1000000 ||
-                     coeffs[4] != 0 || coeffs[5] != 0
+        var local_a = node_transform_part(self, b, at_ms, 0)
+        var local_b = node_transform_part(self, b, at_ms, 1)
+        var local_c = node_transform_part(self, b, at_ms, 2)
+        var local_d = node_transform_part(self, b, at_ms, 3)
+        var local_tx = node_transform_part(self, b, at_ms, 4)
+        var local_ty = node_transform_part(self, b, at_ms, 5)
+        var a = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                       local_d, local_tx, local_ty, 0)
+        var bcoef = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                           local_d, local_tx, local_ty, 1)
+        var c = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                       local_d, local_tx, local_ty, 2)
+        var d = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                       local_d, local_tx, local_ty, 3)
+        var tx = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                        local_d, local_tx, local_ty, 4)
+        var ty = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                        local_d, local_tx, local_ty, 5)
+        var active = a != 1000000 || bcoef != 0 ||
+                     c != 0 || d != 1000000 ||
+                     tx != 0 || ty != 0
         transform = hit_transform_t{
             active: active,
-            a: coeffs[0],
-            b: coeffs[1],
-            c: coeffs[2],
-            d: coeffs[3],
-            tx: coeffs[4],
-            ty: coeffs[5],
+            a: a,
+            b: bcoef,
+            c: c,
+            d: d,
+            tx: tx,
+            ty: ty,
         }
     }
     for idx in self.sibling_indices(false) {
@@ -3952,18 +4008,35 @@ pub fn box_at_path(box_t root, string path):box_t? {
 fn node_t.visual_bounds_walk(self, box_t b, [int] parts, int depth,
                              hit_transform_t parent_transform,
                              int at_ms):hit_bounds_t? {
-    var coeffs = compose_transform(parent_transform, node_transform_coeffs(self, b, at_ms))
-    var active = coeffs[0] != 1000000 || coeffs[1] != 0 ||
-                 coeffs[2] != 0 || coeffs[3] != 1000000 ||
-                 coeffs[4] != 0 || coeffs[5] != 0
+    var local_a = node_transform_part(self, b, at_ms, 0)
+    var local_b = node_transform_part(self, b, at_ms, 1)
+    var local_c = node_transform_part(self, b, at_ms, 2)
+    var local_d = node_transform_part(self, b, at_ms, 3)
+    var local_tx = node_transform_part(self, b, at_ms, 4)
+    var local_ty = node_transform_part(self, b, at_ms, 5)
+    var a = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                   local_d, local_tx, local_ty, 0)
+    var bcoef = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                       local_d, local_tx, local_ty, 1)
+    var c = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                   local_d, local_tx, local_ty, 2)
+    var d = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                   local_d, local_tx, local_ty, 3)
+    var tx = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                    local_d, local_tx, local_ty, 4)
+    var ty = compose_transform_part(parent_transform, local_a, local_b, local_c,
+                                    local_d, local_tx, local_ty, 5)
+    var active = a != 1000000 || bcoef != 0 ||
+                 c != 0 || d != 1000000 ||
+                 tx != 0 || ty != 0
     var transform = hit_transform_t{
         active: active,
-        a: coeffs[0],
-        b: coeffs[1],
-        c: coeffs[2],
-        d: coeffs[3],
-        tx: coeffs[4],
-        ty: coeffs[5],
+        a: a,
+        b: bcoef,
+        c: c,
+        d: d,
+        tx: tx,
+        ty: ty,
     }
     if depth >= parts.len() {
         return transformed_bounds(transform, b.x, b.y, b.w, b.h)
