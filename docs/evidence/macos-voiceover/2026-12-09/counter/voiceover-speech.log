@@ -1,15 +1,15 @@
 timestamp	event	input	voiceover_last_phrase
-2026-12-09T07:41:11+0800	counter-initial	none	native_counter_smoke NaxUI Native Counter 窗口 25% 进度指示器
-2026-12-09T07:41:11+0800	counter-minus	Tab	−1 button
-2026-12-09T07:41:12+0800	counter-plus	Tab	+1 button
-2026-12-09T07:41:13+0800	counter-shift-tab	Shift-Tab	−1 button
-2026-12-09T07:41:13+0800	counter-plus-again	Tab	+1 button
-2026-12-09T07:41:15+0800	counter-plus-space	Space	你当前在group内部的button上。若要点按此按钮，请按下Control-Option-空格键。 若要退出此群组，请按下Control-Option-Shift-上箭头。
-2026-12-09T07:41:16+0800	counter-reset	Tab	Reset button
-2026-12-09T07:41:18+0800	counter-reset-enter	Enter	你当前在group内部的button上。若要点按此按钮，请按下Control-Option-空格键。 若要退出此群组，请按下Control-Option-Shift-上箭头。
-2026-12-09T07:41:18+0800	counter-checkbox	Tab	已完成 未勾选 checkbox
-2026-12-09T07:41:19+0800	counter-checkbox-space	Space	已完成 已勾选 checkbox
-2026-12-09T07:41:20+0800	counter-checkbox-enter	Enter	已完成 未勾选 checkbox
-2026-12-09T07:41:20+0800	counter-name	Tab	你的名字 text field
-2026-12-09T07:41:23+0800	counter-name-space	Space	你当前在group内部的文本栏上。 若要退出此群组，请按下Control-Option-Shift-上箭头。
-2026-12-09T07:41:24+0800	counter-notes	Tab	备注（支持多行、Ctrl+C/X/V） 文本
+2026-12-09T08:35:26+0800	counter-initial	none	native_counter_smoke NaxUI Native Counter 窗口 25% 进度指示器
+2026-12-09T08:35:27+0800	counter-minus	Tab	−1 button
+2026-12-09T08:35:27+0800	counter-plus	Tab	+1 button
+2026-12-09T08:35:28+0800	counter-shift-tab	Shift-Tab	−1 button
+2026-12-09T08:35:29+0800	counter-plus-again	Tab	+1 button
+2026-12-09T08:35:31+0800	counter-plus-space	Space	你当前在group内部的button上。若要点按此按钮，请按下Control-Option-空格键。 若要退出此群组，请按下Control-Option-Shift-上箭头。
+2026-12-09T08:35:32+0800	counter-reset	Tab	Reset button
+2026-12-09T08:35:33+0800	counter-reset-enter	Enter	你当前在group内部的button上。若要点按此按钮，请按下Control-Option-空格键。 若要退出此群组，请按下Control-Option-Shift-上箭头。
+2026-12-09T08:35:34+0800	counter-checkbox	Tab	已完成 未勾选 checkbox
+2026-12-09T08:35:35+0800	counter-checkbox-space	Space	已完成 已勾选 checkbox
+2026-12-09T08:35:36+0800	counter-checkbox-enter	Enter	已完成 未勾选 checkbox
+2026-12-09T08:35:36+0800	counter-name	Tab	你的名字 text field
+2026-12-09T08:35:39+0800	counter-name-space	Space	你当前在group内部的文本栏上。 若要退出此群组，请按下Control-Option-Shift-上箭头。
+2026-12-09T08:35:40+0800	counter-notes	Tab	备注（支持多行、Ctrl+C/X/V） 文本

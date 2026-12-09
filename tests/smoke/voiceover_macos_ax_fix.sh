@@ -325,6 +325,14 @@ send_key() {
     local modifiers="${2:-}"
     local settle="${3:-$KEY_DELAY}"
     local script
+    local front=""
+    front="$("$WCTL" frontmost 2>/dev/null |
+        sed -n 's/^frontmost=\([0-9][0-9]*\).*/\1/p')"
+    if [[ "$front" != "$APP_PID" ]]; then
+        printf 'reactivate before key=%s frontmost=%s\n' \
+            "$code" "$front" >>"$SCEN_DIR/activation.log"
+        activate_app
+    fi
     if [[ -n "$modifiers" ]]; then
         script="tell application \"System Events\" to key code $code using {$modifiers}"
     else

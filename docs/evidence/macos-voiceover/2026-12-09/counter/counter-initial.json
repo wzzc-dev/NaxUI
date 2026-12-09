@@ -14,7 +14,7 @@
     }
   ],
   "trusted" : 1,
-  "pid" : 96018,
+  "pid" : 41922,
   "window" : {
     "children" : [
       {
@@ -317,7 +317,7 @@
             ]
           }
         ],
-        "subrole" : "AXFullScreenButton",
+        "subrole" : "AXZoomButton",
         "role" : "AXButton",
         "focused" : false
       },

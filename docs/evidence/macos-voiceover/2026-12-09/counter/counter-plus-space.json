@@ -32,7 +32,7 @@
   },
   "trusted" : 1,
   "focused" : "AXElement(role=AXButton, label=+1, title=)",
-  "pid" : 96018,
+  "pid" : 41922,
   "window" : {
     "children" : [
       {
@@ -310,15 +310,6 @@
         "subrole" : "AXCloseButton"
       },
       {
-        "help" : "this button also has an action to zoom the window",
-        "enabled" : true,
-        "frame" : {
-          "y" : 62,
-          "w" : 16,
-          "type" : 3,
-          "x" : 522,
-          "h" : 16
-        },
         "children" : [
           {
             "frame" : {
@@ -348,9 +339,17 @@
             ]
           }
         ],
-        "subrole" : "AXFullScreenButton",
+        "frame" : {
+          "y" : 62,
+          "w" : 16,
+          "type" : 3,
+          "x" : 522,
+          "h" : 16
+        },
+        "enabled" : true,
+        "focused" : false,
         "role" : "AXButton",
-        "focused" : false
+        "subrole" : "AXFullScreenButton"
       },
       {
         "children" : [

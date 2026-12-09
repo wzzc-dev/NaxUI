@@ -1,16 +1,16 @@
 timestamp	event	input	voiceover_last_phrase
-2026-12-09T07:41:38+0800	form-initial	none	form_widgets_smoke NaxUI Form Widgets 窗口 Click rows, search the select, toggle multiple fruits, and use radio/tree arrow keys. text
-2026-12-09T07:41:38+0800	form-radio-alpha	Tab	Alpha 已选择 radio button，第1项（共4项）
-2026-12-09T07:41:39+0800	form-radio-bravo	Right	Bravo 已选择 radio button，第2项（共4项）
-2026-12-09T07:41:40+0800	form-switch	Tab	Notifications 关 开关
-2026-12-09T07:41:41+0800	form-switch-space	Space	form_widgets_smoke NaxUI Form Widgets 窗口 Notifications 开 开关
-2026-12-09T07:41:42+0800	form-switch-enter	Enter	Notifications 关 开关
-2026-12-09T07:41:42+0800	form-slider	Tab	40% Volume slider
-2026-12-09T07:41:43+0800	form-slider-right	Right	45% Volume slider
-2026-12-09T07:41:44+0800	form-select	Tab	Apple Fruit combo box
-2026-12-09T07:41:46+0800	form-select-open	Space	name=Apple | role=你当前在menu item上。若要选取此菜单项，请按下Control-Option-空格键。若要关闭此菜单，请按下Escape。
-2026-12-09T07:41:48+0800	form-select-down	Down	name=Banana | role=你当前在menu item上。若要选取此菜单项，请按下Control-Option-空格键。若要关闭此菜单，请按下Escape。
-2026-12-09T07:41:48+0800	form-select-commit	Space Down Enter	Banana Fruit combo box
-2026-12-09T07:41:49+0800	form-search	Tab	Apple Search fruit combo box
-2026-12-09T07:41:50+0800	form-multi	Tab	2 selected Fruit picks combo box
-2026-12-09T07:41:50+0800	form-tree	Tab	Root 已展开。内含0个项目。 row
+2026-12-09T08:35:55+0800	form-initial	none	form_widgets_smoke NaxUI Form Widgets 窗口 Click rows, search the select, toggle multiple fruits, and use radio/tree arrow keys. text
+2026-12-09T08:35:55+0800	form-radio-alpha	Tab	Alpha 已选择 radio button，第1项（共4项）
+2026-12-09T08:35:56+0800	form-radio-bravo	Right	Bravo 已选择 radio button，第2项（共4项）
+2026-12-09T08:35:57+0800	form-switch	Tab	Notifications 关 开关
+2026-12-09T08:35:58+0800	form-switch-space	Space	Notifications 开 开关
+2026-12-09T08:35:59+0800	form-switch-enter	Enter	Notifications 关 开关
+2026-12-09T08:35:59+0800	form-slider	Tab	40% Volume slider
+2026-12-09T08:36:01+0800	form-slider-right	Right	45% Volume slider
+2026-12-09T08:36:02+0800	form-select	Tab	Apple Fruit combo box
+2026-12-09T08:36:04+0800	form-select-open	Space	name=Apple | role=你当前在menu item上。若要选取此菜单项，请按下Control-Option-空格键。若要关闭此菜单，请按下Escape。
+2026-12-09T08:36:06+0800	form-select-down	Down	name=Banana | role=你当前在menu item上。若要选取此菜单项，请按下Control-Option-空格键。若要关闭此菜单，请按下Escape。
+2026-12-09T08:36:07+0800	form-select-commit	Space Down Enter	Banana Fruit combo box
+2026-12-09T08:36:07+0800	form-search	Tab	Apple Search fruit combo box
+2026-12-09T08:36:08+0800	form-multi	Tab	2 selected Fruit picks combo box
+2026-12-09T08:36:09+0800	form-tree	Tab	Root 已展开。内含0个项目。 row
