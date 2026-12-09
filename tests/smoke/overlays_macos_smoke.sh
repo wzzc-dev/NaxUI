@@ -585,6 +585,9 @@ model_is edge closed "$EDGE_ITEM_JSON"
 model_is duplicate 2 "$EDGE_ITEM_JSON"
 echo "PASS flipped/clamped edge panel remained hit-testable"
 
+state_after before-scroll-open
+SCROLL_CURRENT_JSON="$(a11y_after before-scroll-open)"
+read -r SCROLL_MENU_X SCROLL_MENU_Y SCROLL_MENU_W SCROLL_MENU_H <<<"$(bounds_of button 'Scrolled menu' "$SCROLL_CURRENT_JSON")"
 click_at "$((SCROLL_MENU_X + SCROLL_MENU_W / 2))" "$((SCROLL_MENU_Y + SCROLL_MENU_H / 2))"
 state_after after-scroll-open
 SCROLL_OPEN_JSON="$(a11y_after after-scroll-open)"

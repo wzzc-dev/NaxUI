@@ -18,6 +18,10 @@ echo "== tests/alignment/alignment.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/alignment/alignment.n
 echo "== tests/layout_primitives/layout_primitives.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/layout_primitives/layout_primitives.n
+echo "== tests/web_layout_primitives/serializer/serializer.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/web_layout_primitives/serializer/serializer.n
+echo "== tests/rtl_transform/rtl_transform.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/rtl_transform/rtl_transform.n
 echo "== tests/widgets/widgets.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/widgets/widgets.n
 echo "== tests/controls_wave1/controls_wave1.n =="
@@ -143,4 +147,18 @@ if [[ "${NAXUI_MACOS_AQUA_SMOKE:-0}" == "1" ]]; then
         NAXUI_LIFECYCLE_APP="$lifecycle_app" \
         NAXUI_LIFECYCLE_RAW_BIN="$lifecycle_bin" \
         "$ROOT/tests/smoke/desktop_lifecycle_macos_smoke.sh"
+
+    rtl_transform_smoke_bin="${NAXUI_RTL_TRANSFORM_SMOKE_BIN:-$ROOT/build-macos/rtl_transform_smoke}"
+    if [[ -z "${NAXUI_RTL_TRANSFORM_SMOKE_BIN:-}" ]]; then
+        echo "== build examples/rtl_transform/rtl_transform.n for Aqua smoke =="
+        NAX_ROOT="$NAX_ROOT" \
+            NAXUI_MACOS_SMOKE_OUTPUT="$rtl_transform_smoke_bin" \
+            "$ROOT/scripts/build-native-macos.sh" \
+            "$ROOT/examples/rtl_transform/rtl_transform.n" \
+            "$ROOT/build-macos/rtl_transform"
+    fi
+    echo "== real Aqua RTL/transform/transition smoke =="
+    NAX_ROOT="$NAX_ROOT" \
+        NAXUI_RTL_TRANSFORM_SMOKE_BIN="$rtl_transform_smoke_bin" \
+        "$ROOT/tests/smoke/rtl_transform_macos_smoke.sh"
 fi

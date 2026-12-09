@@ -637,11 +637,11 @@ test("widgets: tabs, table rows, and the 10k virtual window", async ({
   await expect(table.locator("tbody tr")).toHaveCount(3);
   await expect(table.locator("tbody tr").first().locator("td").first()).toHaveCSS(
     "text-align",
-    "left",
+    "start",
   );
   await expect(table.locator("tbody tr").first().locator("td").last()).toHaveCSS(
     "text-align",
-    "right",
+    "end",
   );
   await table
     .locator("tbody tr")

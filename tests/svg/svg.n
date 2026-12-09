@@ -62,6 +62,19 @@ fn svg_canvas_t.pop_clip(&self) {
     self.pops += 1
 }
 
+fn svg_canvas_t.push_transform(&self, int center_x, int center_y, int translate_x, int translate_y,
+                               int scale_milli, int rotate_milli) {
+}
+
+fn svg_canvas_t.pop_transform(&self) {
+}
+
+fn svg_canvas_t.push_affine(&self, int a, int b, int c, int d, int tx, int ty) {
+}
+
+fn svg_canvas_t.pop_affine(&self) {
+}
+
 test 'shape subset and canonical paths' {
     var doc = ui.parse_svg('<svg viewBox="0 0 100 50"><rect x="1" y="2" width="10" height="20" fill="#ff0000"/><circle cx="30" cy="20" r="5"/><line x1="0" y1="0" x2="10" y2="10" stroke="blue"/><polyline points="1,2 3,4 5,6" stroke="green"/><polygon points="1,1 4,1 4,4" fill="#fff"/><path d="M 5 5 L 10 5 C 12 6 13 7 14 8 Q 15 9 16 10 Z"/></svg>')
     testing.assert(doc.ok)

@@ -80,6 +80,19 @@ fn rich_canvas_t.push_clip(&self, int x, int y, int w, int h) {
 fn rich_canvas_t.pop_clip(&self) {
 }
 
+fn rich_canvas_t.push_transform(&self, int center_x, int center_y, int translate_x, int translate_y,
+                                int scale_milli, int rotate_milli) {
+}
+
+fn rich_canvas_t.pop_transform(&self) {
+}
+
+fn rich_canvas_t.push_affine(&self, int a, int b, int c, int d, int tx, int ty) {
+}
+
+fn rich_canvas_t.pop_affine(&self) {
+}
+
 int g_capture_calls = 0
 int g_capture_x = 0
 int g_capture_y = 0
