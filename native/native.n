@@ -1641,6 +1641,28 @@ fn apply_scroll_key_steps(ref<run_window_t> w, [ui.scroll_key_step_t] steps):boo
     return applied_any
 }
 
+fn apply_scroll_chain(ref<run_window_t> w, int px, int py, int delta_x, int delta_y) {
+    var remaining_x = delta_x
+    var chain_x = ui.scroll_chain_x_at(w.hits, px, py)
+    for int chain_x_at = 0; remaining_x != 0 && chain_x_at < chain_x.len(); chain_x_at += 1 {
+        var applied = apply_scroll_x_delta(w, chain_x[chain_x_at], remaining_x)
+        if applied != 0 {
+            remaining_x -= applied
+        }
+    }
+    var remaining_y = delta_y
+    var chain_y = ui.scroll_chain_y_at(w.hits, px, py)
+    for int chain_y_at = 0; remaining_y != 0 && chain_y_at < chain_y.len(); chain_y_at += 1 {
+        var applied = apply_scroll_delta(w, chain_y[chain_y_at], remaining_y)
+        if applied != 0 {
+            remaining_y -= applied
+        }
+    }
+    if remaining_y != 0 {
+        apply_root_scroll_delta(w, remaining_y)
+    }
+}
+
 fn scroll_key_owned_by_control(ui.node_t node):bool {
     return node.kind == ui.kind_t.SLIDER ||
            node.kind == ui.kind_t.SELECT ||
@@ -2325,29 +2347,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         w.pointer_tip = ui.tooltip_session_clear()
         w.focus_tip = ui.tooltip_session_clear()
         w.state.dirty = true
-        var remaining_x = delta_x
-        for target in ui.scroll_chain_x_at(w.hits, px, py) {
-            if remaining_x == 0 {
-                break
-            }
-            var applied = apply_scroll_x_delta(w, target, remaining_x)
-            if applied != 0 {
-                remaining_x -= applied
-            }
-        }
-        var remaining_y = delta_y
-        for target in ui.scroll_chain_y_at(w.hits, px, py) {
-            if remaining_y == 0 {
-                break
-            }
-            var applied = apply_scroll_delta(w, target, remaining_y)
-            if applied != 0 {
-                remaining_y -= applied
-            }
-        }
-        if remaining_y != 0 {
-            apply_root_scroll_delta(w, remaining_y)
-        }
+        apply_scroll_chain(w, px, py, delta_x, delta_y)
         return
     }
     if ev == 13 {
