@@ -10,6 +10,8 @@ echo "== tests/tests.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/tests.n
 echo "== tests/rich_text/rich_text.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/rich_text/rich_text.n
+echo "== tests/markdown/markdown.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/markdown/markdown.n
 echo "== tests/rich_editor/rich_editor.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/rich_editor/rich_editor.n
 echo "== tests/alignment/alignment.n =="
@@ -106,6 +108,19 @@ if [[ "${NAXUI_MACOS_AQUA_SMOKE:-0}" == "1" ]]; then
     echo "== real Aqua rich editor smoke =="
     NAX_ROOT="$NAX_ROOT" NAXUI_SMOKE_BIN="$rich_editor_smoke_bin" \
         "$ROOT/tests/smoke/rich_editor_macos_smoke.sh"
+
+    markdown_smoke_bin="${NAXUI_MARKDOWN_SMOKE_BIN:-$ROOT/build-macos/markdown_smoke}"
+    if [[ -z "${NAXUI_MARKDOWN_SMOKE_BIN:-}" ]]; then
+        echo "== build examples/markdown/native.n for Aqua smoke =="
+        NAX_ROOT="$NAX_ROOT" \
+            NAXUI_MACOS_SMOKE_OUTPUT="$markdown_smoke_bin" \
+            "$ROOT/scripts/build-native-macos.sh" \
+            "$ROOT/examples/markdown/native.n" \
+            "$ROOT/build-macos/markdown"
+    fi
+    echo "== real Aqua Markdown display smoke =="
+    NAX_ROOT="$NAX_ROOT" NAXUI_SMOKE_BIN="$markdown_smoke_bin" \
+        "$ROOT/tests/smoke/markdown_macos_smoke.sh"
 
     controls_smoke_bin="${NAXUI_CONTROLS_SMOKE_BIN:-$ROOT/build-macos/controls_wave1_smoke}"
     if [[ -z "${NAXUI_CONTROLS_SMOKE_BIN:-}" ]]; then

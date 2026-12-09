@@ -279,6 +279,9 @@ pub type text_run_t = struct {
     color_t color_value
     color_token_t token_value
     bool color_set
+    bool is_code
+    bool link_set
+    string link_href
 }
 
 pub fn text_run(string content):text_run_t {
@@ -290,6 +293,9 @@ pub fn text_run(string content):text_run_t {
         color_value: rgba(0, 0, 0, 0),
         token_value: color_token_t.NONE,
         color_set: false,
+        is_code: false,
+        link_set: false,
+        link_href: '',
     }
 }
 
@@ -326,6 +332,17 @@ pub fn text_run_t.token(self, color_token_t token):text_run_t {
     return self
 }
 
+pub fn text_run_t.code(self):text_run_t {
+    self.is_code = true
+    return self
+}
+
+pub fn text_run_t.link(self, string href):text_run_t {
+    self.link_set = true
+    self.link_href = href
+    return self
+}
+
 // A rich editor is a value-semantic document plus a directional selection.
 // anchor and caret are UTF-8 byte offsets into the plain projection. The two
 // may be reversed; callers should not infer direction from their order.
@@ -352,7 +369,10 @@ fn rich_editor_same_style(text_run_t a, text_run_t b):bool {
            a.color_value.r == b.color_value.r &&
            a.color_value.g == b.color_value.g &&
            a.color_value.b == b.color_value.b &&
-           a.color_value.a == b.color_value.a
+           a.color_value.a == b.color_value.a &&
+           a.is_code == b.is_code &&
+           a.link_set == b.link_set &&
+           a.link_href == b.link_href
 }
 
 // Canonical runs drop empty text and merge only adjacent runs whose complete
@@ -1877,6 +1897,10 @@ pub type node_t = struct {
     badge_tone_t badge_tone
     avatar_status_t avatar_status
     skeleton_variant_t skeleton_variant
+    string markdown_role
+    int markdown_level
+    bool markdown_ordered
+    int markdown_start
 }
 
 fn new_node(kind_t kind):node_t {
@@ -1950,6 +1974,10 @@ fn new_node(kind_t kind):node_t {
         badge_tone: badge_tone_t.NEUTRAL,
         avatar_status: avatar_status_t.NONE,
         skeleton_variant: skeleton_variant_t.LINE,
+        markdown_role: '',
+        markdown_level: 0,
+        markdown_ordered: false,
+        markdown_start: 1,
     }
 }
 
@@ -2007,6 +2035,864 @@ pub fn rich_text([text_run_t] runs):node_t {
     n.runs = runs
     n.text = rich_plain_text(runs)
     return n
+}
+
+// ---------------------------------------------------------------------------
+// Safe Markdown subset
+// ---------------------------------------------------------------------------
+
+// Markdown is intentionally a closed subset. It produces only the existing
+// text/rich-text/container nodes and never creates an HTML or script node.
+const MARKDOWN_MAX_DEPTH = 32
+const MARKDOWN_MAX_URL_BYTES = 4096
+
+fn markdown_is_ascii_space(int b):bool {
+    return b == 32 || b == 9 || b == 10 || b == 13
+}
+
+fn markdown_is_word_byte(int b):bool {
+    return (b >= 48 && b <= 57) || (b >= 65 && b <= 90) ||
+           (b >= 97 && b <= 122)
+}
+
+fn markdown_is_scheme_byte(int b):bool {
+    return (b >= 48 && b <= 57) || (b >= 65 && b <= 90) ||
+           (b >= 97 && b <= 122) || b == 43 || b == 45 || b == 46
+}
+
+fn markdown_url_byte_allowed(int b):bool {
+    if b <= 32 || b == 127 || b == 92 {
+        return false
+    }
+    return true
+}
+
+fn markdown_scheme_end(string href):int {
+    var i = 0
+    for i < href.len() {
+        var b = href[i] as int
+        if b == 58 {
+            return i
+        }
+        if b == 47 || b == 35 || b == 63 || !markdown_is_scheme_byte(b) {
+            return -1
+        }
+        i += 1
+    }
+    return -1
+}
+
+fn markdown_absolute_http_allowed(string lower, string prefix):bool {
+    if !lower.starts_with(prefix) || lower.len() <= prefix.len() {
+        return false
+    }
+    var first = lower[prefix.len()] as int
+    return first != 47 && first != 35 && first != 63
+}
+
+// URL policy is shared by parsing and Web serialization. Any malformed,
+// ambiguous, control-bearing, or non-allowlisted destination is rejected.
+pub fn markdown_link_allowed(string href):bool {
+    if href.len() == 0 || href.len() > MARKDOWN_MAX_URL_BYTES {
+        return false
+    }
+    var i = 0
+    for i < href.len() {
+        if !markdown_url_byte_allowed(href[i] as int) {
+            return false
+        }
+        i += 1
+    }
+    var lower = href.to_lower()
+    if markdown_absolute_http_allowed(lower, 'https://') ||
+       markdown_absolute_http_allowed(lower, 'http://') {
+        return true
+    }
+    if lower.starts_with('mailto:') && lower.len() > 7 {
+        return true
+    }
+    var scheme_end = markdown_scheme_end(href)
+    if scheme_end >= 0 {
+        return false
+    }
+    if href.starts_with('//') {
+        return false
+    }
+    return href.starts_with('/') || href.starts_with('./') ||
+           href.starts_with('../') || href.starts_with('#')
+}
+
+fn markdown_is_escape_punctuation(int b):bool {
+    return (b >= 33 && b <= 47) || (b >= 58 && b <= 64) ||
+           (b >= 91 && b <= 96) || (b >= 123 && b <= 126)
+}
+
+fn markdown_add_run([text_run_t] out, string value, bool bold, bool italic):[text_run_t] {
+    if value.len() == 0 {
+        return out
+    }
+    var run = text_run(value)
+    if bold {
+        run = run.bold()
+    }
+    if italic {
+        run = run.italic()
+    }
+    out.push(run)
+    return out
+}
+
+fn markdown_add_linked_runs([text_run_t] out, [text_run_t] runs, string href):[text_run_t] {
+    for run in runs {
+        var linked = run
+        linked.link_set = true
+        linked.link_href = href
+        out.push(linked)
+    }
+    return out
+}
+
+fn markdown_find_label_close(string text, int start):int {
+    var depth = 1
+    var i = start
+    for i < text.len() {
+        var b = text[i] as int
+        if b == 92 {
+            i += 2
+            continue
+        }
+        if b == 91 {
+            depth += 1
+        } else if b == 93 {
+            depth -= 1
+            if depth == 0 {
+                return i
+            }
+        }
+        i += 1
+    }
+    return -1
+}
+
+fn markdown_find_destination_close(string text, int start):int {
+    var depth = 1
+    var i = start
+    for i < text.len() {
+        var b = text[i] as int
+        if b == 92 {
+            i += 2
+            continue
+        }
+        if b == 40 {
+            depth += 1
+        } else if b == 41 {
+            depth -= 1
+            if depth == 0 {
+                return i
+            }
+        }
+        i += 1
+    }
+    return -1
+}
+
+fn markdown_underscore_can_open(string text, int at, int marker_len):bool {
+    var before = 32
+    if at > 0 {
+        before = text[at - 1] as int
+    }
+    var after = 32
+    if at + marker_len < text.len() {
+        after = text[at + marker_len] as int
+    }
+    return !markdown_is_word_byte(before) && !markdown_is_ascii_space(after)
+}
+
+fn markdown_inline_delimiter_allowed(string text, int at, int marker_len, int close, int end):bool {
+    if close < 0 || close + marker_len > end || close <= at + marker_len {
+        return false
+    }
+    var marker = text[at] as int
+    if marker != 95 {
+        return true
+    }
+    if !markdown_underscore_can_open(text, at, marker_len) {
+        return false
+    }
+    var before_close = text[close - 1] as int
+    return !markdown_is_ascii_space(before_close)
+}
+
+fn markdown_parse_inline_depth(string text, int start, int end, bool bold,
+                                bool italic, int depth):[text_run_t] {
+    var out = vec<text_run_t>.cap_of(8)
+    if end <= start {
+        return out
+    }
+    if depth > 16 {
+        return markdown_add_run(out, text.slice(start, end), bold, italic)
+    }
+
+    var literal_start = start
+    var i = start
+    for i < end {
+        var b = text[i] as int
+
+        if b == 92 && i + 1 < end &&
+           markdown_is_escape_punctuation(text[i + 1] as int) {
+            out = markdown_add_run(out, text.slice(literal_start, i), bold, italic)
+            out = markdown_add_run(out, text.slice(i + 1, i + 2), bold, italic)
+            i += 2
+            literal_start = i
+            continue
+        }
+
+        if b == 96 {
+            var close = text.find_after('`', i + 1)
+            if close >= 0 && close < end {
+                out = markdown_add_run(out, text.slice(literal_start, i), bold, italic)
+                var code = text.slice(i + 1, close)
+                if code.len() >= 2 &&
+                   markdown_is_ascii_space(code[0] as int) &&
+                   markdown_is_ascii_space(code[code.len() - 1] as int) {
+                    code = code.slice(1, code.len() - 1)
+                }
+                var run = text_run(code).code()
+                if bold {
+                    run = run.bold()
+                }
+                if italic {
+                    run = run.italic()
+                }
+                out.push(run)
+                i = close + 1
+                literal_start = i
+                continue
+            }
+        }
+
+        if b == 91 {
+            var label_close = markdown_find_label_close(text, i + 1)
+            if label_close >= 0 && label_close + 1 < end &&
+               text[label_close + 1] as int == 40 {
+                var destination_close = markdown_find_destination_close(text, label_close + 2)
+                if destination_close >= 0 && destination_close < end {
+                    out = markdown_add_run(out, text.slice(literal_start, i), bold, italic)
+                    var label_runs = markdown_parse_inline_depth(
+                        text,
+                        i + 1,
+                        label_close,
+                        bold,
+                        italic,
+                        depth + 1,
+                    )
+                    var href = text.slice(label_close + 2, destination_close)
+                    href = href.trim([' ', '\t'])
+                    if markdown_link_allowed(href) {
+                        out = markdown_add_linked_runs(out, label_runs, href)
+                    } else {
+                        for run in label_runs {
+                            out.push(run)
+                        }
+                    }
+                    i = destination_close + 1
+                    literal_start = i
+                    continue
+                }
+            }
+        }
+
+        if (b == 42 || b == 95) && i + 2 < end &&
+           text[i + 1] as int == b && text[i + 2] as int == b {
+            var marker = text.slice(i, i + 3)
+            var close = text.find_after(marker, i + 3)
+            if markdown_inline_delimiter_allowed(text, i, 3, close, end) {
+                out = markdown_add_run(out, text.slice(literal_start, i), bold, italic)
+                var inner = markdown_parse_inline_depth(
+                    text,
+                    i + 3,
+                    close,
+                    true,
+                    true,
+                    depth + 1,
+                )
+                for run in inner {
+                    out.push(run)
+                }
+                i = close + 3
+                literal_start = i
+                continue
+            }
+        }
+
+        if (b == 42 || b == 95) && i + 1 < end &&
+           text[i + 1] as int == b {
+            var marker = text.slice(i, i + 2)
+            var close = text.find_after(marker, i + 2)
+            if markdown_inline_delimiter_allowed(text, i, 2, close, end) {
+                out = markdown_add_run(out, text.slice(literal_start, i), bold, italic)
+                var inner = markdown_parse_inline_depth(
+                    text,
+                    i + 2,
+                    close,
+                    true,
+                    italic,
+                    depth + 1,
+                )
+                for run in inner {
+                    out.push(run)
+                }
+                i = close + 2
+                literal_start = i
+                continue
+            }
+        }
+
+        if b == 42 || b == 95 {
+            var marker = text.slice(i, i + 1)
+            var close = text.find_after(marker, i + 1)
+            if markdown_inline_delimiter_allowed(text, i, 1, close, end) {
+                var inner_start = i + 1
+                var inner_end = close
+                var first = text[inner_start] as int
+                var last = text[inner_end - 1] as int
+                if !markdown_is_ascii_space(first) &&
+                   !markdown_is_ascii_space(last) {
+                    out = markdown_add_run(out, text.slice(literal_start, i), bold, italic)
+                    var inner = markdown_parse_inline_depth(
+                        text,
+                        inner_start,
+                        inner_end,
+                        bold,
+                        true,
+                        depth + 1,
+                    )
+                    for run in inner {
+                        out.push(run)
+                    }
+                    i = close + 1
+                    literal_start = i
+                    continue
+                }
+            }
+        }
+
+        i += 1
+    }
+    out = markdown_add_run(out, text.slice(literal_start, end), bold, italic)
+    return rich_editor_merge_runs(out)
+}
+
+fn markdown_parse_inline(string text):[text_run_t] {
+    return markdown_parse_inline_depth(text, 0, text.len(), false, false, 0)
+}
+
+type markdown_heading_t = struct {
+    bool ok
+    int level
+    string content
+}
+
+fn markdown_heading(string line):markdown_heading_t {
+    var indent = 0
+    for indent < line.len() && markdown_is_ascii_space(line[indent] as int) {
+        if line[indent] as int == 10 || line[indent] as int == 13 {
+            break
+        }
+        indent += 1
+    }
+    if indent > 3 {
+        return markdown_heading_t{ok: false, level: 0, content: ''}
+    }
+    var i = indent
+    var level = 0
+    for i < line.len() && line[i] as int == 35 && level < 7 {
+        level += 1
+        i += 1
+    }
+    if level < 1 || level > 6 {
+        return markdown_heading_t{ok: false, level: 0, content: ''}
+    }
+    if i < line.len() {
+        var next = line[i] as int
+        if next != 32 && next != 9 {
+            return markdown_heading_t{ok: false, level: 0, content: ''}
+        }
+    }
+    var content = line.slice(i, line.len()).trim([' ', '\t'])
+    var end = content.len()
+    var hashes = 0
+    for end > 0 && content[end - 1] as int == 35 {
+        hashes += 1
+        end -= 1
+    }
+    if hashes > 0 {
+        if end == 0 || markdown_is_ascii_space(content[end - 1] as int) {
+            content = content.slice(0, end).trim([' ', '\t'])
+        }
+    }
+    return markdown_heading_t{ok: true, level: level, content: content}
+}
+
+type markdown_quote_line_t = struct {
+    bool ok
+    string content
+}
+
+fn markdown_quote_line(string line):markdown_quote_line_t {
+    var i = 0
+    for i < line.len() && (line[i] as int == 32 || line[i] as int == 9) {
+        i += 1
+    }
+    if i >= line.len() || line[i] as int != 62 {
+        return markdown_quote_line_t{ok: false, content: ''}
+    }
+    i += 1
+    if i < line.len() && (line[i] as int == 32 || line[i] as int == 9) {
+        i += 1
+    }
+    return markdown_quote_line_t{ok: true, content: line.slice(i, line.len())}
+}
+
+fn markdown_fence_marker(string line):string {
+    var trimmed = line.trim([' ', '\t'])
+    if trimmed.starts_with('```') {
+        return '```'
+    }
+    if trimmed.starts_with('~~~') {
+        return '~~~'
+    }
+    return ''
+}
+
+fn markdown_leading_indent(string line):int {
+    var count = 0
+    var i = 0
+    for i < line.len() {
+        var b = line[i] as int
+        if b == 32 {
+            count += 1
+        } else if b == 9 {
+            count += 4
+        } else {
+            break
+        }
+        i += 1
+    }
+    return count
+}
+
+fn markdown_strip_indent(string line, int count):string {
+    var i = 0
+    var consumed = 0
+    for i < line.len() && consumed < count {
+        var b = line[i] as int
+        if b == 32 {
+            consumed += 1
+        } else if b == 9 {
+            consumed += 4
+        } else {
+            break
+        }
+        i += 1
+    }
+    return line.slice(i, line.len())
+}
+
+type markdown_list_marker_t = struct {
+    bool ok
+    bool ordered
+    int number
+    int indent
+    int content_indent
+    string content
+}
+
+fn markdown_list_marker(string line):markdown_list_marker_t {
+    var i = 0
+    var indent = 0
+    for i < line.len() {
+        var b = line[i] as int
+        if b == 32 {
+            indent += 1
+        } else if b == 9 {
+            indent += 4
+        } else {
+            break
+        }
+        i += 1
+    }
+    if i >= line.len() {
+        return markdown_list_marker_t{
+            ok: false,
+            ordered: false,
+            number: 0,
+            indent: 0,
+            content_indent: 0,
+            content: '',
+        }
+    }
+    var b = line[i] as int
+    if b == 45 || b == 42 || b == 43 {
+        var content_start = i + 1
+        if content_start >= line.len() ||
+           (line[content_start] as int != 32 && line[content_start] as int != 9) {
+            return markdown_list_marker_t{
+                ok: false,
+                ordered: false,
+                number: 0,
+                indent: 0,
+                content_indent: 0,
+                content: '',
+            }
+        }
+        for content_start < line.len() &&
+            (line[content_start] as int == 32 || line[content_start] as int == 9) {
+            content_start += 1
+        }
+        return markdown_list_marker_t{
+            ok: true,
+            ordered: false,
+            number: 0,
+            indent: indent,
+            content_indent: content_start,
+            content: line.slice(content_start, line.len()),
+        }
+    }
+    if b >= 48 && b <= 57 {
+        var number = 0
+        var number_start = i
+        for i < line.len() && line[i] as int >= 48 && line[i] as int <= 57 {
+            number = number * 10 + (line[i] as int - 48)
+            if number > 99999999 {
+                number = 99999999
+            }
+            i += 1
+        }
+        if i >= line.len() {
+            return markdown_list_marker_t{
+                ok: false,
+                ordered: false,
+                number: 0,
+                indent: 0,
+                content_indent: 0,
+                content: '',
+            }
+        }
+        var delimiter = line[i] as int
+        if (delimiter != 46 && delimiter != 41) || i + 1 >= line.len() ||
+           (line[i + 1] as int != 32 && line[i + 1] as int != 9) {
+            return markdown_list_marker_t{
+                ok: false,
+                ordered: false,
+                number: 0,
+                indent: 0,
+                content_indent: 0,
+                content: '',
+            }
+        }
+        var content_start = i + 1
+        for content_start < line.len() &&
+            (line[content_start] as int == 32 || line[content_start] as int == 9) {
+            content_start += 1
+        }
+        if number_start < 0 {
+            number = 1
+        }
+        return markdown_list_marker_t{
+            ok: true,
+            ordered: true,
+            number: number,
+            indent: indent,
+            content_indent: content_start,
+            content: line.slice(content_start, line.len()),
+        }
+    }
+    return markdown_list_marker_t{
+        ok: false,
+        ordered: false,
+        number: 0,
+        indent: 0,
+        content_indent: 0,
+        content: '',
+    }
+}
+
+fn markdown_join_lines([string] lines):string {
+    var out = ''
+    var first = true
+    for line in lines {
+        if !first {
+            out += '\n'
+        }
+        out += line
+        first = false
+    }
+    return out
+}
+
+fn markdown_starts_block(string line):bool {
+    if line.trim([' ', '\t']).len() == 0 {
+        return true
+    }
+    if markdown_fence_marker(line).len() > 0 {
+        return true
+    }
+    if markdown_heading(line).ok {
+        return true
+    }
+    if markdown_quote_line(line).ok {
+        return true
+    }
+    return markdown_list_marker(line).ok
+}
+
+fn markdown_heading_node(markdown_heading_t heading):node_t {
+    var n = rich_text(markdown_parse_inline(heading.content))
+    n.markdown_role = 'heading'
+    n.markdown_level = heading.level
+    n.a11y_role = 'heading'
+    n.style.bold = true
+    n.style.font_size = font_body()
+    if heading.level == 1 {
+        n.style.font_size = font_heading()
+    } else if heading.level == 2 {
+        n.style.font_size = font_heading() * 4 / 5
+    } else if heading.level == 3 {
+        n.style.font_size = 20
+    } else if heading.level == 4 {
+        n.style.font_size = 18
+    } else if heading.level == 5 {
+        n.style.font_size = 16
+    } else {
+        n.style.font_size = font_small()
+    }
+    return n
+}
+
+fn markdown_paragraph_node(string text):node_t {
+    var n = rich_text(markdown_parse_inline(text))
+    n.markdown_role = 'paragraph'
+    return n
+}
+
+fn markdown_code_node(string code):node_t {
+    var run = text_run(code).code()
+    var n = rich_text([run])
+    n.markdown_role = 'code-block'
+    n.style.padding_x = 12
+    n.style.padding_y = 10
+    n.style.bg = track_color()
+    n.style.bg_token = color_token_t.TRACK
+    n.style.radius = radius_md()
+    n.style.border_width = 1
+    n.style.border_color = line_color()
+    n.style.border_token = color_token_t.LINE
+    return n
+}
+
+type markdown_block_parse_t = struct {
+    node_t node
+    int next
+}
+
+fn markdown_parse_code_block([string] lines, int start, int end):markdown_block_parse_t {
+    var marker = markdown_fence_marker(lines[start])
+    var i = start + 1
+    var code_lines = vec<string>.cap_of(4)
+    var closed = false
+    for i < end {
+        var trimmed = lines[i].trim([' ', '\t'])
+        if trimmed.starts_with(marker) {
+            closed = true
+            i += 1
+            break
+        }
+        code_lines.push(lines[i])
+        i += 1
+    }
+    if !closed {
+        // An unclosed fence fails safe: every remaining byte is literal code.
+        i = end
+    }
+    return markdown_block_parse_t{
+        node: markdown_code_node(markdown_join_lines(code_lines)),
+        next: i,
+    }
+}
+
+fn markdown_parse_blockquote([string] lines, int start, int end, int depth):markdown_block_parse_t {
+    var quoted = vec<string>.cap_of(4)
+    var i = start
+    for i < end {
+        var quote = markdown_quote_line(lines[i])
+        if !quote.ok {
+            break
+        }
+        quoted.push(quote.content)
+        i += 1
+    }
+    var n = column()
+    n.markdown_role = 'blockquote'
+    n.style.padding_x = 14
+    n.style.padding_y = 8
+    n.style.gap = 8
+    n.style.bg = accent_soft()
+    n.style.bg_token = color_token_t.ACCENT_SOFT
+    n.style.radius = radius_md()
+    n.children = markdown_parse_blocks(quoted, 0, quoted.len(), depth + 1)
+    return markdown_block_parse_t{node: n, next: i}
+}
+
+fn markdown_parse_list([string] lines, int start, int end, int depth):markdown_block_parse_t {
+    var first = markdown_list_marker(lines[start])
+    var ordered = first.ordered
+    var base_indent = first.indent
+    var list_node = column()
+    list_node.markdown_role = 'list'
+    list_node.markdown_ordered = ordered
+    list_node.markdown_start = first.number
+    list_node.style.gap = 4
+
+    var i = start
+    for i < end {
+        var marker = markdown_list_marker(lines[i])
+        if !marker.ok || marker.indent != base_indent || marker.ordered != ordered {
+            break
+        }
+        var item_lines = vec<string>.cap_of(4)
+        item_lines.push(marker.content)
+        var content_indent = marker.content_indent
+        var j = i + 1
+        for j < end {
+            var raw = lines[j]
+            if raw.trim([' ', '\t']).len() == 0 {
+                var k = j + 1
+                var continues = false
+                if k < end {
+                    var next_marker = markdown_list_marker(lines[k])
+                    if next_marker.ok && next_marker.indent == base_indent {
+                        continues = true
+                    } else if markdown_leading_indent(lines[k]) > base_indent {
+                        continues = true
+                    }
+                }
+                if !continues {
+                    break
+                }
+                item_lines.push('')
+                j += 1
+                continue
+            }
+            var indent = markdown_leading_indent(raw)
+            if indent <= base_indent {
+                break
+            }
+            var strip = content_indent
+            if indent < strip {
+                strip = indent
+            }
+            item_lines.push(markdown_strip_indent(raw, strip))
+            j += 1
+        }
+
+        var body_nodes = markdown_parse_blocks(item_lines, 0, item_lines.len(), depth + 1)
+        var marker_text = '•'
+        if ordered {
+            marker_text = fmt.sprintf('%d.', marker.number)
+        }
+        var marker_node = text(marker_text)
+        marker_node.markdown_role = 'list-marker'
+        marker_node.style.fg = muted()
+        marker_node.style.fg_token = color_token_t.MUTED
+        var content = column()
+        content.markdown_role = 'list-item-content'
+        content.style.gap = 4
+        content.children = body_nodes
+        var item = row()
+        item.markdown_role = 'list-item'
+        item.style.gap = 8
+        item.children = [marker_node, content]
+        list_node.children.push(item)
+        i = j
+    }
+    return markdown_block_parse_t{node: list_node, next: i}
+}
+
+fn markdown_parse_blocks([string] lines, int start, int end, int depth):[node_t] {
+    var out = vec<node_t>.cap_of(8)
+    var i = start
+    for i < end {
+        if lines[i].trim([' ', '\t']).len() == 0 {
+            i += 1
+            continue
+        }
+
+        if depth > MARKDOWN_MAX_DEPTH {
+            var literal_lines = vec<string>.cap_of(2)
+            for i < end && lines[i].trim([' ', '\t']).len() > 0 {
+                literal_lines.push(lines[i].ltrim([' ', '\t']))
+                i += 1
+            }
+            out.push(markdown_paragraph_node(markdown_join_lines(literal_lines)))
+            continue
+        }
+
+        var fence = markdown_fence_marker(lines[i])
+        if fence.len() > 0 {
+            var parsed_code = markdown_parse_code_block(lines, i, end)
+            out.push(parsed_code.node)
+            i = parsed_code.next
+            continue
+        }
+
+        var heading = markdown_heading(lines[i])
+        if heading.ok {
+            out.push(markdown_heading_node(heading))
+            i += 1
+            continue
+        }
+
+        if markdown_quote_line(lines[i]).ok {
+            var parsed_quote = markdown_parse_blockquote(lines, i, end, depth)
+            out.push(parsed_quote.node)
+            i = parsed_quote.next
+            continue
+        }
+
+        if markdown_list_marker(lines[i]).ok {
+            var parsed_list = markdown_parse_list(lines, i, end, depth)
+            out.push(parsed_list.node)
+            i = parsed_list.next
+            continue
+        }
+
+        var paragraph_lines = vec<string>.cap_of(4)
+        paragraph_lines.push(lines[i].ltrim([' ', '\t']))
+        i += 1
+        for i < end && !markdown_starts_block(lines[i]) {
+            paragraph_lines.push(lines[i].ltrim([' ', '\t']))
+            i += 1
+        }
+        out.push(markdown_paragraph_node(markdown_join_lines(paragraph_lines)))
+    }
+    return out
+}
+
+// Public entry point. Raw HTML is ordinary text; only the documented Markdown
+// subset is interpreted. Empty input produces an empty document, not a fallback
+// to any HTML parser.
+pub fn markdown(string source):node_t {
+    var normalized = source.replace('\r\n', '\n').replace('\r', '\n')
+    var root = column()
+    root.markdown_role = 'document'
+    root.style.gap = 12
+    if normalized.len() == 0 {
+        return root
+    }
+    var lines = normalized.split('\n')
+    root.children = markdown_parse_blocks(lines, 0, lines.len(), 0)
+    return root
 }
 
 pub fn rich_editor(rich_editor_t value):node_t {

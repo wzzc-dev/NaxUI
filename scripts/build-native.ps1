@@ -264,6 +264,20 @@ if ($richEditorResult.ExitCode -ne 0) {
 }
 Copy-Item -LiteralPath $richEditorExe -Destination (Join-Path $runDir 'rich_editor.exe') -Force
 Write-Host ("built {0} ({1} bytes)" -f $richEditorExe, (Get-Item -LiteralPath $richEditorExe).Length)
+
+$markdownExe = Join-Path (Join-Path $Root $OutDir) 'markdown.exe'
+Write-Host "== link Markdown display example =="
+$markdownResult = Invoke-NaxBuild @(
+    'build', '--target', 'windows_amd64', '-o', $markdownExe, '--verbose',
+    '--ldflags', $ldflags, 'examples/markdown/native.n'
+)
+if ($markdownResult.ExitCode -ne 0) {
+    $markdownResult.Output | Write-Host
+    throw 'nax build failed for examples/markdown/native.n'
+}
+Copy-Item -LiteralPath $markdownExe -Destination (Join-Path $runDir 'markdown.exe') -Force
+Write-Host ("built {0} ({1} bytes)" -f $markdownExe, (Get-Item -LiteralPath $markdownExe).Length)
+
 $lifecycleExe = Join-Path (Join-Path $Root $OutDir) 'desktop_lifecycle.exe'
 Write-Host "== link desktop lifecycle example =="
 $lifecycleResult = Invoke-NaxBuild @(

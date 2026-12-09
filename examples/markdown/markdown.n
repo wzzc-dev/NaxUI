@@ -1,0 +1,15 @@
+mod markdown
+
+import os
+import naxui.core as ui
+import naxui.web
+import 'markdown_core.n'
+
+fn main() {
+    var port = 8098
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    web.serve_sessions(markdown_core.make_session, port, 'NaxUI Markdown')
+}

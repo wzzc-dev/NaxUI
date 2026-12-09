@@ -1,0 +1,60 @@
+import naxui.core as ui
+
+pub fn sample_source():string {
+    var s = '# NaxUI Markdown\n\n'
+    s += 'A safe display subset with **bold**, *italic*, `inline code`, and a '
+    s += '[safe link](https://example.com/docs), [mail](mailto:docs@example.com), '
+    s += '[relative](/markdown), [unsafe](javascript:alert(1)), '
+    s += '[data](data:text/html,boom), and [protocol relative](//evil.example/x). '
+    s += 'Unsafe destinations keep only their label.\n\n'
+    s += '## Lists\n\n'
+    s += '1. Ordered first\n'
+    s += '2. Ordered second\n'
+    s += '   - nested child\n'
+    s += '   - nested sibling\n\n'
+    s += '- Unordered item\n'
+    s += '- Nested list:\n'
+    s += '  - child\n'
+    s += '  - deeper\n\n'
+    s += '## Quote\n\n'
+    s += '> outer quote\n'
+    s += '> > nested quote\n'
+    s += '> > - quoted item\n'
+    s += '> tail\n\n'
+    s += '## Code and escaping\n\n'
+    s += '```nax\n'
+    s += 'fn main() {\n'
+    s += '    let payload = "<script>window.pwn=1</script>";\n'
+    s += '    println("<b>escaped</b> & safe");\n'
+    s += '}\n'
+    s += '```\n\n'
+    s += 'Raw HTML stays text: <b>not html</b> '
+    s += '<img src=x onerror="window.pwn=1">\n\n'
+    s += 'Malformed markers: **unclosed *also [missing]( and `<not code`.\n\n'
+    s += 'Long paragraph: '
+    s += 'The safe parser keeps this long line as one value-semantic run and '
+    s += 'never scans it as HTML. It handles repeated words, CJK 文本, '
+    s += 'emoji 😀, punctuation, and ordinary prose without introducing a '
+    s += 'second rendering stack or changing scroll and theme behavior. '
+    s += 'This sentence is intentionally repeated to exercise a wide line. '
+    s += 'This sentence is intentionally repeated to exercise a wide line. '
+    s += 'This sentence is intentionally repeated to exercise a wide line.\n\n'
+    s += '~~~\n'
+    s += '<b>unclosed fence stays literal</b>\n'
+    s += 'and never becomes markup'
+    return s
+}
+
+pub fn make_view():fn():ui.node_t {
+    return fn():ui.node_t {
+        return ui.column().pad(24).gap(16).fill().scroll().with_children([
+            ui.markdown(sample_source()),
+            ui.divider(),
+            ui.muted_text('Display-only Markdown: unsafe links are literal labels, raw HTML is text, and native link activation is out of scope.'),
+        ])
+    }
+}
+
+pub fn make_session():fn():ui.node_t {
+    return make_view()
+}

@@ -24,6 +24,7 @@ bash scripts/build-web.sh tests/web_color_emoji/web_color_emoji.n "${BIN_DIR}/we
 bash scripts/build-web.sh examples/tooltip/tooltip.n "${BIN_DIR}/tooltip"
 bash scripts/build-web.sh examples/rich_text/rich_text.n "${BIN_DIR}/rich_text"
 bash scripts/build-web.sh examples/rich_editor/rich_editor.n "${BIN_DIR}/rich_editor"
+bash scripts/build-web.sh examples/markdown/markdown.n "${BIN_DIR}/markdown"
 
 echo "== native iOS/Android target blocker =="
 bash tests/smoke/mobile_native_blocker.sh

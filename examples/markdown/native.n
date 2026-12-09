@@ -1,0 +1,6 @@
+import naxui.native as native
+import 'markdown_core.n'
+
+fn main() {
+    native.run('NaxUI Markdown', 720, 960, markdown_core.make_session())
+}

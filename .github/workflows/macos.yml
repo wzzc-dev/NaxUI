@@ -60,6 +60,7 @@ jobs:
           bash -n tests/smoke/color_emoji_macos_smoke.sh
           bash -n tests/smoke/scroll_interaction_macos_smoke.sh
           bash -n tests/smoke/rich_editor_macos_smoke.sh
+          bash -n tests/smoke/markdown_macos_smoke.sh
 
       - name: Build macOS targets
         run: |
@@ -88,6 +89,9 @@ jobs:
           NAXUI_MACOS_SMOKE_OUTPUT=build-macos/rich_editor_smoke \
             ./scripts/build-native-macos.sh examples/rich_editor/native.n \
               build-macos/rich_editor
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/markdown_smoke \
+            ./scripts/build-native-macos.sh examples/markdown/native.n \
+              build-macos/markdown
           ./scripts/build-portable-macos.sh
           ./scripts/build-headless-macos.sh
           ./scripts/build-web.sh
@@ -162,6 +166,20 @@ jobs:
           done
           echo "CI covers the arm64 Cocoa rich-editor build, semantic textbox/multiline core markers, and the deterministic Aqua smoke driver."
           echo "Real typing, selection, style toggles, IME, paste escaping, focus/blur, and screenshot evidence are matching-host local-only."
+
+      - name: Verify Markdown Mach-O identity and shared safe-subset markers
+        run: |
+          for binary in build-macos/markdown build-macos/markdown_smoke; do
+            test -x "$binary"
+            file "$binary"
+            file "$binary" | grep -F "Mach-O 64-bit executable arm64"
+            strings "$binary" | grep -F "macos-cocoa-metal-coregraphics" >/dev/null
+            strings "$binary" | grep -F "NaxUI Markdown" >/dev/null
+            strings "$binary" | grep -F "Display-only Markdown" >/dev/null
+          done
+          strings build-macos/markdown_smoke | grep -F "SMOKE control=%s" >/dev/null
+          echo "CI covers the arm64 Cocoa Markdown display build, shared safe-subset fixtures, and deterministic control driver."
+          echo "The real Aqua window, screenshot, and rendered Markdown evidence are matching-host local-only."
 
       - name: Verify desktop-shell Mach-O identity and native API markers
         run: |

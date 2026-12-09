@@ -227,6 +227,22 @@ jobs:
             }
           }
           Write-Host "rich_editor.exe PE $($richEditorBytes.Length) bytes with shared rich-editor semantics and Win32-GDI markers"
+          $markdown = 'build-win/markdown.exe'
+          if (-not (Test-Path $markdown)) { throw "missing $markdown" }
+          $markdownBytes = [System.IO.File]::ReadAllBytes($markdown)
+          if ($markdownBytes.Length -lt 2 -or $markdownBytes[0] -ne 0x4d -or
+              $markdownBytes[1] -ne 0x5a) {
+            throw 'markdown.exe is not an MZ/PE image'
+          }
+          $markdownText = [System.Text.Encoding]::ASCII.GetString($markdownBytes)
+          foreach ($marker in @('NaxUI Markdown', 'Display-only Markdown',
+                                'windows-win32-gdi')) {
+            if (-not $markdownText.Contains($marker)) {
+              throw "markdown marker is missing: $marker"
+            }
+          }
+          Write-Host "markdown.exe PE $($markdownBytes.Length) bytes with shared safe-Markdown and Win32-GDI markers"
+          Write-Host "This Markdown artifact is compile/static evidence only; Windows GUI rendering and link activation are not claimed."
           $lifecycle = 'build-win/desktop_lifecycle.exe'
           if (-not (Test-Path $lifecycle)) { throw "missing $lifecycle" }
           $lifecycleBytes = [System.IO.File]::ReadAllBytes($lifecycle)
@@ -265,13 +281,14 @@ jobs:
             'build-win/web/web_layout_primitives.exe',
             'build-win/web/web_svg.exe',
             'build-win/web/rich_editor.exe',
+            'build-win/web/markdown.exe',
             'build-win/webview_smoke.exe',
             'build-win/WebView2Loader.dll'
           )
           foreach ($path in $required) {
             if (-not (Test-Path $path)) { throw "missing $path" }
           }
-          foreach ($exe in @('build-win/web/web_counter.exe', 'build-win/web/web_scroll.exe', 'build-win/web/web_layout_primitives.exe', 'build-win/web/web_svg.exe', 'build-win/web/rich_editor.exe', 'build-win/webview_smoke.exe')) {
+          foreach ($exe in @('build-win/web/web_counter.exe', 'build-win/web/web_scroll.exe', 'build-win/web/web_layout_primitives.exe', 'build-win/web/web_svg.exe', 'build-win/web/rich_editor.exe', 'build-win/web/markdown.exe', 'build-win/webview_smoke.exe')) {
             $bytes = [System.IO.File]::ReadAllBytes($exe)
             if ($bytes.Length -lt 2 -or $bytes[0] -ne 0x4d -or $bytes[1] -ne 0x5a) {
               throw "$exe is not an MZ/PE image"

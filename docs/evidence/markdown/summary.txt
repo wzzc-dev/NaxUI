@@ -1,0 +1,8 @@
+platform=macOS arm64
+title=NaxUI Markdown
+render=metal
+content=720x954
+scale=2
+bytes=280366 width=1440 height=1972 colors=491 hash=096dc0f10849d2ad5b8de7539554c4fb415c27fbc1a676c350a88b997102e547 png_hash=532ae3c3117ecafc55982f8cfa59366b5f09fff99b8ce8116b735f07cbb173fb
+png_sha256=532ae3c3117ecafc55982f8cfa59366b5f09fff99b8ce8116b735f07cbb173fb
+a11y_initial_contains_heading=1

@@ -10,6 +10,8 @@ echo "== tests/tests.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/tests.n
 echo "== tests/rich_text/rich_text.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/rich_text/rich_text.n
+echo "== tests/markdown/markdown.n =="
+NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/markdown/markdown.n
 echo "== tests/rich_editor/rich_editor.n =="
 NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/rich_editor/rich_editor.n
 echo "== tests/alignment/alignment.n =="
