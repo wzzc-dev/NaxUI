@@ -54,12 +54,54 @@ fn padding_css(int x, int y):string {
     return 'padding:' + px(y) + ' ' + px(x) + ';'
 }
 
+fn direction_value(ui.direction_t d):string {
+    if d == ui.direction_t.RTL {
+        return 'rtl'
+    }
+    return 'ltr'
+}
+
+fn direction_attr(ui.direction_t d):string {
+    return ' dir="' + direction_value(d) + '"'
+}
+
+// Logical padding overrides only its matching physical side. Emitting the
+// physical shorthand first keeps legacy pad() and the other side intact.
+fn node_padding_css(ui.node_t n):string {
+    var s = n.style
+    var out = ''
+    if s.padding_x > 0 || s.padding_y > 0 {
+        out += padding_css(s.padding_x, s.padding_y)
+    }
+    if s.padding_start_set {
+        out += 'padding-inline-start:' + px(s.padding_start) + ';'
+    }
+    if s.padding_end_set {
+        out += 'padding-inline-end:' + px(s.padding_end) + ';'
+    }
+    return out
+}
+
+fn margin_css(ui.node_t n):string {
+    var s = n.style
+    var out = ''
+    if s.margin_start_set {
+        out += 'margin-inline-start:' + px(s.margin_start) + ';'
+    }
+    if s.margin_end_set {
+        out += 'margin-inline-end:' + px(s.margin_end) + ';'
+    }
+    return out
+}
+
 fn align_css(ui.align_t a):string {
     return match a {
         ui.align_t.START -> 'flex-start'
         ui.align_t.CENTER -> 'center'
         ui.align_t.END -> 'flex-end'
         ui.align_t.BASELINE -> 'baseline'
+        ui.align_t.LEFT -> 'left'
+        ui.align_t.RIGHT -> 'right'
     }
 }
 
@@ -71,6 +113,8 @@ fn justify_css(ui.align_t a):string {
         ui.align_t.END -> 'flex-end'
         ui.align_t.START -> 'flex-start'
         ui.align_t.BASELINE -> 'flex-start'
+        ui.align_t.LEFT -> 'left'
+        ui.align_t.RIGHT -> 'right'
     }
 }
 
@@ -195,17 +239,271 @@ fn anim_decl(string name, int duration_ms, ui.easing_t easing):string {
     return name + ' ' + fmt.sprintf('%dms', duration) + ' ' + easing_css(easing) + ' both'
 }
 
+fn transform_css(int ox, int oy, int tx, int ty, float scale, float rotate_deg):string {
+    return 'translate(' + px(ox + tx) + ',' + px(oy + ty) + ')' +
+           ' scale(' + ui.svg_float_text(scale) + ')' +
+           ' rotate(' + ui.svg_float_text(rotate_deg) + 'deg)'
+}
+
+fn transition_css(ui.style_t s):string {
+    var t = s.transition
+    if !t.enabled || t.duration_ms <= 0 {
+        return ''
+    }
+    var props = ''
+    if t.background {
+        props += 'background-color,'
+    }
+    if t.foreground {
+        props += 'color,'
+    }
+    if t.border {
+        props += 'border-color,'
+    }
+    if t.opacity {
+        props += 'opacity,'
+    }
+    if t.transform {
+        props += 'transform,'
+    }
+    if props.len() == 0 {
+        return ''
+    }
+    props = props.slice(0, props.len() - 1)
+    return 'transition-property:' + props + ';' +
+           'transition-duration:' + fmt.sprintf('%dms', t.duration_ms) + ';' +
+           'transition-timing-function:' + easing_css(t.easing) + ';'
+}
+
+type motion_css_part_t = struct {
+    string css
+    string animations
+}
+
+fn anim_is_some(ui.anim_t? a):bool {
+    match a {
+        is ui.anim_t _ -> {
+            return true
+        }
+        is null -> {
+        }
+    }
+    return false
+}
+
+fn anim_from(ui.anim_t? a, int fallback):int {
+    match a {
+        is ui.anim_t value -> {
+            return value.from
+        }
+        is null -> {
+        }
+    }
+    return fallback
+}
+
+fn anim_to(ui.anim_t? a, int fallback):int {
+    match a {
+        is ui.anim_t value -> {
+            return value.to
+        }
+        is null -> {
+        }
+    }
+    return fallback
+}
+
+fn anim_duration(ui.anim_t? a, int fallback):int {
+    match a {
+        is ui.anim_t value -> {
+            return value.duration_ms
+        }
+        is null -> {
+        }
+    }
+    return fallback
+}
+
+fn anim_easing(ui.anim_t? a, ui.easing_t fallback):ui.easing_t {
+    match a {
+        is ui.anim_t value -> {
+            return value.easing
+        }
+        is null -> {
+        }
+    }
+    return fallback
+}
+
+fn transform_anim_present_low(ui.style_t s):bool {
+    return anim_is_some(s.offset_x_anim) || anim_is_some(s.offset_y_anim) ||
+        anim_is_some(s.translate_x_anim) || anim_is_some(s.translate_y_anim)
+}
+
+fn transform_anim_present_high(ui.style_t s):bool {
+    return anim_is_some(s.scale_anim) || anim_is_some(s.rotate_anim)
+}
+
+fn transform_anim_duration_low(ui.style_t s, int fallback):int {
+    var duration = fallback
+    if anim_is_some(s.offset_x_anim) {
+        duration = anim_duration(s.offset_x_anim, fallback)
+    }
+    if anim_is_some(s.offset_y_anim) {
+        duration = anim_duration(s.offset_y_anim, fallback)
+    }
+    if anim_is_some(s.translate_x_anim) {
+        duration = anim_duration(s.translate_x_anim, fallback)
+    }
+    if anim_is_some(s.translate_y_anim) {
+        duration = anim_duration(s.translate_y_anim, fallback)
+    }
+    return duration
+}
+
+fn transform_anim_duration_high(ui.style_t s, int fallback):int {
+    var duration = fallback
+    if anim_is_some(s.scale_anim) {
+        duration = anim_duration(s.scale_anim, fallback)
+    }
+    if anim_is_some(s.rotate_anim) {
+        duration = anim_duration(s.rotate_anim, fallback)
+    }
+    return duration
+}
+
+fn transform_anim_easing_low(ui.style_t s, ui.easing_t fallback):ui.easing_t {
+    var easing = fallback
+    if anim_is_some(s.offset_x_anim) {
+        easing = anim_easing(s.offset_x_anim, fallback)
+    }
+    if anim_is_some(s.offset_y_anim) {
+        easing = anim_easing(s.offset_y_anim, fallback)
+    }
+    if anim_is_some(s.translate_x_anim) {
+        easing = anim_easing(s.translate_x_anim, fallback)
+    }
+    if anim_is_some(s.translate_y_anim) {
+        easing = anim_easing(s.translate_y_anim, fallback)
+    }
+    return easing
+}
+
+fn transform_anim_easing_high(ui.style_t s, ui.easing_t fallback):ui.easing_t {
+    var easing = fallback
+    if anim_is_some(s.scale_anim) {
+        easing = anim_easing(s.scale_anim, fallback)
+    }
+    if anim_is_some(s.rotate_anim) {
+        easing = anim_easing(s.rotate_anim, fallback)
+    }
+    return easing
+}
+
+fn transform_offset_from_css(ui.style_t s):string {
+    return 'translate(' + px(anim_from(s.offset_x_anim, s.offset_x)) + ',' +
+        px(anim_from(s.offset_y_anim, s.offset_y)) + ')'
+}
+
+fn transform_offset_to_css(ui.style_t s):string {
+    return 'translate(' + px(anim_to(s.offset_x_anim, s.offset_x)) + ',' +
+        px(anim_to(s.offset_y_anim, s.offset_y)) + ')'
+}
+
+fn transform_translate_from_css(ui.style_t s):string {
+    return 'translate(' + px(anim_from(s.translate_x_anim, s.translate_x)) + ',' +
+        px(anim_from(s.translate_y_anim, s.translate_y)) + ')'
+}
+
+fn transform_translate_to_css(ui.style_t s):string {
+    return 'translate(' + px(anim_to(s.translate_x_anim, s.translate_x)) + ',' +
+        px(anim_to(s.translate_y_anim, s.translate_y)) + ')'
+}
+
+fn transform_scale_from_css(ui.style_t s):string {
+    var scale = s.scale_factor
+    if anim_is_some(s.scale_anim) {
+        scale = (anim_from(s.scale_anim, 1000) as float) / 1000.0
+    }
+    return 'scale(' + ui.svg_float_text(scale) + ')'
+}
+
+fn transform_scale_to_css(ui.style_t s):string {
+    var scale = s.scale_factor
+    if anim_is_some(s.scale_anim) {
+        scale = (anim_to(s.scale_anim, 1000) as float) / 1000.0
+    }
+    return 'scale(' + ui.svg_float_text(scale) + ')'
+}
+
+fn transform_rotate_from_css(ui.style_t s):string {
+    var rotate = s.rotate_degrees
+    if anim_is_some(s.rotate_anim) {
+        rotate = anim_from(s.rotate_anim, 0) as float
+    }
+    return 'rotate(' + ui.svg_float_text(rotate) + 'deg)'
+}
+
+fn transform_rotate_to_css(ui.style_t s):string {
+    var rotate = s.rotate_degrees
+    if anim_is_some(s.rotate_anim) {
+        rotate = anim_to(s.rotate_anim, 0) as float
+    }
+    return 'rotate(' + ui.svg_float_text(rotate) + 'deg)'
+}
+
+fn motion_transform_css(ui.style_t s, string path,
+                        ref<style_buffer_t> styles):motion_css_part_t {
+    var out = ''
+    var animations = ''
+    var base_transformed = s.offset_x != 0 || s.offset_y != 0 ||
+        s.translate_x != 0 || s.translate_y != 0 ||
+        s.scale_factor < 0.9999 || s.scale_factor > 1.0001 ||
+        s.rotate_degrees < -0.0001 || s.rotate_degrees > 0.0001
+    var has_transform_anim = transform_anim_present_low(s) ||
+        transform_anim_present_high(s)
+    if has_transform_anim || base_transformed {
+        out += 'transform:' + transform_css(
+            s.offset_x, s.offset_y, s.translate_x, s.translate_y,
+            s.scale_factor, s.rotate_degrees,
+        ) + ';transform-origin:center;'
+    }
+    if has_transform_anim {
+        var name = anim_name('offset', path)
+        var transform_from = transform_offset_from_css(s) + ' ' +
+            transform_translate_from_css(s) + ' ' +
+            transform_scale_from_css(s) + ' ' +
+            transform_rotate_from_css(s)
+        var transform_to = transform_offset_to_css(s) + ' ' +
+            transform_translate_to_css(s) + ' ' +
+            transform_scale_to_css(s) + ' ' +
+            transform_rotate_to_css(s)
+        styles.css += '@keyframes ' + name + '{from{transform:' +
+            transform_from + '}'
+        styles.css += 'to{transform:' +
+            transform_to + '}}'
+        var transform_duration = transform_anim_duration_high(
+            s, transform_anim_duration_low(s, 1))
+        var transform_easing = transform_anim_easing_high(
+            s, transform_anim_easing_low(s, ui.easing_t.LINEAR))
+        animations += anim_decl(name, transform_duration, transform_easing)
+    }
+    return motion_css_part_t{css: out, animations: animations}
+}
+
 fn motion_css(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     var s = n.style
+    var opacity = s.opacity
+    var opacity_anim = s.opacity_anim
+    var bg_anim = s.bg_anim
+    var fg_anim = s.fg_anim
+    var border_anim = s.border_anim
     var out = ''
-    if s.opacity < 255 {
-        out += 'opacity:' + alpha_css(s.opacity) + ';'
-    }
-    if s.offset_x != 0 || s.offset_y != 0 {
-        out += 'transform:translate(' + px(s.offset_x) + ',' + px(s.offset_y) + ');'
+    if opacity < 255 {
+        out += 'opacity:' + alpha_css(opacity) + ';'
     }
     var animations = ''
-    match s.opacity_anim {
+    match opacity_anim {
         is ui.anim_t a -> {
             var name = anim_name('opacity', path)
             styles.css += '@keyframes ' + name + '{from{opacity:' + alpha_css(a.from)
@@ -216,43 +514,13 @@ fn motion_css(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         is null -> {
         }
     }
-    var has_offset_anim = false
-    var ox_from = s.offset_x
-    var ox_to = s.offset_x
-    var oy_from = s.offset_y
-    var oy_to = s.offset_y
-    var offset_duration = 1
-    var offset_easing = ui.easing_t.LINEAR
-    match s.offset_x_anim {
-        is ui.anim_t a -> {
-            has_offset_anim = true
-            ox_from = a.from
-            ox_to = a.to
-            offset_duration = a.duration_ms
-            offset_easing = a.easing
-        }
-        is null -> {
-        }
+    var transform_part = motion_transform_css(s, path, styles)
+    out += transform_part.css
+    if transform_part.animations.len() > 0 && animations.len() > 0 {
+        animations += ','
     }
-    match s.offset_y_anim {
-        is ui.anim_t a -> {
-            has_offset_anim = true
-            oy_from = a.from
-            oy_to = a.to
-            offset_duration = a.duration_ms
-            offset_easing = a.easing
-        }
-        is null -> {
-        }
-    }
-    if has_offset_anim {
-        var name = anim_name('offset', path)
-        styles.css += '@keyframes ' + name + '{from{transform:translate(' + px(ox_from) + ',' + px(oy_from) + ')}'
-        styles.css += 'to{transform:translate(' + px(ox_to) + ',' + px(oy_to) + ')}}'
-        if animations.len() > 0 { animations += ',' }
-        animations += anim_decl(name, offset_duration, offset_easing)
-    }
-    match s.bg_anim {
+    animations += transform_part.animations
+    match bg_anim {
         is ui.color_anim_t a -> {
             var name = anim_name('bg', path)
             styles.css += '@keyframes ' + name + '{from{background:' + color_css(a.from)
@@ -263,7 +531,7 @@ fn motion_css(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         is null -> {
         }
     }
-    match s.fg_anim {
+    match fg_anim {
         is ui.color_anim_t a -> {
             var name = anim_name('fg', path)
             styles.css += '@keyframes ' + name + '{from{color:' + color_css(a.from)
@@ -274,7 +542,7 @@ fn motion_css(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         is null -> {
         }
     }
-    match s.border_anim {
+    match border_anim {
         is ui.color_anim_t a -> {
             var name = anim_name('border', path)
             styles.css += '@keyframes ' + name + '{from{border-color:' + color_css(a.from)
@@ -288,15 +556,15 @@ fn motion_css(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     if animations.len() > 0 {
         out += 'animation:' + animations + ';'
     }
+    out += transition_css(s)
     return out
 }
 
 fn box_css(ui.node_t n):string {
     var s = n.style
     var out = ''
-    if s.padding_x > 0 || s.padding_y > 0 {
-        out += padding_css(s.padding_x, s.padding_y)
-    }
+    out += node_padding_css(n)
+    out += margin_css(n)
     if s.width >= 0 {
         out += 'width:' + px(s.width) + ';'
     } else if s.fill_width {
@@ -398,6 +666,14 @@ fn position_css(ui.node_t n):string {
                 out += 'left:' + px(s.abs_left) + ';'
             } else {
                 out += 'left:auto;'
+            }
+            // Logical declarations follow the physical sides so they win
+            // only on their matching side, matching core precedence.
+            if s.abs_inset_start_set {
+                out += 'inset-inline-start:' + px(s.abs_inset_start) + ';'
+            }
+            if s.abs_inset_end_set {
+                out += 'inset-inline-end:' + px(s.abs_inset_end) + ';'
             }
         } else {
             out += 'left:' + px(s.abs_x) + ';top:' + px(s.abs_y) + ';right:auto;bottom:auto;'
@@ -516,7 +792,8 @@ fn hover_target_attrs(ui.node_t n, string path):string {
 }
 
 fn hover_wrapper_attrs(ui.node_t n, string path):string {
-    return ' data-path="' + path + '"' + hover_target_attrs(n, path)
+    return ' data-path="' + path + '"' + direction_attr(n.resolved_direction) +
+           hover_target_attrs(n, path)
 }
 
 fn tooltip_markup(ui.node_t n, string path):string {
@@ -524,7 +801,9 @@ fn tooltip_markup(ui.node_t n, string path):string {
         return ''
     }
     return '<div class="nax-tooltip" role="tooltip" id="' + tooltip_html_id(path) +
-           '" data-tooltip-for="' + path + '" hidden>' + escape(n.tooltip_text) + '</div>'
+           '" data-tooltip-for="' + path + '"' +
+           direction_attr(n.resolved_text_direction) + ' hidden>' +
+           escape(n.tooltip_text) + '</div>'
 }
 
 fn note_tooltip(ui.node_t n, string path, ref<style_buffer_t> styles) {
@@ -534,7 +813,7 @@ fn note_tooltip(ui.node_t n, string path, ref<style_buffer_t> styles) {
     }
 }
 
-fn data_attrs(ui.node_t n, string path):string {
+fn data_attrs_base(ui.node_t n, string path):string {
     var out = ' data-path="' + path + '"'
     if n.disabled {
         out += ' data-disabled="1" aria-disabled="true"'
@@ -582,7 +861,32 @@ fn data_attrs(ui.node_t n, string path):string {
             out += ' data-scroll-handler="1"'
         }
     }
+    if n.style.transition.enabled {
+        out += ' data-nax-transition="1"'
+    }
     out += hover_target_attrs(n, path)
+    return out
+}
+
+fn data_attrs(ui.node_t n, string path):string {
+    var out = data_attrs_base(n, path)
+    // Root and explicit direction nodes set dir; descendants inherit it from
+    // the nearest ancestor instead of repeating the attribute on every node.
+    if path == '0' || n.layout_direction_set {
+        out += direction_attr(n.resolved_direction)
+    }
+    return out
+}
+
+// Text-bearing leaf elements use the resolved text direction. Layout
+// direction remains on containers so an explicit text direction cannot mirror
+// sibling geometry.
+fn text_data_attrs(ui.node_t n, string path):string {
+    var out = data_attrs_base(n, path)
+    if path == '0' || n.layout_direction_set || n.explicit_text_direction_set ||
+       n.resolved_text_direction != n.resolved_direction {
+        out += direction_attr(n.resolved_text_direction)
+    }
     return out
 }
 
@@ -673,18 +977,14 @@ fn a11y_attrs(ui.node_t n):string {
 fn text_css(ui.node_t n):string {
     var s = n.style
     var out = fmt.sprintf('font-size:%dpx;color:%s;box-sizing:border-box;', s.font_size, style_fg_css(s))
-    if s.padding_x > 0 || s.padding_y > 0 {
-        out += padding_css(s.padding_x, s.padding_y)
-    }
+    out += node_padding_css(n)
+    out += margin_css(n)
     if s.bold {
         out += 'font-weight:700;'
     }
     out += 'line-height:1.4;white-space:pre-wrap;'
     if s.align_set {
-        var align = 'left'
-        if s.align == ui.align_t.CENTER { align = 'center' }
-        if s.align == ui.align_t.END { align = 'right' }
-        out += 'text-align:' + align + ';'
+        out += 'text-align:' + text_align_css(s.align) + ';'
     }
     if s.width >= 0 {
         out += 'width:' + px(s.width) + ';'
@@ -715,7 +1015,8 @@ fn button_css(ui.node_t n):string {
     if s.bold {
         out += 'font-weight:700;'
     }
-    out += padding_css(s.padding_x, s.padding_y)
+    out += node_padding_css(n)
+    out += margin_css(n)
     out += 'line-height:1.4;'
     if s.width >= 0 {
         out += 'width:' + px(s.width) + ';'
@@ -839,9 +1140,11 @@ fn cell_align(ui.node_t n, int index):ui.align_t {
 fn text_align_css(ui.align_t align):string {
     return match align {
         ui.align_t.CENTER -> 'center'
-        ui.align_t.END -> 'right'
-        ui.align_t.START -> 'left'
-        ui.align_t.BASELINE -> 'left'
+        ui.align_t.END -> 'end'
+        ui.align_t.START -> 'start'
+        ui.align_t.BASELINE -> 'start'
+        ui.align_t.LEFT -> 'left'
+        ui.align_t.RIGHT -> 'right'
     }
 }
 
@@ -927,7 +1230,7 @@ fn radio_group_css(ui.node_t n):string {
 fn radio_css(ui.node_t n):string {
     var out = 'display:flex;align-items:center;gap:8px;box-sizing:border-box;cursor:pointer;'
     out += 'font-size:' + px(n.style.font_size) + ';color:' + style_fg_css(n.style) + ';'
-    out += padding_css(n.style.padding_x, n.style.padding_y)
+    out += node_padding_css(n)
     out += flex_css(n)
     if n.disabled {
         out += 'opacity:.45;cursor:not-allowed;'
@@ -978,7 +1281,7 @@ fn render_radio_group(ui.node_t n, string path, ref<style_buffer_t> styles):stri
 fn switch_css(ui.node_t n):string {
     var out = 'display:inline-flex;align-items:center;gap:10px;box-sizing:border-box;cursor:pointer;'
     out += 'font-size:' + px(n.style.font_size) + ';color:' + style_fg_css(n.style) + ';'
-    out += padding_css(n.style.padding_x, n.style.padding_y)
+    out += node_padding_css(n)
     out += flex_css(n)
     if n.disabled {
         out += 'opacity:.45;cursor:not-allowed;'
@@ -1313,7 +1616,7 @@ fn render_skeleton(ui.node_t n, string path, ref<style_buffer_t> styles):string 
 
 fn select_css(ui.node_t n):string {
     var out = 'display:block;box-sizing:border-box;font-family:inherit;font-size:' + px(n.style.font_size) + ';'
-    out += padding_css(n.style.padding_x, n.style.padding_y)
+    out += node_padding_css(n)
     out += 'border-radius:' + px(n.style.radius) + ';'
     out += 'color:' + style_fg_css(n.style) + ';background:' + style_bg_css(n.style) + ';'
     out += 'border:' + px(n.style.border_width) + ' solid ' + style_border_css(n.style) + ';'
@@ -1937,7 +2240,12 @@ fn markdown_children_html(ui.node_t n, string path,
     var out = ''
     var idx = 0
     for child in n.children {
-        out += render(child, path + '.' + fmt.sprintf('%d', idx), styles)
+        var child_path = path + '.' + fmt.sprintf('%d', idx)
+        if child.markdown_role.len() > 0 {
+            out += render_markdown(child, child_path, styles)
+        } else {
+            out += render(child, child_path, styles)
+        }
         idx += 1
     }
     return out
@@ -2151,10 +2459,10 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         return '<div class="nax-table-cell"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + cell_style + '">' + escape(n.text) + '</div>'
     }
     if n.kind == ui.kind_t.TEXT {
-        return '<div class="nax-text"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + text_css(n) + motion_css(n, path, styles) + '">' + escape(n.text) + '</div>'
+        return '<div class="nax-text"' + text_data_attrs(n, path) + a11y_attrs(n) + ' style="' + text_css(n) + motion_css(n, path, styles) + '">' + escape(n.text) + '</div>'
     }
     if n.kind == ui.kind_t.RICH_TEXT {
-        var rich_out = '<div class="nax-rich-text"' + data_attrs(n, path) + a11y_attrs(n) + ' style="' + text_css(n) + motion_css(n, path, styles) + '">'
+        var rich_out = '<div class="nax-rich-text"' + text_data_attrs(n, path) + a11y_attrs(n) + ' style="' + text_css(n) + motion_css(n, path, styles) + '">'
         for run in n.runs {
             var span_style = ''
             if n.style.bold || run.is_bold {
@@ -2186,7 +2494,7 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         if editor_label.len() == 0 {
             editor_label = 'rich text editor'
         }
-        var editor_attrs = data_attrs(n, path)
+        var editor_attrs = text_data_attrs(n, path)
         editor_attrs += ' role="textbox" aria-multiline="true"'
         editor_attrs += ' aria-label="' + escape(editor_label) + '"'
         if n.placeholder_text.len() > 0 {
@@ -2244,7 +2552,7 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         return editor_out
     }
     if n.kind == ui.kind_t.BUTTON || n.kind == ui.kind_t.PRIMARY_BUTTON {
-        var attrs = data_attrs(n, path) + a11y_attrs(n)
+        var attrs = text_data_attrs(n, path) + a11y_attrs(n)
         if n.disabled {
             attrs += ' disabled'
         }
@@ -2254,7 +2562,7 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         return '<button type="button" class="nax-button"' + attrs + ' style="' + button_css(n) + motion_css(n, path, styles) + '">' + escape(n.text) + '</button>'
     }
     if n.kind == ui.kind_t.INPUT {
-        var attrs = data_attrs(n, path) + ' role="textbox"'
+        var attrs = text_data_attrs(n, path) + ' role="textbox"'
         var label = n.placeholder_text
         if label.len() == 0 { label = 'text input' }
         if n.a11y_label.len() > 0 {
@@ -2269,7 +2577,7 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         }
         var s = n.style
         var style = 'box-sizing:border-box;font-family:inherit;font-size:' + px(s.font_size)
-        style += ';' + padding_css(s.padding_x, s.padding_y)
+        style += ';' + node_padding_css(n) + margin_css(n)
         style += 'border-radius:' + px(s.radius) + ';'
         style += 'color:' + style_fg_css(s) + ';'
         style += 'background:' + style_bg_css(s) + ';'
@@ -2286,7 +2594,7 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         return '<input class="nax-input" type="text"' + attrs + ' value="' + escape(n.text) + '" placeholder="' + escape(n.placeholder_text) + '" style="' + style + '">'
     }
     if n.kind == ui.kind_t.CHECKBOX {
-        var attrs = data_attrs(n, path)
+        var attrs = text_data_attrs(n, path)
         var checked = ''
         if n.checked {
             checked = ' checked'
@@ -2297,7 +2605,7 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         }
         var style = 'display:flex;align-items:center;gap:8px;box-sizing:border-box;'
         style += 'font-size:' + px(n.style.font_size) + ';color:' + style_fg_css(n.style) + ';'
-        style += padding_css(n.style.padding_x, n.style.padding_y) + 'cursor:pointer;'
+        style += node_padding_css(n) + margin_css(n) + 'cursor:pointer;'
         style += flex_css(n)
         style += motion_css(n, path, styles)
         if n.disabled {
@@ -2394,8 +2702,10 @@ pub fn render_root(ui.node_t root):string {
     var styles = new style_buffer_t()
     styles.css = ''
     styles.tooltips = ''
-    var body = render(root, '0', styles)
-    return '<style>' + theme_css() + styles.css + '</style><div id="naxui-root">' + body + styles.tooltips + '</div>'
+    var resolved = ui.resolve_directions(root)
+    var body = render(resolved, '0', styles)
+    return '<style>' + theme_css() + styles.css + '</style><div id="naxui-root"' +
+           direction_attr(resolved.resolved_direction) + '>' + body + styles.tooltips + '</div>'
 }
 
 const BASE_CSS = `*{box-sizing:border-box}
@@ -2538,7 +2848,7 @@ body{padding:16px;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-a
 .nax-rating-star{transition:color .08s ease,transform .08s ease;}
 .nax-rating-star[data-preview="1"]{color:var(--nax-color-warning,#b27a0c)!important;transform:scale(1.08);}
 .nax-skeleton{max-width:100%;}
-@media (prefers-reduced-motion:reduce){.nax-button{transition:none;}.nax-skeleton{animation:none;opacity:.75;}.nax-rating-star{transition:none;}}`
+@media (prefers-reduced-motion:reduce){.nax-button{transition:none;}.nax-skeleton{animation:none;opacity:.75;}.nax-rating-star{transition:none;}[data-nax-transition="1"]{animation:none!important;transition:none!important;}}`
 
 const PWA_HEAD = '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
 const PWA_HEAD_LINKS = '<meta name="theme-color" content="#101828">' +

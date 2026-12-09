@@ -49,6 +49,19 @@ fn order_canvas_t.push_clip(&self, int x, int y, int w, int h) {
 fn order_canvas_t.pop_clip(&self) {
 }
 
+fn order_canvas_t.push_transform(&self, int center_x, int center_y, int translate_x, int translate_y,
+                                 int scale_milli, int rotate_milli) {
+}
+
+fn order_canvas_t.pop_transform(&self) {
+}
+
+fn order_canvas_t.push_affine(&self, int a, int b, int c, int d, int tx, int ty) {
+}
+
+fn order_canvas_t.pop_affine(&self) {
+}
+
 fn fake_metrics(string s, int size, bool bold, int which):int {
     if which == 1 {
         return size * 4 / 5

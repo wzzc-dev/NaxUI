@@ -88,6 +88,19 @@ fn surface_t.pop_clip(&self) {
     nu_gpu_pop_clip()
 }
 
+fn surface_t.push_transform(&self, int center_x, int center_y, int translate_x, int translate_y,
+                            int scale_milli, int rotate_milli) {
+}
+
+fn surface_t.pop_transform(&self) {
+}
+
+fn surface_t.push_affine(&self, int a, int b, int c, int d, int tx, int ty) {
+}
+
+fn surface_t.pop_affine(&self) {
+}
+
 // True when EGL/GLES2 can be loaded on this machine.
 pub fn available():bool {
     return nu_gpu_available() == 1

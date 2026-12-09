@@ -48,6 +48,19 @@ fn fake_canvas_t.push_clip(&self, int x, int y, int w, int h) {
 fn fake_canvas_t.pop_clip(&self) {
 }
 
+fn fake_canvas_t.push_transform(&self, int center_x, int center_y, int translate_x, int translate_y,
+                                int scale_milli, int rotate_milli) {
+}
+
+fn fake_canvas_t.pop_transform(&self) {
+}
+
+fn fake_canvas_t.push_affine(&self, int a, int b, int c, int d, int tx, int ty) {
+}
+
+fn fake_canvas_t.pop_affine(&self) {
+}
+
 test 'pad_xy preserves both axes in layout and paint' {
     var root = ui.column().with_children([
         ui.text('x').font(10).pad_xy(10, 20),
@@ -127,7 +140,7 @@ test 'text center and end emit matching CSS and native paint offsets' {
     var width = ui.text_width('hi', 10)
     var out = html.render_root(root)
     testing.assert(out.contains('text-align:center'))
-    testing.assert(out.contains('text-align:right'))
+    testing.assert(out.contains('text-align:end'))
     testing.assert(out.contains('align-self:center'))
     testing.assert(out.contains('align-self:flex-end'))
     testing.assert(b.children[0].x == 50)

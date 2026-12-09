@@ -303,6 +303,29 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 - 安全 Markdown 显示子集：`ui.markdown(source)` 生成复用现有 `COLUMN`/`ROW`/`TEXT`/`RICH_TEXT` 的节点树，支持标题、段落、嵌套列表/引用、fenced code、行内 code、bold/italic 和白名单链接；raw HTML 只作文本，危险 scheme fail-closed，Web 输出 semantic escaped HTML，Native 为 display-only。
 - Web 输出 `role=tablist/tab/tabpanel`、真实 `<table>`、`role=radiogroup/radio/switch/slider`、真实 `<select>`、`role=tree/treeitem/group`、accordion 的真实 `<button>` + `aria-expanded` + `region`、breadcrumb `nav` + `aria-current`、stepper `spinbutton`、badge `status`、avatar `img`、`aria-checked`/`aria-expanded`/`aria-selected`/`aria-valuemin/max/now` 和 `:focus-visible` 焦点样式，Native 发布同源的语义树。
 
+### 方向、逻辑属性、受限 transform 与 transition
+
+RTL 使用最近显式祖先的方向，根默认 LTR；文本方向默认等于解析后的布局方向，也可用 `.text_direction(...)` 单独覆盖。逻辑边、主轴排列、文本对齐、命中、裁剪、焦点与 Native 无障碍 bounds 都由同一棵已解析方向的树驱动：
+
+```nax
+ui.column().w(420).direction(ui.direction_t.RTL).with_children([
+    ui.row().margin_start(8).padding_end(12).with_children([
+        ui.text('start').w(160).align_start(),
+        ui.text('end').w(160).align_end(),
+    ]),
+    ui.column().w(40).h(28).absolute_inset(8, -1, -1, 8).inset_end(16),
+    ui.column().w(80).h(40).translate(12, 6).scale_centered(1.5)
+        .rotate_centered(30.0).transition(ui.transition(240, ui.easing_t.EASE_OUT)),
+])
+```
+
+- **方向继承**：未设置 `.direction(...)` 的节点继承最近显式祖先；显式 RTL 不会泄漏到祖先的兄弟子树。`.text_direction(...)` 未设置时继承布局方向；设置后只影响该节点的文本测量、换行、对齐、caret/selection 和实际文字绘制，不改变父级主轴几何。Web 在根/显式方向节点输出 `dir="ltr|rtl"`，容器继续保留语义角色和 ARIA。
+- **逻辑盒属性**：`.margin_start/.margin_end` 在 LTR 映射 left/right，在 RTL 映射 right/left；`.padding_start/.padding_end` 只覆盖 `.pad()/.pad_xy()` 的对应物理侧，另一侧仍保留原 padding；`.inset_start/.inset_end` 只覆盖 `absolute_inset(top, right, bottom, left)` 的同一个物理侧，另一侧物理值保持不变。逻辑属性没有设置时不会写入或静默覆盖无关物理值。Web 输出 `margin-inline-start/end`、`padding-inline-start/end` 和 `inset-inline-start/end`，不是把逻辑属性提前降级成固定的 left/right。
+- **逻辑对齐与镜像**：`.align_start()`/`.align_end()` 是 `align_t.START/END` 的便捷入口；column、row 的交叉轴、row/row wrap/grid 的主轴和列顺序按解析后的方向解析。row wrap 的换行顺序和 grid 的列填充顺序也在 RTL 下镜像，absolute inset、溢出裁剪、滚动跟随、命中矩形和焦点链读取同一几何。显式 `.align(ui.align_t.LEFT/RIGHT)` 仍是物理语义；显式 center 不随方向变化。
+- **受限 2D transform**：`.translate(int x, int y)`、`.scale_centered(float factor)`、`.rotate_centered(float degrees)` 只建立视觉层，不改变布局占位。组合顺序固定为 translate → centered scale → centered rotate；不支持任意矩阵、skew、3D、独立 transform-origin 或透视。`scale_centered` 只接受正的有限值，稳定夹紧到 `[0.01, 100.0]`，非法/NaN 为 identity；`rotate_centered` 将有限值夹紧到 `[-3600, 3600]` 度，NaN 为 0。绘制、裁剪、命中、hover/tooltip 锚点和 Native a11y bounds 使用变换后的几何；Web 用同一顺序的 CSS `transform`，macOS 用 CoreGraphics CTM。布局树和 sibling `.z()` 顺序不被 transform 改写，也不是完整 CSS stacking context。
+- **显式 transition**：`.transition(ui.transition(duration_ms, easing))` 只为显式 opt-in 的节点启用 background、foreground、border、opacity 和 transform 的数值/颜色/token 插值。transition 从上一棵树的当前视觉值开始，状态树中的目标值仍是唯一真源；快速切换会从当前插值值重新出发，不使用不可释放的宿主计时器。Native 使用既有 `ui.clock`/motion clock，Web 输出 CSS transition 并在 `prefers-reduced-motion: reduce` 下关闭；Native 的共享 reduced-motion setting 下立即落到终态。动效不参与布局/命中/键盘/焦点语义，输入事件始终按当前逻辑状态处理。
+- **平台边界**：Linux GTK/X11、Windows DIB 和 portable 当前没有共享的可变换绘制路径，`nu_transform_supported()==0`，draw transform 为 identity/no-op，hit 保持同一坐标空间；这些平台不声明 transform GUI parity，也不声称 macOS 的 CoreGraphics transform 与浏览器逐像素一致。Web 与 macOS 的文本 shaping、断行、字体和抗锯齿仍由各自真实后端决定。
+
 ### 布局原语（z-index / 四边 sticky / 横向与双轴滚动 / baseline）
 
 公开修饰符都返回值语义的 `node_t`，Native 几何和 Web CSS 使用同一组约束：
@@ -844,7 +867,7 @@ Relaunch 和 Quit；动作与按钮/菜单走同一 Nax callback 路径，不替
 smoke 会打包并 `lsregister` `.app`，检查 document type/UTI/URL scheme；本机未安装
 `duti`，因此没有修改或断言默认 `.naxdoc` handler，实际 blocker 写入 `summary.txt`。
 `NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 的纯 Nax 部分为
-**242/242**；overlay 场景还在干净的 `build-macos/smoke/overlays-clean-2`
+**259/259**；overlay 场景还在干净的 `build-macos/smoke/overlays-clean-2`
 输出目录以独立 smoke 完成 full `SUMMARY PASS`，并生成了公开 AX 剪枝、
 dialog/popover state 和 toast live-region 断言。此次没有把完整 Aqua driver
 序列作为一个命令重新全绿，因此 lifecycle 证据仍以独立 smoke 为准。
@@ -857,7 +880,7 @@ Windows/Linux 的 CI 只做编译/静态检查，不冒充 GUI 运行时证据�
 ### 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、rich text、markdown、rich editor、alignment、layout primitives、widgets、控件广度 wave 1、Web 控件语义、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell、desktop_lifecycle 和 SVG 测试；当前结果分别为 **42/42**、**15/15**、**13/13**、**16/16**、**9/9**、**21/21**、**25/25**、**9/9**、**4/4**、**19/19**、**10/10**、**9/9**、**1/1**、**4/4**、**7/7**、**7/7**、**14/14** 和 **17/17**（共 **242/242**）。
+- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、rich text、markdown、rich editor、alignment、layout primitives、Web layout serializer、RTL/transform/transition、widgets、控件广度 wave 1、Web 控件语义、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell、desktop_lifecycle 和 SVG 测试；当前结果分别为 **42/42**、**15/15**、**14/14**、**16/16**、**9/9**、**21/21**、**2/2**、**13/13**、**26/26**、**9/9**、**4/4**、**19/19**、**10/10**、**9/9**、**1/1**、**4/4**、**7/7**、**7/7**、**14/14** 和 **17/17**（共 **259/259**）。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 - `scripts/package-macos-app.sh` 生成可运行 `NaxUI.app` 和带 Applications symlink 的 DMG；`scripts/package-linux-packages.sh` 生成 deb/rpm；`scripts/package-windows-installer.ps1` 生成 per-user NSIS 安装器。
@@ -874,6 +897,7 @@ Windows/Linux 的 CI 只做编译/静态检查，不冒充 GUI 运行时证据�
 - [`examples/widgets_web/widgets_web.n`](examples/widgets_web/widgets_web.n)：Web 端的语义 tabs、真实 table 和 scrollTop 虚拟列表。
 - [`examples/form_widgets/form_widgets.n`](examples/form_widgets/form_widgets.n)：radio/switch/slider/普通/搜索/多选 select/tree 的值语义 native 示例，包含快照和真实窗口入口；[真实 macOS 窗口截图](docs/screenshots/readme/native-form-widgets.png)、[搜索过滤](docs/screenshots/readme/native-form-widgets-search.png)、[无匹配空态](docs/screenshots/readme/native-form-widgets-search-empty.png)、[多选](docs/screenshots/readme/native-form-widgets-multi.png) 和 [radio roving focus](docs/screenshots/readme/native-form-widgets-radio.png)。
 - [`examples/controls_wave1/controls_wave1.n`](examples/controls_wave1/controls_wave1.n)：8 个控件广度 wave 1 控件、键盘操作说明和状态回调；[真实 macOS Aqua/Metal 窗口截图](docs/screenshots/readme/native-controls-wave1.png)，点击/键盘/hover/焦点证据和 11 张截图由 [`tests/smoke/controls_wave1_macos_smoke.sh`](tests/smoke/controls_wave1_macos_smoke.sh) 写入 `build-macos/smoke/controls_wave1/`。
+- [`examples/rtl_transform/rtl_transform.n`](examples/rtl_transform/rtl_transform.n)：LTR/RTL 切换、逻辑 inset/padding、row/grid 镜像、start/end 文本对齐、translate/scale/rotate、变换后命中和显式 transition；真实 macOS Aqua/Metal 截图与键盘/点击证据在 [`docs/screenshots/readme/native-rtl-transform.png`](docs/screenshots/readme/native-rtl-transform.png) 及同目录交互态，smoke 日志/controls/BMP stats 在 `build-macos/smoke/rtl_transform/`。
 - [`examples/layout_primitives/layout_primitives.n`](examples/layout_primitives/layout_primitives.n)：sibling z-index、四边 sticky、横向/双轴滚动、Native 横纵 scrollbar 和 CoreText baseline 的 native 示例；[真实 macOS 窗口截图](docs/screenshots/readme/native-layout-maturity.png)，smoke 日志/controls/关键截图在 [`docs/evidence/layout-maturity/`](docs/evidence/layout-maturity/)。
 - [`examples/scroll_interaction/scroll_interaction.n`](examples/scroll_interaction/scroll_interaction.n)：Native 自定义 track/thumb 拖动与页进、inner→outer→root 键盘滚动、输入/select/tree 保留自身按键语义；[真实 macOS Aqua 窗口截图](docs/screenshots/readme/native-scroll-interaction.png)，日志、controls 与 PNG/BMP stats 写入 `build-macos/smoke/scroll_interaction/`。
 - [`examples/svg/svg.n`](examples/svg/svg.n)：受限 SVG 子集、viewBox meet、uniform transform、opacity 和真实 CoreGraphics 光栅；`--dump` 输出 canonical geometry，`--snapshot` 输出 PNG，真实 Aqua 截图由 [`tests/smoke/svg_macos_smoke.sh`](tests/smoke/svg_macos_smoke.sh) 生成。
@@ -1611,11 +1635,11 @@ macOS arm64 上的三框架 UI 性能基准、每轮原始测量、profile 和�
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/markdown/markdown.n` **13/13**；`tests/rich_editor/rich_editor.n` **16/16**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/widgets/widgets.n` **26/26**；`tests/controls_wave1/controls_wave1.n` **9/9**；`tests/web_widgets/controls_wave1/controls_wave1.n` **4/4**；`tests/overlays/overlays.n` **19/19**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/desktop_lifecycle/desktop_lifecycle.n` **14/14**；`tests/svg/svg.n` **17/17**（共 243/243） |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/markdown/markdown.n` **14/14**；`tests/rich_editor/rich_editor.n` **16/16**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/web_layout_primitives/serializer/serializer.n` **2/2**；`tests/rtl_transform/rtl_transform.n` **13/13**；`tests/widgets/widgets.n` **26/26**；`tests/controls_wave1/controls_wave1.n` **9/9**；`tests/web_widgets/controls_wave1/controls_wave1.n` **4/4**；`tests/overlays/overlays.n` **19/19**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/desktop_lifecycle/desktop_lifecycle.n` **14/14**；`tests/svg/svg.n` **17/17**（共 259/259） |
 | 开发者 CLI smoke | `./tests/cli/naxui_cli_smoke.sh --quick` 或 `--full` | quick：三个模板 init/doctor/test 发现与 fail-closed 负例；full 另含真实 native 构建、三模板 PNG snapshot、失败测试和 watch 重建/清理；evidence 在 `test-results/cli/` |
 | macOS desktop services smoke | `./tests/smoke/macos_desktop_smoke.sh` | Aqua 真实 NSMenu/右键 popup、NSOpenPanel/NSSavePanel/NSAlert、Carbon hotkey 注册/注销、callback/repaint、截图与关闭 |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
-| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；本轮完整运行 **207 个用例：205 通过、2 个 Chromium-only 用例按引擎跳过**，其中 `tests/web/e2e/markdown.spec.js` **12/12**、`tests/web/e2e/overlays.spec.js` **24/24**、`tests/web/e2e/layout-primitives.spec.js` **39/39**、`tests/web/e2e/svg.spec.js` **6/6**、`tests/web/e2e/rich-text.spec.js` **6/6**、`tests/web/e2e/rich-editor.spec.js` **12/12**、`tests/web/e2e/emoji.spec.js` **9/9**；安全、会话、移动视口、Markdown semantic HTML/escaped XSS/危险 scheme fail-closed、普通/可搜索/多选表单控件、radio roving focus、popover 键盘首项焦点/边缘 flip/clamp、页面/容器滚动跟随、toast queue/hover pause、overlay、z-index/四边 sticky/横向与双轴滚动、SVG、rich-text semantic spans/visual wrapping、rich-editor typed text/跨 run 选择和样式、emoji 和 tooltip hover/focus/clamp/dismissal |
+| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；本轮完整运行 **222 个用例：220 通过、2 个 Chromium-only 用例按引擎跳过**，其中 `tests/web/e2e/markdown.spec.js` **12/12**、`tests/web/e2e/overlays.spec.js` **24/24**、`tests/web/e2e/layout-primitives.spec.js` **39/39**、`tests/web/e2e/rtl-transform.spec.js` **15/15**、`tests/web/e2e/svg.spec.js` **6/6**、`tests/web/e2e/rich-text.spec.js` **6/6**、`tests/web/e2e/rich-editor.spec.js` **12/12**、`tests/web/e2e/emoji.spec.js` **9/9**；安全、会话、移动视口、Markdown semantic HTML/escaped XSS/危险 scheme fail-closed、普通/可搜索/多选表单控件、radio roving focus、RTL 主轴/start-end 逻辑边/文本方向/transform 命中/transition 终态和 reduced-motion、popover 键盘首项焦点/边缘 flip/clamp、页面/容器滚动跟随、toast queue/hover pause、overlay、z-index/四边 sticky/横向与双轴滚动、SVG、rich-text semantic spans/visual wrapping、rich-editor typed text/跨 run 选择和样式、emoji 和 tooltip hover/focus/clamp/dismissal |
 | macOS layout maturity smoke | `NAXUI_SMOKE_BIN=build-macos/layout_maturity_smoke ./tests/smoke/layout_maturity_macos_smoke.sh` | Aqua/Metal 真实窗口中的 z 重叠命中、四边 sticky、横纵 scrollbar 颜色/hover/拖动/页进、横纵 wheel 和键盘路由；生成 README 截图与 `docs/evidence/layout-maturity/` |
 | HTTPS E2E | `./scripts/test-web-https.sh` | 自签名证书 + curl + Chromium |
 | Native Linux smoke | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe；resize/expose 非空 framebuffer |
@@ -1699,6 +1723,7 @@ macOS arm64 上的三框架 UI 性能基准、每轮原始测量、profile 和�
 ### 其他未完成或范围外
 
 - 布局已支持 aspect、absolute、sibling z-index、四边 sticky、横向/双轴滚动、按轴 wheel/键盘嵌套滚动链、Native 横纵自定义 scrollbar 和 row baseline，但还不是完整 CSS flex/grid：`z()` 只排序同一父节点的兄弟，不是完整 CSS stacking context（不处理祖先 context、3D/transform 或跨祖先层级）；sticky 只作用于直接滚动子节点，嵌套 sticky 和任意 overflow 祖先的 CSS sticky 未实现；baseline 只覆盖 row/row wrap，column/grid 不高仿 CSS baseline；Web 仍使用浏览器原生 overflow scrollbar，没有通用 CSS scrollbar、惯性/回弹或原生主题；Native scrollbar 的真实交互证据只在 macOS arm64 Aqua，Linux/Windows 仅覆盖共享代码/CI 编译，不声明 GUI parity；嵌套滚动不改变 `scroll_to`、滚动恢复和虚拟列表物化契约；虚拟列表按可见窗口物化，不是惰性节点树。
+- 方向感知布局覆盖 LTR/RTL 最近祖先继承、start/end 逻辑边、row/row wrap/grid 主轴镜像、文本 start/end 对齐和同一几何上的命中/裁剪/焦点；它不是完整 Unicode BiDi 引擎，没有 bidi reordering、混合方向 run 的复杂 shaping 或完整 CSS `direction`/`unicode-bidi` 规则。受限 transform 只有 translate/centered scale/centered rotate，固定顺序且不改变布局占位；没有任意矩阵、skew、3D、独立 transform-origin、透视、祖先 transform context 或完整 stacking context。Transitions 只插值已存在的数值/颜色/token 和 transform，不动画布局尺寸；只有显式 `.transition()` 的节点参与。真实 RTL/transform/transition GUI 交互证据只在 macOS arm64 Aqua/Metal 与 Playwright 三引擎；Linux/Windows 只证明共享 core/CI 编译和 fail-closed identity 边界，不声称 GUI parity。
 - 表单控件只实现常用单值/单选/受控多选语义：radio group 的 roving focus、select 搜索和多选已接通，但搜索只做大小写不敏感 substring、不提供异步/远程 options/fuzzy ranking 或逐 option disabled 多选；slider 只有整数步长，tree 只展开可见项且没有虚拟化/多选/拖放；这些控件也不提供平台原生主题渲染。
 - 控件广度 wave 1 只实现上述常用值语义：avatar 没有图片路径，breadcrumbs 没有 overflow menu，skeleton 没有 shimmer/渐变 API，rating 没有半星/拖动；交互式 native 证据只在 macOS arm64 Aqua/Metal 捕获，Windows/Linux 仅共享 core/CI 编译和 Web ARIA 证据。
 - 动画/主题/图片是 v1：动画只支持数值和颜色补间，可做 opacity、offset、背景/前景/边框颜色，不能动画布局尺寸，也没有完整 CSS timeline/keyframes 作者 API；主题是进程全局 `theme_t`，不会按 Web 会话保存；图片 fixture/测试只验证 PNG，JPEG 解码和资源 MIME 路径已接通但没有独立 fixture，也没有远程认证图片、图标系统或纹理图集。SVG 是独立受限渲染节点，不能当作通用 SVG DOM/CSS 或跨平台光栅；富文本是 paragraph runs，不是通用文本布局。Web 动画由浏览器 CSS keyframes 执行，Native 由现有 16 ms 事件/呈现循环重绘，两者不共享逐帧时钟。

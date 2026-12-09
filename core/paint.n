@@ -14,6 +14,11 @@ pub type canvas_t = interface {
     fn svg(int x, int y, int w, int h, string commands, int opacity):bool
     fn push_clip(int x, int y, int w, int h)
     fn pop_clip()
+    fn push_transform(int center_x, int center_y, int translate_x, int translate_y,
+                      int scale_milli, int rotate_milli)
+    fn pop_transform()
+    fn push_affine(int a, int b, int c, int d, int tx, int ty)
+    fn pop_affine()
 }
 
 fn center_text_x(string s, int font, int x, int w, bool bold):int {
@@ -22,6 +27,33 @@ fn center_text_x(string s, int font, int x, int w, bool bold):int {
 
 fn center_text_y(int font, int y, int h):int {
     return y + (h - line_height(font)) / 2
+}
+
+fn shifted_box(box_t b, int x, int y):box_t {
+    return box_t{
+        path: b.path,
+        x: x,
+        y: y,
+        w: b.w,
+        h: b.h,
+        rtl: b.rtl,
+        text_rtl: b.text_rtl,
+        padding_left: b.padding_left,
+        padding_right: b.padding_right,
+        padding_top: b.padding_top,
+        padding_bottom: b.padding_bottom,
+        children: b.children,
+    }
+}
+
+fn text_direction(box_t b):direction_t {
+    if b.text_rtl { return direction_t.RTL }
+    return direction_t.LTR
+}
+
+fn layout_direction(box_t b):direction_t {
+    if b.rtl { return direction_t.RTL }
+    return direction_t.LTR
 }
 
 fn scaled(color_t c, int opacity):color_t {
@@ -34,7 +66,8 @@ fn scaled(color_t c, int opacity):color_t {
 
 fn paint_checkbox(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
     var s = 18
-    var bx = b.x + n.style.padding_x
+    var bx = b.x + b.padding_left
+    if b.rtl { bx = b.x + b.w - b.padding_right - s }
     var by = b.y + (b.h - s) / 2
     if n.checked {
         c.rect(bx, by, s, s, 4, scaled(primary_color(), alpha))
@@ -45,17 +78,18 @@ fn paint_checkbox(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
         c.stroke(bx, by, s, s, 4, 1, scaled(line_color(), alpha))
     }
     var tx = bx + s + 8
+    if b.rtl {
+        tx = bx - 8 - text_width_weighted(n.text, n.style.font_size, n.style.bold)
+    }
     var ty = center_text_y(n.style.font_size, b.y, b.h)
     c.text(tx, ty, n.text, n.style.font_size, n.style.bold, fg)
 }
 
 fn paint_progress(node_t n, box_t b, canvas_t c, int alpha, color_t track, color_t fill) {
-    var pad_x = n.style.padding_x
-    var pad_y = n.style.padding_y
-    var x = b.x + pad_x
-    var y = b.y + pad_y
-    var w = b.w - pad_x * 2
-    var h = b.h - pad_y * 2
+    var x = b.x + b.padding_left
+    var y = b.y + b.padding_top
+    var w = b.w - b.padding_left - b.padding_right
+    var h = b.h - b.padding_top - b.padding_bottom
     if h < 2 { h = 2 }
     var pct = n.value
     if pct < 0 { pct = 0 }
@@ -78,7 +112,8 @@ fn fg_for_tree(node_t n, int at_ms):color_t {
 
 fn paint_radio_indicator(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
     var s = 18
-    var bx = b.x + n.style.padding_x
+    var bx = b.x + b.padding_left
+    if b.rtl { bx = b.x + b.w - b.padding_right - s }
     var by = b.y + (b.h - s) / 2
     var ring = line_color()
     var fill = card_color()
@@ -96,6 +131,9 @@ fn paint_radio_indicator(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
         c.rect(bx + 5, by + 5, 8, 8, 4, scaled(white(), alpha))
     }
     var tx = bx + s + 8
+    if b.rtl {
+        tx = bx - 8 - text_width_weighted(n.text, n.style.font_size, n.style.bold)
+    }
     var ty = center_text_y(n.style.font_size, b.y, b.h)
     var text_col = fg
     if n.disabled { text_col = scaled(muted(), alpha) }
@@ -105,7 +143,8 @@ fn paint_radio_indicator(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
 fn paint_switch(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
     var track_w = 38
     var track_h = 22
-    var tx = b.x + n.style.padding_x
+    var tx = b.x + b.padding_left
+    if b.rtl { tx = b.x + b.w - b.padding_right - track_w }
     var ty = b.y + (b.h - track_h) / 2
     var track = track_color()
     if n.checked { track = primary_color() }
@@ -115,6 +154,9 @@ fn paint_switch(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
     if n.checked { knob_x = tx + track_w - 20 }
     c.rect(knob_x, ty + 2, 18, 18, 9, scaled(white(), alpha))
     var label_x = tx + track_w + 10
+    if b.rtl {
+        label_x = tx - 10 - text_width_weighted(n.text, n.style.font_size, n.style.bold)
+    }
     var label_y = center_text_y(n.style.font_size, b.y, b.h)
     var text_col = fg
     if n.disabled { text_col = scaled(muted(), alpha) }
@@ -122,9 +164,8 @@ fn paint_switch(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
 }
 
 fn paint_slider(node_t n, box_t b, canvas_t c, int alpha) {
-    var pad = n.style.padding_x
-    var x = b.x + pad
-    var w = b.w - pad * 2
+    var x = b.x + b.padding_left
+    var w = b.w - b.padding_left - b.padding_right
     if w < 2 { w = 2 }
     var y = b.y + b.h / 2
     var track = track_color()
@@ -143,9 +184,14 @@ fn paint_slider(node_t n, box_t b, canvas_t c, int alpha) {
     if pct > 100 { pct = 100 }
     var fw = w * pct / 100
     if fw > 0 {
-        c.rect(x, y - 3, fw, 6, 3, scaled(fill, alpha))
+        if b.rtl {
+            c.rect(x + w - fw, y - 3, fw, 6, 3, scaled(fill, alpha))
+        } else {
+            c.rect(x, y - 3, fw, 6, 3, scaled(fill, alpha))
+        }
     }
     var knob_x = x + fw - 7
+    if b.rtl { knob_x = x + w - fw - 7 }
     if knob_x < x { knob_x = x }
     if knob_x + 14 > x + w { knob_x = x + w - 14 }
     c.rect(knob_x, y - 7, 14, 14, 7, scaled(card_color(), alpha))
@@ -153,15 +199,18 @@ fn paint_slider(node_t n, box_t b, canvas_t c, int alpha) {
 }
 
 fn paint_select(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
-    var pad_x = n.style.padding_x
     var text = select_text(n)
-    var tx = b.x + pad_x
+    var tx = b.x + b.padding_left
+    if b.text_rtl {
+        tx = b.x + b.w - b.padding_right - text_width_weighted(text, n.style.font_size, n.style.bold)
+    }
     var ty = center_text_y(n.style.font_size, b.y, b.h)
     var color = fg
     if n.value < 0 { color = scaled(muted(), alpha) }
     if n.disabled { color = scaled(muted(), alpha) }
     c.text(tx, ty, text, n.style.font_size, n.style.bold, color)
-    var cx = b.x + b.w - pad_x - 8
+    var cx = b.x + b.w - b.padding_right - 8
+    if b.rtl { cx = b.x + b.padding_left + 8 }
     var cy = b.y + b.h / 2
     c.line(cx - 4, cy - 2, cx, cy + 2, 2, scaled(muted(), alpha))
     c.line(cx, cy + 2, cx + 4, cy - 2, 2, scaled(muted(), alpha))
@@ -175,19 +224,32 @@ fn paint_tree_item(node_t n, box_t b, canvas_t c, int alpha, int at_ms) {
         c.rect(b.x + 2, b.y + 1, b.w - 4, b.h - 2, 5, scaled(accent_soft(), alpha))
     }
     var dx = b.x + indent
+    if b.rtl { dx = b.x + b.w - indent }
     var dy = b.y + b.h / 2
     if n.children.len() > 0 {
         if n.expanded {
             c.line(dx, dy - 2, dx + 5, dy + 3, 2, scaled(fg_for_tree(n, at_ms), row_alpha))
             c.line(dx + 5, dy + 3, dx + 10, dy - 2, 2, scaled(fg_for_tree(n, at_ms), row_alpha))
         } else {
-            c.line(dx + 1, dy - 4, dx + 6, dy, 2, scaled(fg_for_tree(n, at_ms), row_alpha))
-            c.line(dx + 6, dy, dx + 1, dy + 4, 2, scaled(fg_for_tree(n, at_ms), row_alpha))
+            if b.rtl {
+                c.line(dx - 1, dy - 4, dx - 6, dy, 2, scaled(fg_for_tree(n, at_ms), row_alpha))
+                c.line(dx - 6, dy, dx - 1, dy + 4, 2, scaled(fg_for_tree(n, at_ms), row_alpha))
+            } else {
+                c.line(dx + 1, dy - 4, dx + 6, dy, 2, scaled(fg_for_tree(n, at_ms), row_alpha))
+                c.line(dx + 6, dy, dx + 1, dy + 4, 2, scaled(fg_for_tree(n, at_ms), row_alpha))
+            }
         }
     }
     var color = fg_for_tree(n, at_ms)
     if n.tree_selected { color = primary_color() }
     var tx = b.x + indent + 18
+    if b.rtl {
+        tx = b.x + b.w - indent - 18 - text_width_weighted(
+            n.text,
+            n.style.font_size,
+            n.tree_selected || n.style.bold,
+        )
+    }
     var ty = center_text_y(n.style.font_size, b.y, b.h)
     c.text(tx, ty, n.text, n.style.font_size, n.tree_selected || n.style.bold, scaled(color, row_alpha))
 }
@@ -196,8 +258,12 @@ fn paint_accordion_header(node_t n, box_t b, canvas_t c, int alpha) {
     var fg = ink()
     if n.disabled { fg = muted() }
     c.rect(b.x, b.y, b.w, b.h, 0, scaled(card_color(), alpha))
+    var tx = b.x + 14
+    if b.text_rtl {
+        tx = b.x + b.w - 34 - text_width_weighted(n.text, n.style.font_size, true)
+    }
     c.text(
-        b.x + 14,
+        tx,
         center_text_y(n.style.font_size, b.y, b.h),
         n.text,
         n.style.font_size,
@@ -205,6 +271,7 @@ fn paint_accordion_header(node_t n, box_t b, canvas_t c, int alpha) {
         scaled(fg, alpha),
     )
     var cx = b.x + b.w - 20
+    if b.rtl { cx = b.x + 20 }
     var cy = b.y + b.h / 2
     if n.expanded {
         c.line(cx - 4, cy + 2, cx, cy - 2, 2, scaled(muted(), alpha))
@@ -259,12 +326,17 @@ fn paint_breadcrumb_item(node_t n, box_t b, canvas_t c, int alpha) {
     if n.checked { fg = ink() }
     if n.disabled { fg = muted() }
     var tx = b.x
+    if b.text_rtl {
+        tx = b.x + b.w - text_width_weighted(n.text, n.style.font_size, n.checked || n.style.bold)
+    }
     var ty = center_text_y(n.style.font_size, b.y, b.h)
     c.push_clip(b.x, b.y, b.w, b.h)
     c.text(tx, ty, n.text, n.style.font_size, n.checked || n.style.bold, scaled(fg, alpha))
     if n.checked {
         var w = text_width_weighted(n.text, n.style.font_size, true)
-        c.line(b.x, b.y + b.h - 2, b.x + w, b.y + b.h - 2, 1, scaled(primary_color(), alpha))
+        var ux = b.x
+        if b.text_rtl { ux = b.x + b.w - w }
+        c.line(ux, b.y + b.h - 2, ux + w, b.y + b.h - 2, 1, scaled(primary_color(), alpha))
     }
     c.pop_clip()
 }
@@ -397,6 +469,25 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
     var own_y = offset_y + style_offset_y_at(n.style, at_ms)
     var x = b.x + own_x
     var y = b.y + own_y
+    var translate_x = style_translate_x_at(n.style, at_ms)
+    var translate_y = style_translate_y_at(n.style, at_ms)
+    var scale = style_scale_at(n.style, at_ms)
+    var rotate_degrees = style_rotate_degrees_at(n.style, at_ms)
+    var transformed = translate_x != 0 || translate_y != 0 ||
+                      scale <= 0.9999 || scale >= 1.0001 ||
+                      rotate_degrees <= -0.0001 || rotate_degrees >= 0.0001
+    if transformed {
+        var scale_milli = (scale * 1000.0) as int
+        var rotate_milli = (rotate_degrees * 1000.0) as int
+        c.push_transform(
+            b.x + b.w / 2,
+            b.y + b.h / 2,
+            translate_x,
+            translate_y,
+            scale_milli,
+            rotate_milli,
+        )
+    }
     var bg = scaled(style_bg_at(n.style, at_ms), alpha)
     var fg = scaled(style_fg_at(n.style, at_ms), alpha)
     var border = scaled(style_border_at(n.style, at_ms), alpha)
@@ -408,26 +499,25 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
         c.stroke(x, y, b.w, b.h, n.style.radius, n.style.border_width, border)
     }
 
-    var pad_x = n.style.padding_x
-    var pad_y = n.style.padding_y
+    var pad_left = b.padding_left
+    var pad_right = b.padding_right
+    var pad_top = b.padding_top
+    var pad_bottom = b.padding_bottom
+    var inner_w = b.w - pad_left - pad_right
+    var text_dir = text_direction(b)
     match n.kind {
         kind_t.TEXT -> {
-            var inner_w = b.w - pad_x * 2
             if inner_w < 0 { inner_w = 0 }
             var lines = wrap_text_weighted(n.text, n.style.font_size, inner_w, n.style.bold)
-            var ty = y + pad_y
+            var ty = y + pad_top
             for line in lines {
-                var tx = x + pad_x
-                if n.style.align == align_t.CENTER || n.style.align == align_t.END {
-                    var line_w = text_width_weighted(line, n.style.font_size, n.style.bold)
-                    tx = align_x(n.style.align, tx, inner_w, line_w)
-                }
+                var line_w = text_width_weighted(line, n.style.font_size, n.style.bold)
+                var tx = align_x_dir(n.style.align, x + pad_left, inner_w, line_w, text_dir)
                 c.text(tx, ty, line, n.style.font_size, n.style.bold, fg)
                 ty += line_height(n.style.font_size)
             }
         }
         kind_t.RICH_TEXT -> {
-            var inner_w = b.w - pad_x * 2
             if inner_w < 0 { inner_w = 0 }
             var paragraph_fg = style_fg_at(n.style, at_ms)
             var lines = wrap_rich_text(
@@ -437,9 +527,9 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                 inner_w,
                 paragraph_fg,
             )
-            var ty = y + pad_y
+            var ty = y + pad_top
             for line in lines {
-                var tx = align_x(n.style.align, x + pad_x, inner_w, line.width)
+                var tx = align_x_dir(n.style.align, x + pad_left, inner_w, line.width, text_dir)
                 var lx = tx
                 for segment in line.segments {
                     var drew = 0
@@ -474,13 +564,12 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
             }
         }
         kind_t.RICH_EDITOR -> {
-            var inner_w = b.w - pad_x * 2
             if inner_w < 0 { inner_w = 0 }
             var paragraph_fg = style_fg_at(n.style, at_ms)
             if rich_editor_plain(n.editor).len() == 0 && n.placeholder_text.len() > 0 {
                 c.text(
-                    x + pad_x,
-                    y + pad_y,
+                    x + pad_left,
+                    y + pad_top,
                     n.placeholder_text,
                     n.style.font_size,
                     n.style.bold,
@@ -494,9 +583,9 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                     inner_w,
                     paragraph_fg,
                 )
-                var ty = y + pad_y
+                var ty = y + pad_top
                 for line in lines {
-                    var tx = align_x(n.style.align, x + pad_x, inner_w, line.width)
+                    var tx = align_x_dir(n.style.align, x + pad_left, inner_w, line.width, text_dir)
                     var lx = tx
                     for segment in line.segments {
                         var drew = 0
@@ -550,48 +639,56 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
             }
             if n.style.rows > 1 {
                 var lines = split_lines(label)
-                var ty = y + pad_y
+                var ty = y + pad_top
                 for line in lines {
-                    c.text(x + pad_x, ty, line, n.style.font_size, false, col)
+                    var tx = x + pad_left
+                    if b.text_rtl {
+                        tx = x + b.w - pad_right - text_width_weighted(line, n.style.font_size, false)
+                    }
+                    c.text(tx, ty, line, n.style.font_size, false, col)
                     ty += line_height(n.style.font_size)
                 }
             } else {
-                c.text(x + pad_x, y + (b.h - line_height(n.style.font_size)) / 2, label, n.style.font_size, false, col)
+                var tx = x + pad_left
+                if b.text_rtl {
+                    tx = x + b.w - pad_right - text_width_weighted(label, n.style.font_size, false)
+                }
+                c.text(tx, y + (b.h - line_height(n.style.font_size)) / 2, label, n.style.font_size, false, col)
             }
         }
         kind_t.CHECKBOX -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_checkbox(n, shifted, c, alpha, fg)
         }
         kind_t.RADIO -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_radio_indicator(n, shifted, c, alpha, fg)
         }
         kind_t.RADIO_GROUP -> {
         }
         kind_t.SWITCH -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_switch(n, shifted, c, alpha, fg)
         }
         kind_t.SLIDER -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_slider(n, shifted, c, alpha)
         }
         kind_t.SELECT -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_select(n, shifted, c, alpha, fg)
         }
         kind_t.TREE -> {
         }
         kind_t.TREE_ITEM -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_tree_item(n, shifted, c, alpha, at_ms)
         }
         kind_t.DIVIDER -> {
             c.line(x, y, x + b.w, y, 1, scaled(line_color(), alpha))
         }
         kind_t.PROGRESS -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_progress(n, shifted, c, alpha, bg, fg)
         }
         kind_t.IMAGE -> {
@@ -630,11 +727,9 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
             }
         }
         kind_t.TABLE -> {
-            var table_pad_x = n.style.padding_x
-            var table_pad_y = n.style.padding_y
-            var table_x = x + table_pad_x
-            var table_y = y + table_pad_y
-            var w = b.w - table_pad_x * 2
+            var table_x = x + pad_left
+            var table_y = y + pad_top
+            var w = b.w - pad_left - pad_right
             if w < 0 { w = 0 }
             var header_h = table_header_height(n)
             var widths = table_widths(n, w)
@@ -645,7 +740,9 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                 var col_w = 0
                 if col_index < widths.len() {
                     col_w = widths[col_index]
-                    var tx = align_x(column.align, table_x + offset + 12, col_w - 24, text_width_weighted(column.title, 14, true))
+                    var tx = align_x_dir(column.align, table_x + offset + 12, col_w - 24,
+                                         text_width_weighted(column.title, 14, true),
+                                         layout_direction(b))
                     var ty = center_text_y(14, table_y, header_h)
                     c.push_clip(table_x + offset, table_y, col_w, header_h)
                     c.text(tx, ty, column.title, 14, true, scaled(muted(), alpha))
@@ -669,7 +766,7 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
             for col_w in widths {
                 offset += col_w
                 if col_index < widths.len() - 1 {
-                    c.line(table_x + offset, table_y, table_x + offset, y + b.h - table_pad_y, 1, scaled(line_color(), alpha))
+                    c.line(table_x + offset, table_y, table_x + offset, y + b.h - pad_bottom, 1, scaled(line_color(), alpha))
                 }
                 col_index += 1
             }
@@ -678,7 +775,7 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
         }
         kind_t.TABLE_CELL -> {
             var tw = text_width_weighted(n.text, n.style.font_size, n.style.bold)
-            var tx = align_x(n.style.align, x + 12, b.w - 24, tw)
+            var tx = align_x_dir(n.style.align, x + 12, b.w - 24, tw, text_direction(b))
             var ty = center_text_y(n.style.font_size, y, b.h)
             c.push_clip(x, y, b.w, b.h)
             c.text(tx, ty, n.text, n.style.font_size, n.style.bold, scaled(style_fg_at(n.style, at_ms), alpha))
@@ -713,13 +810,21 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
         }
         kind_t.TOAST -> {
             if n.open {
-                var title_y = y + pad_y
-                c.text(x + pad_x, title_y, n.text, n.style.font_size, true, fg)
+                var title_y = y + pad_top
+                var title_x = x + pad_left
+                if b.text_rtl {
+                    title_x = x + b.w - pad_right - text_width_weighted(n.text, n.style.font_size, true)
+                }
+                c.text(title_x, title_y, n.text, n.style.font_size, true, fg)
                 var desc_y = title_y + line_height(n.style.font_size) + 4
                 if n.description.len() > 0 {
-                    var lines = wrap_text_weighted(n.description, 13, b.w - pad_x * 2, false)
+                    var lines = wrap_text_weighted(n.description, 13, b.w - pad_left - pad_right, false)
                     for line in lines {
-                        c.text(x + pad_x, desc_y, line, 13, false, scaled(muted(), alpha))
+                        var line_x = x + pad_left
+                        if b.text_rtl {
+                            line_x = x + b.w - pad_right - text_width_weighted(line, 13, false)
+                        }
+                        c.text(line_x, desc_y, line, 13, false, scaled(muted(), alpha))
                         desc_y += line_height(13)
                     }
                 }
@@ -731,11 +836,13 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                 } else if n.toast_level == toast_level_t.ERROR {
                     accent = danger_color()
                 }
-                c.rect(x, y + 10, 3, b.h - 20, 2, scaled(accent, alpha))
+                var accent_x = x
+                if b.rtl { accent_x = x + b.w - 3 }
+                c.rect(accent_x, y + 10, 3, b.h - 20, 2, scaled(accent, alpha))
             }
         }
         kind_t.ACCORDION_HEADER -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_accordion_header(n, shifted, c, alpha)
         }
         kind_t.ACCORDION_ITEM -> {
@@ -746,11 +853,11 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
         kind_t.ACCORDION -> {
         }
         kind_t.AVATAR -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_avatar(n, shifted, c, alpha)
         }
         kind_t.BADGE -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_badge(n, shifted, c, alpha)
         }
         kind_t.BREADCRUMBS -> {
@@ -758,17 +865,16 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
             for child in n.children {
                 labels.push(child.text)
             }
-            var inner_w = b.w - pad_x * 2
             if inner_w < 0 { inner_w = 0 }
             var visible = breadcrumb_visible_count(labels, inner_w, n.style.font_size)
             var start = n.children.len() - visible
             var sep = ' / '
             var sep_w = text_width_weighted(sep, n.style.font_size, false)
-            var item_y = y + pad_y
+            var item_y = y + pad_top
             if start > 0 {
-                c.text(x + pad_x, item_y, '...', n.style.font_size, false, scaled(muted(), alpha))
+                c.text(x + pad_left, item_y, '...', n.style.font_size, false, scaled(muted(), alpha))
                 c.text(
-                    x + pad_x + text_width_weighted('...', n.style.font_size, false),
+                    x + pad_left + text_width_weighted('...', n.style.font_size, false),
                     item_y,
                     sep,
                     n.style.font_size,
@@ -777,7 +883,7 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                 )
             }
             var i = 0
-            var cursor = x + pad_x
+            var cursor = x + pad_left
             if start > 0 {
                 cursor += text_width_weighted('...', n.style.font_size, false) + sep_w
             }
@@ -795,29 +901,29 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
             }
         }
         kind_t.BREADCRUMB_ITEM -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_breadcrumb_item(n, shifted, c, alpha)
         }
         kind_t.SEGMENTED -> {
         }
         kind_t.SEGMENTED_ITEM -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_segmented_item(n, shifted, c, alpha)
         }
         kind_t.STEPPER -> {
         }
         kind_t.STEPPER_BUTTON -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_stepper_button(n, shifted, c, alpha)
         }
         kind_t.RATING -> {
         }
         kind_t.RATING_STAR -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_rating_star(n, shifted, c, alpha, rating_preview)
         }
         kind_t.SKELETON -> {
-            var shifted = box_t{path: b.path, x: x, y: y, w: b.w, h: b.h, children: b.children}
+            var shifted = shifted_box(b, x, y)
             paint_skeleton(n, shifted, c, alpha, at_ms)
         }
     }
@@ -874,6 +980,9 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
         if clipped {
             c.pop_clip()
         }
+    }
+    if transformed {
+        c.pop_transform()
     }
 }
 
@@ -933,6 +1042,14 @@ pub fn paint_editing(box_t b, canvas_t c, string path, string text, int font, in
     paint_editing_rows(b, c, path, text, font, pad_x, pad_y, anchor, caret, 1, bold)
 }
 
+fn caret_x_in_box(box_t bb, string text, int index, int font, int pad_x, bool bold):int {
+    var rel = x_for_caret_weighted(text, index, font, bold)
+    if bb.text_rtl {
+        return bb.x + bb.w - pad_x - rel
+    }
+    return bb.x + pad_x + rel
+}
+
 pub fn paint_editing_rows(box_t b, canvas_t c, string path, string text, int font, int pad_x, int pad_y, int anchor, int caret, int rows, bool bold) {
     match box_at_path(b, path) {
         is box_t bb -> {
@@ -949,13 +1066,18 @@ pub fn paint_editing_rows(box_t b, canvas_t c, string path, string text, int fon
             if rows <= 1 {
                 var ty = bb.y + (bb.h - line_h) / 2
                 if start < end {
-                    var sx = bb.x + pad_x + x_for_caret_weighted(text, start, font, bold)
-                    var ex = bb.x + pad_x + x_for_caret_weighted(text, end, font, bold)
+                    var sx = caret_x_in_box(bb, text, start, font, pad_x, bold)
+                    var ex = caret_x_in_box(bb, text, end, font, pad_x, bold)
+                    if sx > ex {
+                        var swap = sx
+                        sx = ex
+                        ex = swap
+                    }
                     var sw = ex - sx
                     if sw < 2 { sw = 2 }
                     c.rect(sx, ty, sw, line_h, 2, rgba(53, 99, 233, 72))
                 }
-                var cx = bb.x + pad_x + x_for_caret_weighted(text, caret, font, bold)
+                var cx = caret_x_in_box(bb, text, caret, font, pad_x, bold)
                 c.line(cx, ty + 2, cx, ty + line_h - 2, 2, primary_color())
                 return
             }
@@ -983,8 +1105,13 @@ pub fn paint_editing_rows(box_t b, canvas_t c, string path, string text, int fon
                     if seg_start < line_start { seg_start = line_start }
                     if seg_end > line_end { seg_end = line_end }
                     if seg_start < seg_end {
-                        var sx = bb.x + pad_x + x_for_caret_weighted(line, seg_start - line_start, font, bold)
-                        var ex = bb.x + pad_x + x_for_caret_weighted(line, seg_end - line_start, font, bold)
+                        var sx = caret_x_in_box(bb, line, seg_start - line_start, font, pad_x, bold)
+                        var ex = caret_x_in_box(bb, line, seg_end - line_start, font, pad_x, bold)
+                        if sx > ex {
+                            var swap = sx
+                            sx = ex
+                            ex = swap
+                        }
                         var sw = ex - sx
                         if sw < 2 { sw = 2 }
                         c.rect(sx, row_y, sw, line_h, 2, rgba(53, 99, 233, 72))
@@ -998,7 +1125,14 @@ pub fn paint_editing_rows(box_t b, canvas_t c, string path, string text, int fon
             var caret_in_line = caret
             if caret_in_line < caret_start { caret_in_line = caret_start }
             if caret_in_line > caret_end { caret_in_line = caret_end }
-            var cx = bb.x + pad_x + x_for_caret_weighted(lines[caret_line], caret_in_line - caret_start, font, bold)
+            var cx = caret_x_in_box(
+                bb,
+                lines[caret_line],
+                caret_in_line - caret_start,
+                font,
+                pad_x,
+                bold,
+            )
             var cy = bb.y + pad_y + caret_line * line_h
             c.line(cx, cy + 2, cx, cy + line_h - 2, 2, primary_color())
         }
@@ -1043,6 +1177,15 @@ pub fn paint_rich_editor_editing(box_t b, canvas_t c, string path,
                 if start < end && lo < hi {
                     var sx = bb.x + pad_x + rich_editor_line_x(line, lo)
                     var ex = bb.x + pad_x + rich_editor_line_x(line, hi)
+                    if bb.text_rtl {
+                        sx = bb.x + bb.w - pad_x - rich_editor_line_x(line, lo)
+                        ex = bb.x + bb.w - pad_x - rich_editor_line_x(line, hi)
+                    }
+                    if sx > ex {
+                        var swap = sx
+                        sx = ex
+                        ex = swap
+                    }
                     var sw = ex - sx
                     if sw < 2 { sw = 2 }
                     c.rect(sx, line_y, sw, line.height, 2, rgba(53, 99, 233, 72))
@@ -1058,6 +1201,9 @@ pub fn paint_rich_editor_editing(box_t b, canvas_t c, string path,
                 inherited,
             )
             var cx = bb.x + pad_x + point.x
+            if bb.text_rtl {
+                cx = bb.x + bb.w - pad_x - point.x
+            }
             var cy = bb.y + pad_y + point.y
             c.line(cx, cy + 2, cx, cy + point.height - 2, 2, primary_color())
         }

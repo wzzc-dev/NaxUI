@@ -252,6 +252,19 @@ if ($desktopShellResult.ExitCode -ne 0) {
 Copy-Item -LiteralPath $desktopShellExe -Destination (Join-Path $runDir 'desktop_shell.exe') -Force
 Write-Host ("built {0} ({1} bytes)" -f $desktopShellExe, (Get-Item -LiteralPath $desktopShellExe).Length)
 
+$rtlTransformExe = Join-Path (Join-Path $Root $OutDir) 'rtl_transform.exe'
+Write-Host "== link RTL/transform example =="
+$rtlTransformResult = Invoke-NaxBuild @(
+    'build', '--target', 'windows_amd64', '-o', $rtlTransformExe, '--verbose',
+    '--ldflags', $ldflags, 'examples/rtl_transform/rtl_transform.n'
+)
+if ($rtlTransformResult.ExitCode -ne 0) {
+    $rtlTransformResult.Output | Write-Host
+    throw 'nax build failed for examples/rtl_transform/rtl_transform.n'
+}
+Copy-Item -LiteralPath $rtlTransformExe -Destination (Join-Path $runDir 'rtl_transform.exe') -Force
+Write-Host ("built {0} ({1} bytes)" -f $rtlTransformExe, (Get-Item -LiteralPath $rtlTransformExe).Length)
+
 $richEditorExe = Join-Path (Join-Path $Root $OutDir) 'rich_editor.exe'
 Write-Host "== link rich-editor example =="
 $richEditorResult = Invoke-NaxBuild @(

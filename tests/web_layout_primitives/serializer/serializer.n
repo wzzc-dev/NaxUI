@@ -1,0 +1,48 @@
+mod serializer
+
+import naxui.core as ui
+import naxui.web.html
+import testing
+
+test 'web logical direction keeps semantic html and css' {
+    var root = ui.column().w(320).direction(ui.direction_t.RTL).with_children([
+        ui.column().w(180).h(40).padding_start(12).padding_end(8)
+            .margin_start(6).inset_start(10).inset_end(4),
+        ui.text('start').w(120).align_start(),
+        ui.text('end').w(120).align_end(),
+        ui.button('Action').named('action'),
+        ui.column().w(100).h(20).direction(ui.direction_t.LTR).with_children([
+            ui.text('nested').w(80).align_end(),
+        ]),
+    ])
+    var out = html.render_root(root)
+    testing.assert(out.contains('dir="rtl"'))
+    testing.assert(out.contains('padding-inline-start:12px;'))
+    testing.assert(out.contains('padding-inline-end:8px;'))
+    testing.assert(out.contains('margin-inline-start:6px;'))
+    testing.assert(out.contains('inset-inline-start:10px;'))
+    testing.assert(out.contains('inset-inline-end:4px;'))
+    testing.assert(out.contains('text-align:start;'))
+    testing.assert(out.contains('text-align:end;'))
+    testing.assert(out.contains('dir="ltr"'))
+    testing.assert(out.contains('role="button"'))
+    testing.assert(out.contains('aria-label="Action"'))
+}
+
+test 'web transform order and explicit transition policy serialize without downgrade' {
+    var root = ui.column().w(200).with_children([
+        ui.column().w(80).h(40).translate(12, 6).scale_centered(1.5)
+            .rotate_centered(30.0).bg(ui.rgb(40, 80, 160))
+            .transition(ui.transition(240, ui.easing_t.EASE_OUT)),
+    ])
+    var out = html.render_root(root)
+    var full = html.page('Motion', root)
+    testing.assert(out.contains('translate(12px,6px) scale(1.5) rotate(30deg)'))
+    testing.assert(out.contains('transition-property:background-color,color,border-color,opacity,transform;'))
+    testing.assert(out.contains('transition-duration:240ms;'))
+    testing.assert(out.contains('data-nax-transition="1"'))
+    testing.assert(full.contains('@media (prefers-reduced-motion:reduce)'))
+}
+
+fn main() {
+}

@@ -293,6 +293,23 @@ jobs:
           }
           Write-Host "desktop_lifecycle.exe PE $($lifecycleBytes.Length) bytes with document lifecycle markers and exact Win32 single-instance/relaunch/jump-list blockers"
           Write-Host "This is compile/static evidence only; the Windows job does not launch a file-associated GUI or claim handoff/relaunch runtime parity."
+          $rtlTransform = 'build-win/rtl_transform.exe'
+          if (-not (Test-Path $rtlTransform)) { throw "missing $rtlTransform" }
+          $rtlTransformBytes = [System.IO.File]::ReadAllBytes($rtlTransform)
+          if ($rtlTransformBytes.Length -lt 2 -or $rtlTransformBytes[0] -ne 0x4d -or
+              $rtlTransformBytes[1] -ne 0x5a) {
+            throw 'rtl_transform.exe is not an MZ/PE image'
+          }
+          $rtlTransformText = [System.Text.Encoding]::ASCII.GetString($rtlTransformBytes)
+          foreach ($marker in @('NaxUI RTL Transform', 'Logical row axis',
+                                'Limited 2D transforms', 'Transformed hit target',
+                                'Explicit transition target', 'windows-d3d11',
+                                'windows-win32-gdi')) {
+            if (-not $rtlTransformText.Contains($marker)) {
+              throw "RTL/transform marker is missing: $marker"
+            }
+          }
+          Write-Host "rtl_transform.exe PE $($rtlTransformBytes.Length) bytes with shared direction/transform/transition UI markers and Win32/D3D11/GDI backend markers"
           Write-Host "NOTE: d3d11 presentation, IMM32 preedit, MSAA, and the real UI Automation"
           Write-Host "Text/Toggle/RangeValue patterns and events require an interactive Windows desktop"
           Write-Host "Desktop menus, dialogs, and hotkeys likewise are build/static-marker checked here;"

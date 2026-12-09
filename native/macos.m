@@ -339,7 +339,12 @@ static int g_queue_count;
 static nu_event_t g_current;
 
 static CGRect g_clip[NU_CLIP_MAX];
+static CGPoint g_clip_quad[NU_CLIP_MAX][4];
 static int g_clip_depth;
+static CGAffineTransform g_local_transform;
+static CGAffineTransform g_local_inverse;
+static CGAffineTransform g_local_stack[NU_CLIP_MAX];
+static int g_transform_depth;
 
 static nu_surface_t g_snap;
 static int g_snapshot;
@@ -514,6 +519,7 @@ static int g_test_open_override;
 static int g_test_save_override;
 static char g_test_open_path[NU_DESKTOP_PATH_MAX];
 static char g_test_save_path[NU_DESKTOP_PATH_MAX];
+static int g_test_reduce_motion = -1;
 #endif
 
 static void nui_event_push(const nu_event_t *event);
@@ -686,13 +692,65 @@ static CGRect nui_current_clip(void) {
     return nui_full_clip(surface);
 }
 
+static void nui_transform_reset(void) {
+    nu_surface_t *surface = nui_active_surface();
+    if (surface && surface->ctx) {
+        while (g_transform_depth > 0) {
+            CGContextRestoreGState(surface->ctx);
+            g_transform_depth--;
+        }
+    }
+    g_transform_depth = 0;
+    g_local_transform = CGAffineTransformIdentity;
+    g_local_inverse = CGAffineTransformIdentity;
+}
+
 static void nui_clip_reset(void) {
     g_clip_depth = 0;
+    nui_transform_reset();
+}
+
+static void nui_add_world_clip_path(CGContextRef ctx, CGPoint quad[4]) {
+    CGMutablePathRef path = CGPathCreateMutable();
+    int i;
+    if (!path) return;
+    for (i = 0; i < 4; i++) {
+        CGPoint point = CGPointApplyAffineTransform(quad[i], g_local_inverse);
+        if (i == 0) {
+            CGPathMoveToPoint(path, NULL, point.x, point.y);
+        } else {
+            CGPathAddLineToPoint(path, NULL, point.x, point.y);
+        }
+    }
+    CGPathCloseSubpath(path);
+    CGContextAddPath(ctx, path);
+    CGPathRelease(path);
+}
+
+static void nui_clip_for_text(CGContextRef ctx, nu_surface_t *surface, CGRect clip) {
+    int i;
+    if (surface == nui_active_surface() && g_clip_depth > 0) {
+        CGContextBeginPath(ctx);
+        for (i = 0; i < g_clip_depth; i++)
+            nui_add_world_clip_path(ctx, g_clip_quad[i]);
+        CGContextClip(ctx);
+        return;
+    }
+    CGContextClipToRect(ctx, clip);
 }
 
 static void nui_clip_begin(CGContextRef ctx) {
+    int i;
     CGContextSaveGState(ctx);
-    CGContextClipToRect(ctx, nui_current_clip());
+    if (g_clip_depth > 0) {
+        CGContextBeginPath(ctx);
+        for (i = 0; i < g_clip_depth; i++) {
+            nui_add_world_clip_path(ctx, g_clip_quad[i]);
+        }
+        CGContextClip(ctx);
+    } else {
+        CGContextClipToRect(ctx, nui_full_clip(nui_active_surface()));
+    }
 }
 
 static void nui_unpack_rgb(int rgb, CGFloat *r, CGFloat *g, CGFloat *b) {
@@ -1337,7 +1395,7 @@ static void nui_draw_shaped_text(nu_surface_t *surface, CTLineRef line,
                                  int alpha, CGRect clip) {
     nui_begin_raster_draw(surface);
     CGContextSaveGState(surface->ctx);
-    CGContextClipToRect(surface->ctx, clip);
+    nui_clip_for_text(surface->ctx, surface, clip);
     nui_set_fill(surface->ctx, rgb, alpha);
     CGContextSetTextMatrix(surface->ctx, CGAffineTransformMakeScale(1, -1));
     CGContextSetTextPosition(surface->ctx, x, y + ascent);
@@ -2669,6 +2727,9 @@ int nu_metal_available(void) {
 }
 
 int nu_reduce_motion(void) {
+#ifdef NAXUI_MACOS_TEST_CONTROL
+    if (g_test_reduce_motion >= 0) return g_test_reduce_motion;
+#endif
     @autoreleasepool {
         NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
         return [workspace accessibilityDisplayShouldReduceMotion] ? 1 : 0;
@@ -3565,11 +3626,14 @@ static NSRect nui_a11y_node_rect(NSDictionary *node) {
                       MAX(width.doubleValue, 1), MAX(height.doubleValue, 1));
 }
 
-static NSRect nui_a11y_child_frame(NSDictionary *node, NSRect parent,
-                                   NSUInteger index, NSUInteger count) {
-    NSRect frame = nui_a11y_node_rect(node);
-    if (frame.size.width > 0 && frame.size.height > 0) return frame;
-    return nui_a11y_slice(parent, index, count);
+static NSRect nui_a11y_json_frame(NSDictionary *node, NSRect fallback) {
+    NSNumber *x = [node[@"x"] isKindOfClass:[NSNumber class]] ? node[@"x"] : nil;
+    NSNumber *y = [node[@"y"] isKindOfClass:[NSNumber class]] ? node[@"y"] : nil;
+    NSNumber *w = [node[@"w"] isKindOfClass:[NSNumber class]] ? node[@"w"] : nil;
+    NSNumber *h = [node[@"h"] isKindOfClass:[NSNumber class]] ? node[@"h"] : nil;
+    if (!x || !y || !w || !h) return fallback;
+    return NSMakeRect(x.doubleValue, y.doubleValue,
+                      MAX(w.doubleValue, 0), MAX(h.doubleValue, 0));
 }
 
 static NSRect nui_a11y_screen_rect(NSView *view, NSRect local) {
@@ -3853,8 +3917,8 @@ static NSAccessibilityElement *nui_a11y_build_node(
         NSRect child_frame;
         NSAccessibilityElement *child;
         if (!child_node) continue;
-        child_frame = nui_a11y_child_frame(child_node, local_frame, i,
-                                          children.count);
+        child_frame = nui_a11y_json_frame(
+            child_node, nui_a11y_slice(local_frame, i, children.count));
         child = nui_a11y_build_node(child_node, view, child_frame, local_frame,
                                     element);
         if (!child) continue;
@@ -3987,8 +4051,9 @@ static BOOL nui_a11y_rebuild(BOOL *layout_changed) {
         NSAccessibilityElement *child;
         if (!child_node) continue;
         child = nui_a11y_build_node(child_node, g_view,
-                                    nui_a11y_child_frame(child_node, frame, i,
-                                                         children.count),
+                                    nui_a11y_json_frame(
+                                        child_node,
+                                        nui_a11y_slice(frame, i, children.count)),
                                     frame, g_view);
         if (child) [built addObject:child];
     }
@@ -7389,6 +7454,7 @@ static void nui_window_teardown(int id) {
     ctx = g_windows[id];
     if (!ctx || !ctx.used) return;
     nu_select_window(id);
+    nui_clip_reset();
     if (ctx.view && ctx.view.inputContext) {
         [ctx.view.inputContext deactivate];
         [ctx.view.inputContext discardMarkedText];
@@ -7676,8 +7742,8 @@ void nu_quit(void) {
 
 int nu_snapshot_begin(int width, int height) {
     if (width < 1 || height < 1) return 0;
-    g_snapshot = 1;
     nui_clip_reset();
+    g_snapshot = 1;
     if (!nui_surface_alloc(&g_snap, width, height, 1)) {
         g_snapshot = 0;
         return 0;
@@ -7690,6 +7756,7 @@ int nu_snapshot_end(const char *path) {
     if (!g_snapshot || !g_snap.ctx) return 1;
     nui_rasterize_background(&g_snap);
     status = nui_write_png(g_snap.ctx, path) ? 0 : 1;
+    nui_clip_reset();
     nui_surface_free(&g_snap);
     g_snapshot = 0;
     nui_clip_reset();
@@ -7816,8 +7883,8 @@ static int nui_queue_text(int x, int y, const char *text, int size, int bold,
     size_t length;
     if (!surface || !surface->ctx || !text || !text[0] || alpha <= 0) return 0;
     clip = nui_current_clip();
-    if (g_snapshot || !g_glyph_atlas || !g_mtl_ready || g_mtl_failed ||
-        g_text_frame_software) {
+    if (g_snapshot || g_transform_depth > 0 || !g_glyph_atlas || !g_mtl_ready ||
+        g_mtl_failed || g_text_frame_software) {
         nui_draw_text_on_surface(surface, x, y, text, size, bold, italic,
                                  rgb, alpha, clip);
         return 1;
@@ -8152,17 +8219,98 @@ int nu_measure_text_styled(const char *text, int size, int bold, int italic,
 void nu_push_clip(int x, int y, int width, int height) {
     CGRect next;
     CGRect add;
+    CGPoint quad[4];
+    CGAffineTransform transform = g_local_transform;
     if (g_clip_depth >= NU_CLIP_MAX) return;
     next = nui_current_clip();
     add = CGRectMake(x, y, width, height);
     next = CGRectIntersection(next, add);
     if (CGRectIsNull(next)) next = CGRectMake(0, 0, 0, 0);
+    quad[0] = CGPointApplyAffineTransform(
+        CGPointMake(CGRectGetMinX(add), CGRectGetMinY(add)), transform);
+    quad[1] = CGPointApplyAffineTransform(
+        CGPointMake(CGRectGetMaxX(add), CGRectGetMinY(add)), transform);
+    quad[2] = CGPointApplyAffineTransform(
+        CGPointMake(CGRectGetMaxX(add), CGRectGetMaxY(add)), transform);
+    quad[3] = CGPointApplyAffineTransform(
+        CGPointMake(CGRectGetMinX(add), CGRectGetMaxY(add)), transform);
+    g_clip_quad[g_clip_depth][0] = quad[0];
+    g_clip_quad[g_clip_depth][1] = quad[1];
+    g_clip_quad[g_clip_depth][2] = quad[2];
+    g_clip_quad[g_clip_depth][3] = quad[3];
     g_clip[g_clip_depth] = next;
     g_clip_depth++;
 }
 
 void nu_pop_clip(void) {
     if (g_clip_depth > 0) g_clip_depth--;
+}
+
+void nu_push_transform(int center_x, int center_y, int translate_x, int translate_y,
+                       int scale_milli, int rotate_milli) {
+    nu_surface_t *surface = nui_active_surface();
+    CGAffineTransform local;
+    double scale = scale_milli / 1000.0;
+    double radians = rotate_milli / 1000.0 * M_PI / 180.0;
+    double cosine;
+    double sine;
+    if (!surface || !surface->ctx || g_transform_depth >= NU_CLIP_MAX) return;
+    if (!isfinite(scale) || scale <= 0.0) scale = 1.0;
+    if (!isfinite(radians)) radians = 0.0;
+    cosine = cos(radians);
+    sine = sin(radians);
+    local.a = cosine * scale;
+    local.b = sine * scale;
+    local.c = -sine * scale;
+    local.d = cosine * scale;
+    local.tx = center_x + translate_x -
+               (local.a * center_x + local.c * center_y);
+    local.ty = center_y + translate_y -
+               (local.b * center_x + local.d * center_y);
+    g_local_stack[g_transform_depth] = g_local_transform;
+    g_local_transform = CGAffineTransformConcat(g_local_transform, local);
+    g_local_inverse = CGAffineTransformInvert(g_local_transform);
+    g_transform_depth++;
+    CGContextSaveGState(surface->ctx);
+    CGContextConcatCTM(surface->ctx, local);
+}
+
+void nu_pop_transform(void) {
+    nu_surface_t *surface = nui_active_surface();
+    if (g_transform_depth <= 0 || !surface || !surface->ctx) return;
+    CGContextRestoreGState(surface->ctx);
+    g_transform_depth--;
+    g_local_transform = g_local_stack[g_transform_depth];
+    g_local_inverse = CGAffineTransformInvert(g_local_transform);
+}
+
+void nu_push_affine(int a, int b, int c, int d, int tx, int ty) {
+    nu_surface_t *surface = nui_active_surface();
+    CGAffineTransform local;
+    if (!surface || !surface->ctx || g_transform_depth >= NU_CLIP_MAX) return;
+    local.a = a / 1000000.0;
+    local.b = b / 1000000.0;
+    local.c = c / 1000000.0;
+    local.d = d / 1000000.0;
+    local.tx = tx / 1000000.0;
+    local.ty = ty / 1000000.0;
+    if (!isfinite(local.a) || !isfinite(local.b) ||
+        !isfinite(local.c) || !isfinite(local.d) ||
+        !isfinite(local.tx) || !isfinite(local.ty)) return;
+    g_local_stack[g_transform_depth] = g_local_transform;
+    g_local_transform = CGAffineTransformConcat(g_local_transform, local);
+    g_local_inverse = CGAffineTransformInvert(g_local_transform);
+    g_transform_depth++;
+    CGContextSaveGState(surface->ctx);
+    CGContextConcatCTM(surface->ctx, local);
+}
+
+void nu_pop_affine(void) {
+    nu_pop_transform();
+}
+
+int nu_transform_supported(void) {
+    return 1;
 }
 
 void nu_present(void) {
@@ -8728,8 +8876,10 @@ static void nui_test_emit_native_a11y(const char *tag) {
         identifier = nui_test_log_string(identifier);
         NSArray *nested = [element accessibilityChildren];
         NSRange selected_range = [element accessibilitySelectedTextRange];
+        NSRect frame = [element accessibilityFrame];
         printf("SMOKE a11y-native child%lu role=%s label=%s hint=%s "
-               "value=%s id=%s children=%lu sel=%lu,%lu\n",
+               "value=%s id=%s children=%lu sel=%lu,%lu "
+               "frame=%.1f,%.1f,%.1f,%.1f\n",
                (unsigned long) i, role ? role.UTF8String : "",
                child_label ? child_label.UTF8String : "",
                child_hint ? child_hint.UTF8String : "",
@@ -8737,7 +8887,9 @@ static void nui_test_emit_native_a11y(const char *tag) {
                identifier ? identifier.UTF8String : "",
                (unsigned long) nested.count,
                (unsigned long) selected_range.location,
-               (unsigned long) selected_range.length);
+               (unsigned long) selected_range.length,
+               frame.origin.x, frame.origin.y, frame.size.width,
+               frame.size.height);
     }
     for (i = 0; i < children.count; i++) {
         nui_test_emit_a11y_node_recursive(children[i], 1, i);
@@ -8756,6 +8908,7 @@ static void nui_test_emit_a11y_node_recursive(id child, NSUInteger depth,
     NSString *identifier;
     NSArray *nested;
     NSRange selected_range;
+    NSRect frame;
     NSUInteger i;
     if (![child conformsToProtocol:@protocol(NSAccessibility)]) return;
     element = child;
@@ -8771,8 +8924,10 @@ static void nui_test_emit_a11y_node_recursive(id child, NSUInteger depth,
     identifier = nui_test_log_string(identifier);
     nested = [element accessibilityChildren];
     selected_range = [element accessibilitySelectedTextRange];
+    frame = [element accessibilityFrame];
     printf("SMOKE a11y-native node depth=%lu index=%lu role=%s label=%s "
-           "hint=%s value=%s id=%s children=%lu sel=%lu,%lu\n",
+           "hint=%s value=%s id=%s children=%lu sel=%lu,%lu "
+           "frame=%.1f,%.1f,%.1f,%.1f\n",
            (unsigned long) depth, (unsigned long) index,
            role ? role.UTF8String : "",
            child_label ? child_label.UTF8String : "",
@@ -8781,7 +8936,9 @@ static void nui_test_emit_a11y_node_recursive(id child, NSUInteger depth,
            identifier ? identifier.UTF8String : "",
            (unsigned long) nested.count,
            (unsigned long) selected_range.location,
-           (unsigned long) selected_range.length);
+           (unsigned long) selected_range.length,
+           frame.origin.x, frame.origin.y, frame.size.width,
+           frame.size.height);
     for (i = 0; i < nested.count; i++) {
         nui_test_emit_a11y_node_recursive(nested[i], depth + 1, i);
     }
@@ -9133,6 +9290,11 @@ static void nui_test_pump(void) {
             nui_test_emit_native_a11y("state");
         } else if (strncmp(line, "a11y-native ", 12) == 0) {
             nui_test_emit_native_a11y(line + 12);
+        } else if (strncmp(line, "reduce-motion ", 14) == 0) {
+            int reduced = atoi(line + 14) == 0 ? 0 : 1;
+            g_test_reduce_motion = reduced;
+            printf("SMOKE action=reduce-motion value=%d\n", reduced);
+            fflush(stdout);
         } else if (strcmp(line, "desktop-state") == 0) {
             nui_test_emit_desktop_state();
         } else if (strcmp(line, "desktop-shell-state") == 0 ||

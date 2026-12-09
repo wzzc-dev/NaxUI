@@ -95,6 +95,22 @@ fn nu_push_clip(int x, int y, int w, int h)
 #linkid nu_pop_clip
 fn nu_pop_clip()
 
+#linkid nu_push_transform
+fn nu_push_transform(int center_x, int center_y, int translate_x, int translate_y,
+                     int scale_milli, int rotate_milli)
+
+#linkid nu_pop_transform
+fn nu_pop_transform()
+
+#linkid nu_push_affine
+fn nu_push_affine(int a, int b, int c, int d, int tx, int ty)
+
+#linkid nu_pop_affine
+fn nu_pop_affine()
+
+#linkid nu_transform_supported
+fn nu_transform_supported():int
+
 #linkid nu_present
 fn nu_present()
 
@@ -291,6 +307,23 @@ fn surface_t.pop_clip(&self) {
     nu_pop_clip()
 }
 
+fn surface_t.push_transform(&self, int center_x, int center_y, int translate_x, int translate_y,
+                            int scale_milli, int rotate_milli) {
+    nu_push_transform(center_x, center_y, translate_x, translate_y, scale_milli, rotate_milli)
+}
+
+fn surface_t.pop_transform(&self) {
+    nu_pop_transform()
+}
+
+fn surface_t.push_affine(&self, int a, int b, int c, int d, int tx, int ty) {
+    nu_push_affine(a, b, c, d, tx, ty)
+}
+
+fn surface_t.pop_affine(&self) {
+    nu_pop_affine()
+}
+
 fn layout_root_scrolled(ui.node_t node, int w, int h, int scroll_y):ui.box_t {
     if node.kind == ui.kind_t.OVERLAY || node.kind == ui.kind_t.LAYER {
         return ui.layout_scrolled_in_viewport(node, 0, 0, w, h, h)
@@ -324,11 +357,18 @@ fn clamp_scroll(int y, int limit):int {
     return y
 }
 
-fn hit_root(ui.node_t node, ui.box_t box, int w, int h):[ui.hit_t] {
+fn hit_root_at(ui.node_t node, ui.box_t box, int w, int h, int at_ms):[ui.hit_t] {
+    var apply_transforms = nu_transform_supported() == 1
     if node.kind == ui.kind_t.OVERLAY || node.kind == ui.kind_t.LAYER {
-        return ui.hit_test_viewport(node, box, 0, 0, w, h)
+        return ui.hit_test_viewport_mode(node, box, 0, 0, w, h, at_ms, apply_transforms)
     }
-    return ui.hit_test_viewport(node, box, 24, 24, viewport_width(w), viewport_height(h))
+    return ui.hit_test_viewport_mode(
+        node, box, 24, 24, viewport_width(w), viewport_height(h), at_ms, apply_transforms,
+    )
+}
+
+fn hit_root(ui.node_t node, ui.box_t box, int w, int h):[ui.hit_t] {
+    return hit_root_at(node, box, w, h, ui.now_ms())
 }
 
 fn same_chain([string] a, [string] b):bool {
@@ -765,7 +805,8 @@ type rating_preview_t = struct {
     int value
 }
 
-fn rating_preview_for(ui.node_t root, ui.box_t box, [string] chain, int px, int py):rating_preview_t {
+fn rating_preview_for([ui.hit_t] hits, ui.node_t root, ui.box_t box,
+                      [string] chain, int px, int py):rating_preview_t {
     for path in chain {
         match ui.node_at_path(root, path) {
             is ui.node_t node -> {
@@ -778,7 +819,8 @@ fn rating_preview_for(ui.node_t root, ui.box_t box, [string] chain, int px, int 
                                 star_w = node.children[0].style.width
                                 if star_w < 1 { star_w = 24 }
                             }
-                            var local_x = px - rb.x
+                            var pointer = local_pointer_at(hits, path, px, py)
+                            var local_x = (pointer.x as int) - rb.x
                             var star_at = (local_x + star_gap) / (star_w + star_gap) + 1
                             return rating_preview_t{
                                 path: path,
@@ -799,7 +841,12 @@ fn rating_preview_for(ui.node_t root, ui.box_t box, [string] chain, int px, int 
 
 fn draw_state_ui(ui.node_t node, ui.box_t box, int w, int h, string focus, int anchor, int caret,
                  string open_select, select_ui_state_t popup,
-                 string tooltip_path, ui.scrollbar_paint_state_t scrollbar) {
+                 string tooltip_path, ui.scrollbar_paint_state_t scrollbar,
+                 [ui.hit_t] hits) {
+    var state_hits = hits
+    if state_hits.len() == 0 {
+        state_hits = hit_root(node, box, w, h)
+    }
     var surface = new surface_t()
     ui.canvas_t canvas = surface
     if node.kind == ui.kind_t.OVERLAY || node.kind == ui.kind_t.LAYER {
@@ -815,6 +862,24 @@ fn draw_state_ui(ui.node_t node, ui.box_t box, int w, int h, string focus, int a
             canvas.push_clip(0, 0, w, h)
         } else {
             canvas.push_clip(24, 24, viewport_width(w), viewport_height(h))
+        }
+        var transformed_focus = false
+        match ui.hit_at_path(state_hits, focus) {
+            is ui.hit_t hit -> {
+                if ui.hit_transform_active(hit.transform) {
+                    canvas.push_affine(
+                        hit.transform[0],
+                        hit.transform[1],
+                        hit.transform[2],
+                        hit.transform[3],
+                        hit.transform[4],
+                        hit.transform[5],
+                    )
+                    transformed_focus = true
+                }
+            }
+            is null -> {
+            }
         }
         ui.paint_focus(box, canvas, focus)
         if caret >= 0 {
@@ -843,6 +908,9 @@ fn draw_state_ui(ui.node_t node, ui.box_t box, int w, int h, string focus, int a
                 is null -> {
                 }
             }
+        }
+        if transformed_focus {
+            canvas.pop_affine()
         }
         canvas.pop_clip()
     }
@@ -898,14 +966,32 @@ fn draw_state_ui(ui.node_t node, ui.box_t box, int w, int h, string focus, int a
                     is null -> {
                     }
                 }
-                nu_set_spot(px, py + caret_height)
+                var spot_x = px
+                var spot_y = py + caret_height
+                var preedit_x = px
+                var preedit_y = py
+                match ui.hit_at_path(state_hits, focus) {
+                    is ui.hit_t hit -> {
+                        if ui.hit_transform_active(hit.transform) {
+                            var mapped_caret = ui.hit_screen_point(hit, px, py + caret_height)
+                            var mapped_origin = ui.hit_screen_point(hit, px, py)
+                            spot_x = mapped_caret.x as int
+                            spot_y = mapped_caret.y as int
+                            preedit_x = mapped_origin.x as int
+                            preedit_y = mapped_origin.y as int
+                        }
+                    }
+                    is null -> {
+                    }
+                }
+                nu_set_spot(spot_x, spot_y)
                 if nu_preedit_active() == 1 {
                     var preedit = nu_preedit_text().to_string()
                     if preedit.len() > 0 {
                         var preedit_caret = nu_preedit_caret()
                         var preedit_caret_x = ui.x_for_caret(preedit, preedit_caret, style.font_size)
                         var text_w = ui.text_width(preedit, style.font_size)
-                        nu_preedit_draw(px, py, style.font_size, preedit_caret_x, text_w)
+                        nu_preedit_draw(preedit_x, preedit_y, style.font_size, preedit_caret_x, text_w)
                     }
                 }
             }
@@ -930,6 +1016,17 @@ fn draw_state_ui(ui.node_t node, ui.box_t box, int w, int h, string focus, int a
             is ui.node_t tip -> {
                 match ui.box_at_path(box, tooltip_path) {
                     is ui.box_t trigger -> {
+                        var anchor = trigger
+                        match ui.hit_at_path(state_hits, tooltip_path) {
+                            is ui.hit_t hit -> {
+                                anchor.x = hit.x
+                                anchor.y = hit.y
+                                anchor.w = hit.w
+                                anchor.h = hit.h
+                            }
+                            is null -> {
+                            }
+                        }
                         var vx = 0
                         var vy = 0
                         var vw = w
@@ -941,7 +1038,7 @@ fn draw_state_ui(ui.node_t node, ui.box_t box, int w, int h, string focus, int a
                             vh = viewport_height(h)
                         }
                         nu_flush_text()
-                        ui.paint_tooltip(tip.tooltip_text, trigger, canvas, w, h, vx, vy, vw, vh)
+                        ui.paint_tooltip(tip.tooltip_text, anchor, canvas, w, h, vx, vy, vw, vh)
                     }
                     is null -> {
                     }
@@ -962,7 +1059,8 @@ fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret,
                       drag: '',
                       rating_hover: '',
                       rating_preview: -1,
-                  })
+                  },
+                  [])
 }
 
 fn draw_plain(ui.node_t node, int w, int h, string focus) {
@@ -970,7 +1068,9 @@ fn draw_plain(ui.node_t node, int w, int h, string focus) {
 }
 
 fn publish_a11y(ui.node_t node, ui.box_t box, string focus) {
-    nu_set_a11y_json(ui.a11y_json_with_bounds_focused(node, box, focus).to_cstr())
+    nu_set_a11y_json(
+        ui.a11y_json_with_bounds_focused_at(node, box, focus, ui.now_ms()).to_cstr(),
+    )
 }
 
 fn select_popup_a11y_json(ui.node_t node, ui.box_t box, string focus,
@@ -1191,12 +1291,21 @@ fn line_offset(string value, int line):int {
     return at
 }
 
-fn caret_position(ui.node_t root, ui.box_t box, string path, int px, int py):int {
+fn caret_position([ui.hit_t] hits, ui.node_t root, ui.box_t box, string path, int px, int py):int {
     var style = ui.style_at(root, path)
     var value = ui.node_text_at(root, path)
     match ui.box_at_path(box, path) {
         is ui.box_t bb -> {
-            var local = px - bb.x - style.padding_x
+            var pointer = ui.hit_point_t{x: px as i32, y: py as i32}
+            match ui.hit_at_path(hits, path) {
+                is ui.hit_t hit -> {
+                    pointer = ui.hit_local_point(hit, px, py)
+                }
+                is null -> {
+                    pointer = ui.hit_point_t{x: px as i32, y: py as i32}
+                }
+            }
+            var local = (pointer.x as int) - bb.x - style.padding_x
             match ui.node_at_path(root, path) {
                 is ui.node_t node -> {
                     if node.kind == ui.kind_t.RICH_EDITOR {
@@ -1205,7 +1314,7 @@ fn caret_position(ui.node_t root, ui.box_t box, string path, int px, int py):int
                         return ui.rich_editor_caret_at(
                             node.editor,
                             local,
-                            py - bb.y - style.padding_y,
+                            (pointer.y as int) - bb.y - style.padding_y,
                             style.font_size,
                             style.bold,
                             avail,
@@ -1218,7 +1327,7 @@ fn caret_position(ui.node_t root, ui.box_t box, string path, int px, int py):int
             }
             if style.rows > 1 {
                 var lines = ui.split_lines(value)
-                var row = (py - bb.y - style.padding_y) / ui.line_height(style.font_size)
+                var row = ((pointer.y as int) - bb.y - style.padding_y) / ui.line_height(style.font_size)
                 if row < 0 { row = 0 }
                 if row >= lines.len() { row = lines.len() - 1 }
                 var start = line_offset(value, row)
@@ -1325,7 +1434,11 @@ type run_window_t = struct {
     window_model.window_state_t state
     window_view_fn_t view = empty_window_view as window_view_fn_t
     int view_epoch_ms
+    int view_revision
     ui.node_t root = ui.text('')
+    ui.node_t target_root = ui.text('')
+    int target_epoch_ms
+    int target_revision
     ui.box_t box
     [ui.hit_t] hits
     bool hits_valid
@@ -1387,14 +1500,22 @@ fn eval_window_view(ref<run_window_t> w):ui.node_t {
     return root
 }
 
+fn install_window_target(ref<run_window_t> w, ui.node_t target) {
+    w.target_root = target
+    w.target_epoch_ms = w.view_epoch_ms
+    w.target_revision = w.view_revision
+    w.root = ui.transition_tree(w.root, target, ui.now_ms())
+}
+
 fn rebuild_window(ref<run_window_t> w) {
     if nu_select_window(w.state.id) == 0 {
         w.state.open = false
         return
     }
     w.view_epoch_ms = ui.now_ms()
-    w.root = eval_window_view(w)
-    w.root = apply_saved_scroll_offsets(w.root, w.scroll_offsets)
+    w.view_revision = w.view_revision + 1
+    var target = apply_saved_scroll_offsets(eval_window_view(w), w.scroll_offsets)
+    install_window_target(w, target)
     w.check_toasts = w.check_toasts || ui.has_toasts(w.root)
     w.box = layout_root_scrolled(w.root, w.state.width, w.state.height, w.state.scroll_y)
     w.hits_valid = false
@@ -1520,6 +1641,28 @@ fn apply_scroll_key_steps(ref<run_window_t> w, [ui.scroll_key_step_t] steps):boo
     return applied_any
 }
 
+fn apply_scroll_chain(ref<run_window_t> w, int px, int py, int delta_x, int delta_y) {
+    var remaining_x = delta_x
+    var chain_x = ui.scroll_chain_x_at(w.hits, px, py)
+    for int chain_x_at = 0; remaining_x != 0 && chain_x_at < chain_x.len(); chain_x_at += 1 {
+        var applied = apply_scroll_x_delta(w, chain_x[chain_x_at], remaining_x)
+        if applied != 0 {
+            remaining_x -= applied
+        }
+    }
+    var remaining_y = delta_y
+    var chain_y = ui.scroll_chain_y_at(w.hits, px, py)
+    for int chain_y_at = 0; remaining_y != 0 && chain_y_at < chain_y.len(); chain_y_at += 1 {
+        var applied = apply_scroll_delta(w, chain_y[chain_y_at], remaining_y)
+        if applied != 0 {
+            remaining_y -= applied
+        }
+    }
+    if remaining_y != 0 {
+        apply_root_scroll_delta(w, remaining_y)
+    }
+}
+
 fn scroll_key_owned_by_control(ui.node_t node):bool {
     return node.kind == ui.kind_t.SLIDER ||
            node.kind == ui.kind_t.SELECT ||
@@ -1539,6 +1682,16 @@ fn scrollbar_hit_at([ui.hit_t] hits, int px, int py):ui.hit_t? {
     return null
 }
 
+fn local_pointer_at([ui.hit_t] hits, string path, int px, int py):ui.hit_point_t {
+    var fallback = ui.hit_point_t{x: px as i32, y: py as i32}
+    for hit in hits {
+        if hit.path == path {
+            return ui.hit_local_point(hit, px, py)
+        }
+    }
+    return fallback
+}
+
 fn begin_scrollbar_or_page(ref<run_window_t> w, ui.hit_t hit, int px, int py):bool {
     var g = ui.scrollbar_geometry_at(w.root, w.box, hit.path)
     if hit.scrollbar_x {
@@ -1547,18 +1700,19 @@ fn begin_scrollbar_or_page(ref<run_window_t> w, ui.hit_t hit, int px, int py):bo
     if !g.visible {
         return false
     }
-    var part = ui.scrollbar_part_at_geometry(g, px, py)
+    var local = ui.hit_local_point(hit, px, py)
+    var part = ui.scrollbar_part_at_geometry(g, local.x as int, local.y as int)
     if hit.scrollbar_x {
-        part = ui.scrollbar_x_part_at_geometry(g, px, py)
+        part = ui.scrollbar_x_part_at_geometry(g, local.x as int, local.y as int)
     }
     if part == ui.scrollbar_part_t.THUMB {
         w.scrollbar_drag = hit.path
         w.scrollbar_drag_x = hit.scrollbar_x
         if hit.scrollbar_x {
-            w.scrollbar_drag_pointer_x = px
+            w.scrollbar_drag_pointer_x = local.x as int
             w.scrollbar_drag_thumb_x = g.thumb_x
         } else {
-            w.scrollbar_drag_pointer_y = py
+            w.scrollbar_drag_pointer_y = local.y as int
             w.scrollbar_drag_thumb_y = g.thumb_y
         }
         w.scrollbar_hover = hit.path
@@ -1567,9 +1721,9 @@ fn begin_scrollbar_or_page(ref<run_window_t> w, ui.hit_t hit, int px, int py):bo
     }
     if part == ui.scrollbar_part_t.TRACK_BEFORE || part == ui.scrollbar_part_t.TRACK_AFTER {
         if hit.scrollbar_x {
-            apply_scroll_x_delta(w, hit.path, ui.scrollbar_x_track_delta(g, px))
+            apply_scroll_x_delta(w, hit.path, ui.scrollbar_x_track_delta(g, local.x as int))
         } else {
-            apply_scroll_delta(w, hit.path, ui.scrollbar_track_delta(g, py))
+            apply_scroll_delta(w, hit.path, ui.scrollbar_track_delta(g, local.y as int))
         }
         w.state.dirty = true
         return true
@@ -1589,10 +1743,11 @@ fn drag_scrollbar(ref<run_window_t> w, int px, int py):bool {
         w.scrollbar_drag = ''
         return true
     }
+    var local = local_pointer_at(w.hits, w.scrollbar_drag, px, py)
     if w.scrollbar_drag_x {
         var min_x = g.track_x
         var max_x = g.track_x + g.track_w - g.thumb_w
-        var thumb_x = w.scrollbar_drag_thumb_x + (px - w.scrollbar_drag_pointer_x)
+        var thumb_x = w.scrollbar_drag_thumb_x + (local.x as int - w.scrollbar_drag_pointer_x)
         if thumb_x < min_x { thumb_x = min_x }
         if thumb_x > max_x { thumb_x = max_x }
         var target_x = ui.scrollbar_scroll_for_thumb_x(g, thumb_x)
@@ -1601,7 +1756,7 @@ fn drag_scrollbar(ref<run_window_t> w, int px, int py):bool {
     } else {
         var min_y = g.track_y
         var max_y = g.track_y + g.track_h - g.thumb_h
-        var thumb_y = w.scrollbar_drag_thumb_y + (py - w.scrollbar_drag_pointer_y)
+        var thumb_y = w.scrollbar_drag_thumb_y + (local.y as int - w.scrollbar_drag_pointer_y)
         if thumb_y < min_y { thumb_y = min_y }
         if thumb_y > max_y { thumb_y = max_y }
         var target = ui.scrollbar_scroll_for_thumb_y(g, thumb_y)
@@ -1619,9 +1774,12 @@ fn settle_window(ref<run_window_t> w) {
         return
     }
     var previous_focus = w.state.focus
-    var root = apply_saved_scroll_offsets(eval_window_view(w), w.scroll_offsets)
+    var target = apply_saved_scroll_offsets(eval_window_view(w), w.scroll_offsets)
+    if w.target_revision != w.view_revision {
+        install_window_target(w, target)
+    }
     var settled = settle_run_view(
-        root,
+        w.root,
         w.state.width,
         w.state.height,
         w.state.scroll_y,
@@ -1649,6 +1807,7 @@ fn settle_window(ref<run_window_t> w) {
 
 fn settle_window_event(ref<run_window_t> w) {
     w.view_epoch_ms = ui.now_ms()
+    w.view_revision = w.view_revision + 1
     settle_window(w)
 }
 
@@ -1722,6 +1881,9 @@ fn make_run_window(int id, window_spec_t spec):ref<run_window_t> {
     w.root = eval_window_view(w)
     w.check_toasts = ui.has_toasts(w.root)
     w.accessibility_dirty = true
+    w.target_root = w.root
+    w.target_epoch_ms = w.view_epoch_ms
+    w.target_revision = w.view_revision
     w.box = layout_root_scrolled(w.root, width, height, 0)
     w.state.active_modal = ui.open_modal_path(w.root)
     if w.state.active_modal.len() > 0 {
@@ -1882,6 +2044,7 @@ fn run_open_windows([window_spec_t] specs):bool {
             }
             if refresh || toast_changed {
                 w.view_epoch_ms = now
+                w.view_revision = w.view_revision + 1
                 settle_window(w)
             }
             if !w.state.open {
@@ -1969,6 +2132,9 @@ fn run_open_windows([window_spec_t] specs):bool {
             if w.state.dirty || w.state.was_animating {
                 animating = ui.animations_active_at(w.root, now)
             }
+            if animating || w.state.was_animating {
+                w.accessibility_dirty = true
+            }
             update_accessibility(w, now)
             if w.state.dirty || animating || w.state.was_animating {
                 if nu_select_window(w.state.id) == 0 {
@@ -1995,6 +2161,7 @@ fn run_open_windows([window_spec_t] specs):bool {
                         rating_hover: w.rating_hover,
                         rating_preview: w.rating_preview,
                     },
+                    w.hits,
                 )
                 nu_present()
                 w.state.dirty = false
@@ -2183,29 +2350,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         w.pointer_tip = ui.tooltip_session_clear()
         w.focus_tip = ui.tooltip_session_clear()
         w.state.dirty = true
-        var remaining_x = delta_x
-        for target in ui.scroll_chain_x_at(w.hits, px, py) {
-            if remaining_x == 0 {
-                break
-            }
-            var applied = apply_scroll_x_delta(w, target, remaining_x)
-            if applied != 0 {
-                remaining_x -= applied
-            }
-        }
-        var remaining_y = delta_y
-        for target in ui.scroll_chain_y_at(w.hits, px, py) {
-            if remaining_y == 0 {
-                break
-            }
-            var applied = apply_scroll_delta(w, target, remaining_y)
-            if applied != 0 {
-                remaining_y -= applied
-            }
-        }
-        if remaining_y != 0 {
-            apply_root_scroll_delta(w, remaining_y)
-        }
+        apply_scroll_chain(w, px, py, delta_x, delta_y)
         return
     }
     if ev == 13 {
@@ -2218,7 +2363,11 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                     if node.kind == ui.kind_t.SLIDER && !node.disabled {
                         match ui.box_at_path(w.box, w.state.drag_slider) {
                             is ui.box_t bb -> {
-                                var local = nu_event_x() - bb.x
+                                var pointer = local_pointer_at(
+                                    w.hits, w.state.drag_slider,
+                                    nu_event_x(), nu_event_y(),
+                                )
+                                var local = (pointer.x as int) - bb.x
                                 var value = ui.slider_value_at(node, local, bb.w)
                                 if value != node.value {
                                     ui.dispatch(w.root, ui.range_value(w.state.drag_slider, value))
@@ -2239,14 +2388,13 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
             match ui.node_at_path(w.root, w.state.focus) {
                 is ui.node_t node -> {
                     if node.kind == ui.kind_t.RICH_EDITOR {
-                        match ui.box_at_path(w.box, w.state.focus) {
-                            is ui.box_t bb -> {
+                        match ui.hit_at_path(w.hits, w.state.focus) {
+                            is ui.hit_t hit -> {
                                 var px = nu_event_x()
                                 var py = nu_event_y()
-                                if px >= bb.x && px < bb.x + bb.w &&
-                                   py >= bb.y && py < bb.y + bb.h {
+                                if ui.hit_contains(hit, px, py) {
                                     var next_caret = caret_position(
-                                        w.root, w.box, w.state.focus, px, py,
+                                        w.hits, w.root, w.box, w.state.focus, px, py,
                                     )
                                     if next_caret != w.state.caret {
                                         dispatch_rich_editor(
@@ -2322,7 +2470,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         }
         rebuild_window(w)
         var preview = rating_preview_for(
-            w.root, w.box, w.hover, w.pointer_x, w.pointer_y,
+            w.hits, w.root, w.box, w.hover, w.pointer_x, w.pointer_y,
         )
         if preview.path != w.rating_hover || preview.value != w.rating_preview {
             w.rating_hover = preview.path
@@ -2486,7 +2634,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                         w.state.anchor = ui.node_text_at(w.root, w.state.focus).len()
                     }
                     w.state.caret = caret_position(
-                        w.root, w.box, w.state.focus, px, py,
+                        w.hits, w.root, w.box, w.state.focus, px, py,
                     )
                     if !shift_click || !same {
                         w.state.anchor = w.state.caret
@@ -2546,8 +2694,9 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                 if !node.disabled {
                                     match ui.box_at_path(w.box, hit.path) {
                                         is ui.box_t bb -> {
+                                            var pointer = ui.hit_local_point(hit, px, py)
                                             var value = ui.slider_value_at(
-                                                node, px - bb.x, bb.w,
+                                                node, (pointer.x as int) - bb.x, bb.w,
                                             )
                                             w.state.drag_slider = hit.path
                                             ui.dispatch(w.root, ui.range_value(hit.path, value))
@@ -2566,7 +2715,8 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                     var disclosure_right = 6 + depth * 16 + 18
                                     match ui.box_at_path(w.box, hit.path) {
                                         is ui.box_t bb -> {
-                                            var local_x = px - bb.x
+                                            var pointer = ui.hit_local_point(hit, px, py)
+                                            var local_x = (pointer.x as int) - bb.x
                                             if node.children.len() > 0 &&
                                                local_x <= disclosure_right {
                                                 ui.dispatch(w.root, ui.toggle_value(
@@ -2624,7 +2774,8 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                                     star_w = node.children[0].style.width
                                                     if star_w < 1 { star_w = 24 }
                                                 }
-                                                var local_x = px - rb.x
+                                                var pointer = ui.hit_local_point(hit, px, py)
+                                                var local_x = (pointer.x as int) - rb.x
                                                 var star_at = (local_x + star_gap) / (star_w + star_gap) + 1
                                                 rating_value = ui.rating_clamp_value(star_at, node.max_value)
                                             }

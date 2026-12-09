@@ -139,6 +139,17 @@ void nu_push_clip(int x, int y, int w, int h) {
     (void) x; (void) y; (void) w; (void) h;
 }
 void nu_pop_clip(void) {}
+void nu_push_transform(int center_x, int center_y, int translate_x, int translate_y,
+                       int scale_milli, int rotate_milli) {
+    (void) center_x; (void) center_y; (void) translate_x; (void) translate_y;
+    (void) scale_milli; (void) rotate_milli;
+}
+void nu_pop_transform(void) {}
+void nu_push_affine(int a, int b, int c, int d, int tx, int ty) {
+    (void) a; (void) b; (void) c; (void) d; (void) tx; (void) ty;
+}
+void nu_pop_affine(void) {}
+int nu_transform_supported(void) { return 0; }
 void nu_present(void) {}
 int nu_poll(void) { return 2; }
 
