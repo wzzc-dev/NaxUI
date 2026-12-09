@@ -1,0 +1,43 @@
+== compile Cocoa backend ==
+/Users/USER/Code/naxui-ui-benchmark/pr-candidate-20261209-150244/native/macos.m:5331:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5331 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+/Users/USER/Code/naxui-ui-benchmark/pr-candidate-20261209-150244/native/macos.m:5358:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5358 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+2 warnings generated.
+/Users/USER/Code/naxui-ui-benchmark/pr-candidate-20261209-150244/native/macos.m:5331:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5331 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+/Users/USER/Code/naxui-ui-benchmark/pr-candidate-20261209-150244/native/macos.m:5358:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5358 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+2 warnings generated.
+== link native_counter ==
+== link native_counter-smoke ==
+== link snapshot ==
+== link protocols ==
+/tmp/naxui-ui-experiment.yedabC/native_counter:       Mach-O 64-bit executable arm64
+/tmp/naxui-ui-experiment.yedabC/native_counter-smoke: Mach-O 64-bit executable arm64
+/tmp/naxui-ui-experiment.yedabC/snapshot:             Mach-O 64-bit executable arm64
+/tmp/naxui-ui-experiment.yedabC/protocols:            Mach-O 64-bit executable arm64
+built native_counter (9380464 bytes)
+built native_counter-smoke (9483328 bytes)
+built snapshot (9111472 bytes)
+built protocols (859520 bytes)

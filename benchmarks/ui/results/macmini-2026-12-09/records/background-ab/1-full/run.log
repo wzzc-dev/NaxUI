@@ -1,0 +1,25 @@
+run: building naxui
+In file included from /var/folders/k7/jnd358qn3jz38qcn2k3frsr00000gn/T//naxui-background-ab.3inn0M/full-frames.m:3:
+/var/folders/k7/jnd358qn3jz38qcn2k3frsr00000gn/T/naxui-background-ab.3inn0M/full-background.m:5415:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5415 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+In file included from /var/folders/k7/jnd358qn3jz38qcn2k3frsr00000gn/T//naxui-background-ab.3inn0M/full-frames.m:3:
+/var/folders/k7/jnd358qn3jz38qcn2k3frsr00000gn/T/naxui-background-ab.3inn0M/full-background.m:5442:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5442 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+2 warnings generated.
+Apple strip could not process the Nax Mach-O output. The benchmark will use the release binary as linked.
+/var/folders/k7/jnd358qn3jz38qcn2k3frsr00000gn/T/mygo-comparison-2668817837/naxui: Mach-O 64-bit executable arm64
+NaxUI benchmark binary size 9685856 bytes
+2026-12-09 13:42:19.264 naxui[43752:1238202] _NS_4445425547=NO
+2026-12-09 13:42:19.382 naxui[43757:1238257] _NS_4445425547=NO
+run: round 1 naxui grid: map[cpuMsPerFrame:6.87778355 fps:60.11250054476954 maxMs:27.309 p50Ms:16.551 p99Ms:23.6 peakMemory:1.46228256e+08]
+run: saved UI benchmark results to /Users/USER/Code/naxui-ui-benchmark/background-ab/1-full/results.json

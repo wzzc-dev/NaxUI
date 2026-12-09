@@ -1,0 +1,85 @@
+run: building naxui
+In file included from /Users/USER/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/naxui-frames.m:3:
+/Users/USER/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/../../native/macos.m:5059:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5059 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+In file included from /Users/USER/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/naxui-frames.m:3:
+/Users/USER/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/../../native/macos.m:5086:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5086 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+2 warnings generated.
+Apple strip could not process the Nax Mach-O output. The benchmark will use the release binary as linked.
+/tmp/mygo-comparison-3956644279/naxui: Mach-O 64-bit executable arm64
+NaxUI benchmark binary size 9512624 bytes
+2026-12-09 02:53:20.698 naxui[70776:588323] _NS_4445425547=NO
+2026-12-09 02:53:20.823 naxui[70777:588374] _NS_4445425547=NO
+run: round 1 naxui counter: map[idleCpuMsPerSec:325.995792 idleMemory:9.9763232e+07 startupMs:114.0095]
+2026-12-09 02:53:23.282 naxui[70790:588438] _NS_4445425547=NO
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+run: round 1 naxui list: map[cpuMsPerFrame:34.589387 fps:18.898709218160402 maxMs:56.055 p50Ms:53.029 p99Ms:56.055 peakMemory:1.3901932e+08]
+2026-12-09 02:53:24.289 naxui[70795:588461] _NS_4445425547=NO
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+run: round 1 naxui grid: map[cpuMsPerFrame:90.51292000000001 fps:9.218629005494304 maxMs:112.64 p50Ms:108.143 p99Ms:112.64 peakMemory:2.11387496e+08]
+2026-12-09 02:53:26.282 naxui[70806:588507] _NS_4445425547=NO
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+run: round 1 naxui document: map[cpuMsPerFrame:1303.6823556666666 fps:0.7518308490858082 maxMs:1350.661 p50Ms:1336.826 p99Ms:1350.661 peakMemory:1.3820012e+08]
+saved UI benchmark results to /Users/USER/Code/naxui-ui-benchmark/naxui-locked.json

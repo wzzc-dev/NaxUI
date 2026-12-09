@@ -281,8 +281,11 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
             var lines = wrap_text_weighted(n.text, n.style.font_size, inner_w, n.style.bold)
             var ty = y + pad_y
             for line in lines {
-                var line_w = text_width_weighted(line, n.style.font_size, n.style.bold)
-                var tx = align_x(n.style.align, x + pad_x, inner_w, line_w)
+                var tx = x + pad_x
+                if n.style.align == align_t.CENTER || n.style.align == align_t.END {
+                    var line_w = text_width_weighted(line, n.style.font_size, n.style.bold)
+                    tx = align_x(n.style.align, tx, inner_w, line_w)
+                }
                 c.text(tx, ty, line, n.style.font_size, n.style.bold, fg)
                 ty += line_height(n.style.font_size)
             }

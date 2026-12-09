@@ -1,0 +1,7 @@
+a11y initial
+click 102 245
+a11y opened
+key escape
+a11y closed
+click 217 246
+a11y toast

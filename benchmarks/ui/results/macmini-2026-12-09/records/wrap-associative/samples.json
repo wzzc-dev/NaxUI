@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-09T05:01:50Z",
+  "samples": [
+    {
+      "round": 1,
+      "framework": "naxui",
+      "scene": "document",
+      "cpuMsPerFrame": 6.624700958333333,
+      "fps": 60.41295273844363,
+      "maxMs": 20.957,
+      "p50Ms": 16.634,
+      "p99Ms": 18.32,
+      "peakMemory": 200295504.0
+    },
+    {
+      "round": 2,
+      "framework": "naxui",
+      "scene": "document",
+      "cpuMsPerFrame": 7.587232808333334,
+      "fps": 60.67126689694783,
+      "maxMs": 21.643,
+      "p50Ms": 16.639,
+      "p99Ms": 20.009,
+      "peakMemory": 197084240.0
+    },
+    {
+      "round": 3,
+      "framework": "naxui",
+      "scene": "document",
+      "cpuMsPerFrame": 7.717124383333333,
+      "fps": 60.75586370029538,
+      "maxMs": 21.595,
+      "p50Ms": 16.627,
+      "p99Ms": 19.949,
+      "peakMemory": 196887680.0
+    }
+  ]
+}

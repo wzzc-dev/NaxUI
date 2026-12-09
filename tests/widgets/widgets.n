@@ -190,6 +190,30 @@ test 'virtual list builds only visible rows and positions by global index' {
     testing.assert(ui.a11y_tree(root).role == 'list')
 }
 
+test 'cached virtual list builds entering rows and refreshes cleared rows' {
+    var cache = ui.virtual_list_cache()
+    var built = ui.signal<int>(0)
+    var text = ui.signal<string>('initial')
+    var render = fn(int index):ui.node_t {
+        built.set(built.get() + 1)
+        return ui.text(text.get())
+    }
+    var first = ui.virtual_list_cached(cache, 10000, 30, 240, 300, render)
+    testing.assert(first.children[0].value == 8)
+    testing.assert(built.get() == 12)
+
+    var next = ui.virtual_list_cached(cache, 10000, 30, 240, 330, render)
+    testing.assert(next.children[0].value == 9)
+    testing.assert(next.children[11].value == 20)
+    testing.assert(built.get() == 13)
+
+    cache.clear()
+    text.set('updated')
+    var refreshed = ui.virtual_list_cached(cache, 10000, 30, 240, 330, render)
+    testing.assert(refreshed.children[0].text == 'updated')
+    testing.assert(built.get() == 25)
+}
+
 test 'virtual list html reserves full scroll height' {
     var root = ui.virtual_list(10000, 30, 240, 300, fn(int index):ui.node_t {
         return ui.text(fmt.sprintf('row %d', index))

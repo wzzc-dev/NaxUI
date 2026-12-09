@@ -1,0 +1,102 @@
+run: building mygo
+run: building gpui
+    Finished `release` profile [optimized] target(s) in 0.88s
+warning: the following packages contain code that will be rejected by a future version of Rust: block v0.1.6, proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+run: building naxui
+In file included from <home>/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/naxui-frames.m:3:
+<home>/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/../../native/macos.m:5258:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5258 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+In file included from <home>/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/naxui-frames.m:3:
+<home>/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/../../native/macos.m:5285:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5285 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+2 warnings generated.
+Apple strip could not process the Nax Mach-O output. The benchmark will use the release binary as linked.
+<tmp>/mygo-comparison-1305173065/naxui: Mach-O 64-bit executable arm64
+NaxUI benchmark binary size 9635760 bytes
+2026-12-09 12:27:43.846 mygo[19481:1139251] _NS_4445425547=NO
+2026-12-09 12:27:44.431 gpui[19486:1139318] _NS_4445425547=NO
+2026-12-09 12:27:44.762 naxui[19491:1139423] _NS_4445425547=NO
+2026-12-09 12:27:44.915 mygo[19492:1139447] _NS_4445425547=NO
+run: round 1 mygo counter: map[idleCpuMsPerSec:0.20055800000000001 idleMemory:3.611144e+07 startupMs:175.68275]
+2026-12-09 12:27:55.443 gpui[19539:1139670] _NS_4445425547=NO
+run: round 1 gpui counter: map[idleCpuMsPerSec:3.3307248 idleMemory:3.507908e+07 startupMs:171.043958]
+2026-12-09 12:28:05.614 naxui[19585:1140082] _NS_4445425547=NO
+run: round 1 naxui counter: map[idleCpuMsPerSec:3.3506729999999996 idleMemory:4.2189832e+07 startupMs:160.135]
+2026-12-09 12:28:15.798 mygo[19627:1140341] _NS_4445425547=NO
+run: round 1 mygo list: map[cpuMsPerFrame:2.3037986666666668 fps:60.00303015302273 maxMs:17.206 p50Ms:16.659 p99Ms:17.169 peakMemory:1.21717936e+08]
+2026-12-09 12:28:18.335 gpui[19640:1140473] _NS_4445425547=NO
+run: round 1 gpui list: map[cpuMsPerFrame:2.8178417000000002 fps:59.99859003313422 maxMs:17.616 p50Ms:16.665 p99Ms:17.504 peakMemory:1.02417296e+08]
+2026-12-09 12:28:20.846 naxui[19650:1140571] _NS_4445425547=NO
+run: round 1 naxui list: map[cpuMsPerFrame:6.413352966666666 fps:60.22530285799175 maxMs:19.707 p50Ms:16.634 p99Ms:18.413 peakMemory:1.44753696e+08]
+2026-12-09 12:28:23.356 mygo[19664:1140630] _NS_4445425547=NO
+run: round 1 mygo grid: map[cpuMsPerFrame:6.305395841666667 fps:59.98308477009484 maxMs:17.828 p50Ms:16.651 p99Ms:17.667 peakMemory:1.33891248e+08]
+2026-12-09 12:28:25.918 gpui[19673:1140689] _NS_4445425547=NO
+run: round 1 gpui grid: map[cpuMsPerFrame:11.653640524999998 fps:60.00057000541505 maxMs:16.698 p50Ms:16.666 p99Ms:16.691 peakMemory:1.2289732e+08]
+2026-12-09 12:28:28.405 naxui[19689:1140785] _NS_4445425547=NO
+run: round 1 naxui grid: map[cpuMsPerFrame:7.727984449999999 fps:60.419583799696994 maxMs:18.751 p50Ms:16.627 p99Ms:18.162 peakMemory:1.86860648e+08]
+2026-12-09 12:28:30.876 mygo[19701:1140855] _NS_4445425547=NO
+run: round 1 mygo document: map[cpuMsPerFrame:2.9827283583333335 fps:60.004230298236024 maxMs:17.739 p50Ms:16.658 p99Ms:17.728 peakMemory:1.30679984e+08]
+2026-12-09 12:28:33.429 gpui[19714:1140902] _NS_4445425547=NO
+run: round 1 gpui document: map[cpuMsPerFrame:3.683825625 fps:59.99940000599994 maxMs:23.418 p50Ms:16.665 p99Ms:23.12 peakMemory:1.12526224e+08]
+2026-12-09 12:28:35.944 naxui[19725:1140953] _NS_4445425547=NO
+run: round 1 naxui document: map[cpuMsPerFrame:8.053408133333333 fps:60.445909474191104 maxMs:19.283 p50Ms:16.642 p99Ms:18.066 peakMemory:2.08143488e+08]
+2026-12-09 12:28:38.429 mygo[19739:1141027] _NS_4445425547=NO
+run: round 2 mygo counter: map[idleCpuMsPerSec:0.11774 idleMemory:3.4915504e+07 startupMs:167.025208]
+2026-12-09 12:28:48.635 gpui[19786:1141224] _NS_4445425547=NO
+run: round 2 gpui counter: map[idleCpuMsPerSec:3.1147098 idleMemory:3.4112424e+07 startupMs:167.842208]
+2026-12-09 12:28:58.805 naxui[19837:1141538] _NS_4445425547=NO
+run: round 2 naxui counter: map[idleCpuMsPerSec:3.3880450000000004 idleMemory:4.2566688e+07 startupMs:152.23575]
+2026-12-09 12:29:08.985 mygo[19881:1141812] _NS_4445425547=NO
+run: round 2 mygo list: map[cpuMsPerFrame:2.3208590166666667 fps:60.00081001093515 maxMs:17.305 p50Ms:16.661 p99Ms:17.204 peakMemory:1.228812e+08]
+2026-12-09 12:29:11.534 gpui[19890:1141935] _NS_4445425547=NO
+run: round 2 gpui list: map[cpuMsPerFrame:2.8229266833333333 fps:59.9992800086399 maxMs:17.533 p50Ms:16.665 p99Ms:17.463 peakMemory:1.10101416e+08]
+2026-12-09 12:29:14.048 naxui[19904:1142020] _NS_4445425547=NO
+run: round 2 naxui list: map[cpuMsPerFrame:6.424897816666667 fps:60.32873125661731 maxMs:21.848 p50Ms:16.615 p99Ms:21.595 peakMemory:1.44196664e+08]
+2026-12-09 12:29:16.526 mygo[19914:1142073] _NS_4445425547=NO
+run: round 2 mygo grid: map[cpuMsPerFrame:6.250454683333333 fps:60.00123002521551 maxMs:17.767 p50Ms:16.649 p99Ms:17.676 peakMemory:1.34153416e+08]
+2026-12-09 12:29:19.098 gpui[19927:1142146] _NS_4445425547=NO
+run: round 2 gpui grid: map[cpuMsPerFrame:11.634619225 fps:59.99946000485996 maxMs:16.692 p50Ms:16.667 p99Ms:16.689 peakMemory:1.14852776e+08]
+2026-12-09 12:29:21.572 naxui[19937:1142192] _NS_4445425547=NO
+run: round 2 naxui grid: map[cpuMsPerFrame:7.8748660416666665 fps:60.356100995875664 maxMs:21.454 p50Ms:16.632 p99Ms:21.037 peakMemory:1.86827856e+08]
+2026-12-09 12:29:24.045 mygo[19951:1142266] _NS_4445425547=NO
+run: round 2 mygo document: map[cpuMsPerFrame:3.0062982333333332 fps:60.009961653634505 maxMs:17.782 p50Ms:16.66 p99Ms:17.77 peakMemory:1.29631432e+08]
+2026-12-09 12:29:26.584 gpui[19960:1142319] _NS_4445425547=NO
+run: round 2 gpui document: map[cpuMsPerFrame:3.632581375 fps:59.998920019439645 maxMs:23.025 p50Ms:16.665 p99Ms:21.549 peakMemory:1.12706472e+08]
+2026-12-09 12:29:29.088 naxui[19976:1142402] _NS_4445425547=NO
+run: round 2 naxui document: map[cpuMsPerFrame:8.125894675 fps:60.44347376702869 maxMs:18.662 p50Ms:16.639 p99Ms:17.974 peakMemory:2.08028752e+08]
+2026-12-09 12:29:31.560 mygo[19988:1142457] _NS_4445425547=NO
+run: round 3 mygo counter: map[idleCpuMsPerSec:0.2744432 idleMemory:3.49482e+07 startupMs:167.245042]
+2026-12-09 12:29:41.773 gpui[20031:1142748] _NS_4445425547=NO
+run: round 3 gpui counter: map[idleCpuMsPerSec:3.0237842 idleMemory:3.39322e+07 startupMs:175.149584]
+2026-12-09 12:29:51.952 naxui[20073:1142991] _NS_4445425547=NO
+run: round 3 naxui counter: map[idleCpuMsPerSec:3.4101179999999998 idleMemory:4.214068e+07 startupMs:158.24175]
+2026-12-09 12:30:02.128 mygo[20120:1143288] _NS_4445425547=NO
+run: round 3 mygo list: map[cpuMsPerFrame:2.3131874416666665 fps:60.00075000937512 maxMs:17.222 p50Ms:16.67 p99Ms:17.161 peakMemory:1.23176112e+08]
+2026-12-09 12:30:04.690 gpui[20134:1143434] _NS_4445425547=NO
+run: round 3 gpui list: map[cpuMsPerFrame:2.8988362 fps:59.96938562863657 maxMs:17.75 p50Ms:16.665 p99Ms:17.677 peakMemory:1.0987204e+08]
+2026-12-09 12:30:07.187 naxui[20144:1143506] _NS_4445425547=NO
+run: round 3 naxui list: map[cpuMsPerFrame:6.421220358333333 fps:60.252972103376024 maxMs:18.927 p50Ms:16.652 p99Ms:18.708 peakMemory:1.44196688e+08]
+2026-12-09 12:30:09.675 mygo[20158:1143561] _NS_4445425547=NO
+run: round 3 mygo grid: map[cpuMsPerFrame:6.312838958333333 fps:59.999670001814984 maxMs:17.765 p50Ms:16.665 p99Ms:17.675 peakMemory:1.34513864e+08]
+2026-12-09 12:30:12.236 gpui[20167:1143608] _NS_4445425547=NO
+run: round 3 gpui grid: map[cpuMsPerFrame:11.561027925 fps:60.00042000294002 maxMs:16.703 p50Ms:16.666 p99Ms:16.692 peakMemory:1.22815376e+08]
+2026-12-09 12:30:14.726 naxui[20181:1143676] _NS_4445425547=NO
+run: round 3 naxui grid: map[cpuMsPerFrame:7.59706365 fps:60.60624426134625 maxMs:23.281 p50Ms:16.535 p99Ms:23.213 peakMemory:1.89989992e+08]
+2026-12-09 12:30:17.188 mygo[20191:1143735] _NS_4445425547=NO
+run: round 3 mygo document: map[cpuMsPerFrame:2.994605125 fps:60.006900793591264 maxMs:17.749 p50Ms:16.658 p99Ms:17.733 peakMemory:1.30434224e+08]
+2026-12-09 12:30:19.736 gpui[20204:1143806] _NS_4445425547=NO
+run: round 3 gpui document: map[cpuMsPerFrame:3.708451641666667 fps:59.998650030374314 maxMs:23.55 p50Ms:16.665 p99Ms:22.117 peakMemory:1.12329616e+08]
+2026-12-09 12:30:22.235 naxui[20220:1143871] _NS_4445425547=NO
+run: round 3 naxui document: map[cpuMsPerFrame:8.061394958333333 fps:60.249856153468436 maxMs:18.118 p50Ms:16.641 p99Ms:17.893 peakMemory:2.08340072e+08]
+run: saved UI benchmark results to <home>/Code/naxui-ui-benchmark/optimized-aqua/results.json

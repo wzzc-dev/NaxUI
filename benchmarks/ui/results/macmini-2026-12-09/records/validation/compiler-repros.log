@@ -1,0 +1,21 @@
+nax weekly.2026.50 - release build 2026-12-08
+ProductName:		macOS
+ProductVersion:		26.5.2
+BuildVersion:		25F84
+Apple clang version 17.0.0 (clang-1700.0.13.3)
+Target: arm64-apple-darwin25.5.0
+Thread model: posix
+InstalledDir: /Library/Developer/CommandLineTools/usr/bin
+linker=bundled
+hello
+/Library/Developer/CommandLineTools/usr/bin/strip: fatal error: file not in an order that can be processed (data in code info out of place): <TMPDIR>/naxui-weekly50-repro.C9ny2O/hello-bundled
+strip_status=1
+hello
+linker=system
+hello
+strip_status=0
+hello
+Test [1/1] intentional failure ... FAILED
+testing.ASSERTION_FAILED
+0 passed; 0 skipped; 1 failed.
+test_status=0

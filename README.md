@@ -1127,9 +1127,18 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 
 ### 本地测试
 
+macOS arm64 上的三框架 UI 性能基准、每轮原始测量、profile 和复跑脚本见
+[`benchmarks/ui/README.md`](benchmarks/ui/README.md)。基准固定使用 Nax
+`weekly.2026.50`。[Mach-O `strip -x` 兼容问题](benchmarks/ui/issues/nax-weekly-2026-50-darwin-strip.md) ·
+[测试失败时的退出码问题](benchmarks/ui/issues/nax-weekly-2026-50-test-exit-status.md)
+
+原生窗口按需更新。界面信号的变化会请求新一帧，外部的普通状态变化可通过
+`native.request_frame()` 触发同一流程。`ui.virtual_list_cached()` 可复用滚动范围重叠的
+行节点，行数据变化后调用该列表缓存的 `clear()`。
+
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **15/15**；`tests/widgets/widgets.n` **25/25**；`tests/overlays/overlays.n` **18/18**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/svg/svg.n` **17/17**（共 179/179） |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**、`tests/rich_text/rich_text.n` **15/15**、`tests/alignment/alignment.n` **9/9**、`tests/layout_primitives/layout_primitives.n` **15/15**、`tests/widgets/widgets.n` **26/26**、`tests/overlays/overlays.n` **18/18**、`tests/tooltip/tooltip.n` **10/10**、`tests/visuals/visuals.n` **9/9**、`tests/accessibility_labels/accessibility_labels.n` **1/1**、`tests/desktop/desktop.n` **4/4**、`tests/multiwindow/multiwindow.n` **7/7**、`tests/desktop_shell/desktop_shell.n` **7/7**、`tests/svg/svg.n` **17/17**（共 180/180） |
 | macOS desktop services smoke | `./tests/smoke/macos_desktop_smoke.sh` | Aqua 真实 NSMenu/右键 popup、NSOpenPanel/NSSavePanel/NSAlert、Carbon hotkey 注册/注销、callback/repaint、截图与关闭 |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
 | Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；本轮完整运行 **147 个用例：145 通过、2 个 Chromium-only 用例按引擎跳过**，其中 `tests/web/e2e/overlays.spec.js` **21/21**、`tests/web/e2e/layout-primitives.spec.js` **27/27**、`tests/web/e2e/svg.spec.js` **6/6**、`tests/web/e2e/rich-text.spec.js` **6/6**、`tests/web/e2e/emoji.spec.js` **9/9**；安全、会话、移动视口、普通/可搜索/多选表单控件、radio roving focus、popover edge flip/clamp、页面/容器滚动跟随、toast queue/hover pause、overlay、layout primitives、SVG、rich-text semantic spans/visual wrapping、emoji 和 tooltip hover/focus/clamp/dismissal |

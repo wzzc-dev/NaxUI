@@ -1,0 +1,47 @@
+run: building naxui
+In file included from <home>/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/naxui-frames.m:3:
+<home>/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/../../native/macos.m:5247:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5247 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+In file included from <home>/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/naxui-frames.m:3:
+<home>/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/../../native/macos.m:5274:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5274 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+2 warnings generated.
+Apple strip could not process the Nax Mach-O output. The benchmark will use the release binary as linked.
+<tmp>/mygo-comparison-1101741486/naxui: Mach-O 64-bit executable arm64
+NaxUI benchmark binary size 9651984 bytes
+2026-12-09 12:19:32.592 naxui[17034:1128128] _NS_4445425547=NO
+2026-12-09 12:19:32.741 naxui[17035:1128188] _NS_4445425547=NO
+run: round 1 naxui counter: map[idleCpuMsPerSec:3.8190484 idleMemory:3.8601784e+07 startupMs:117.301667]
+2026-12-09 12:19:43.201 naxui[17086:1128357] _NS_4445425547=NO
+run: round 1 naxui list: map[cpuMsPerFrame:7.653764600000001 fps:60.99780204586628 maxMs:24.791 p50Ms:16.554 p99Ms:20.433 peakMemory:1.33071904e+08]
+2026-12-09 12:19:45.648 naxui[17095:1128439] _NS_4445425547=NO
+run: round 1 naxui grid: map[cpuMsPerFrame:8.035162191666666 fps:60.01452351469055 maxMs:26.516 p50Ms:16.51 p99Ms:25.039 peakMemory:1.77964136e+08]
+2026-12-09 12:19:48.101 naxui[17104:1128498] _NS_4445425547=NO
+run: round 1 naxui document: map[cpuMsPerFrame:11.674480283333333 fps:61.26349839081211 maxMs:19.615 p50Ms:16.515 p99Ms:19.299 peakMemory:1.7123024e+08]
+2026-12-09 12:19:50.501 naxui[17117:1128537] _NS_4445425547=NO
+run: round 2 naxui counter: map[idleCpuMsPerSec:3.9414532 idleMemory:3.9945224e+07 startupMs:109.123791]
+2026-12-09 12:20:00.668 naxui[17167:1128704] _NS_4445425547=NO
+run: round 2 naxui list: map[cpuMsPerFrame:7.834193375 fps:60.61154013418385 maxMs:23.474 p50Ms:16.365 p99Ms:21.558 peakMemory:1.4141136e+08]
+2026-12-09 12:20:03.126 naxui[17176:1128776] _NS_4445425547=NO
+run: round 2 naxui grid: map[cpuMsPerFrame:8.111656891666666 fps:60.66504050655309 maxMs:23.92 p50Ms:16.288 p99Ms:21.126 peakMemory:1.77947728e+08]
+2026-12-09 12:20:05.544 naxui[17189:1128829] _NS_4445425547=NO
+run: round 2 naxui document: map[cpuMsPerFrame:11.698715108333333 fps:61.14011020504865 maxMs:20.958 p50Ms:16.383 p99Ms:20.806 peakMemory:1.71000888e+08]
+2026-12-09 12:20:07.952 naxui[17198:1128869] _NS_4445425547=NO
+run: round 3 naxui counter: map[idleCpuMsPerSec:3.9359036000000005 idleMemory:4.0043528e+07 startupMs:109.513583]
+2026-12-09 12:20:18.118 naxui[17239:1129010] _NS_4445425547=NO
+run: round 3 naxui list: map[cpuMsPerFrame:7.6003635 fps:61.022058457097934 maxMs:25.635 p50Ms:16.476 p99Ms:22.839 peakMemory:1.41100088e+08]
+2026-12-09 12:20:20.564 naxui[17248:1129070] _NS_4445425547=NO
+run: round 3 naxui grid: map[cpuMsPerFrame:8.09635455 fps:60.38610877953636 maxMs:26.914 p50Ms:16.499 p99Ms:24.515 peakMemory:1.77832992e+08]
+2026-12-09 12:20:22.998 naxui[17261:1129125] _NS_4445425547=NO
+run: round 3 naxui document: map[cpuMsPerFrame:11.69715935 fps:61.1424466150013 maxMs:19.773 p50Ms:16.513 p99Ms:19.696 peakMemory:1.7167256e+08]
+run: saved UI benchmark results to <home>/Code/naxui-ui-benchmark/native-wrap-cache/naxui.json

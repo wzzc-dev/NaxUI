@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-09T05:55:31Z",
+  "samples": [
+    {
+      "round": 1,
+      "framework": "naxui",
+      "scene": "grid",
+      "cpuMsPerFrame": 6.57526355,
+      "fps": 60.8247224111731,
+      "maxMs": 22.306,
+      "p50Ms": 16.499,
+      "p99Ms": 21.713,
+      "peakMemory": 145998880.0
+    }
+  ]
+}

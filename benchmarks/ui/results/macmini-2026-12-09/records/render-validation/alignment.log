@@ -1,0 +1,11 @@
+Test [1/10] pad_xy preserves both axes in layout and paint ... OK
+Test [2/10] row center and end alignment agree across native layout and web ... OK
+Test [3/10] fixed text rows keep main-axis and cross-axis positions ... OK
+Test [4/10] explicit child alignment overrides the container default ... OK
+Test [5/10] grid children honor explicit alignment like web align-self and justify-self ... OK
+Test [6/10] text center and end emit matching CSS and native paint offsets ... OK
+Test [7/10] button geometry matches the documented native and web contract ... OK
+Test [8/10] html wires scroll events back to on_scroll ... OK
+Test [9/10] editing overlay uses vertical padding independently from horizontal ... OK
+Test [10/10] fallback bold metrics stay deterministic ... OK
+All 10 tests passed.

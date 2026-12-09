@@ -1,0 +1,4 @@
+== compile Cocoa window probe ==
+== launch real Cocoa form-widget window ==
+PASS render RENDER backend=metal first-frame=1 frames=1 drawable=1440x1840 device=Apple M4 text=glyph-atlas+color-textures glyphs=17 quads=337 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=99
+macos_window_ctl: no on-screen window for pid 23858

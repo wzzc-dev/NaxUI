@@ -1,0 +1,7 @@
+window-count
+a11y-window 1 before
+close-window 0
+window-count
+click-window 1 122 245
+a11y-window 1 clicked
+close-window 1

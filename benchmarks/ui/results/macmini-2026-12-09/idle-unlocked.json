@@ -1,0 +1,81 @@
+{
+  "rounds": 3,
+  "warmupSeconds": 2,
+  "measuredSeconds": 3,
+  "samples": {
+    "mygo": [
+      {
+        "cpuMsPerSec": 1.2825032446756257,
+        "physicalBytes": 35128496
+      },
+      {
+        "cpuMsPerSec": 1.086899584287763,
+        "physicalBytes": 35554504
+      },
+      {
+        "cpuMsPerSec": 0.7732317489620703,
+        "physicalBytes": 35423336
+      }
+    ],
+    "gpui": [
+      {
+        "cpuMsPerSec": 3.2170930793587216,
+        "physicalBytes": 33719208
+      },
+      {
+        "cpuMsPerSec": 3.1277397221123535,
+        "physicalBytes": 33637264
+      },
+      {
+        "cpuMsPerSec": 3.257214775064958,
+        "physicalBytes": 33932200
+      }
+    ],
+    "naxui": [
+      {
+        "cpuMsPerSec": 375.82585774624357,
+        "physicalBytes": 102630384
+      },
+      {
+        "cpuMsPerSec": 376.95607618796345,
+        "physicalBytes": 109855776
+      },
+      {
+        "cpuMsPerSec": 376.8155736575029,
+        "physicalBytes": 109724728
+      }
+    ],
+    "naxui-idle-experiment": [
+      {
+        "cpuMsPerSec": 1.5915877857855727,
+        "physicalBytes": 42861600
+      },
+      {
+        "cpuMsPerSec": 1.5825100338039368,
+        "physicalBytes": 43041824
+      },
+      {
+        "cpuMsPerSec": 1.6382380797771128,
+        "physicalBytes": 42812424
+      }
+    ]
+  },
+  "median": {
+    "mygo": {
+      "cpuMsPerSec": 1.086899584287763,
+      "physicalBytes": 35423336
+    },
+    "gpui": {
+      "cpuMsPerSec": 3.2170930793587216,
+      "physicalBytes": 33719208
+    },
+    "naxui": {
+      "cpuMsPerSec": 376.8155736575029,
+      "physicalBytes": 109724728
+    },
+    "naxui-idle-experiment": {
+      "cpuMsPerSec": 1.5915877857855727,
+      "physicalBytes": 42861600
+    }
+  }
+}

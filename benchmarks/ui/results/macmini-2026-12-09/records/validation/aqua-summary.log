@@ -1,0 +1,31 @@
+idle-wake build 0
+idle-wake run 0
+[PASS] Background signal, same-thread coroutine, toast expiry, and idle quit
+protocols build 0
+protocols run 0
+[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1 atlas=1 color=1 benchmark=1
+counter build 0
+counter run 3
+PASS render RENDER backend=metal first-frame=1 frames=1 drawable=960x1240 device=Apple M4 text=glyph-atlas+color-textures glyphs=12 quads=117 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=85
+form-widgets build 0
+form-widgets run 3
+PASS render RENDER backend=metal first-frame=1 frames=1 drawable=1440x1840 device=Apple M4 text=glyph-atlas+color-textures glyphs=17 quads=337 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=99
+overlays build 0
+overlays run 3
+PASS render RENDER backend=metal first-frame=1 frames=1 drawable=1640x1800 device=Apple M4 text=glyph-atlas+color-textures glyphs=0 quads=0 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=0
+multiwindow build 0
+multiwindow run 3
+scroll build 0
+scroll run 3
+PASS render RENDER backend=metal first-frame=1 frames=1 drawable=1720x1400 device=Apple M4 text=glyph-atlas+color-textures glyphs=17 quads=426 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=97
+tooltip build 0
+tooltip run 3
+PASS render RENDER backend=metal first-frame=1 frames=1 drawable=1320x1120 device=Apple M4 text=glyph-atlas+color-textures glyphs=0 quads=0 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=0
+svg build 0
+svg run 3
+rich-text build 0
+rich-text run 3
+PASS render RENDER backend=metal first-frame=1 frames=1 drawable=1280x1440 device=Apple M4 text=glyph-atlas+color-textures glyphs=26 quads=421 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=114
+emoji build 0
+emoji run 3
+PASS render RENDER backend=metal first-frame=1 frames=1 drawable=1520x1200 device=Apple M4 text=glyph-atlas+color-textures glyphs=11 quads=284 color-glyphs=6 color-quads=6 atlas=1024x1024 atlas-glyphs=123

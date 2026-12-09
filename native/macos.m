@@ -41,9 +41,16 @@
 #define NU_EVENT_MAX_TEXT 1024
 #define NU_EVENT_QUEUE 64
 #define NU_CLIP_MAX 32
+#define NU_BACKGROUND_RECT_MAX 2048
 #define NU_FONT_CACHE 64
+#define NU_LINE_CACHE 2048
+#define NU_SHORT_LINE_CACHE 1024
+#define NU_TYPESETTER_CACHE 256
+#define NU_WRAP_WIDTH_CACHE 16384
+#define NU_TEXT_CACHE_WAYS 4
+#define NU_WRAPS_PER_TEXT 8
+#define NU_WRAP_MAX_LINES 64
 #define NU_EVENT_REDRAW 8
-#define NU_A11Y_JSON_MAX 16384
 #define NU_TEXT_COMMAND_MAX 4096
 #define NU_TEXT_BYTES_MAX 4096
 #define NU_GLYPH_QUAD_MAX 32768
@@ -74,7 +81,8 @@ typedef struct {
     int clip_y;
     int clip_w;
     int clip_h;
-    char *text;
+    CTLineRef line;
+    CGFloat ascent;
 } nu_text_command_t;
 
 typedef struct {
@@ -143,10 +151,31 @@ typedef struct {
 } nu_event_t;
 
 typedef struct {
+    CGRect rect;
+    CGRect clip;
+    int rgb;
+    int alpha;
+    int radius;
+} nu_background_rect_t;
+
+typedef struct {
+    nu_background_rect_t *rects;
+    int count;
+    int capacity;
+    int color;
+    uint64_t signature;
+} nu_background_t;
+
+typedef struct {
     CGContextRef ctx;
     int logical_width;
     int logical_height;
     int scale;
+    nu_background_t background;
+    nu_background_t rasterized_background;
+    BOOL background_pending;
+    BOOL background_signature_valid;
+    BOOL rasterized_background_valid;
 } nu_surface_t;
 
 @class NaxUIView;
@@ -161,7 +190,9 @@ typedef struct {
     int metal_frames;
     int present_backend;
     char present_reason[256];
-    char a11y_json[NU_A11Y_JSON_MAX];
+    char *a11y_json;
+    size_t a11y_json_capacity;
+    BOOL a11y_needs_rebuild;
     int preedit_active;
     char preedit_text[512];
     int preedit_caret;
@@ -183,6 +214,7 @@ typedef struct {
 @property(nonatomic, assign) int metalTextureHeight;
 @property(nonatomic, assign) unsigned long long metalBackgroundHash;
 @property(nonatomic, assign) BOOL metalBackgroundHashValid;
+@property(nonatomic, assign) BOOL metalBackgroundUsesCommands;
 @property(nonatomic, strong) NSArray *a11yChildren;
 @property(nonatomic, strong) NSString *a11yRootLabel;
 @property(nonatomic, strong) NSString *a11yRootHint;
@@ -247,9 +279,56 @@ static int g_font_bolds[NU_FONT_CACHE];
 static int g_font_italics[NU_FONT_CACHE];
 static int g_font_count;
 
+typedef struct {
+    uint64_t hash;
+    int size;
+    int bold;
+    int italic;
+    char *text;
+    CTLineRef line;
+    CGFloat ascent;
+} nu_line_cache_t;
+
+typedef struct {
+    int width;
+    int count;
+    int ends[NU_WRAP_MAX_LINES];
+} nu_wrap_t;
+
+typedef struct {
+    char *text;
+    uint64_t hash;
+    uint64_t id;
+    int size;
+    int bold;
+    int next_wrap;
+    CTTypesetterRef typesetter;
+    nu_wrap_t wraps[NU_WRAPS_PER_TEXT];
+} nu_typesetter_cache_t;
+
+typedef struct {
+    uint64_t text_id;
+    int start;
+    int end;
+    double width;
+} nu_wrap_width_t;
+
+static nu_line_cache_t g_lines[NU_LINE_CACHE];
+static nu_typesetter_cache_t g_typesetters[NU_TYPESETTER_CACHE];
+static nu_wrap_width_t g_wrap_widths[NU_WRAP_WIDTH_CACHE];
+static uint8_t g_wrap_width_next[NU_WRAP_WIDTH_CACHE / NU_TEXT_CACHE_WAYS];
+static uint64_t g_next_typesetter_id;
+static int g_single_wrap_end;
+
+static uint64_t g_glyph_ink_keys[2048];
+static BOOL g_glyph_ink_values[2048];
+
 static nu_text_command_t g_text_commands[NU_TEXT_COMMAND_MAX];
 static int g_text_command_count;
 static int g_text_frame_software;
+#ifdef NAXUI_MACOS_TEST_CONTROL
+static uint64_t g_queued_text_signature;
+#endif
 static nu_glyph_atlas_t *g_glyph_atlas;
 static nu_glyph_vertex_t g_glyph_vertices[NU_GLYPH_QUAD_MAX * 6];
 static nu_glyph_batch_t g_glyph_batches[NU_GLYPH_BATCH_MAX];
@@ -266,9 +345,6 @@ static int g_color_quad_count;
 static NSMutableArray<id<MTLTexture>> *g_color_textures;
 static unsigned long long g_atlas_upload_bytes;
 static unsigned long long g_atlas_upload_count;
-static unsigned long long g_background_upload_bytes;
-static unsigned long long g_background_upload_count;
-static unsigned long long g_atlas_glyph_raster_count;
 
 #define NU_IMAGE_CACHE 8
 #define NU_IMAGE_PATH 512
@@ -293,9 +369,7 @@ static id<MTLRenderPipelineState> g_mtl_glyph_pipeline;
 static id<MTLRenderPipelineState> g_mtl_color_pipeline;
 static id<MTLTexture> g_mtl_atlas_texture;
 static id<MTLBuffer> g_mtl_glyph_buffer;
-static NSUInteger g_mtl_glyph_buffer_length;
 static id<MTLBuffer> g_mtl_color_buffer;
-static NSUInteger g_mtl_color_buffer_length;
 static int g_mtl_atlas_texture_width;
 static int g_mtl_atlas_texture_height;
 static int g_mtl_ready;
@@ -375,8 +449,7 @@ static int nui_metal_draw_glyph_quads(id<MTLRenderCommandEncoder> encoder,
                                       size_t width, size_t height);
 static void nui_flush_text_commands_software(void);
 static void nui_clear_text_commands(void);
-static void nui_draw_text_software(const nu_text_command_t *command);
-static void nui_a11y_rebuild(void);
+static void nui_a11y_rebuild(NaxUIWindowContext *ctx);
 static int nui_desktop_show_context_menu(NSPoint point);
 #ifdef NAXUI_MACOS_TEST_CONTROL
 static void nui_test_log_key_down(NSEvent *event);
@@ -449,6 +522,8 @@ static nu_surface_t *nui_active_surface(void) {
 static void nui_surface_free(nu_surface_t *surface) {
     if (!surface) return;
     if (surface->ctx) CGContextRelease(surface->ctx);
+    free(surface->background.rects);
+    free(surface->rasterized_background.rects);
     memset(surface, 0, sizeof(*surface));
 }
 
@@ -528,6 +603,55 @@ static void nui_set_fill(CGContextRef ctx, int rgb, int alpha) {
     CGContextSetRGBFillColor(ctx, r, g, b, alpha / 255.0);
 }
 
+static void nui_fill_background(nu_surface_t *surface, int rgb) {
+    CGContextSaveGState(surface->ctx);
+    CGContextSetBlendMode(surface->ctx, kCGBlendModeCopy);
+    nui_set_fill(surface->ctx, rgb, 255);
+    CGContextFillRect(surface->ctx, nui_full_clip(surface));
+    CGContextRestoreGState(surface->ctx);
+}
+
+static void nui_draw_background_rect(CGContextRef ctx, nu_background_rect_t rect) {
+    CGContextSaveGState(ctx);
+    CGContextClipToRect(ctx, rect.clip);
+    nui_set_fill(ctx, rect.rgb, rect.alpha);
+    if (rect.radius <= 0) {
+        CGContextFillRect(ctx, rect.rect);
+    } else {
+        CGPathRef path = CGPathCreateWithRoundedRect(rect.rect, rect.radius,
+                                                     rect.radius, NULL);
+        if (path) {
+            CGContextAddPath(ctx, path);
+            CGContextFillPath(ctx);
+            CGPathRelease(path);
+        }
+    }
+    CGContextRestoreGState(ctx);
+}
+
+static void nui_rasterize_background(nu_surface_t *surface) {
+    if (!surface->background_pending) return;
+    // Reuse the same bitmap and Metal texture when a frame only changes text.
+    if (!surface->rasterized_background_valid ||
+        surface->rasterized_background.signature != surface->background.signature) {
+        nui_fill_background(surface, surface->background.color);
+        for (int i = 0; i < surface->background.count; i++)
+            nui_draw_background_rect(surface->ctx, surface->background.rects[i]);
+        nu_background_t previous = surface->rasterized_background;
+        surface->rasterized_background = surface->background;
+        surface->background = previous;
+        surface->rasterized_background_valid = YES;
+    }
+    surface->background.count = 0;
+    surface->background_pending = NO;
+}
+
+static void nui_begin_raster_draw(nu_surface_t *surface) {
+    nui_rasterize_background(surface);
+    surface->background_signature_valid = NO;
+    surface->rasterized_background_valid = NO;
+}
+
 static CTFontRef nui_font_for(int size, int bold, int italic) {
     int i;
     CTFontRef font;
@@ -566,40 +690,23 @@ static CTFontRef nui_font_for(int size, int bold, int italic) {
     return font;
 }
 
-static CTLineRef nui_make_line(const char *text, int size, int bold, int italic,
-                               CGFloat *ascent) {
+static CFAttributedStringRef nui_attributed_string(const char *text, size_t length,
+                                                    CTFontRef font) {
     CFStringRef string;
-    CTFontRef font;
-    CFMutableAttributedStringRef attributed;
-    CTLineRef line;
-    CFRange range;
-    CGFloat line_ascent = 0;
-    CGFloat descent = 0;
-    CGFloat leading = 0;
-
-    if (ascent) *ascent = 0;
-    if (!text || !text[0] || size <= 0) return NULL;
-    font = nui_font_for(size, bold, italic);
+    CFAttributedStringRef attributed;
     if (!font) return NULL;
-    string = CFStringCreateWithCString(kCFAllocatorDefault, text,
-                                       kCFStringEncodingUTF8);
+    string = CFStringCreateWithBytes(NULL, (const UInt8 *)text, (CFIndex)length,
+                                     kCFStringEncodingUTF8, false);
     if (!string) return NULL;
-    attributed = CFAttributedStringCreateMutable(kCFAllocatorDefault, 0);
-    if (!attributed) {
-        CFRelease(string);
-        return NULL;
-    }
-    CFAttributedStringReplaceString(attributed, CFRangeMake(0, 0), string);
+    const void *key = kCTFontAttributeName;
+    const void *value = font;
+    CFDictionaryRef attributes = CFDictionaryCreate(
+        NULL, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks,
+        &kCFTypeDictionaryValueCallBacks);
+    attributed = attributes ? CFAttributedStringCreate(NULL, string, attributes) : NULL;
+    if (attributes) CFRelease(attributes);
     CFRelease(string);
-    range = CFRangeMake(0, CFAttributedStringGetLength(attributed));
-    CFAttributedStringSetAttribute(attributed, range, kCTFontAttributeName,
-                                   font);
-    line = CTLineCreateWithAttributedString(attributed);
-    CFRelease(attributed);
-    if (!line) return NULL;
-    CTLineGetTypographicBounds(line, &line_ascent, &descent, &leading);
-    if (ascent) *ascent = line_ascent;
-    return line;
+    return attributed;
 }
 
 static uint64_t nui_hash_mix(uint64_t hash, const void *bytes, size_t length) {
@@ -612,8 +719,206 @@ static uint64_t nui_hash_mix(uint64_t hash, const void *bytes, size_t length) {
     return hash;
 }
 
-static uint64_t nui_glyph_key(CTFontRef font, int size, int bold,
-                              CGGlyph glyph) {
+static CTLineRef nui_shape_line(const char *text, size_t length,
+                               int size, int bold, int italic) {
+    @autoreleasepool {
+        CFAttributedStringRef attributed =
+            nui_attributed_string(text, length, nui_font_for(size, bold, italic));
+        if (!attributed) return NULL;
+        CTLineRef line = CTLineCreateWithAttributedString(attributed);
+        CFRelease(attributed);
+        return line;
+    }
+}
+
+static uint64_t nui_line_hash(const char *text, size_t length,
+                              int size, int bold, int italic) {
+    return nui_hash_mix(1469598103934665603ULL, text, length) +
+           size * 7ULL + (unsigned)bold * 3ULL + (unsigned)italic;
+}
+
+static size_t nui_line_slot(uint64_t hash, size_t length) {
+    return length <= 32
+        ? hash % NU_SHORT_LINE_CACHE
+        : NU_SHORT_LINE_CACHE + hash % (NU_LINE_CACHE - NU_SHORT_LINE_CACHE);
+}
+
+static void nui_remember_line(nu_line_cache_t *cached, uint64_t hash,
+                               const char *text, size_t length, int size,
+                               int bold, int italic, CTLineRef line, CGFloat ascent) {
+    if (length > 1024) return;
+    char *copy = strndup(text, length);
+    if (!copy) return;
+    free(cached->text);
+    if (cached->line) CFRelease(cached->line);
+    *cached = (nu_line_cache_t){hash, size, bold, italic, copy, CFRetain(line), ascent};
+}
+
+static CTLineRef nui_make_line(const char *text, int size, int bold, int italic,
+                               CGFloat *ascent) {
+    if (ascent) *ascent = 0;
+    if (!text || !text[0] || size <= 0) return NULL;
+    size_t length = strlen(text);
+    uint64_t hash = nui_line_hash(text, length, size, bold, italic);
+    nu_line_cache_t *cached = &g_lines[nui_line_slot(hash, length)];
+    if (cached->text && cached->hash == hash && cached->size == size &&
+        cached->bold == bold && cached->italic == italic &&
+        strcmp(cached->text, text) == 0) {
+        if (ascent) *ascent = cached->ascent;
+        return CFRetain(cached->line);
+    }
+    CTLineRef line = nui_shape_line(text, length, size, bold, italic);
+    if (!line) return NULL;
+    CGFloat line_ascent = 0;
+    CTLineGetTypographicBounds(line, &line_ascent, NULL, NULL);
+    if (ascent) *ascent = line_ascent;
+    nui_remember_line(cached, hash, text, length, size, bold, italic, line, line_ascent);
+    return line;
+}
+
+static void nui_typesetter_clear(nu_typesetter_cache_t *entry) {
+    free(entry->text);
+    if (entry->typesetter) CFRelease(entry->typesetter);
+    memset(entry, 0, sizeof(*entry));
+}
+
+typedef struct {
+    double width;
+    CTLineRef line;
+    CGFloat ascent;
+} nu_wrap_candidate_t;
+
+static nu_wrap_candidate_t nui_wrap_candidate(nu_typesetter_cache_t *entry,
+                                               int start, int end) {
+    uint64_t hash = entry->id * 0x9e3779b1ULL ^
+                    (uint64_t)start * 0x85ebca77ULL ^ (uint64_t)end * 0xc2b2ae3dULL;
+    size_t set = hash % (NU_WRAP_WIDTH_CACHE / NU_TEXT_CACHE_WAYS);
+    nu_wrap_width_t *ways = &g_wrap_widths[set * NU_TEXT_CACHE_WAYS];
+    for (int i = 0; i < NU_TEXT_CACHE_WAYS; i++) {
+        nu_wrap_width_t *cached = &ways[i];
+        if (cached->text_id == entry->id && cached->start == start && cached->end == end)
+            return (nu_wrap_candidate_t){cached->width, NULL, 0};
+    }
+    // A paragraph range can have different spacing at either edge.
+    CTLineRef line = nui_shape_line(entry->text + start, (size_t)(end - start),
+                                    entry->size, entry->bold, 0);
+    if (!line) return (nu_wrap_candidate_t){0};
+    CGFloat ascent = 0;
+    double width = CTLineGetTypographicBounds(line, &ascent, NULL, NULL);
+    ways[g_wrap_width_next[set]] = (nu_wrap_width_t){entry->id, start, end, width};
+    g_wrap_width_next[set] = (g_wrap_width_next[set] + 1) % NU_TEXT_CACHE_WAYS;
+    return (nu_wrap_candidate_t){width, line, ascent};
+}
+
+static nu_typesetter_cache_t *nui_typesetter_for(const char *text, int length,
+                                                 int size, int bold) {
+    uint64_t hash = nui_hash_mix(1469598103934665603ULL, text, (size_t)length);
+    size_t set = (hash + size * 7ULL + bold) % (NU_TYPESETTER_CACHE / NU_TEXT_CACHE_WAYS);
+    nu_typesetter_cache_t *ways = &g_typesetters[set * NU_TEXT_CACHE_WAYS];
+    nu_typesetter_cache_t *oldest = ways;
+    for (int i = 0; i < NU_TEXT_CACHE_WAYS; i++) {
+        nu_typesetter_cache_t *entry = &ways[i];
+        if (entry->text && entry->hash == hash && entry->size == size &&
+            entry->bold == bold && strcmp(entry->text, text) == 0)
+            return entry;
+        if (entry->id < oldest->id) oldest = entry;
+    }
+    CFAttributedStringRef attributed =
+        nui_attributed_string(text, (size_t)length, nui_font_for(size, bold, 0));
+    if (!attributed) return NULL;
+    CTTypesetterRef typesetter = CTTypesetterCreateWithAttributedString(attributed);
+    CFRelease(attributed);
+    if (!typesetter) return NULL;
+    char *copy = strdup(text);
+    if (!copy) {
+        CFRelease(typesetter);
+        return NULL;
+    }
+    nui_typesetter_clear(oldest);
+    oldest->text = copy;
+    oldest->hash = hash;
+    oldest->id = ++g_next_typesetter_id;
+    oldest->size = size;
+    oldest->bold = bold;
+    oldest->typesetter = typesetter;
+    return oldest;
+}
+
+const int *nu_wrap_text(const char *text, int length, int size, int bold,
+                        int width, int *count) {
+    *count = 0;
+    if (length <= 0 || length >= NU_TEXT_BYTES_MAX || size <= 0 || width <= 0)
+        return NULL;
+    // Share the legacy grapheme handling for non-ASCII and control bytes,
+    // including newlines and embedded NULs.
+    for (int i = 0; i < length; i++) {
+        if ((unsigned char)text[i] < 32 || (unsigned char)text[i] > 126) return NULL;
+    }
+    if (length <= 64) {
+        CTLineRef line = nui_make_line(text, size, bold, 0, NULL);
+        if (!line) return NULL;
+        double natural = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+        CFRelease(line);
+        if (natural <= width) {
+            g_single_wrap_end = length;
+            *count = 1;
+            return &g_single_wrap_end;
+        }
+    }
+
+    nu_typesetter_cache_t *cached = nui_typesetter_for(text, length, size, bold);
+    if (!cached) return NULL;
+    for (int i = 0; i < NU_WRAPS_PER_TEXT; i++) {
+        if (cached->wraps[i].width == width) {
+            *count = cached->wraps[i].count;
+            return cached->wraps[i].ends;
+        }
+    }
+    nu_wrap_t *wrap = &cached->wraps[cached->next_wrap];
+    cached->next_wrap = (cached->next_wrap + 1) % NU_WRAPS_PER_TEXT;
+    wrap->width = width;
+    wrap->count = 0;
+    int start = 0;
+    while (start < length && wrap->count < NU_WRAP_MAX_LINES) {
+        CFIndex suggested = CTTypesetterSuggestClusterBreak(cached->typesetter, start, width);
+        int end = start + (suggested > 0 ? (int)suggested : 1);
+        if (end > length) end = length;
+        nu_wrap_candidate_t selected = {0};
+        while (end > start + 1) {
+            nu_wrap_candidate_t candidate = nui_wrap_candidate(cached, start, end);
+            if (candidate.width <= width) {
+                selected = candidate;
+                break;
+            }
+            if (candidate.line) CFRelease(candidate.line);
+            end--;
+        }
+        while (end < length) {
+            nu_wrap_candidate_t candidate = nui_wrap_candidate(cached, start, end + 1);
+            if (candidate.width > width) {
+                if (candidate.line) CFRelease(candidate.line);
+                break;
+            }
+            if (selected.line) CFRelease(selected.line);
+            selected = candidate;
+            end++;
+        }
+        if (selected.line) {
+            size_t bytes = (size_t)(end - start);
+            uint64_t line_hash = nui_line_hash(text + start, bytes, size, bold, 0);
+            nui_remember_line(&g_lines[nui_line_slot(line_hash, bytes)], line_hash,
+                              text + start, bytes, size, bold, 0, selected.line, selected.ascent);
+            CFRelease(selected.line);
+        }
+        wrap->ends[wrap->count++] = end;
+        start = end;
+    }
+    if (start < length) wrap->count = 0;
+    *count = wrap->count;
+    return wrap->ends;
+}
+
+static uint64_t nui_glyph_font_key(CTFontRef font, int size, int bold) {
     CFStringRef name;
     char name_buffer[256];
     uint64_t hash = 1469598103934665603ULL;
@@ -631,8 +936,13 @@ static uint64_t nui_glyph_key(CTFontRef font, int size, int bold,
     hash = nui_hash_mix(hash, name_buffer, length);
     hash = nui_hash_mix(hash, &size, sizeof(size));
     hash = nui_hash_mix(hash, &bold, sizeof(bold));
-    hash = nui_hash_mix(hash, &glyph, sizeof(glyph));
     return hash;
+}
+
+static uint64_t nui_glyph_key(CTFontRef font, int size, int bold,
+                              CGGlyph glyph) {
+    return nui_hash_mix(nui_glyph_font_key(font, size, bold), &glyph,
+                        sizeof(glyph));
 }
 
 static CGRect nui_glyph_bbox(CTFontRef font, CGGlyph glyph) {
@@ -641,6 +951,16 @@ static CGRect nui_glyph_bbox(CTFontRef font, CGGlyph glyph) {
     CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationHorizontal, &glyph,
                                     &bbox, 1);
     return bbox;
+}
+
+static BOOL nui_glyph_has_ink(CTFontRef font, CGGlyph glyph, uint64_t key) {
+    size_t slot = key % (sizeof(g_glyph_ink_keys) / sizeof(g_glyph_ink_keys[0]));
+    if (key != 0 && g_glyph_ink_keys[slot] == key) return g_glyph_ink_values[slot];
+    CGRect bbox = nui_glyph_bbox(font, glyph);
+    BOOL visible = bbox.size.width > 0.01 && bbox.size.height > 0.01;
+    g_glyph_ink_keys[slot] = key;
+    g_glyph_ink_values[slot] = visible;
+    return visible;
 }
 
 static int nui_rasterize_glyph(void *user, int scale, unsigned char **pixels,
@@ -874,40 +1194,47 @@ static void nui_atlas_shutdown(void) {
     nui_color_cache_reset();
 }
 
-static void nui_clear_text_commands(void) {
-    int i;
-    g_frame_text_signature = 0;
-    for (i = 0; i < g_text_command_count; i++) {
-        free(g_text_commands[i].text);
-        g_text_commands[i].text = NULL;
+static void nui_release_text_commands(void) {
+    for (int i = 0; i < g_text_command_count; i++) {
+        CFRelease(g_text_commands[i].line);
+        g_text_commands[i].line = NULL;
     }
     g_text_command_count = 0;
+    g_frame_text_signature = 0;
+}
+
+static void nui_clear_text_commands(void) {
+    nui_release_text_commands();
     g_text_frame_software = 0;
     g_glyph_vertex_count = 0;
     g_glyph_batch_count = 0;
     g_glyph_quad_count = 0;
 }
 
-static uint64_t nui_text_command_signature(void) {
-    uint64_t hash = 1469598103934665603ULL;
-    int i;
-    for (i = 0; i < g_text_command_count; i++) {
-        const nu_text_command_t *command = &g_text_commands[i];
-        size_t length = command->text ? strlen(command->text) : 0;
-        hash = nui_hash_mix(hash, command->text, length);
-        hash = nui_hash_mix(hash, &command->x, sizeof(command->x));
-        hash = nui_hash_mix(hash, &command->y, sizeof(command->y));
-        hash = nui_hash_mix(hash, &command->size, sizeof(command->size));
-        hash = nui_hash_mix(hash, &command->bold, sizeof(command->bold));
-        hash = nui_hash_mix(hash, &command->italic, sizeof(command->italic));
-        hash = nui_hash_mix(hash, &command->rgb, sizeof(command->rgb));
-        hash = nui_hash_mix(hash, &command->alpha, sizeof(command->alpha));
-        hash = nui_hash_mix(hash, &command->clip_x, sizeof(command->clip_x));
-        hash = nui_hash_mix(hash, &command->clip_y, sizeof(command->clip_y));
-        hash = nui_hash_mix(hash, &command->clip_w, sizeof(command->clip_w));
-        hash = nui_hash_mix(hash, &command->clip_h, sizeof(command->clip_h));
-    }
-    return hash;
+#ifdef NAXUI_MACOS_TEST_CONTROL
+static void nui_hash_text_command(const nu_text_command_t *command,
+                                  const char *text, size_t length) {
+    if (g_text_command_count == 0) g_queued_text_signature = 1469598103934665603ULL;
+    const int fields[] = {command->x, command->y, command->size, command->bold,
+                          command->italic, command->rgb, command->alpha,
+                          command->clip_x, command->clip_y, command->clip_w,
+                          command->clip_h};
+    g_queued_text_signature = nui_hash_mix(g_queued_text_signature, text, length);
+    g_queued_text_signature = nui_hash_mix(g_queued_text_signature, fields, sizeof(fields));
+}
+#endif
+
+static void nui_draw_shaped_text(nu_surface_t *surface, CTLineRef line,
+                                 CGFloat ascent, int x, int y, int rgb,
+                                 int alpha, CGRect clip) {
+    nui_begin_raster_draw(surface);
+    CGContextSaveGState(surface->ctx);
+    CGContextClipToRect(surface->ctx, clip);
+    nui_set_fill(surface->ctx, rgb, alpha);
+    CGContextSetTextMatrix(surface->ctx, CGAffineTransformMakeScale(1, -1));
+    CGContextSetTextPosition(surface->ctx, x, y + ascent);
+    CTLineDraw(line, surface->ctx);
+    CGContextRestoreGState(surface->ctx);
 }
 
 static void nui_draw_text_on_surface(nu_surface_t *surface, int x, int y,
@@ -919,36 +1246,19 @@ static void nui_draw_text_on_surface(nu_surface_t *surface, int x, int y,
     if (!surface || !surface->ctx || !text || !text[0] || alpha <= 0) return;
     line = nui_make_line(text, size, bold, italic, &ascent);
     if (!line) return;
-    CGContextSaveGState(surface->ctx);
-    CGContextClipToRect(surface->ctx, clip);
-    nui_set_fill(surface->ctx, rgb, alpha);
-    CGContextSetTextMatrix(surface->ctx, CGAffineTransformMakeScale(1, -1));
-    CGContextSetTextPosition(surface->ctx, x, y + ascent);
-    CTLineDraw(line, surface->ctx);
-    CGContextRestoreGState(surface->ctx);
+    nui_draw_shaped_text(surface, line, ascent, x, y, rgb, alpha, clip);
     CFRelease(line);
 }
 
-static void nui_draw_text_software(const nu_text_command_t *command) {
-    CGRect clip;
-    if (!command || !command->text) return;
-    clip = CGRectMake(command->clip_x, command->clip_y, command->clip_w,
-                      command->clip_h);
-    nui_draw_text_on_surface(&g_back, command->x, command->y, command->text,
-                             command->size, command->bold, command->italic, command->rgb,
-                             command->alpha, clip);
-}
-
 static void nui_flush_text_commands_software(void) {
-    int i;
-    for (i = 0; i < g_text_command_count; i++)
-        nui_draw_text_software(&g_text_commands[i]);
-    for (i = 0; i < g_text_command_count; i++) {
-        free(g_text_commands[i].text);
-        g_text_commands[i].text = NULL;
+    for (int i = 0; i < g_text_command_count; i++) {
+        const nu_text_command_t *command = &g_text_commands[i];
+        CGRect clip = CGRectMake(command->clip_x, command->clip_y,
+                                 command->clip_w, command->clip_h);
+        nui_draw_shaped_text(&g_back, command->line, command->ascent,
+                             command->x, command->y, command->rgb, command->alpha, clip);
     }
-    g_text_command_count = 0;
-    g_frame_text_signature = 0;
+    nui_release_text_commands();
 }
 
 static void nui_emit_glyph_quad(const nu_glyph_atlas_entry_t *entry,
@@ -1047,7 +1357,12 @@ static int nui_start_color_batch(const nu_text_command_t *command,
 // Returns 1 on success, 0 on a hard fallback, and 2 when the atlas hit its
 // maximum size and needs a reset/replay.
 static int nui_build_glyph_quads(void) {
-    int command_index;
+    id last_font = nil;
+    int last_size = 0;
+    int last_bold = 0;
+    uint64_t font_key = 0;
+    BOOL color_run = NO;
+    int scale = g_pixel_scale;
     g_glyph_vertex_count = 0;
     g_glyph_batch_count = 0;
     g_glyph_quad_count = 0;
@@ -1055,31 +1370,32 @@ static int nui_build_glyph_quads(void) {
     g_color_batch_count = 0;
     g_color_quad_count = 0;
     if (!g_glyph_atlas) return 0;
-    for (command_index = 0; command_index < g_text_command_count;
-         command_index++) {
+    for (int command_index = 0; command_index < g_text_command_count; command_index++) {
         nu_text_command_t *command = &g_text_commands[command_index];
-        CTLineRef line;
-        CFArrayRef runs;
-        CGFloat ascent;
-        CFIndex run_index;
-        if (!command->text || !command->text[0] || command->alpha <= 0 ||
-            command->clip_w <= 0 || command->clip_h <= 0) {
-            continue;
-        }
-        line = nui_make_line(command->text, command->size, command->bold,
-                             command->italic,
-                             &ascent);
-        if (!line) return 0;
-        runs = CTLineGetGlyphRuns(line);
-        for (run_index = 0; run_index < CFArrayGetCount(runs); run_index++) {
+        if (command->clip_w <= 0 || command->clip_h <= 0) continue;
+        CFArrayRef runs = CTLineGetGlyphRuns(command->line);
+        float r = ((command->rgb >> 16) & 0xff) / 255.0f;
+        float g = ((command->rgb >> 8) & 0xff) / 255.0f;
+        float b = (command->rgb & 0xff) / 255.0f;
+        float alpha = command->alpha / 255.0f;
+        float clip_left = command->clip_x * (float)scale;
+        float clip_top = command->clip_y * (float)scale;
+        float clip_right = clip_left + command->clip_w * (float)scale;
+        float clip_bottom = clip_top + command->clip_h * (float)scale;
+        for (CFIndex run_index = 0; run_index < CFArrayGetCount(runs); run_index++) {
             CTRunRef run = (CTRunRef) CFArrayGetValueAtIndex(runs, run_index);
             CFIndex glyph_count = CTRunGetGlyphCount(run);
             CTFontRef run_font = (CTFontRef) CFDictionaryGetValue(
                 (CFDictionaryRef) CTRunGetAttributes(run),
                 kCTFontAttributeName);
-            int color_run =
-                (CTFontGetSymbolicTraits(run_font) &
-                 kCTFontTraitColorGlyphs) != 0;
+            if (last_font != (__bridge id)run_font ||
+                last_size != command->size || last_bold != command->bold) {
+                last_font = (__bridge id)run_font;
+                last_size = command->size;
+                last_bold = command->bold;
+                font_key = nui_glyph_font_key(run_font, last_size, last_bold);
+                color_run = (CTFontGetSymbolicTraits(run_font) & kCTFontTraitColorGlyphs) != 0;
+            }
             CFIndex offset;
             for (offset = 0; offset < glyph_count; offset += 128) {
                 CGGlyph glyphs[128];
@@ -1090,40 +1406,31 @@ static int nui_build_glyph_quads(void) {
                 CTRunGetGlyphs(run, CFRangeMake(offset, chunk), glyphs);
                 CTRunGetPositions(run, CFRangeMake(offset, chunk), positions);
                 for (i = 0; i < chunk; i++) {
-                    CGRect bbox;
+                    uint64_t key = nui_hash_mix(font_key, &glyphs[i], sizeof(glyphs[i]));
+                    if (!nui_glyph_has_ink(run_font, glyphs[i], key)) continue;
+                    float glyph_x = (float)((command->x + positions[i].x) * scale);
+                    float glyph_y = (float)((command->y + command->ascent +
+                                             positions[i].y) * scale);
                     if (color_run) {
                         int color_slot;
                         nu_color_glyph_t *color_glyph;
-                        float left;
-                        float top;
-                        bbox = nui_glyph_bbox(run_font, glyphs[i]);
-                        if (bbox.size.width <= 0.01 ||
-                            bbox.size.height <= 0.01) {
-                            continue;
-                        }
-                        if (!g_mtl_color_pipeline || !g_mtl_color_buffer)
-                            return 0;
+                        if (!g_mtl_color_pipeline) return 0;
                         color_slot = nui_color_glyph_ensure(
                             run_font, command->size, command->bold, glyphs[i]);
                         if (color_slot < 0) return 0;
                         color_glyph = &g_color_glyphs[color_slot];
+                        float left = glyph_x + color_glyph->quad_x;
+                        float top = glyph_y + color_glyph->quad_y;
+                        if (left >= clip_right || top >= clip_bottom ||
+                            left + color_glyph->width <= clip_left ||
+                            top + color_glyph->height <= clip_top) continue;
                         if (g_color_batch_count == 0 ||
                             !nui_color_batch_matches(
                                 &g_color_batches[g_color_batch_count - 1],
                                 command, color_slot)) {
-                            if (!nui_start_color_batch(command, color_slot))
-                                return 0;
+                            if (!nui_start_color_batch(command, color_slot)) return 0;
                         }
-                        left = (float) ((command->x + positions[i].x) *
-                                        g_pixel_scale) +
-                               color_glyph->quad_x;
-                        top = (float) ((command->y + ascent + positions[i].y) *
-                                       g_pixel_scale) +
-                              color_glyph->quad_y;
-                        if (!nui_emit_color_quad(color_glyph, left, top,
-                                                 command->alpha / 255.0)) {
-                            return 0;
-                        }
+                        if (!nui_emit_color_quad(color_glyph, left, top, alpha)) return 0;
                         g_color_quad_count++;
                         {
                             nu_color_batch_t *batch =
@@ -1133,18 +1440,23 @@ static int nui_build_glyph_quads(void) {
                         }
                         continue;
                     }
-                    uint64_t key;
                     nu_glyph_request_t request;
                     nu_glyph_atlas_entry_t entry;
-                    int before;
-                    float r;
-                    float g;
-                    float b;
-                    float left;
-                    float top;
-                    bbox = nui_glyph_bbox(run_font, glyphs[i]);
-                    if (bbox.size.width <= 0.01 || bbox.size.height <= 0.01)
-                        continue;
+                    request.font = run_font;
+                    request.glyph = glyphs[i];
+                    if (!nu_glyph_atlas_ensure(g_glyph_atlas, key, &request,
+                                               nui_rasterize_glyph, &entry)) {
+                        if (!nu_glyph_atlas_grow(g_glyph_atlas)) return 2;
+                        if (!nu_glyph_atlas_ensure(g_glyph_atlas, key,
+                                                   &request,
+                                                   nui_rasterize_glyph,
+                                                   &entry)) return 0;
+                    }
+                    float left = glyph_x + entry.quad_x;
+                    float top = glyph_y + entry.quad_y;
+                    if (left >= clip_right || top >= clip_bottom ||
+                        left + entry.quad_width <= clip_left ||
+                        top + entry.quad_height <= clip_top) continue;
                     if (g_glyph_batch_count == 0 ||
                         !nui_same_clip(&g_glyph_batches[g_glyph_batch_count - 1],
                                        command)) {
@@ -1152,47 +1464,10 @@ static int nui_build_glyph_quads(void) {
                         if (g_glyph_batch_count == 0 ||
                             !nui_same_clip(
                                 &g_glyph_batches[g_glyph_batch_count - 1],
-                                command)) {
-                            CFRelease(line);
-                            return 0;
-                        }
+                                command)) return 0;
                     }
-                    if (g_glyph_vertex_count + 6 > NU_GLYPH_QUAD_MAX * 6) {
-                        CFRelease(line);
-                        return 0;
-                    }
-                    key = nui_glyph_key(run_font, command->size,
-                                        command->bold, glyphs[i]);
-                    request.font = run_font;
-                    request.glyph = glyphs[i];
-                    before = nu_glyph_atlas_glyph_count(g_glyph_atlas);
-                    if (!nu_glyph_atlas_ensure(g_glyph_atlas, key, &request,
-                                               nui_rasterize_glyph, &entry)) {
-                        if (!nu_glyph_atlas_grow(g_glyph_atlas)) {
-                            CFRelease(line);
-                            return 2;
-                        }
-                        if (!nu_glyph_atlas_ensure(g_glyph_atlas, key,
-                                                   &request,
-                                                   nui_rasterize_glyph,
-                                                   &entry)) {
-                            CFRelease(line);
-                            return 0;
-                        }
-                    }
-                    if (nu_glyph_atlas_glyph_count(g_glyph_atlas) > before)
-                        g_atlas_glyph_raster_count++;
-                    r = ((command->rgb >> 16) & 0xff) / 255.0;
-                    g = ((command->rgb >> 8) & 0xff) / 255.0;
-                    b = (command->rgb & 0xff) / 255.0;
-                    left = (float) ((command->x + positions[i].x) *
-                                    g_pixel_scale) +
-                           entry.quad_x;
-                    top = (float) ((command->y + ascent + positions[i].y) *
-                                   g_pixel_scale) +
-                          entry.quad_y;
-                    nui_emit_glyph_quad(&entry, left, top, r, g, b,
-                                        command->alpha / 255.0);
+                    if (g_glyph_vertex_count + 6 > NU_GLYPH_QUAD_MAX * 6) return 0;
+                    nui_emit_glyph_quad(&entry, left, top, r, g, b, alpha);
                     g_glyph_quad_count++;
                     {
                         nu_glyph_batch_t *batch =
@@ -1202,7 +1477,6 @@ static int nui_build_glyph_quads(void) {
                 }
             }
         }
-        CFRelease(line);
     }
     return 1;
 }
@@ -1434,6 +1708,7 @@ static unsigned long long nui_framebuffer_hash(void) {
     unsigned long long hash = 1469598103934665603ULL;
     size_t i;
     if (!surface->ctx) return 0;
+    nui_rasterize_background(surface);
     bytes = (const uint8_t *) CGBitmapContextGetData(surface->ctx);
     if (!bytes) return 0;
     length = CGBitmapContextGetBytesPerRow(surface->ctx) *
@@ -1464,6 +1739,7 @@ static int nui_framebuffer_colors(void) {
     int colors = 0;
     size_t y;
     if (!surface->ctx) return 0;
+    nui_rasterize_background(surface);
     bytes = (const uint8_t *) CGBitmapContextGetData(surface->ctx);
     if (!bytes) return 0;
     width = (size_t) CGBitmapContextGetWidth(surface->ctx);
@@ -1840,24 +2116,6 @@ static int nui_metal_init(void) {
     }
     g_mtl_atlas_texture_width = NU_ATLAS_INITIAL_SIZE;
     g_mtl_atlas_texture_height = NU_ATLAS_INITIAL_SIZE;
-    g_mtl_glyph_buffer_length =
-        (NSUInteger) NU_GLYPH_QUAD_MAX * 6U * sizeof(nu_glyph_vertex_t);
-    g_mtl_glyph_buffer = [g_mtl_device
-        newBufferWithLength:g_mtl_glyph_buffer_length
-                    options:MTLResourceStorageModeShared];
-    if (!g_mtl_glyph_buffer) {
-        nui_metal_fail("no-glyph-buffer");
-        return 0;
-    }
-    g_mtl_color_buffer_length =
-        (NSUInteger) NU_COLOR_QUAD_MAX * 6U * sizeof(nu_glyph_vertex_t);
-    g_mtl_color_buffer = [g_mtl_device
-        newBufferWithLength:g_mtl_color_buffer_length
-                    options:MTLResourceStorageModeShared];
-    if (!g_mtl_color_buffer) {
-        nui_metal_fail("no-color-glyph-buffer");
-        return 0;
-    }
     g_mtl_ready = 1;
     g_mtl_failed = 0;
     g_mtl_reason[0] = 0;
@@ -1925,9 +2183,7 @@ static void nui_metal_shutdown(void) {
     g_mtl_glyph_pipeline = nil;
     g_mtl_color_pipeline = nil;
     g_mtl_glyph_buffer = nil;
-    g_mtl_glyph_buffer_length = 0;
     g_mtl_color_buffer = nil;
-    g_mtl_color_buffer_length = 0;
     nui_color_cache_reset();
     g_mtl_library = nil;
     g_mtl_queue = nil;
@@ -2019,11 +2275,11 @@ static int nui_metal_draw_glyph_quads(id<MTLRenderCommandEncoder> encoder,
                                       size_t width, size_t height) {
     float drawable_size[2];
     int i;
+    if (g_glyph_vertex_count <= 0 || g_glyph_batch_count <= 0) return 1;
     if (!encoder || !g_mtl_glyph_pipeline || !g_mtl_glyph_buffer ||
         !g_mtl_atlas_texture) {
         return 0;
     }
-    if (g_glyph_vertex_count <= 0 || g_glyph_batch_count <= 0) return 1;
     drawable_size[0] = (float) width;
     drawable_size[1] = (float) height;
     [encoder setRenderPipelineState:g_mtl_glyph_pipeline];
@@ -2123,6 +2379,24 @@ static int nui_metal_draw_color_quads(id<MTLRenderCommandEncoder> encoder,
     return 1;
 }
 
+static int nui_metal_upload_vertices(id<MTLBuffer> __strong *buffer,
+                                     const nu_glyph_vertex_t *vertices, int count) {
+    if (count == 0) return 1;
+    NSUInteger bytes = (NSUInteger)count * sizeof(*vertices);
+    if ((*buffer).length < bytes) {
+        NSUInteger capacity = MAX((*buffer).length, 4096);
+        while (capacity < bytes) capacity *= 2;
+        id<MTLBuffer> resized = [g_mtl_device newBufferWithLength:capacity
+                            options:MTLResourceStorageModeShared];
+        if (!resized) return 0;
+        *buffer = resized;
+    }
+    void *contents = (*buffer).contents;
+    if (!contents) return 0;
+    memcpy(contents, vertices, bytes);
+    return 1;
+}
+
 static int nui_metal_present(void) {
     size_t width;
     size_t height;
@@ -2135,7 +2409,9 @@ static int nui_metal_present(void) {
     int frame_atlas_width;
     int frame_atlas_height;
     int frame_atlas_glyphs;
+#ifdef NAXUI_MACOS_TEST_CONTROL
     uint64_t frame_text_signature;
+#endif
     id<CAMetalDrawable> drawable;
     id<MTLCommandBuffer> command_buffer;
     MTLRenderPassDescriptor *pass;
@@ -2144,6 +2420,7 @@ static int nui_metal_present(void) {
         !g_back.ctx || !g_mtl_layer) {
         return 0;
     }
+    nui_rasterize_background(&g_back);
     width = (size_t) CGBitmapContextGetWidth(g_back.ctx);
     height = (size_t) CGBitmapContextGetHeight(g_back.ctx);
     stride = (size_t) CGBitmapContextGetBytesPerRow(g_back.ctx);
@@ -2166,8 +2443,11 @@ static int nui_metal_present(void) {
         g_mtl_texture_height = (int) height;
         g_mtl_background_hash_valid = 0;
     }
-    background_hash = nui_background_hash(&g_back, width, height, stride);
+    BOOL uses_commands = g_back.background_signature_valid;
+    background_hash = uses_commands ? g_back.rasterized_background.signature
+                                    : nui_background_hash(&g_back, width, height, stride);
     if (!g_mtl_background_hash_valid ||
+        uses_commands != nui_active_context().metalBackgroundUsesCommands ||
         background_hash != g_mtl_background_hash) {
         [g_mtl_texture replaceRegion:MTLRegionMake2D(0, 0, width, height)
                          mipmapLevel:0
@@ -2175,40 +2455,23 @@ static int nui_metal_present(void) {
                          bytesPerRow:stride];
         g_mtl_background_hash = background_hash;
         g_mtl_background_hash_valid = 1;
-        g_background_upload_count++;
-        g_background_upload_bytes +=
-            (unsigned long long) width * (unsigned long long) height * 4ULL;
+        nui_active_context().metalBackgroundUsesCommands = uses_commands;
     }
 
-    frame_text_signature = nui_text_command_signature();
+#ifdef NAXUI_MACOS_TEST_CONTROL
+    frame_text_signature = g_text_command_count ? g_queued_text_signature
+                                                : 1469598103934665603ULL;
+#endif
     glyph_status = nui_build_glyph_quads();
     if (glyph_status == 2) {
         nu_glyph_atlas_reset(g_glyph_atlas);
         glyph_status = nui_build_glyph_quads();
     }
-    if (glyph_status != 1 || !nui_metal_upload_atlas()) {
+    if (glyph_status != 1 || !nui_metal_upload_atlas() ||
+        !nui_metal_upload_vertices(&g_mtl_glyph_buffer, g_glyph_vertices, g_glyph_vertex_count) ||
+        !nui_metal_upload_vertices(&g_mtl_color_buffer, g_color_vertices, g_color_vertex_count)) {
         nui_flush_text_commands_software();
         return 0;
-    }
-    if (g_glyph_vertex_count > 0) {
-        size_t vertex_bytes =
-            (size_t) g_glyph_vertex_count * sizeof(nu_glyph_vertex_t);
-        if (vertex_bytes > g_mtl_glyph_buffer_length ||
-            !g_mtl_glyph_buffer.contents) {
-            nui_flush_text_commands_software();
-            return 0;
-        }
-        memcpy(g_mtl_glyph_buffer.contents, g_glyph_vertices, vertex_bytes);
-    }
-    if (g_color_vertex_count > 0) {
-        size_t vertex_bytes =
-            (size_t) g_color_vertex_count * sizeof(nu_glyph_vertex_t);
-        if (vertex_bytes > g_mtl_color_buffer_length ||
-            !g_mtl_color_buffer.contents) {
-            nui_flush_text_commands_software();
-            return 0;
-        }
-        memcpy(g_mtl_color_buffer.contents, g_color_vertices, vertex_bytes);
     }
     g_mtl_layer.contentsScale = g_pixel_scale;
     g_mtl_layer.frame = g_view.bounds;
@@ -2266,7 +2529,9 @@ static int nui_metal_present(void) {
         return 0;
     }
     nui_clear_text_commands();
+#ifdef NAXUI_MACOS_TEST_CONTROL
     g_frame_text_signature = frame_text_signature;
+#endif
     g_view.nuiImage = nil;
     g_metal_frames++;
     g_present_frames++;
@@ -3249,7 +3514,7 @@ static NSAccessibilityElement *nui_a11y_build_node(
     return element;
 }
 
-static void nui_a11y_rebuild(void) {
+static void nui_a11y_rebuild(NaxUIWindowContext *ctx) {
     NSString *json;
     NSData *data;
     NSError *error = nil;
@@ -3260,11 +3525,13 @@ static void nui_a11y_rebuild(void) {
     NSRect frame;
     NSUInteger i;
 
-    g_a11y_children = nil;
-    g_a11y_root_label = nil;
-    g_a11y_root_hint = nil;
-    if (!g_a11y_json[0]) return;
-    json = [NSString stringWithUTF8String:g_a11y_json];
+    if (!ctx || !ctx->a11y_needs_rebuild) return;
+    ctx->a11y_needs_rebuild = NO;
+    ctx.a11yChildren = nil;
+    ctx.a11yRootLabel = nil;
+    ctx.a11yRootHint = nil;
+    if (!ctx->a11y_json || !ctx->a11y_json[0]) return;
+    json = [NSString stringWithUTF8String:ctx->a11y_json];
     if (!json) {
         fprintf(stderr, "[NaxUI] a11y JSON is not valid UTF-8\n");
         return;
@@ -3277,12 +3544,12 @@ static void nui_a11y_rebuild(void) {
         return;
     }
     root = (NSDictionary *) object;
-    g_a11y_root_label =
+    ctx.a11yRootLabel =
         [root[@"label"] isKindOfClass:[NSString class]] ? root[@"label"] : @"NaxUI";
-    g_a11y_root_hint =
+    ctx.a11yRootHint =
         [root[@"hint"] isKindOfClass:[NSString class]] ? root[@"hint"] : nil;
 
-    frame = g_view ? g_view.bounds : NSMakeRect(0, 0, 480, 620);
+    frame = ctx.view ? ctx.view.bounds : NSMakeRect(0, 0, 480, 620);
     children = [root[@"children"] isKindOfClass:[NSArray class]]
                    ? root[@"children"]
                    : @[];
@@ -3292,12 +3559,12 @@ static void nui_a11y_rebuild(void) {
             [children[i] isKindOfClass:[NSDictionary class]] ? children[i] : nil;
         NSAccessibilityElement *child;
         if (!child_node) continue;
-        child = nui_a11y_build_node(child_node, g_view,
+        child = nui_a11y_build_node(child_node, ctx.view,
                                     nui_a11y_slice(frame, i, children.count),
-                                    frame, g_view);
+                                    frame, ctx.view);
         if (child) [built addObject:child];
     }
-    g_a11y_children = [built copy];
+    ctx.a11yChildren = [built copy];
 }
 
 static void nui_publish_frame(void) {
@@ -3309,6 +3576,7 @@ static void nui_publish_frame(void) {
         if (nui_metal_present()) return;
         nui_flush_text_commands_software();
     }
+    nui_rasterize_background(&g_back);
     image = CGBitmapContextCreateImage(g_back.ctx);
     if (!image) return;
     ns_image = [[NSImage alloc] initWithCGImage:image
@@ -3366,27 +3634,31 @@ static void nui_publish_frame(void) {
 }
 
 - (NSAccessibilityRole)accessibilityRole {
-    int window_id = nui_window_id_for_view(self);
-    if (window_id >= 0) nu_select_window(window_id);
     return NSAccessibilityGroupRole;
 }
 
 - (NSString *)accessibilityLabel {
     int window_id = nui_window_id_for_view(self);
-    if (window_id >= 0) nu_select_window(window_id);
-    return g_a11y_root_label ? g_a11y_root_label : @"NaxUI";
+    if (window_id < 0) return @"NaxUI";
+    NaxUIWindowContext *ctx = g_windows[window_id];
+    nui_a11y_rebuild(ctx);
+    return ctx.a11yRootLabel ?: @"NaxUI";
 }
 
 - (NSString *)accessibilityHelp {
     int window_id = nui_window_id_for_view(self);
-    if (window_id >= 0) nu_select_window(window_id);
-    return g_a11y_root_hint;
+    if (window_id < 0) return nil;
+    NaxUIWindowContext *ctx = g_windows[window_id];
+    nui_a11y_rebuild(ctx);
+    return ctx.a11yRootHint;
 }
 
 - (NSArray *)accessibilityChildren {
     int window_id = nui_window_id_for_view(self);
-    if (window_id >= 0) nu_select_window(window_id);
-    return g_a11y_children ? g_a11y_children : @[];
+    if (window_id < 0) return @[];
+    NaxUIWindowContext *ctx = g_windows[window_id];
+    nui_a11y_rebuild(ctx);
+    return ctx.a11yChildren ?: @[];
 }
 
 - (BOOL)becomeFirstResponder {
@@ -5566,7 +5838,10 @@ static void nui_window_teardown(int id) {
     ctx->back.logical_height = 0;
     ctx->back.scale = 0;
     nui_surface_free(&ctx->back);
-    ctx->a11y_json[0] = 0;
+    free(ctx->a11y_json);
+    ctx->a11y_json = NULL;
+    ctx->a11y_json_capacity = 0;
+    ctx->a11y_needs_rebuild = NO;
     ctx.a11yChildren = nil;
     ctx.a11yRootLabel = nil;
     ctx.a11yRootHint = nil;
@@ -5827,6 +6102,7 @@ int nu_snapshot_begin(int width, int height) {
 int nu_snapshot_end(const char *path) {
     int status;
     if (!g_snapshot || !g_snap.ctx) return 1;
+    nui_rasterize_background(&g_snap);
     status = nui_write_png(g_snap.ctx, path) ? 0 : 1;
     nui_surface_free(&g_snap);
     g_snapshot = 0;
@@ -5836,9 +6112,6 @@ int nu_snapshot_end(const char *path) {
 
 void nu_clear(int width, int height, int rgb) {
     nu_surface_t *surface = nui_active_surface();
-    CGFloat r;
-    CGFloat g;
-    CGFloat b;
     nui_clear_text_commands();
     if (!surface) return;
     if (width > 0 && height > 0 &&
@@ -5849,40 +6122,45 @@ void nu_clear(int width, int height, int rgb) {
         }
     }
     if (!surface->ctx) return;
-    nui_unpack_rgb(rgb, &r, &g, &b);
-    CGContextSaveGState(surface->ctx);
-    CGContextSetBlendMode(surface->ctx, kCGBlendModeCopy);
-    CGContextSetRGBFillColor(surface->ctx, r, g, b, 1.0);
-    CGContextFillRect(surface->ctx,
-                      CGRectMake(0, 0, surface->logical_width,
-                                 surface->logical_height));
-    CGContextRestoreGState(surface->ctx);
+    surface->background.color = rgb;
+    surface->background.count = 0;
+    surface->background_pending = YES;
+    surface->background.signature = nui_hash_mix(1469598103934665603ULL, &rgb, sizeof(rgb));
+    surface->background_signature_valid = YES;
     nui_clip_reset();
 }
 
 void nu_rect(int x, int y, int width, int height, int rgb, int alpha,
              int radius) {
     nu_surface_t *surface = nui_active_surface();
-    CGPathRef path;
     if (!surface || !surface->ctx || width <= 0 || height <= 0 || alpha <= 0)
         return;
     if (radius > width / 2) radius = width / 2;
     if (radius > height / 2) radius = height / 2;
-    nui_clip_begin(surface->ctx);
-    nui_set_fill(surface->ctx, rgb, alpha);
-    if (radius <= 0) {
-        CGContextFillRect(surface->ctx,
-                          CGRectMake(x, y, width, height));
-    } else {
-        path = CGPathCreateWithRoundedRect(
-            CGRectMake(x, y, width, height), radius, radius, NULL);
-        if (path) {
-            CGContextAddPath(surface->ctx, path);
-            CGContextFillPath(surface->ctx);
-            CGPathRelease(path);
+    nu_background_rect_t rect = {CGRectMake(x, y, width, height),
+                                  nui_current_clip(), rgb, alpha, radius};
+    if (surface->background_pending) {
+        nu_background_t *background = &surface->background;
+        if (background->count == background->capacity &&
+            background->capacity < NU_BACKGROUND_RECT_MAX) {
+            int capacity = background->capacity ? background->capacity * 2 : 32;
+            nu_background_rect_t *rects =
+                realloc(background->rects, (size_t)capacity * sizeof(*rects));
+            if (rects) {
+                background->rects = rects;
+                background->capacity = capacity;
+            }
+        }
+        if (background->count < background->capacity) {
+            int command[] = {x, y, width, height, rgb, alpha, radius};
+            background->signature = nui_hash_mix(background->signature, command, sizeof(command));
+            background->signature = nui_hash_mix(background->signature, &rect.clip, sizeof(rect.clip));
+            background->rects[background->count++] = rect;
+            return;
         }
     }
-    CGContextRestoreGState(surface->ctx);
+    nui_begin_raster_draw(surface);
+    nui_draw_background_rect(surface->ctx, rect);
 }
 
 void nu_stroke(int x, int y, int width, int height, int rgb, int alpha,
@@ -5899,6 +6177,7 @@ void nu_stroke(int x, int y, int width, int height, int rgb, int alpha,
     rect = CGRectMake(x + inset, y + inset, width - line_width,
                       height - line_width);
     if (rect.size.width <= 0 || rect.size.height <= 0) return;
+    nui_begin_raster_draw(surface);
     if (radius < 0) radius = 0;
     radius -= (int) floor(inset);
     if (radius < 0) radius = 0;
@@ -5926,6 +6205,7 @@ void nu_line(int x1, int y1, int x2, int y2, int rgb, int alpha,
     nu_surface_t *surface = nui_active_surface();
     CGColorRef color;
     if (!surface || !surface->ctx || alpha <= 0) return;
+    nui_begin_raster_draw(surface);
     if (width < 1) width = 1;
     nui_clip_begin(surface->ctx);
     nui_set_fill(surface->ctx, rgb, alpha);
@@ -5966,15 +6246,12 @@ static int nui_queue_text(int x, int y, const char *text, int size, int bold,
         return 1;
     }
     command = &g_text_commands[g_text_command_count];
-    command->text = (char *) malloc(length + 1);
-    if (!command->text) {
+    command->line = nui_make_line(text, size, bold, italic, &command->ascent);
+    if (!command->line) {
         nui_flush_text_commands_software();
         g_text_frame_software = 1;
-        nui_draw_text_on_surface(&g_back, x, y, text, size, bold, italic,
-                                 rgb, alpha, clip);
         return 1;
     }
-    memcpy(command->text, text, length + 1);
     command->x = x;
     command->y = y;
     command->size = size;
@@ -5986,6 +6263,9 @@ static int nui_queue_text(int x, int y, const char *text, int size, int bold,
     command->clip_y = (int) floor(clip.origin.y);
     command->clip_w = (int) ceil(clip.size.width);
     command->clip_h = (int) ceil(clip.size.height);
+#ifdef NAXUI_MACOS_TEST_CONTROL
+    nui_hash_text_command(command, text, length);
+#endif
     g_text_command_count++;
     return 1;
 }
@@ -6045,6 +6325,7 @@ int nu_image(int x, int y, int width, int height, const char *path,
         return 0;
     image = nui_load_image(path);
     if (!image) return 0;
+    nui_begin_raster_draw(surface);
     nui_clip_begin(surface->ctx);
     CGContextSetAlpha(surface->ctx, (CGFloat) opacity / 255.0);
     CGContextSetInterpolationQuality(surface->ctx, kCGInterpolationHigh);
@@ -6168,6 +6449,7 @@ int nu_svg(int x, int y, int width, int height, const char *commands,
     fit_x = ((CGFloat) width - (CGFloat) view_w * scale) * 0.5;
     fit_y = ((CGFloat) height - (CGFloat) view_h * scale) * 0.5;
 
+    nui_begin_raster_draw(surface);
     CGContextSaveGState(surface->ctx);
     CGContextClipToRect(surface->ctx, CGRectMake(x, y, width, height));
     CGContextSetAlpha(surface->ctx, (CGFloat) opacity / 255.0);
@@ -6299,7 +6581,9 @@ void nu_pop_clip(void) {
 
 void nu_present(void) {
     if (g_snapshot || !g_window || !g_view) return;
-    nui_publish_frame();
+    @autoreleasepool {
+        nui_publish_frame();
+    }
 }
 
 static void nui_pump_events(void) {
@@ -6329,6 +6613,39 @@ int nu_poll(void) {
     return g_current.code;
 }
 
+void nu_post_wake(void) {
+    if (!g_app) return;
+    @autoreleasepool {
+        NSEvent *event = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+            location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0
+            context:nil subtype:0x4e55 data1:0 data2:0];
+        if (event) [g_app postEvent:event atStart:NO];
+    }
+}
+
+int nu_wait_idle(int timeout_ms) {
+    if (!g_app) return 0;
+    @autoreleasepool {
+        if (g_queue_count == 0) {
+            NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout_ms / 1000.0];
+            NSEvent *event = [g_app nextEventMatchingMask:NSEventMaskAny
+                untilDate:deadline inMode:NSDefaultRunLoopMode dequeue:YES];
+            if (!event) {
+#ifdef NAXUI_MACOS_TEST_CONTROL
+                // The smoke tools append to a regular file.
+                if (g_control) return 1;
+#endif
+                return g_queue_count == 0 ? 2 : 1;
+            }
+            if (event.type != NSEventTypeApplicationDefined || event.subtype != 0x4e55) {
+                [g_app sendEvent:event];
+            }
+        }
+        nui_pump_events();
+    }
+    return 1;
+}
+
 int nu_event_x(void) { return g_current.x; }
 int nu_event_y(void) { return g_current.y; }
 int nu_event_width(void) { return g_current.width; }
@@ -6350,22 +6667,21 @@ void nu_resize(int width, int height) {
 }
 
 void nu_set_a11y_json(const char *json) {
-    size_t length;
     if (!json) return;
-    length = strlen(json);
-    if (length >= sizeof(g_a11y_json)) {
-        g_a11y_json[0] = 0;
-        g_a11y_children = nil;
-        g_a11y_root_label = nil;
-        g_a11y_root_hint = nil;
-        fprintf(stderr, "[NaxUI] a11y JSON exceeded %lu bytes\n",
-                (unsigned long) sizeof(g_a11y_json));
-        return;
+    NaxUIWindowContext *ctx = nui_active_context();
+    if (ctx->a11y_json && strcmp(ctx->a11y_json, json) == 0) return;
+    size_t size = strlen(json) + 1;
+    if (size > ctx->a11y_json_capacity) {
+        char *buffer = realloc(ctx->a11y_json, size);
+        if (!buffer) return;
+        ctx->a11y_json = buffer;
+        ctx->a11y_json_capacity = size;
     }
-    memcpy(g_a11y_json, json, length + 1);
-    nui_a11y_rebuild();
-    if (g_view) {
-        NSAccessibilityPostNotification(g_view,
+    memcpy(ctx->a11y_json, json, size);
+    BOOL notify = !ctx->a11y_needs_rebuild;
+    ctx->a11y_needs_rebuild = YES;
+    if (notify && ctx.view) {
+        NSAccessibilityPostNotification(ctx.view,
                                        NSAccessibilityLayoutChangedNotification);
     }
 }
@@ -6404,6 +6720,7 @@ int nu_a11y_selftest(void) {
         int ok;
 
         nu_set_a11y_json(json);
+        nui_a11y_rebuild(nui_active_context());
         root_label = g_a11y_root_label;
         ok = g_a11y_children.count == 2 &&
              [g_a11y_root_label isEqualToString:@"根"] &&
@@ -6578,6 +6895,16 @@ void nu_close(void) {
     g_queue_count = 0;
     nui_event_clear(&g_current);
     g_key_input_handled = 0;
+    for (int i = 0; i < NU_LINE_CACHE; i++) {
+        free(g_lines[i].text);
+        if (g_lines[i].line) CFRelease(g_lines[i].line);
+    }
+    memset(g_lines, 0, sizeof(g_lines));
+    for (int i = 0; i < NU_TYPESETTER_CACHE; i++)
+        nui_typesetter_clear(&g_typesetters[i]);
+    memset(g_wrap_widths, 0, sizeof(g_wrap_widths));
+    memset(g_wrap_width_next, 0, sizeof(g_wrap_width_next));
+    g_next_typesetter_id = 0;
     for (int i = 0; i < g_font_count; i++) {
         if (g_fonts[i]) CFRelease(g_fonts[i]);
         g_fonts[i] = NULL;
