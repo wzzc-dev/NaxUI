@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 #include <shlwapi.h>
 #include <shellapi.h>
 #include "WebView2.h"
@@ -88,9 +89,16 @@ struct webview_s {
     char last_eval[WV_MSG_MAX];
     wv_bridge *bridge;
     int typed_flushing;
+    int initial_document_ready;
+    int initial_document_probe_inflight;
+    int initial_about_blank_allowed;
+    int internal_html_navigation;
     wv_handler *nav_handler;
     EventRegistrationToken nav_token;
     int nav_token_set;
+    wv_handler *nav_completed_handler;
+    EventRegistrationToken nav_completed_token;
+    int nav_completed_token_set;
     wv_handler *new_window_handler;
     EventRegistrationToken new_window_token;
     int new_window_token_set;
@@ -262,6 +270,7 @@ typedef struct exec_handler_s {
     LONG ref;
     webview_t *owner;
     int typed;
+    int initial_probe;
 } exec_handler_t;
 
 static ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandlerVtbl
@@ -299,6 +308,7 @@ static ULONG STDMETHODCALLTYPE env_handler_Release(
 static void apply_pending(webview_t *w);
 static void flush_typed_outbound(webview_t *w);
 static void process_native_requests(webview_t *w);
+static void probe_initial_document(webview_t *w);
 
 static HRESULT STDMETHODCALLTYPE env_handler_Invoke(
     ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler *This,
@@ -532,6 +542,15 @@ static HRESULT STDMETHODCALLTYPE exec_handler_Invoke(
     exec_handler_t *h = (exec_handler_t *) This;
     webview_t *w = h->owner;
     if (!w) return S_OK;
+    if (h->initial_probe) {
+        w->initial_document_probe_inflight = 0;
+        if (SUCCEEDED(error_code) && result_object_as_json &&
+            wcscmp(result_object_as_json, L"\"complete\"") == 0) {
+            w->initial_document_ready = 1;
+            w->initial_about_blank_allowed = 0;
+        }
+        return S_OK;
+    }
     if (h->typed) {
         if (w->typed_flushing) w->typed_flushing = 0;
         if (SUCCEEDED(error_code)) {
@@ -561,6 +580,8 @@ static void flush_typed_outbound(webview_t *w);
 static void process_native_requests(webview_t *w);
 static void on_navigation_starting(webview_t *w,
                                    ICoreWebView2NavigationStartingEventArgs *args);
+static void on_navigation_completed(webview_t *w,
+                                    ICoreWebView2NavigationCompletedEventArgs *args);
 static void on_new_window_requested(webview_t *w,
                                     ICoreWebView2NewWindowRequestedEventArgs *args);
 static void on_download_starting(webview_t *w,
@@ -582,6 +603,7 @@ static wv_download_entry *find_download(webview_t *w, const char *id);
 
 enum {
     WV_HANDLER_NAV = 1,
+    WV_HANDLER_NAV_COMPLETED,
     WV_HANDLER_NEW_WINDOW,
     WV_HANDLER_DOWNLOAD_START,
     WV_HANDLER_PERMISSION,
@@ -638,6 +660,8 @@ static ULONG wv_handler_release(wv_handler *handler) {
 
 DEFINE_HANDLER_BASE(nav, ICoreWebView2NavigationStartingEventHandler,
                     IID_ICoreWebView2NavigationStartingEventHandler)
+DEFINE_HANDLER_BASE(nav_completed, ICoreWebView2NavigationCompletedEventHandler,
+                    IID_ICoreWebView2NavigationCompletedEventHandler)
 DEFINE_HANDLER_BASE(new_window, ICoreWebView2NewWindowRequestedEventHandler,
                     IID_ICoreWebView2NewWindowRequestedEventHandler)
 DEFINE_HANDLER_BASE(download_start, ICoreWebView2DownloadStartingEventHandler,
@@ -661,6 +685,17 @@ static HRESULT STDMETHODCALLTYPE nav_Invoke(
     wv_handler *handler = (wv_handler *) This;
     if (!handler->owner) return E_POINTER;
     on_navigation_starting(handler->owner, args);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE nav_completed_Invoke(
+    ICoreWebView2NavigationCompletedEventHandler *This,
+    ICoreWebView2 *sender,
+    ICoreWebView2NavigationCompletedEventArgs *args) {
+    (void) sender;
+    wv_handler *handler = (wv_handler *) This;
+    if (!handler->owner) return E_POINTER;
+    on_navigation_completed(handler->owner, args);
     return S_OK;
 }
 
@@ -769,6 +804,10 @@ static HRESULT STDMETHODCALLTYPE print_Invoke(
 static ICoreWebView2NavigationStartingEventHandlerVtbl nav_vtbl = {
     nav_QueryInterface, nav_AddRef, nav_Release, nav_Invoke,
 };
+static ICoreWebView2NavigationCompletedEventHandlerVtbl nav_completed_vtbl = {
+    nav_completed_QueryInterface, nav_completed_AddRef, nav_completed_Release,
+    nav_completed_Invoke,
+};
 static ICoreWebView2NewWindowRequestedEventHandlerVtbl new_window_vtbl = {
     new_window_QueryInterface, new_window_AddRef, new_window_Release,
     new_window_Invoke,
@@ -843,8 +882,43 @@ static void resize_controller(webview_t *w) {
     ICoreWebView2Controller_put_Bounds(w->controller, rc);
 }
 
+static void probe_initial_document(webview_t *w) {
+    if (!w || !w->ready || !w->webview ||
+        w->initial_document_probe_inflight) {
+        return;
+    }
+    exec_handler_t *eh = (exec_handler_t *) calloc(1, sizeof(*eh));
+    if (!eh) {
+        set_diag("out of memory allocating the WebView2 document probe");
+        return;
+    }
+    eh->iface.lpVtbl = &exec_handler_vtbl;
+    eh->ref = 1;
+    eh->owner = w;
+    eh->initial_probe = 1;
+    w->initial_document_probe_inflight = 1;
+    HRESULT hr = ICoreWebView2_ExecuteScript(
+        w->webview, L"document.readyState",
+        (ICoreWebView2ExecuteScriptCompletedHandler *) eh);
+    exec_handler_Release(
+        (ICoreWebView2ExecuteScriptCompletedHandler *) eh);
+    if (FAILED(hr)) {
+        w->initial_document_probe_inflight = 0;
+        set_diag_hr("WebView2 initial document probe failed", hr);
+    }
+}
+
 static void apply_pending(webview_t *w) {
     if (!w || !w->ready || !w->webview) return;
+    int has_pending =
+        (w->has_pending_url && w->pending_url[0]) ||
+        (w->has_pending_html && w->pending_html[0]) ||
+        (w->has_pending_eval && w->pending_eval[0]);
+    if (!has_pending) return;
+    if (!w->initial_document_ready) {
+        probe_initial_document(w);
+        return;
+    }
     if (w->has_pending_url && w->pending_url[0]) {
         wchar_t wide[2048];
         utf8_to_wide(w->pending_url, wide, 2048);
@@ -855,7 +929,12 @@ static void apply_pending(webview_t *w) {
         wchar_t *wide = (wchar_t *) malloc(sizeof(wchar_t) * 262144);
         if (wide) {
             utf8_to_wide(w->pending_html, wide, 262144);
-            ICoreWebView2_NavigateToString(w->webview, wide);
+            w->internal_html_navigation = 1;
+            HRESULT hr = ICoreWebView2_NavigateToString(w->webview, wide);
+            if (FAILED(hr)) {
+                w->internal_html_navigation = 0;
+                set_diag_hr("WebView2 NavigateToString rejected", hr);
+            }
             free(wide);
         }
         w->has_pending_html = 0;
@@ -1526,15 +1605,23 @@ static void on_navigation_starting(webview_t *w,
     char url[WV_BRIDGE_MAX_PATH] = "";
     wide_to_utf8(wide_uri, url, sizeof(url));
     wv_co_task_mem_free(wide_uri);
-    if (strcmp(url, "about:blank") == 0) {
-        emit_page_event(w, "navigation.allowed",
-                       "{\"url\":\"about:blank\"}");
+    if (w->internal_html_navigation) {
+        w->internal_html_navigation = 0;
+        emit_navigation_event(w, "navigation.allowed", url, NULL);
+        return;
+    }
+    if (!w->initial_document_ready && w->initial_about_blank_allowed &&
+        strcmp(url, "about:blank") == 0) {
+        w->initial_about_blank_allowed = 0;
+        emit_navigation_event(w, "navigation.allowed", url, NULL);
         return;
     }
     if (!w->bridge || !wv_bridge_configured(w->bridge)) {
         ICoreWebView2NavigationStartingEventArgs_put_Cancel(args, TRUE);
-        wv_bridge_set_last_error(w->bridge,
-                                 "navigation policy is not configured");
+        char policy_error[WV_BRIDGE_MAX_REASON];
+        snprintf(policy_error, sizeof(policy_error),
+                 "navigation policy is not configured for %s", url);
+        wv_bridge_set_last_error(w->bridge, policy_error);
         char quoted_url[WV_BRIDGE_MAX_PATH * 6 + 2];
         char quoted_reason[512];
         json_quote_into(url, quoted_url, sizeof(quoted_url));
@@ -1566,6 +1653,15 @@ static void on_navigation_starting(webview_t *w,
     char payload[WV_BRIDGE_MAX_PATH * 6 + 32];
     snprintf(payload, sizeof(payload), "{\"url\":%s}", quoted_url);
     emit_page_event(w, "navigation.allowed", payload);
+}
+
+static void on_navigation_completed(webview_t *w,
+                                    ICoreWebView2NavigationCompletedEventArgs *args) {
+    (void) args;
+    if (!w) return;
+    w->initial_document_ready = 1;
+    w->initial_about_blank_allowed = 0;
+    w->internal_html_navigation = 0;
 }
 
 static void on_new_window_requested(webview_t *w,
@@ -1938,6 +2034,7 @@ static HRESULT STDMETHODCALLTYPE controller_handler_Invoke(
         return hr;
     }
 
+    w->initial_about_blank_allowed = 1;
     ICoreWebView2Controller_put_IsVisible(result, TRUE);
     resize_controller(w);
 
@@ -1958,6 +2055,21 @@ static HRESULT STDMETHODCALLTYPE controller_handler_Invoke(
                     &token))) {
                 w->nav_token = token;
                 w->nav_token_set = 1;
+            }
+        }
+        w->nav_completed_handler = wv_handler_new(
+            &nav_completed_vtbl,
+            &IID_ICoreWebView2NavigationCompletedEventHandler, w,
+            WV_HANDLER_NAV_COMPLETED, NULL);
+        if (w->nav_completed_handler) {
+            EventRegistrationToken token;
+            if (SUCCEEDED(ICoreWebView2_add_NavigationCompleted(
+                    w->webview,
+                    (ICoreWebView2NavigationCompletedEventHandler *)
+                        w->nav_completed_handler,
+                    &token))) {
+                w->nav_completed_token = token;
+                w->nav_completed_token_set = 1;
             }
         }
         w->new_window_handler = wv_handler_new(
@@ -2259,6 +2371,15 @@ void webview_destroy(webview_t *w) {
     if (w->nav_handler) {
         wv_handler_release(w->nav_handler);
         w->nav_handler = NULL;
+    }
+    if (w->webview && w->nav_completed_token_set) {
+        ICoreWebView2_remove_NavigationCompleted(
+            w->webview, w->nav_completed_token);
+        w->nav_completed_token_set = 0;
+    }
+    if (w->nav_completed_handler) {
+        wv_handler_release(w->nav_completed_handler);
+        w->nav_completed_handler = NULL;
     }
     if (w->webview && w->new_window_token_set) {
         ICoreWebView2_remove_NewWindowRequested(w->webview,
