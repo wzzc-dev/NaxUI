@@ -2132,6 +2132,9 @@ fn run_open_windows([window_spec_t] specs):bool {
             if w.state.dirty || w.state.was_animating {
                 animating = ui.animations_active_at(w.root, now)
             }
+            if animating || w.state.was_animating {
+                w.accessibility_dirty = true
+            }
             update_accessibility(w, now)
             if w.state.dirty || animating || w.state.was_animating {
                 if nu_select_window(w.state.id) == 0 {
