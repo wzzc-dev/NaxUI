@@ -1878,8 +1878,155 @@ fn render_svg(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     return '<div class="nax-svg"' + attrs + ' style="' + frame + '">' + svg + '</div>'
 }
 
+fn markdown_run_style(ui.text_run_t run):string {
+    var style = ''
+    if run.font_size > 0 {
+        style += 'font-size:' + px(run.font_size) + ';'
+    }
+    if run.color_set {
+        if run.token_value != ui.color_token_t.NONE {
+            style += 'color:' + token_var(run.token_value) + ';'
+        } else {
+            style += 'color:' + color_css(run.color_value) + ';'
+        }
+    }
+    return style
+}
+
+fn markdown_inline_run(ui.text_run_t run):string {
+    var content = escape(run.text)
+    if run.is_code {
+        content = '<code class="nax-markdown-inline-code">' + content + '</code>'
+    }
+    if run.is_italic {
+        content = '<em>' + content + '</em>'
+    }
+    if run.is_bold {
+        content = '<strong>' + content + '</strong>'
+    }
+    var style = markdown_run_style(run)
+    if style.len() > 0 {
+        content = '<span style="' + style + '">' + content + '</span>'
+    }
+    // Defensive validation mirrors the parser. An unsafe run is still text,
+    // never an anchor, even if a caller constructed it by hand.
+    if run.link_set && ui.markdown_link_allowed(run.link_href) {
+        content = '<a href="' + escape(run.link_href) +
+            '" rel="noopener noreferrer">' + content + '</a>'
+    }
+    return content
+}
+
+fn markdown_inline_html(ui.node_t n):string {
+    var out = ''
+    for run in n.runs {
+        out += markdown_inline_run(run)
+    }
+    return out
+}
+
+fn markdown_text_open(ui.node_t n, string tag, string kind, string path,
+                      ref<style_buffer_t> styles):string {
+    return '<' + tag + ' class="nax-markdown-block nax-markdown-' + kind + '"' +
+           data_attrs(n, path) + a11y_attrs(n) + ' style="' + text_css(n) +
+           motion_css(n, path, styles) + '">'
+}
+
+fn markdown_children_html(ui.node_t n, string path,
+                          ref<style_buffer_t> styles):string {
+    var out = ''
+    var idx = 0
+    for child in n.children {
+        out += render(child, path + '.' + fmt.sprintf('%d', idx), styles)
+        idx += 1
+    }
+    return out
+}
+
+fn render_markdown(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    if n.markdown_role == 'list-marker' {
+        // Native uses this marker child; semantic list markup supplies its own.
+        return ''
+    }
+
+    if n.markdown_role == 'document' {
+        var out = '<article class="nax-markdown"' + data_attrs(n, path) + a11y_attrs(n) +
+                  ' style="' + container_css(n, 'column') +
+                  motion_css(n, path, styles) + '">'
+        out += markdown_children_html(n, path, styles)
+        return out + '</article>'
+    }
+
+    if n.markdown_role == 'heading' {
+        var level = n.markdown_level
+        if level < 1 { level = 1 }
+        if level > 6 { level = 6 }
+        var tag = 'h' + fmt.sprintf('%d', level)
+        var out = markdown_text_open(n, tag, 'heading', path, styles)
+        out += markdown_inline_html(n)
+        return out + '</' + tag + '>'
+    }
+
+    if n.markdown_role == 'paragraph' {
+        var out = markdown_text_open(n, 'p', 'paragraph', path, styles)
+        out += markdown_inline_html(n)
+        return out + '</p>'
+    }
+
+    if n.markdown_role == 'blockquote' {
+        var out = '<blockquote class="nax-markdown-block nax-markdown-blockquote"' +
+                  data_attrs(n, path) + a11y_attrs(n) + ' style="' + box_css(n) +
+                  motion_css(n, path, styles) + '">'
+        out += markdown_children_html(n, path, styles)
+        return out + '</blockquote>'
+    }
+
+    if n.markdown_role == 'list' {
+        var tag = 'ul'
+        if n.markdown_ordered { tag = 'ol' }
+        var out = '<' + tag + ' class="nax-markdown-list"' + data_attrs(n, path) +
+                  a11y_attrs(n) + ' style="' + box_css(n) +
+                  motion_css(n, path, styles) + '"'
+        if n.markdown_ordered && n.markdown_start > 1 {
+            out += ' start="' + fmt.sprintf('%d', n.markdown_start) + '"'
+        }
+        out += '>'
+        out += markdown_children_html(n, path, styles)
+        return out + '</' + tag + '>'
+    }
+
+    if n.markdown_role == 'list-item' {
+        var out = '<li class="nax-markdown-list-item"' + data_attrs(n, path) +
+                  a11y_attrs(n) + ' style="' + box_css(n) +
+                  motion_css(n, path, styles) + '">'
+        out += markdown_children_html(n, path, styles)
+        return out + '</li>'
+    }
+
+    if n.markdown_role == 'list-item-content' {
+        var out = '<div class="nax-markdown-list-content"' + data_attrs(n, path) +
+                  a11y_attrs(n) + ' style="' + box_css(n) +
+                  motion_css(n, path, styles) + '">'
+        out += markdown_children_html(n, path, styles)
+        return out + '</div>'
+    }
+
+    if n.markdown_role == 'code-block' {
+        var out = '<pre class="nax-markdown-block nax-markdown-code-block"' +
+                  data_attrs(n, path) + a11y_attrs(n) + ' style="' + text_css(n) +
+                  motion_css(n, path, styles) + '">'
+        out += '<code class="nax-markdown-code">' + escape(n.text) + '</code></pre>'
+        return out
+    }
+
+    return ''
+}
+
 fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
     note_tooltip(n, path, styles)
+    if n.markdown_role.len() > 0 {
+        return render_markdown(n, path, styles)
+    }
     if n.kind == ui.kind_t.OVERLAY {
         return render_overlay(n, path, styles)
     }
@@ -2271,6 +2418,22 @@ body{min-height:100vh;min-height:100dvh;padding:32px;padding:max(32px,env(safe-a
 .nax-button:focus-visible,.nax-checkbox input:focus-visible{outline:2px solid var(--nax-color-primary,#3563e9);outline-offset:2px;}
 .nax-checkbox input:disabled{cursor:not-allowed;}
 .nax-text{min-width:0;overflow-wrap:anywhere;}
+.nax-markdown{min-width:0;overflow-wrap:anywhere;}
+.nax-markdown h1,.nax-markdown h2,.nax-markdown h3,.nax-markdown h4,.nax-markdown h5,.nax-markdown h6,.nax-markdown p,.nax-markdown blockquote,.nax-markdown ul,.nax-markdown ol,.nax-markdown pre{margin:0;}
+.nax-markdown h1,.nax-markdown h2,.nax-markdown h3,.nax-markdown h4,.nax-markdown h5,.nax-markdown h6{line-height:1.25;}
+.nax-markdown-blockquote{border-left:3px solid var(--nax-color-primary,#3563e9);}
+.nax-markdown-list{padding-left:1.35em;}
+.nax-markdown-list .nax-markdown-list{padding-left:1.15em;}
+.nax-markdown-list-item{min-width:0;}
+.nax-markdown-list-content{min-width:0;}
+.nax-markdown pre{overflow:auto;}
+.nax-markdown code,.nax-markdown-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;}
+.nax-markdown-inline-code{padding:.08em .28em;border-radius:4px;background:var(--nax-color-track,#e5e9f1);color:var(--nax-color-ink,#1f232b);font-size:.92em;}
+.nax-markdown-code-block{white-space:pre-wrap;word-break:break-word;}
+.nax-markdown-code{display:block;white-space:pre-wrap;word-break:break-word;line-height:1.45;}
+.nax-markdown a{color:var(--nax-color-primary,#3563e9);text-decoration:underline;text-underline-offset:2px;}
+.nax-markdown strong{font-weight:700;}
+.nax-markdown em{font-style:italic;}
 .nax-checkbox{user-select:none;}
 .nax-radio-group{min-width:0;}
 .nax-radio{user-select:none;outline:none;}

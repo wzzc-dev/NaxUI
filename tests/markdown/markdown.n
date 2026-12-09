@@ -1,0 +1,282 @@
+mod markdown
+
+import fmt
+import naxui.core as ui
+import naxui.web.html
+import testing
+
+fn find_role(ui.node_t n, string role):ui.node_t {
+    if n.markdown_role == role {
+        return n
+    }
+    for child in n.children {
+        var found = find_role(child, role)
+        if found.markdown_role == role {
+            return found
+        }
+    }
+    return ui.text('')
+}
+
+fn count_role(ui.node_t n, string role):int {
+    var count = 0
+    if n.markdown_role == role {
+        count += 1
+    }
+    for child in n.children {
+        count += count_role(child, role)
+    }
+    return count
+}
+
+fn run_texts([ui.text_run_t] runs):string {
+    var out = ''
+    for run in runs {
+        out += '<' + run.text + '>'
+    }
+    return out
+}
+
+fn find_run(ui.node_t n, string text):ui.text_run_t {
+    for run in n.runs {
+        if run.text == text {
+            return run
+        }
+    }
+    return ui.text_run('')
+}
+
+test 'empty input produces an empty existing-node document' {
+    var root = ui.markdown('')
+    testing.assert(root.kind == ui.kind_t.COLUMN)
+    testing.assert(root.markdown_role == 'document')
+    testing.assert(root.children.len() == 0)
+    testing.assert(ui.node_plain_text(root) == '')
+}
+
+test 'headings use one through six levels and reject malformed hashes' {
+    var root = ui.markdown('# One\n## Two\n### Three\n#### Four\n##### Five\n###### Six\n####### no\n#tight')
+    testing.assert(count_role(root, 'heading') == 6)
+    var levels = [1, 2, 3, 4, 5, 6]
+    var idx = 0
+    for child in root.children {
+        if child.markdown_role == 'heading' {
+            testing.assert(child.markdown_level == levels[idx])
+            testing.assert(child.kind == ui.kind_t.RICH_TEXT)
+            idx += 1
+        }
+    }
+    testing.assert(idx == 6)
+    var paragraphs = count_role(root, 'paragraph')
+    testing.assert(paragraphs == 1)
+}
+
+test 'paragraph inline markup is value-semantic and escaped punctuation stays literal' {
+    var source = 'Hello **bold** and *italic* with `code`, __strong__, _slanted_, '
+    source += 'snake_case and \\*literal\\*.\n'
+    source += 'Raw <b>HTML</b> stays text.'
+    var root = ui.markdown(source)
+    var paragraph = find_role(root, 'paragraph')
+    testing.assert(paragraph.kind == ui.kind_t.RICH_TEXT)
+    testing.assert(run_texts(paragraph.runs) ==
+        '<Hello ><bold>< and ><italic>< with ><code><, ><strong><, ><slanted><, snake_case and *literal*.\nRaw <b>HTML</b> stays text.>')
+    testing.assert(find_run(paragraph, 'bold').is_bold)
+    testing.assert(find_run(paragraph, 'italic').is_italic)
+    testing.assert(find_run(paragraph, 'code').is_code)
+    testing.assert(find_run(paragraph, 'strong').is_bold)
+    testing.assert(find_run(paragraph, 'slanted').is_italic)
+    testing.assert(find_run(paragraph, 'snake_case').is_bold == false)
+}
+
+test 'safe links are allowlisted and unsafe links degrade to label text' {
+    testing.assert(ui.markdown_link_allowed('https://example.com/a?q=1'))
+    testing.assert(ui.markdown_link_allowed('HTTP://example.com'))
+    testing.assert(ui.markdown_link_allowed('mailto:hello@example.com'))
+    testing.assert(ui.markdown_link_allowed('/docs/start'))
+    testing.assert(ui.markdown_link_allowed('./guide'))
+    testing.assert(ui.markdown_link_allowed('../parent'))
+    testing.assert(ui.markdown_link_allowed('#section'))
+    testing.assert(!ui.markdown_link_allowed('javascript:alert(1)'))
+    testing.assert(!ui.markdown_link_allowed('JaVaScRiPt:alert(1)'))
+    testing.assert(!ui.markdown_link_allowed('java\nscript:alert(1)'))
+    testing.assert(!ui.markdown_link_allowed('data:text/html,<script>alert(1)</script>'))
+    testing.assert(!ui.markdown_link_allowed('vbscript:msgbox(1)'))
+    testing.assert(!ui.markdown_link_allowed('file:///etc/passwd'))
+    testing.assert(!ui.markdown_link_allowed('//evil.example/x'))
+    testing.assert(!ui.markdown_link_allowed('example.com'))
+    testing.assert(!ui.markdown_link_allowed('https://'))
+    testing.assert(!ui.markdown_link_allowed('https:///path'))
+    testing.assert(!ui.markdown_link_allowed(''))
+
+    var source = '[safe](https://example.com/x) [mail](mailto:hello@example.com) '
+    source += '[relative](/docs) [unsafe](javascript:alert(1)) '
+    source += '[data](data:text/html,boom) [protocol](//evil.example/x)'
+    var root = ui.markdown(source)
+    var paragraph = find_role(root, 'paragraph')
+    var safe = find_run(paragraph, 'safe')
+    testing.assert(safe.link_set)
+    testing.assert(safe.link_href == 'https://example.com/x')
+    var mail = find_run(paragraph, 'mail')
+    testing.assert(mail.link_set)
+    var relative = find_run(paragraph, 'relative')
+    testing.assert(relative.link_set)
+    var unsafe = find_run(paragraph, 'unsafe')
+    testing.assert(!unsafe.link_set)
+    var data = find_run(paragraph, 'data')
+    testing.assert(!data.link_set)
+    var protocol = find_run(paragraph, 'protocol')
+    testing.assert(!protocol.link_set)
+    testing.assert(!paragraph.text.contains('javascript:'))
+    testing.assert(!paragraph.text.contains('data:text/html'))
+    testing.assert(!paragraph.text.contains('//evil.example'))
+}
+
+test 'ordered and unordered lists retain nesting and markers' {
+    var source = '1. first\n'
+    source += '2. second\n'
+    source += '   - nested\n'
+    source += '   - deeper\n'
+    source += '\n'
+    source += '- alpha\n'
+    source += '  - beta\n'
+    source += '\n'
+    source += 'After'
+    var root = ui.markdown(source)
+    testing.assert(count_role(root, 'list') == 4)
+    testing.assert(count_role(root, 'list-item') == 6)
+    var lists = count_role(root, 'list')
+    testing.assert(lists == 4)
+    var ordered = find_role(root, 'list')
+    testing.assert(ordered.markdown_ordered)
+    testing.assert(ordered.markdown_start == 1)
+    testing.assert(find_role(ordered, 'paragraph').text.contains('first'))
+    var nested = ui.text('')
+    for child in ordered.children {
+        var candidate = find_role(child, 'list')
+        if candidate.markdown_role == 'list' && !candidate.markdown_ordered {
+            nested = candidate
+        }
+    }
+    testing.assert(!nested.markdown_ordered)
+    testing.assert(find_role(nested, 'paragraph').text == 'nested')
+}
+
+test 'nested blockquotes recurse through existing columns' {
+    var root = ui.markdown('> outer\n> > inner\n> > - item\n> tail')
+    var outer = find_role(root, 'blockquote')
+    testing.assert(outer.kind == ui.kind_t.COLUMN)
+    var inner = ui.text('')
+    for child in outer.children {
+        var candidate = find_role(child, 'blockquote')
+        if candidate.markdown_role == 'blockquote' {
+            inner = candidate
+        }
+    }
+    testing.assert(inner.kind == ui.kind_t.COLUMN)
+    testing.assert(find_role(outer, 'paragraph').text.contains('outer'))
+    testing.assert(find_role(inner, 'paragraph').text.contains('inner'))
+    testing.assert(find_role(inner, 'list').markdown_role == 'list')
+}
+
+test 'fenced code is literal, escaped as text, and unclosed fences fail safely' {
+    var source = '```\n<script>window.x=1</script> & `not inline`\n```\n'
+    source += '~~~\nunclosed\n<b>still code</b>'
+    var root = ui.markdown(source)
+    var code = find_role(root, 'code-block')
+    testing.assert(code.kind == ui.kind_t.RICH_TEXT)
+    testing.assert(code.text.contains('<script>window.x=1</script> & `not inline`'))
+    testing.assert(code.runs[0].is_code)
+    var second = code
+    for child in root.children {
+        if child.markdown_role == 'code-block' {
+            second = child
+        }
+    }
+    testing.assert(second.text == 'unclosed\n<b>still code</b>')
+    var html = html.render_root(root)
+    testing.assert(html.contains('<pre'))
+    testing.assert(html.contains('&lt;script&gt;window.x=1&lt;/script&gt;'))
+    testing.assert(!html.contains('<script>window.x=1</script>'))
+}
+
+test 'malformed inline markers remain literal without panic' {
+    var source = '**unclosed *also [missing]( broken `tick __still open'
+    var root = ui.markdown(source)
+    var paragraph = find_role(root, 'paragraph')
+    testing.assert(paragraph.text == source)
+    testing.assert(paragraph.runs.len() == 1)
+}
+
+test 'raw HTML and script payloads become escaped text in Web output' {
+    var payload = '<img src=x onerror="window.pwn=1"><script>window.pwn=2</script>'
+    var root = ui.markdown('<b>raw</b> ' + payload + ' [x](javascript:window.pwn=3) [y](data:text/html,boom)')
+    var rendered = html.render_root(root)
+    testing.assert(rendered.contains('&lt;b&gt;raw&lt;/b&gt;'))
+    testing.assert(rendered.contains('&lt;img src=x onerror=&quot;window.pwn=1&quot;&gt;'))
+    testing.assert(rendered.contains('&lt;script&gt;window.pwn=2&lt;/script&gt;'))
+    testing.assert(!rendered.contains('<img src=x'))
+    testing.assert(!rendered.contains('<script>window.pwn'))
+    testing.assert(!rendered.contains('href="javascript:'))
+    testing.assert(!rendered.contains('href="data:'))
+}
+
+test 'long text is bounded and never drops the plain projection' {
+    var piece = 'The quick brown fox jumps over the lazy dog. '
+    var source = ''
+    var i = 0
+    for i < 500 {
+        source += piece
+        i += 1
+    }
+    var root = ui.markdown(source)
+    var paragraph = find_role(root, 'paragraph')
+    testing.assert(paragraph.text.len() == source.len())
+    testing.assert(paragraph.runs.len() == 1)
+    var rendered = html.render_root(root)
+    testing.assert(rendered.len() > source.len())
+    testing.assert(rendered.contains('The quick brown fox'))
+}
+
+test 'Web serialization emits semantic tags only inside the Markdown document' {
+    var source = '# Title\n\n'
+    source += 'A **bold** *italic* `code` [link](https://example.com).\n\n'
+    source += '- one\n- two\n\n'
+    source += '> quote\n\n'
+    source += '```nax\n<a href="javascript:x">x</a>\n```'
+    var root = ui.markdown(source)
+    var rendered = html.render_root(root)
+    testing.assert(rendered.contains('<article class="nax-markdown"'))
+    testing.assert(rendered.contains('<h1'))
+    testing.assert(rendered.contains('<p'))
+    testing.assert(rendered.contains('<strong>'))
+    testing.assert(rendered.contains('<em>'))
+    testing.assert(rendered.contains('<code'))
+    testing.assert(rendered.contains('href="https://example.com"'))
+    testing.assert(rendered.contains('<ul'))
+    testing.assert(rendered.contains('<li'))
+    testing.assert(rendered.contains('<blockquote'))
+    testing.assert(rendered.contains('<pre'))
+    testing.assert(rendered.contains('&lt;a href=&quot;javascript:x&quot;&gt;x&lt;/a&gt;'))
+    testing.assert(!rendered.contains('<a href="javascript:'))
+
+    var plain = ui.rich_text([ui.text_run('plain')])
+    var plain_html = html.render_root(plain)
+    testing.assert(plain_html.contains('<div class="nax-rich-text"'))
+    testing.assert(!plain_html.contains('<article class="nax-markdown"'))
+}
+
+test 'Markdown never changes the rich editor or plain Text contracts' {
+    var plain = ui.text('<b>body</b>')
+    testing.assert(plain.kind == ui.kind_t.TEXT)
+    var editor = ui.rich_editor_runs([ui.text_run('draft').bold()], 0, 5)
+    testing.assert(editor.kind == ui.kind_t.RICH_EDITOR)
+    testing.assert(editor.editor.runs[0].is_bold)
+    var markdown = ui.markdown('**draft**')
+    testing.assert(markdown.kind == ui.kind_t.COLUMN)
+    testing.assert(find_role(markdown, 'paragraph').runs[0].is_bold)
+}
+
+test 'test fixture summary' {
+    println(fmt.sprintf('markdown core fixture loaded %d assertions', 1))
+    testing.assert(ui.markdown('# ok').markdown_role == 'document')
+}

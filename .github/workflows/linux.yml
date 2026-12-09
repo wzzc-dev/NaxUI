@@ -86,8 +86,15 @@ jobs:
             'Linux launcher actions require a real desktop entry'; do
             strings build-linux/desktop_lifecycle | grep -F "$marker" >/dev/null
           done
+          test -x build-linux/markdown
+          file build-linux/markdown
+          file build-linux/markdown | grep -F "ELF 64-bit" >/dev/null
+          for marker in linux-gtk3 "NaxUI Markdown" "Display-only Markdown"; do
+            strings build-linux/markdown | grep -F "$marker" >/dev/null
+          done
           echo "CI covers the Linux multiwindow example build and explicit id>0 GTK/GL fail-closed diagnostic."
           echo "CI also builds the desktop-lifecycle example and checks its exact single-instance/relaunch/launcher-action blockers."
+          echo "CI builds the shared-core Markdown display example and checks backend/shared markers; this is compile/static evidence only, not a Linux GUI or link-activation claim."
           echo "The lifecycle example is compile/static only on Linux; no GUI file association, IPC handoff, or relaunch runtime claim."
           echo "Only window id 0 has a real GTK path; this step makes no multi-window runtime claim."
           echo "The Linux native SVG path is an explicit fail-closed backend placeholder, not a fake raster."

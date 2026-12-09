@@ -70,6 +70,7 @@ $builds = @(
     @('examples/tooltip/tooltip.n', 'tooltip.exe'),
     @('examples/rich_text/rich_text.n', 'rich_text.exe'),
     @('examples/rich_editor/rich_editor.n', 'rich_editor.exe'),
+    @('examples/markdown/markdown.n', 'markdown.exe'),
     @('tests/web_color_emoji/web_color_emoji.n', 'web_color_emoji.exe')
 )
 foreach ($build in $builds) {
