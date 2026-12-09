@@ -560,9 +560,10 @@ ${cStringLiteral(clientBody)};
 
 async function main() {
   const raw = await readFile(SCHEMA_PATH, "utf8");
+  const canonicalRaw = raw.replace(/\r\n?/g, "\n");
   let schema;
   try {
-    schema = JSON.parse(raw);
+    schema = JSON.parse(canonicalRaw);
   } catch (error) {
     fail(`invalid JSON: ${error.message}`);
   }
@@ -579,7 +580,7 @@ async function main() {
   const manifest = {
     protocolVersion: PROTOCOL_VERSION,
     maxMessageBytes: MAX_MESSAGE_BYTES,
-    sourceSha256: createHash("sha256").update(raw).digest("hex"),
+    sourceSha256: createHash("sha256").update(canonicalRaw).digest("hex"),
     outputs: {
       "naxui-webview-client.js": createHash("sha256").update(js).digest("hex"),
       "naxui-webview-client.d.ts": createHash("sha256").update(dts).digest("hex"),
