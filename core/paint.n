@@ -469,16 +469,21 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
     var own_y = offset_y + style_offset_y_at(n.style, at_ms)
     var x = b.x + own_x
     var y = b.y + own_y
-    var transform = resolved_transform(n.style, at_ms)
-    var transformed = !transform_is_identity(transform)
+    var translate_x = style_translate_x_at(n.style, at_ms)
+    var translate_y = style_translate_y_at(n.style, at_ms)
+    var scale = style_scale_at(n.style, at_ms)
+    var rotate_degrees = style_rotate_degrees_at(n.style, at_ms)
+    var transformed = translate_x != 0 || translate_y != 0 ||
+                      scale <= 0.9999 || scale >= 1.0001 ||
+                      rotate_degrees <= -0.0001 || rotate_degrees >= 0.0001
     if transformed {
-        var scale_milli = (transform.scale * 1000.0) as int
-        var rotate_milli = (transform.rotate_degrees * 1000.0) as int
+        var scale_milli = (scale * 1000.0) as int
+        var rotate_milli = (rotate_degrees * 1000.0) as int
         c.push_transform(
             b.x + b.w / 2,
             b.y + b.h / 2,
-            transform.translate_x,
-            transform.translate_y,
+            translate_x,
+            translate_y,
             scale_milli,
             rotate_milli,
         )

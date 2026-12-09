@@ -820,7 +820,7 @@ fn rating_preview_for([ui.hit_t] hits, ui.node_t root, ui.box_t box,
                                 if star_w < 1 { star_w = 24 }
                             }
                             var pointer = local_pointer_at(hits, path, px, py)
-                            var local_x = pointer.x - rb.x
+                            var local_x = (pointer.x as int) - rb.x
                             var star_at = (local_x + star_gap) / (star_w + star_gap) + 1
                             return rating_preview_t{
                                 path: path,
@@ -975,10 +975,10 @@ fn draw_state_ui(ui.node_t node, ui.box_t box, int w, int h, string focus, int a
                         if hit.transform.active {
                             var mapped_caret = ui.hit_screen_point(hit, px, py + caret_height)
                             var mapped_origin = ui.hit_screen_point(hit, px, py)
-                            spot_x = mapped_caret.x
-                            spot_y = mapped_caret.y
-                            preedit_x = mapped_origin.x
-                            preedit_y = mapped_origin.y
+                            spot_x = mapped_caret.x as int
+                            spot_y = mapped_caret.y as int
+                            preedit_x = mapped_origin.x as int
+                            preedit_y = mapped_origin.y as int
                         }
                     }
                     is null -> {
@@ -1296,16 +1296,16 @@ fn caret_position([ui.hit_t] hits, ui.node_t root, ui.box_t box, string path, in
     var value = ui.node_text_at(root, path)
     match ui.box_at_path(box, path) {
         is ui.box_t bb -> {
-            var pointer = ui.hit_point_t{x: px, y: py}
+            var pointer = ui.hit_point_t{x: px as i32, y: py as i32}
             match ui.hit_at_path(hits, path) {
                 is ui.hit_t hit -> {
                     pointer = ui.hit_local_point(hit, px, py)
                 }
                 is null -> {
-                    pointer = ui.hit_point_t{x: px, y: py}
+                    pointer = ui.hit_point_t{x: px as i32, y: py as i32}
                 }
             }
-            var local = pointer.x - bb.x - style.padding_x
+            var local = (pointer.x as int) - bb.x - style.padding_x
             match ui.node_at_path(root, path) {
                 is ui.node_t node -> {
                     if node.kind == ui.kind_t.RICH_EDITOR {
@@ -1314,7 +1314,7 @@ fn caret_position([ui.hit_t] hits, ui.node_t root, ui.box_t box, string path, in
                         return ui.rich_editor_caret_at(
                             node.editor,
                             local,
-                            pointer.y - bb.y - style.padding_y,
+                            (pointer.y as int) - bb.y - style.padding_y,
                             style.font_size,
                             style.bold,
                             avail,
@@ -1327,7 +1327,7 @@ fn caret_position([ui.hit_t] hits, ui.node_t root, ui.box_t box, string path, in
             }
             if style.rows > 1 {
                 var lines = ui.split_lines(value)
-                var row = (pointer.y - bb.y - style.padding_y) / ui.line_height(style.font_size)
+                var row = ((pointer.y as int) - bb.y - style.padding_y) / ui.line_height(style.font_size)
                 if row < 0 { row = 0 }
                 if row >= lines.len() { row = lines.len() - 1 }
                 var start = line_offset(value, row)
@@ -1661,7 +1661,7 @@ fn scrollbar_hit_at([ui.hit_t] hits, int px, int py):ui.hit_t? {
 }
 
 fn local_pointer_at([ui.hit_t] hits, string path, int px, int py):ui.hit_point_t {
-    var fallback = ui.hit_point_t{x: px, y: py}
+    var fallback = ui.hit_point_t{x: px as i32, y: py as i32}
     for hit in hits {
         if hit.path == path {
             return ui.hit_local_point(hit, px, py)
@@ -1679,18 +1679,18 @@ fn begin_scrollbar_or_page(ref<run_window_t> w, ui.hit_t hit, int px, int py):bo
         return false
     }
     var local = ui.hit_local_point(hit, px, py)
-    var part = ui.scrollbar_part_at_geometry(g, local.x, local.y)
+    var part = ui.scrollbar_part_at_geometry(g, local.x as int, local.y as int)
     if hit.scrollbar_x {
-        part = ui.scrollbar_x_part_at_geometry(g, local.x, local.y)
+        part = ui.scrollbar_x_part_at_geometry(g, local.x as int, local.y as int)
     }
     if part == ui.scrollbar_part_t.THUMB {
         w.scrollbar_drag = hit.path
         w.scrollbar_drag_x = hit.scrollbar_x
         if hit.scrollbar_x {
-            w.scrollbar_drag_pointer_x = local.x
+            w.scrollbar_drag_pointer_x = local.x as int
             w.scrollbar_drag_thumb_x = g.thumb_x
         } else {
-            w.scrollbar_drag_pointer_y = local.y
+            w.scrollbar_drag_pointer_y = local.y as int
             w.scrollbar_drag_thumb_y = g.thumb_y
         }
         w.scrollbar_hover = hit.path
@@ -1699,9 +1699,9 @@ fn begin_scrollbar_or_page(ref<run_window_t> w, ui.hit_t hit, int px, int py):bo
     }
     if part == ui.scrollbar_part_t.TRACK_BEFORE || part == ui.scrollbar_part_t.TRACK_AFTER {
         if hit.scrollbar_x {
-            apply_scroll_x_delta(w, hit.path, ui.scrollbar_x_track_delta(g, local.x))
+            apply_scroll_x_delta(w, hit.path, ui.scrollbar_x_track_delta(g, local.x as int))
         } else {
-            apply_scroll_delta(w, hit.path, ui.scrollbar_track_delta(g, local.y))
+            apply_scroll_delta(w, hit.path, ui.scrollbar_track_delta(g, local.y as int))
         }
         w.state.dirty = true
         return true
@@ -1725,7 +1725,7 @@ fn drag_scrollbar(ref<run_window_t> w, int px, int py):bool {
     if w.scrollbar_drag_x {
         var min_x = g.track_x
         var max_x = g.track_x + g.track_w - g.thumb_w
-        var thumb_x = w.scrollbar_drag_thumb_x + (local.x - w.scrollbar_drag_pointer_x)
+        var thumb_x = w.scrollbar_drag_thumb_x + (local.x as int - w.scrollbar_drag_pointer_x)
         if thumb_x < min_x { thumb_x = min_x }
         if thumb_x > max_x { thumb_x = max_x }
         var target_x = ui.scrollbar_scroll_for_thumb_x(g, thumb_x)
@@ -1734,7 +1734,7 @@ fn drag_scrollbar(ref<run_window_t> w, int px, int py):bool {
     } else {
         var min_y = g.track_y
         var max_y = g.track_y + g.track_h - g.thumb_h
-        var thumb_y = w.scrollbar_drag_thumb_y + (local.y - w.scrollbar_drag_pointer_y)
+        var thumb_y = w.scrollbar_drag_thumb_y + (local.y as int - w.scrollbar_drag_pointer_y)
         if thumb_y < min_y { thumb_y = min_y }
         if thumb_y > max_y { thumb_y = max_y }
         var target = ui.scrollbar_scroll_for_thumb_y(g, thumb_y)
@@ -2364,7 +2364,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                     w.hits, w.state.drag_slider,
                                     nu_event_x(), nu_event_y(),
                                 )
-                                var local = pointer.x - bb.x
+                                var local = (pointer.x as int) - bb.x
                                 var value = ui.slider_value_at(node, local, bb.w)
                                 if value != node.value {
                                     ui.dispatch(w.root, ui.range_value(w.state.drag_slider, value))
@@ -2693,7 +2693,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                         is ui.box_t bb -> {
                                             var pointer = ui.hit_local_point(hit, px, py)
                                             var value = ui.slider_value_at(
-                                                node, pointer.x - bb.x, bb.w,
+                                                node, (pointer.x as int) - bb.x, bb.w,
                                             )
                                             w.state.drag_slider = hit.path
                                             ui.dispatch(w.root, ui.range_value(hit.path, value))
@@ -2713,7 +2713,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                     match ui.box_at_path(w.box, hit.path) {
                                         is ui.box_t bb -> {
                                             var pointer = ui.hit_local_point(hit, px, py)
-                                            var local_x = pointer.x - bb.x
+                                            var local_x = (pointer.x as int) - bb.x
                                             if node.children.len() > 0 &&
                                                local_x <= disclosure_right {
                                                 ui.dispatch(w.root, ui.toggle_value(
@@ -2772,7 +2772,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                                     if star_w < 1 { star_w = 24 }
                                                 }
                                                 var pointer = ui.hit_local_point(hit, px, py)
-                                                var local_x = pointer.x - rb.x
+                                                var local_x = (pointer.x as int) - rb.x
                                                 var star_at = (local_x + star_gap) / (star_w + star_gap) + 1
                                                 rating_value = ui.rating_clamp_value(star_at, node.max_value)
                                             }
