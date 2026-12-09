@@ -393,7 +393,7 @@ control "a11y-native initial"
 wait_log "SMOKE a11y-native label=initial"
 for pattern in \
     "root-role=AXGroup" \
-    "child0 role=AXStaticText label=NaxUI RTL + Transform" \
+    "child0 role=AXHeading label=NaxUI RTL + Transform" \
     "label=Transformed hit"; do
     if ! grep -Fq "$pattern" "$LOG"; then
         fail "native Cocoa accessibility tree is missing: $pattern"
