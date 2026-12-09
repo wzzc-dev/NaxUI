@@ -2608,32 +2608,6 @@ fn node_transform_part(node_t n, box_t b, int at_ms, int part):int {
     return 0
 }
 
-fn compose_transform_part(int parent_a, int parent_b, int parent_c,
-                          int parent_d, int parent_tx, int parent_ty,
-                          int local_a, int local_b, int local_c,
-                          int local_d, int local_tx, int local_ty,
-                          int part):int {
-    if part == 0 {
-        return (parent_a * local_a + parent_c * local_b) / 1000000
-    }
-    if part == 1 {
-        return (parent_b * local_a + parent_d * local_b) / 1000000
-    }
-    if part == 2 {
-        return (parent_a * local_c + parent_c * local_d) / 1000000
-    }
-    if part == 3 {
-        return (parent_b * local_c + parent_d * local_d) / 1000000
-    }
-    if part == 4 {
-        return (parent_a * local_tx + parent_c * local_ty) / 1000000 + parent_tx
-    }
-    if part == 5 {
-        return (parent_b * local_tx + parent_d * local_ty) / 1000000 + parent_ty
-    }
-    return 0
-}
-
 fn transform_point([int] t, int x, int y):hit_point_t {
     return hit_point_t{
         x: ((t[0] * x + t[2] * y) / 1000000 + t[4]) as i32,
@@ -2830,24 +2804,12 @@ fn node_t.collect_hits_at(self, box_t b, clip_t clip,
         var local_d = node_transform_part(self, b, at_ms, 3)
         var local_tx = node_transform_part(self, b, at_ms, 4)
         var local_ty = node_transform_part(self, b, at_ms, 5)
-        cum_a = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                       parent_tx, parent_ty, local_a, local_b,
-                                       local_c, local_d, local_tx, local_ty, 0)
-        cum_b = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                       parent_tx, parent_ty, local_a, local_b,
-                                       local_c, local_d, local_tx, local_ty, 1)
-        cum_c = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                       parent_tx, parent_ty, local_a, local_b,
-                                       local_c, local_d, local_tx, local_ty, 2)
-        cum_d = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                       parent_tx, parent_ty, local_a, local_b,
-                                       local_c, local_d, local_tx, local_ty, 3)
-        cum_tx = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                        parent_tx, parent_ty, local_a, local_b,
-                                        local_c, local_d, local_tx, local_ty, 4)
-        cum_ty = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                        parent_tx, parent_ty, local_a, local_b,
-                                        local_c, local_d, local_tx, local_ty, 5)
+        cum_a = (parent_a * local_a + parent_c * local_b) / 1000000
+        cum_b = (parent_b * local_a + parent_d * local_b) / 1000000
+        cum_c = (parent_a * local_c + parent_c * local_d) / 1000000
+        cum_d = (parent_b * local_c + parent_d * local_d) / 1000000
+        cum_tx = (parent_a * local_tx + parent_c * local_ty) / 1000000 + parent_tx
+        cum_ty = (parent_b * local_tx + parent_d * local_ty) / 1000000 + parent_ty
     }
     var transform = [cum_a, cum_b, cum_c, cum_d, cum_tx, cum_ty]
     var children = self.children
@@ -3072,24 +3034,12 @@ fn node_t.collect_floating_hits_at(self, box_t b, clip_t clip,
         var local_d = node_transform_part(self, b, at_ms, 3)
         var local_tx = node_transform_part(self, b, at_ms, 4)
         var local_ty = node_transform_part(self, b, at_ms, 5)
-        cum_a = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                       parent_tx, parent_ty, local_a, local_b,
-                                       local_c, local_d, local_tx, local_ty, 0)
-        cum_b = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                       parent_tx, parent_ty, local_a, local_b,
-                                       local_c, local_d, local_tx, local_ty, 1)
-        cum_c = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                       parent_tx, parent_ty, local_a, local_b,
-                                       local_c, local_d, local_tx, local_ty, 2)
-        cum_d = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                       parent_tx, parent_ty, local_a, local_b,
-                                       local_c, local_d, local_tx, local_ty, 3)
-        cum_tx = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                        parent_tx, parent_ty, local_a, local_b,
-                                        local_c, local_d, local_tx, local_ty, 4)
-        cum_ty = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                        parent_tx, parent_ty, local_a, local_b,
-                                        local_c, local_d, local_tx, local_ty, 5)
+        cum_a = (parent_a * local_a + parent_c * local_b) / 1000000
+        cum_b = (parent_b * local_a + parent_d * local_b) / 1000000
+        cum_c = (parent_a * local_c + parent_c * local_d) / 1000000
+        cum_d = (parent_b * local_c + parent_d * local_d) / 1000000
+        cum_tx = (parent_a * local_tx + parent_c * local_ty) / 1000000 + parent_tx
+        cum_ty = (parent_b * local_tx + parent_d * local_ty) / 1000000 + parent_ty
     }
     for idx in self.sibling_indices(false) {
         if idx < b.children.len() {
@@ -4018,24 +3968,12 @@ fn node_t.visual_bounds_walk(self, box_t b, [int] parts, int depth,
     var local_d = node_transform_part(self, b, at_ms, 3)
     var local_tx = node_transform_part(self, b, at_ms, 4)
     var local_ty = node_transform_part(self, b, at_ms, 5)
-    var cum_a = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                       parent_tx, parent_ty, local_a, local_b,
-                                       local_c, local_d, local_tx, local_ty, 0)
-    var cum_b = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                       parent_tx, parent_ty, local_a, local_b,
-                                       local_c, local_d, local_tx, local_ty, 1)
-    var cum_c = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                       parent_tx, parent_ty, local_a, local_b,
-                                       local_c, local_d, local_tx, local_ty, 2)
-    var cum_d = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                       parent_tx, parent_ty, local_a, local_b,
-                                       local_c, local_d, local_tx, local_ty, 3)
-    var cum_tx = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                        parent_tx, parent_ty, local_a, local_b,
-                                        local_c, local_d, local_tx, local_ty, 4)
-    var cum_ty = compose_transform_part(parent_a, parent_b, parent_c, parent_d,
-                                        parent_tx, parent_ty, local_a, local_b,
-                                        local_c, local_d, local_tx, local_ty, 5)
+    var cum_a = (parent_a * local_a + parent_c * local_b) / 1000000
+    var cum_b = (parent_b * local_a + parent_d * local_b) / 1000000
+    var cum_c = (parent_a * local_c + parent_c * local_d) / 1000000
+    var cum_d = (parent_b * local_c + parent_d * local_d) / 1000000
+    var cum_tx = (parent_a * local_tx + parent_c * local_ty) / 1000000 + parent_tx
+    var cum_ty = (parent_b * local_tx + parent_d * local_ty) / 1000000 + parent_ty
     var transform = [cum_a, cum_b, cum_c, cum_d, cum_tx, cum_ty]
     if depth >= parts.len() {
         return transformed_bounds(transform, b.x, b.y, b.w, b.h)
