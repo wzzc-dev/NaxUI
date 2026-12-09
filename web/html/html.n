@@ -275,18 +275,235 @@ fn transition_css(ui.style_t s):string {
            'transition-timing-function:' + easing_css(t.easing) + ';'
 }
 
-fn motion_css(ui.node_t n, string path, ref<style_buffer_t> styles):string {
-    var s = n.style
-    var out = ''
-    if s.opacity < 255 {
-        out += 'opacity:' + alpha_css(s.opacity) + ';'
+type motion_css_part_t = struct {
+    string css
+    string animations
+}
+
+fn anim_is_some(ui.anim_t? a):bool {
+    match a {
+        is ui.anim_t _ -> {
+            return true
+        }
+        is null -> {
+        }
     }
+    return false
+}
+
+fn anim_from(ui.anim_t? a, int fallback):int {
+    match a {
+        is ui.anim_t value -> {
+            return value.from
+        }
+        is null -> {
+        }
+    }
+    return fallback
+}
+
+fn anim_to(ui.anim_t? a, int fallback):int {
+    match a {
+        is ui.anim_t value -> {
+            return value.to
+        }
+        is null -> {
+        }
+    }
+    return fallback
+}
+
+fn anim_duration(ui.anim_t? a, int fallback):int {
+    match a {
+        is ui.anim_t value -> {
+            return value.duration_ms
+        }
+        is null -> {
+        }
+    }
+    return fallback
+}
+
+fn anim_easing(ui.anim_t? a, ui.easing_t fallback):ui.easing_t {
+    match a {
+        is ui.anim_t value -> {
+            return value.easing
+        }
+        is null -> {
+        }
+    }
+    return fallback
+}
+
+fn transform_anim_present_low(ui.style_t s):bool {
+    return anim_is_some(s.offset_x_anim) || anim_is_some(s.offset_y_anim) ||
+        anim_is_some(s.translate_x_anim) || anim_is_some(s.translate_y_anim)
+}
+
+fn transform_anim_present_high(ui.style_t s):bool {
+    return anim_is_some(s.scale_anim) || anim_is_some(s.rotate_anim)
+}
+
+fn transform_anim_duration_low(ui.style_t s, int fallback):int {
+    var duration = fallback
+    if anim_is_some(s.offset_x_anim) {
+        duration = anim_duration(s.offset_x_anim, fallback)
+    }
+    if anim_is_some(s.offset_y_anim) {
+        duration = anim_duration(s.offset_y_anim, fallback)
+    }
+    if anim_is_some(s.translate_x_anim) {
+        duration = anim_duration(s.translate_x_anim, fallback)
+    }
+    if anim_is_some(s.translate_y_anim) {
+        duration = anim_duration(s.translate_y_anim, fallback)
+    }
+    return duration
+}
+
+fn transform_anim_duration_high(ui.style_t s, int fallback):int {
+    var duration = fallback
+    if anim_is_some(s.scale_anim) {
+        duration = anim_duration(s.scale_anim, fallback)
+    }
+    if anim_is_some(s.rotate_anim) {
+        duration = anim_duration(s.rotate_anim, fallback)
+    }
+    return duration
+}
+
+fn transform_anim_easing_low(ui.style_t s, ui.easing_t fallback):ui.easing_t {
+    var easing = fallback
+    if anim_is_some(s.offset_x_anim) {
+        easing = anim_easing(s.offset_x_anim, fallback)
+    }
+    if anim_is_some(s.offset_y_anim) {
+        easing = anim_easing(s.offset_y_anim, fallback)
+    }
+    if anim_is_some(s.translate_x_anim) {
+        easing = anim_easing(s.translate_x_anim, fallback)
+    }
+    if anim_is_some(s.translate_y_anim) {
+        easing = anim_easing(s.translate_y_anim, fallback)
+    }
+    return easing
+}
+
+fn transform_anim_easing_high(ui.style_t s, ui.easing_t fallback):ui.easing_t {
+    var easing = fallback
+    if anim_is_some(s.scale_anim) {
+        easing = anim_easing(s.scale_anim, fallback)
+    }
+    if anim_is_some(s.rotate_anim) {
+        easing = anim_easing(s.rotate_anim, fallback)
+    }
+    return easing
+}
+
+fn transform_offset_from_css(ui.style_t s):string {
+    return 'translate(' + px(anim_from(s.offset_x_anim, s.offset_x)) + ',' +
+        px(anim_from(s.offset_y_anim, s.offset_y)) + ')'
+}
+
+fn transform_offset_to_css(ui.style_t s):string {
+    return 'translate(' + px(anim_to(s.offset_x_anim, s.offset_x)) + ',' +
+        px(anim_to(s.offset_y_anim, s.offset_y)) + ')'
+}
+
+fn transform_translate_from_css(ui.style_t s):string {
+    return 'translate(' + px(anim_from(s.translate_x_anim, s.translate_x)) + ',' +
+        px(anim_from(s.translate_y_anim, s.translate_y)) + ')'
+}
+
+fn transform_translate_to_css(ui.style_t s):string {
+    return 'translate(' + px(anim_to(s.translate_x_anim, s.translate_x)) + ',' +
+        px(anim_to(s.translate_y_anim, s.translate_y)) + ')'
+}
+
+fn transform_scale_from_css(ui.style_t s):string {
+    var scale = s.scale_factor
+    if anim_is_some(s.scale_anim) {
+        scale = (anim_from(s.scale_anim, 1000) as float) / 1000.0
+    }
+    return 'scale(' + ui.svg_float_text(scale) + ')'
+}
+
+fn transform_scale_to_css(ui.style_t s):string {
+    var scale = s.scale_factor
+    if anim_is_some(s.scale_anim) {
+        scale = (anim_to(s.scale_anim, 1000) as float) / 1000.0
+    }
+    return 'scale(' + ui.svg_float_text(scale) + ')'
+}
+
+fn transform_rotate_from_css(ui.style_t s):string {
+    var rotate = s.rotate_degrees
+    if anim_is_some(s.rotate_anim) {
+        rotate = anim_from(s.rotate_anim, 0) as float
+    }
+    return 'rotate(' + ui.svg_float_text(rotate) + 'deg)'
+}
+
+fn transform_rotate_to_css(ui.style_t s):string {
+    var rotate = s.rotate_degrees
+    if anim_is_some(s.rotate_anim) {
+        rotate = anim_to(s.rotate_anim, 0) as float
+    }
+    return 'rotate(' + ui.svg_float_text(rotate) + 'deg)'
+}
+
+fn motion_transform_css(ui.style_t s, string path,
+                        ref<style_buffer_t> styles):motion_css_part_t {
+    var out = ''
+    var animations = ''
     var base_transformed = s.offset_x != 0 || s.offset_y != 0 ||
         s.translate_x != 0 || s.translate_y != 0 ||
         s.scale_factor < 0.9999 || s.scale_factor > 1.0001 ||
         s.rotate_degrees < -0.0001 || s.rotate_degrees > 0.0001
+    var has_transform_anim = transform_anim_present_low(s) ||
+        transform_anim_present_high(s)
+    if has_transform_anim || base_transformed {
+        out += 'transform:' + transform_css(
+            s.offset_x, s.offset_y, s.translate_x, s.translate_y,
+            s.scale_factor, s.rotate_degrees,
+        ) + ';transform-origin:center;'
+    }
+    if has_transform_anim {
+        var name = anim_name('offset', path)
+        var transform_from = transform_offset_from_css(s) + ' ' +
+            transform_translate_from_css(s) + ' ' +
+            transform_scale_from_css(s) + ' ' +
+            transform_rotate_from_css(s)
+        var transform_to = transform_offset_to_css(s) + ' ' +
+            transform_translate_to_css(s) + ' ' +
+            transform_scale_to_css(s) + ' ' +
+            transform_rotate_to_css(s)
+        styles.css += '@keyframes ' + name + '{from{transform:' +
+            transform_from + '}'
+        styles.css += 'to{transform:' +
+            transform_to + '}}'
+        var transform_duration = transform_anim_duration_high(
+            s, transform_anim_duration_low(s, 1))
+        var transform_easing = transform_anim_easing_high(
+            s, transform_anim_easing_low(s, ui.easing_t.LINEAR))
+        animations += anim_decl(name, transform_duration, transform_easing)
+    }
+    return motion_css_part_t{css: out, animations: animations}
+}
+
+fn motion_css(ui.node_t n, string path, ref<style_buffer_t> styles):string {
+    var s = n.style
+    var opacity = s.opacity
+    var opacity_anim = s.opacity_anim
+    var bg_anim = s.bg_anim
+    var fg_anim = s.fg_anim
+    var border_anim = s.border_anim
+    var out = ''
+    if opacity < 255 {
+        out += 'opacity:' + alpha_css(opacity) + ';'
+    }
     var animations = ''
-    match s.opacity_anim {
+    match opacity_anim {
         is ui.anim_t a -> {
             var name = anim_name('opacity', path)
             styles.css += '@keyframes ' + name + '{from{opacity:' + alpha_css(a.from)
@@ -297,103 +514,13 @@ fn motion_css(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         is null -> {
         }
     }
-    var has_transform_anim = false
-    var ox_from = s.offset_x
-    var ox_to = s.offset_x
-    var oy_from = s.offset_y
-    var oy_to = s.offset_y
-    var tx_from = s.translate_x
-    var tx_to = s.translate_x
-    var ty_from = s.translate_y
-    var ty_to = s.translate_y
-    var scale_from = s.scale_factor
-    var scale_to = s.scale_factor
-    var rotate_from = s.rotate_degrees
-    var rotate_to = s.rotate_degrees
-    var transform_duration = 1
-    var transform_easing = ui.easing_t.LINEAR
-    match s.offset_x_anim {
-        is ui.anim_t a -> {
-            has_transform_anim = true
-            ox_from = a.from
-            ox_to = a.to
-            transform_duration = a.duration_ms
-            transform_easing = a.easing
-        }
-        is null -> {
-        }
+    var transform_part = motion_transform_css(s, path, styles)
+    out += transform_part.css
+    if transform_part.animations.len() > 0 && animations.len() > 0 {
+        animations += ','
     }
-    match s.offset_y_anim {
-        is ui.anim_t a -> {
-            has_transform_anim = true
-            oy_from = a.from
-            oy_to = a.to
-            transform_duration = a.duration_ms
-            transform_easing = a.easing
-        }
-        is null -> {
-        }
-    }
-    match s.translate_x_anim {
-        is ui.anim_t a -> {
-            has_transform_anim = true
-            tx_from = a.from
-            tx_to = a.to
-            transform_duration = a.duration_ms
-            transform_easing = a.easing
-        }
-        is null -> {
-        }
-    }
-    match s.translate_y_anim {
-        is ui.anim_t a -> {
-            has_transform_anim = true
-            ty_from = a.from
-            ty_to = a.to
-            transform_duration = a.duration_ms
-            transform_easing = a.easing
-        }
-        is null -> {
-        }
-    }
-    match s.scale_anim {
-        is ui.anim_t a -> {
-            has_transform_anim = true
-            scale_from = (a.from as float) / 1000.0
-            scale_to = (a.to as float) / 1000.0
-            transform_duration = a.duration_ms
-            transform_easing = a.easing
-        }
-        is null -> {
-        }
-    }
-    match s.rotate_anim {
-        is ui.anim_t a -> {
-            has_transform_anim = true
-            rotate_from = a.from as float
-            rotate_to = a.to as float
-            transform_duration = a.duration_ms
-            transform_easing = a.easing
-        }
-        is null -> {
-        }
-    }
-    if has_transform_anim || base_transformed {
-        out += 'transform:' + transform_css(
-            s.offset_x, s.offset_y, s.translate_x, s.translate_y,
-            s.scale_factor, s.rotate_degrees,
-        ) + ';transform-origin:center;'
-    }
-    if has_transform_anim {
-        var name = anim_name('offset', path)
-        styles.css += '@keyframes ' + name + '{from{transform:' +
-            transform_css(ox_from, oy_from, tx_from, ty_from, scale_from, rotate_from) + '}'
-        styles.css += 'to{transform:' +
-            transform_css(ox_to, oy_to, tx_to, ty_to, scale_to, rotate_to) + '}}'
-        if animations.len() > 0 { animations += ',' }
-        animations += anim_decl(name, transform_duration, transform_easing)
-    }
-    match s.bg_anim {
+    animations += transform_part.animations
+    match bg_anim {
         is ui.color_anim_t a -> {
             var name = anim_name('bg', path)
             styles.css += '@keyframes ' + name + '{from{background:' + color_css(a.from)
@@ -404,7 +531,7 @@ fn motion_css(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         is null -> {
         }
     }
-    match s.fg_anim {
+    match fg_anim {
         is ui.color_anim_t a -> {
             var name = anim_name('fg', path)
             styles.css += '@keyframes ' + name + '{from{color:' + color_css(a.from)
@@ -415,7 +542,7 @@ fn motion_css(ui.node_t n, string path, ref<style_buffer_t> styles):string {
         is null -> {
         }
     }
-    match s.border_anim {
+    match border_anim {
         is ui.color_anim_t a -> {
             var name = anim_name('border', path)
             styles.css += '@keyframes ' + name + '{from{border-color:' + color_css(a.from)
