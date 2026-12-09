@@ -354,7 +354,7 @@ test 'web css keeps direction, logical edges, transform order, and motion policy
     testing.assert(out.contains('inset-inline-start:6px;'))
     testing.assert(out.contains('inset-inline-end:8px;'))
     testing.assert(out.contains('text-align:start;'))
-    testing.assert(out.contains('translate(12px,4px) scale(1.500) rotate(30deg)'))
+    testing.assert(out.contains('translate(12px,4px) scale(1.5) rotate(30deg)'))
     testing.assert(out.contains('transition-property:'))
     testing.assert(out.contains('transition-duration:200ms;'))
     testing.assert(out.contains('data-nax-transition="1"'))

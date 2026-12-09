@@ -37,7 +37,7 @@ test 'web transform order and explicit transition policy serialize without downg
     ])
     var out = html.render_root(root)
     var full = html.page('Motion', root)
-    testing.assert(out.contains('translate(12px,6px) scale(1.500) rotate(30deg)'))
+    testing.assert(out.contains('translate(12px,6px) scale(1.5) rotate(30deg)'))
     testing.assert(out.contains('transition-property:background-color,color,border-color,opacity,transform;'))
     testing.assert(out.contains('transition-duration:240ms;'))
     testing.assert(out.contains('data-nax-transition="1"'))

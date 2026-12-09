@@ -290,6 +290,9 @@ pub fn svg_float_text(float value):string {
         return '0'
     }
     var text = fmt.sprintf('%.3f', value)
+    if !text.contains('.') {
+        return text
+    }
     var end = text.len()
     for end > 0 && text[end - 1] == 48 {
         end -= 1
