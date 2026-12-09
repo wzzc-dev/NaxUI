@@ -14,10 +14,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <shlwapi.h>
+#include <shellapi.h>
 #include "WebView2.h"
+#include "bridge.h"
+#include "generated/bridge_generated.h"
 
 #define WV_MSG_MAX 4096
 #define WV_MSG_QUEUE 32
+#define WV_DOWNLOAD_MAX 16
+
+typedef struct webview_s webview_t;
+typedef struct wv_handler_s wv_handler;
+typedef struct wv_download_entry_s wv_download_entry;
 
 typedef HRESULT (STDAPICALLTYPE *create_env_fn)(
     PCWSTR browser_executable_folder,
@@ -27,7 +36,34 @@ typedef HRESULT (STDAPICALLTYPE *create_env_fn)(
 typedef HRESULT (STDAPICALLTYPE *browser_version_fn)(PCWSTR browser_executable_folder,
                                                      LPWSTR *version_info);
 
-typedef struct webview_s {
+struct wv_handler_s {
+    const void *lpVtbl;
+    LONG ref;
+    webview_t *owner;
+    int kind;
+    const IID *iid;
+    void *extra;
+};
+
+struct wv_download_entry_s {
+    char id[64];
+    char uri[WV_BRIDGE_MAX_PATH];
+    char path[WV_BRIDGE_MAX_PATH];
+    long long total_bytes;
+    long long received_bytes;
+    ICoreWebView2DownloadOperation *operation;
+    wv_handler *bytes_handler;
+    wv_handler *state_handler;
+    EventRegistrationToken bytes_token;
+    EventRegistrationToken state_token;
+    int bytes_token_set;
+    int state_token_set;
+    int active;
+    int cancelled;
+    unsigned long long sequence;
+};
+
+struct webview_s {
     HWND hwnd;
     ICoreWebView2Environment *environment;
     ICoreWebView2Controller *controller;
@@ -50,7 +86,30 @@ typedef struct webview_s {
     int msg_tail;
     char messages[WV_MSG_QUEUE][WV_MSG_MAX];
     char last_eval[WV_MSG_MAX];
-} webview_t;
+    wv_bridge *bridge;
+    int typed_flushing;
+    wv_handler *nav_handler;
+    EventRegistrationToken nav_token;
+    int nav_token_set;
+    wv_handler *new_window_handler;
+    EventRegistrationToken new_window_token;
+    int new_window_token_set;
+    wv_handler *download_handler;
+    EventRegistrationToken download_token;
+    int download_token_set;
+    wv_handler *permission_handler;
+    EventRegistrationToken permission_token;
+    int permission_token_set;
+    wv_handler *resource_handler;
+    EventRegistrationToken resource_token;
+    int resource_token_set;
+    wv_download_entry downloads[WV_DOWNLOAD_MAX];
+    unsigned long long download_sequence;
+    char print_request_id[WV_BRIDGE_MAX_ID + 1];
+    char print_path[WV_BRIDGE_MAX_PATH];
+    int print_pending;
+    int allow_about_blank_once;
+};
 
 // Nax links with a bare ld invocation; provide the symbol normally supplied by
 // crtbegin.
@@ -202,6 +261,7 @@ typedef struct exec_handler_s {
     ICoreWebView2ExecuteScriptCompletedHandler iface;
     LONG ref;
     webview_t *owner;
+    int typed;
 } exec_handler_t;
 
 static ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandlerVtbl
@@ -237,6 +297,8 @@ static ULONG STDMETHODCALLTYPE env_handler_Release(
 }
 
 static void apply_pending(webview_t *w);
+static void flush_typed_outbound(webview_t *w);
+static void process_native_requests(webview_t *w);
 
 static HRESULT STDMETHODCALLTYPE env_handler_Invoke(
     ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler *This,
@@ -353,12 +415,26 @@ static HRESULT STDMETHODCALLTYPE message_handler_Invoke(
         if (wide) wv_co_task_mem_free(wide);
         return hr;
     }
-    int next = w->msg_tail;
-    wide_to_utf8(wide, w->messages[next], WV_MSG_MAX);
+    char text[NAXUI_SCHEMA_MAX_MESSAGE_BYTES];
+    wide_to_utf8(wide, text, sizeof(text));
     wv_co_task_mem_free(wide);
-    w->msg_tail = (next + 1) % WV_MSG_QUEUE;
-    if (w->msg_tail == w->msg_head) {
-        w->msg_head = (w->msg_head + 1) % WV_MSG_QUEUE;
+    wv_receive_result received = WV_RECEIVE_LEGACY;
+    if (w->bridge) {
+        char error[WV_BRIDGE_MAX_REASON] = "";
+        received = wv_bridge_receive(w->bridge, text, strlen(text), error,
+                                     sizeof(error));
+        if (error[0]) wv_bridge_set_last_error(w->bridge, error);
+    }
+    if (received == WV_RECEIVE_LEGACY) {
+        int next = w->msg_tail;
+        snprintf(w->messages[next], WV_MSG_MAX, "%s", text);
+        w->msg_tail = (next + 1) % WV_MSG_QUEUE;
+        if (w->msg_tail == w->msg_head) {
+            w->msg_head = (w->msg_head + 1) % WV_MSG_QUEUE;
+        }
+    } else {
+        process_native_requests(w);
+        flush_typed_outbound(w);
     }
     return S_OK;
 }
@@ -447,9 +523,22 @@ static HRESULT STDMETHODCALLTYPE exec_handler_Invoke(
     ICoreWebView2ExecuteScriptCompletedHandler *This,
     HRESULT error_code, LPCWSTR result_object_as_json) {
     exec_handler_t *h = (exec_handler_t *) This;
-    if (h->owner && SUCCEEDED(error_code) && result_object_as_json) {
-        wide_to_utf8(result_object_as_json, h->owner->last_eval,
-                     sizeof(h->owner->last_eval));
+    webview_t *w = h->owner;
+    if (!w) return S_OK;
+    if (h->typed) {
+        if (w->typed_flushing) w->typed_flushing = 0;
+        if (SUCCEEDED(error_code)) {
+            if (w->bridge) wv_bridge_pop_outbound(w->bridge);
+            flush_typed_outbound(w);
+        } else {
+            set_diag_hr("WebView2 typed outbound ExecuteScript failed",
+                        error_code);
+        }
+        return S_OK;
+    }
+    if (SUCCEEDED(error_code) && result_object_as_json) {
+        wide_to_utf8(result_object_as_json, w->last_eval,
+                     sizeof(w->last_eval));
     }
     return S_OK;
 }
@@ -461,15 +550,284 @@ static ICoreWebView2ExecuteScriptCompletedHandlerVtbl exec_handler_vtbl = {
     exec_handler_Invoke,
 };
 
-static const wchar_t *INJECT_JS =
-    L"window.naxui = window.naxui || {};"
-    L"window.naxui.post = function(s){window.chrome.webview.postMessage(String(s));};"
-    L"window.naxui.receive = window.naxui.receive || function(s){"
-    L"  window.dispatchEvent(new CustomEvent('naxui-message',{detail:String(s)}));"
-    L"};"
-    L"window.chrome.webview.addEventListener('message',function(e){"
-    L"  if(window.naxui.receive){window.naxui.receive(String(e.data));}"
-    L"});";
+static void flush_typed_outbound(webview_t *w);
+static void process_native_requests(webview_t *w);
+static void on_navigation_starting(webview_t *w,
+                                   ICoreWebView2NavigationStartingEventArgs *args);
+static void on_new_window_requested(webview_t *w,
+                                    ICoreWebView2NewWindowRequestedEventArgs *args);
+static void on_download_starting(webview_t *w,
+                                 ICoreWebView2DownloadStartingEventArgs *args);
+static void on_permission_requested(webview_t *w,
+                                    ICoreWebView2PermissionRequestedEventArgs *args);
+static void on_web_resource_requested(webview_t *w,
+                                      ICoreWebView2WebResourceRequestedEventArgs *args);
+static void on_download_bytes_changed(webview_t *w, wv_download_entry *entry);
+static void on_download_state_changed(webview_t *w, wv_download_entry *entry);
+static void emit_page_event(webview_t *w, const char *event,
+                            const char *payload_json);
+static void json_quote_into(const char *text, char *out, size_t out_len);
+static void set_diag(const char *text);
+static void unregister_download(webview_t *w, wv_download_entry *entry);
+static long long file_size_utf8(const char *path);
+static void add_protocol_filters(webview_t *w);
+static wv_download_entry *find_download(webview_t *w, const char *id);
+
+enum {
+    WV_HANDLER_NAV = 1,
+    WV_HANDLER_NEW_WINDOW,
+    WV_HANDLER_DOWNLOAD_START,
+    WV_HANDLER_PERMISSION,
+    WV_HANDLER_RESOURCE,
+    WV_HANDLER_DOWNLOAD_BYTES,
+    WV_HANDLER_DOWNLOAD_STATE,
+    WV_HANDLER_PRINT
+};
+
+static wv_handler *wv_handler_new(const void *vtbl, const IID *iid,
+                                  webview_t *owner, int kind, void *extra) {
+    wv_handler *handler = (wv_handler *) calloc(1, sizeof(*handler));
+    if (!handler) return NULL;
+    handler->lpVtbl = vtbl;
+    handler->ref = 1;
+    handler->owner = owner;
+    handler->kind = kind;
+    handler->iid = iid;
+    handler->extra = extra;
+    return handler;
+}
+
+static ULONG wv_handler_release(wv_handler *handler) {
+    if (!handler) return 0;
+    LONG ref = InterlockedDecrement(&handler->ref);
+    if (ref == 0) {
+        free(handler);
+        return 0;
+    }
+    return (ULONG) ref;
+}
+
+#define DEFINE_HANDLER_BASE(NAME, IFACE, IID_NAME)                            \
+    static HRESULT STDMETHODCALLTYPE NAME##_QueryInterface(                   \
+        IFACE *This, REFIID riid, void **ppv) {                               \
+        if (!ppv) return E_POINTER;                                           \
+        wv_handler *handler = (wv_handler *) This;                            \
+        if (IsEqualIID(riid, &IID_IUnknown) ||                                \
+            (handler->iid && IsEqualIID(riid, handler->iid)) ||               \
+            IsEqualIID(riid, &IID_NAME)) {                                    \
+            *ppv = This;                                                      \
+            return S_OK;                                                      \
+        }                                                                     \
+        *ppv = NULL;                                                          \
+        return E_NOINTERFACE;                                                 \
+    }                                                                         \
+    static ULONG STDMETHODCALLTYPE NAME##_AddRef(IFACE *This) {               \
+        wv_handler *handler = (wv_handler *) This;                            \
+        return (ULONG) InterlockedIncrement(&handler->ref);                   \
+    }                                                                         \
+    static ULONG STDMETHODCALLTYPE NAME##_Release(IFACE *This) {              \
+        return wv_handler_release((wv_handler *) This);                       \
+    }
+
+DEFINE_HANDLER_BASE(nav, ICoreWebView2NavigationStartingEventHandler,
+                    IID_ICoreWebView2NavigationStartingEventHandler)
+DEFINE_HANDLER_BASE(new_window, ICoreWebView2NewWindowRequestedEventHandler,
+                    IID_ICoreWebView2NewWindowRequestedEventHandler)
+DEFINE_HANDLER_BASE(download_start, ICoreWebView2DownloadStartingEventHandler,
+                    IID_ICoreWebView2DownloadStartingEventHandler)
+DEFINE_HANDLER_BASE(permission, ICoreWebView2PermissionRequestedEventHandler,
+                    IID_ICoreWebView2PermissionRequestedEventHandler)
+DEFINE_HANDLER_BASE(resource, ICoreWebView2WebResourceRequestedEventHandler,
+                    IID_ICoreWebView2WebResourceRequestedEventHandler)
+DEFINE_HANDLER_BASE(download_bytes, ICoreWebView2BytesReceivedChangedEventHandler,
+                    IID_ICoreWebView2BytesReceivedChangedEventHandler)
+DEFINE_HANDLER_BASE(download_state, ICoreWebView2StateChangedEventHandler,
+                    IID_ICoreWebView2StateChangedEventHandler)
+DEFINE_HANDLER_BASE(print, ICoreWebView2PrintToPdfCompletedHandler,
+                    IID_ICoreWebView2PrintToPdfCompletedHandler)
+
+static HRESULT STDMETHODCALLTYPE nav_Invoke(
+    ICoreWebView2NavigationStartingEventHandler *This,
+    ICoreWebView2 *sender,
+    ICoreWebView2NavigationStartingEventArgs *args) {
+    (void) sender;
+    wv_handler *handler = (wv_handler *) This;
+    if (!handler->owner) return E_POINTER;
+    on_navigation_starting(handler->owner, args);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE new_window_Invoke(
+    ICoreWebView2NewWindowRequestedEventHandler *This,
+    ICoreWebView2 *sender,
+    ICoreWebView2NewWindowRequestedEventArgs *args) {
+    (void) sender;
+    wv_handler *handler = (wv_handler *) This;
+    if (!handler->owner) return E_POINTER;
+    on_new_window_requested(handler->owner, args);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE download_start_Invoke(
+    ICoreWebView2DownloadStartingEventHandler *This,
+    ICoreWebView2 *sender,
+    ICoreWebView2DownloadStartingEventArgs *args) {
+    (void) sender;
+    wv_handler *handler = (wv_handler *) This;
+    if (!handler->owner) return E_POINTER;
+    on_download_starting(handler->owner, args);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE permission_Invoke(
+    ICoreWebView2PermissionRequestedEventHandler *This,
+    ICoreWebView2 *sender,
+    ICoreWebView2PermissionRequestedEventArgs *args) {
+    (void) sender;
+    wv_handler *handler = (wv_handler *) This;
+    if (!handler->owner) return E_POINTER;
+    on_permission_requested(handler->owner, args);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE resource_Invoke(
+    ICoreWebView2WebResourceRequestedEventHandler *This,
+    ICoreWebView2 *sender,
+    ICoreWebView2WebResourceRequestedEventArgs *args) {
+    (void) sender;
+    wv_handler *handler = (wv_handler *) This;
+    if (!handler->owner) return E_POINTER;
+    on_web_resource_requested(handler->owner, args);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE download_bytes_Invoke(
+    ICoreWebView2BytesReceivedChangedEventHandler *This,
+    ICoreWebView2DownloadOperation *sender, IUnknown *args) {
+    (void) sender;
+    (void) args;
+    wv_handler *handler = (wv_handler *) This;
+    if (!handler->owner || !handler->extra) return E_POINTER;
+    on_download_bytes_changed(handler->owner,
+                              (wv_download_entry *) handler->extra);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE download_state_Invoke(
+    ICoreWebView2StateChangedEventHandler *This,
+    ICoreWebView2DownloadOperation *sender, IUnknown *args) {
+    (void) sender;
+    (void) args;
+    wv_handler *handler = (wv_handler *) This;
+    if (!handler->owner || !handler->extra) return E_POINTER;
+    on_download_state_changed(handler->owner,
+                              (wv_download_entry *) handler->extra);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE print_Invoke(
+    ICoreWebView2PrintToPdfCompletedHandler *This,
+    HRESULT error_code, BOOL result) {
+    wv_handler *handler = (wv_handler *) This;
+    webview_t *w = handler->owner;
+    if (!w) return E_POINTER;
+    if (FAILED(error_code) || !result) {
+        char message[256];
+        snprintf(message, sizeof(message),
+                 "WebView2 PrintToPdf failed (HRESULT=0x%08lx)",
+                 (unsigned long) error_code);
+        wv_bridge_set_last_error(w->bridge, message);
+        wv_bridge_respond_error(w->bridge, w->print_request_id,
+                                "PRINT_FAILED", message);
+    } else {
+        long long bytes = file_size_utf8(w->print_path);
+        char quoted_path[WV_BRIDGE_MAX_PATH * 6 + 2];
+        json_quote_into(w->print_path, quoted_path, sizeof(quoted_path));
+        char result_json[WV_BRIDGE_MAX_PATH * 6 + 64];
+        snprintf(result_json, sizeof(result_json),
+                 "{\"path\":%s,\"bytes\":%lld}", quoted_path, bytes);
+        wv_bridge_respond_ok(w->bridge, w->print_request_id, result_json, NULL, 0);
+        char payload[WV_BRIDGE_MAX_PATH * 6 + 64];
+        snprintf(payload, sizeof(payload),
+                 "{\"path\":%s,\"bytes\":%lld}", quoted_path, bytes);
+        emit_page_event(w, "print.completed", payload);
+    }
+    w->print_pending = 0;
+    w->print_request_id[0] = 0;
+    w->print_path[0] = 0;
+    flush_typed_outbound(w);
+    return S_OK;
+}
+
+static ICoreWebView2NavigationStartingEventHandlerVtbl nav_vtbl = {
+    nav_QueryInterface, nav_AddRef, nav_Release, nav_Invoke,
+};
+static ICoreWebView2NewWindowRequestedEventHandlerVtbl new_window_vtbl = {
+    new_window_QueryInterface, new_window_AddRef, new_window_Release,
+    new_window_Invoke,
+};
+static ICoreWebView2DownloadStartingEventHandlerVtbl download_start_vtbl = {
+    download_start_QueryInterface, download_start_AddRef, download_start_Release,
+    download_start_Invoke,
+};
+static ICoreWebView2PermissionRequestedEventHandlerVtbl permission_vtbl = {
+    permission_QueryInterface, permission_AddRef, permission_Release,
+    permission_Invoke,
+};
+static ICoreWebView2WebResourceRequestedEventHandlerVtbl resource_vtbl = {
+    resource_QueryInterface, resource_AddRef, resource_Release, resource_Invoke,
+};
+static ICoreWebView2BytesReceivedChangedEventHandlerVtbl download_bytes_vtbl = {
+    download_bytes_QueryInterface, download_bytes_AddRef,
+    download_bytes_Release, download_bytes_Invoke,
+};
+static ICoreWebView2StateChangedEventHandlerVtbl download_state_vtbl = {
+    download_state_QueryInterface, download_state_AddRef,
+    download_state_Release, download_state_Invoke,
+};
+static ICoreWebView2PrintToPdfCompletedHandlerVtbl print_vtbl = {
+    print_QueryInterface, print_AddRef, print_Release, print_Invoke,
+};
+
+static char *injected_script(void) {
+    static char *script;
+    static int initialized;
+    if (initialized) return script;
+    initialized = 1;
+    static const char base[] =
+        "window.naxui = window.naxui || {};"
+        "window.naxui.post = function(s){window.chrome.webview.postMessage(String(s));};"
+        "window.naxui.receive = window.naxui.receive || function(s){"
+        "  window.dispatchEvent(new CustomEvent('naxui-message',{detail:String(s)}));"
+        "};"
+        "window.chrome.webview.addEventListener('message',function(e){"
+        "  var handled=false;"
+        "  if(window.naxui&&window.naxui._typed&&"
+        "typeof window.naxui._typed.receive==='function'){"
+        "    handled=window.naxui._typed.receive(String(e.data));"
+        "  }"
+        "  if(!handled&&window.naxui&&window.naxui.receive){"
+        "    window.naxui.receive(String(e.data));"
+        "  }"
+        "});";
+    static const char install[] =
+        "window.naxui._typed=window.NaxUIWebView.installClient("
+        "{transport:window.naxui.post});"
+        "window.naxui.request=function(m,p,o){"
+        "return window.naxui._typed.request(m,p,o);};"
+        "window.naxui.on=function(e,h){"
+        "return window.naxui._typed.on(e,h);};"
+        "window.naxui.emit=function(e,p){"
+        "return window.naxui._typed.emit(e,p);};"
+        "window.naxui.ready=true;";
+    size_t need = sizeof(base) + strlen(NAXUI_GENERATED_CLIENT_JS) +
+                  sizeof(install) + 8;
+    script = (char *) malloc(need);
+    if (!script) return (char *) base;
+    snprintf(script, need, "%s\n%s\n%s", base, NAXUI_GENERATED_CLIENT_JS,
+             install);
+    return script;
+}
 
 static void resize_controller(webview_t *w) {
     if (!w || !w->controller || !w->hwnd) return;
@@ -490,6 +848,7 @@ static void apply_pending(webview_t *w) {
         wchar_t *wide = (wchar_t *) malloc(sizeof(wchar_t) * 262144);
         if (wide) {
             utf8_to_wide(w->pending_html, wide, 262144);
+            w->allow_about_blank_once = 1;
             ICoreWebView2_NavigateToString(w->webview, wide);
             free(wide);
         }
@@ -517,6 +876,1044 @@ static void apply_pending(webview_t *w) {
     }
 }
 
+static void json_quote_into(const char *text, char *out, size_t out_len) {
+    if (!out || out_len == 0) return;
+    size_t used = 0;
+    if (used + 1 < out_len) out[used++] = '"';
+    for (const unsigned char *cursor = (const unsigned char *) (text ? text : "");
+         *cursor; cursor++) {
+        char escaped[8];
+        const char *piece = NULL;
+        size_t piece_len = 0;
+        switch (*cursor) {
+        case '"': piece = "\\\""; piece_len = 2; break;
+        case '\\': piece = "\\\\"; piece_len = 2; break;
+        case '\b': piece = "\\b"; piece_len = 1; break;
+        case '\f': piece = "\\f"; piece_len = 1; break;
+        case '\n': piece = "\\n"; piece_len = 1; break;
+        case '\r': piece = "\\r"; piece_len = 1; break;
+        case '\t': piece = "\\t"; piece_len = 1; break;
+        default:
+            if (*cursor < 0x20) {
+                snprintf(escaped, sizeof(escaped), "\\u%04x", *cursor);
+                piece = escaped;
+                piece_len = strlen(escaped);
+            } else {
+                escaped[0] = (char) *cursor;
+                escaped[1] = 0;
+                piece = escaped;
+                piece_len = 1;
+            }
+            break;
+        }
+        if (used + piece_len + 2 >= out_len) break;
+        memcpy(out + used, piece, piece_len);
+        used += piece_len;
+    }
+    if (used + 1 < out_len) out[used++] = '"';
+    out[used] = 0;
+}
+
+static void emit_page_event(webview_t *w, const char *event,
+                            const char *payload_json) {
+    if (!w || !w->bridge || !event || !payload_json) return;
+    wv_bridge_emit_native_event(w->bridge, event, payload_json);
+    wv_bridge_emit(w->bridge, event, payload_json);
+    flush_typed_outbound(w);
+}
+
+static void emit_bridge_error(webview_t *w, const char *code,
+                              const char *message) {
+    char payload[1024];
+    char quoted_code[256];
+    char quoted_message[768];
+    json_quote_into(code, quoted_code, sizeof(quoted_code));
+    json_quote_into(message, quoted_message, sizeof(quoted_message));
+    snprintf(payload, sizeof(payload), "{\"code\":%s,\"message\":%s}",
+             quoted_code, quoted_message);
+    emit_page_event(w, "bridge.error", payload);
+}
+
+static void emit_navigation_event(webview_t *w, const char *event,
+                                  const char *url, const char *reason) {
+    if (!w || !w->bridge || !event) return;
+    char quoted_url[WV_BRIDGE_MAX_PATH * 6 + 2];
+    char payload[WV_BRIDGE_MAX_PATH * 6 + WV_BRIDGE_MAX_REASON * 6 + 64];
+    json_quote_into(url ? url : "", quoted_url, sizeof(quoted_url));
+    if (reason) {
+        char quoted_reason[WV_BRIDGE_MAX_REASON * 6 + 2];
+        json_quote_into(reason, quoted_reason, sizeof(quoted_reason));
+        snprintf(payload, sizeof(payload),
+                 "{\"url\":%s,\"reason\":%s}", quoted_url, quoted_reason);
+    } else {
+        snprintf(payload, sizeof(payload), "{\"url\":%s}", quoted_url);
+    }
+    emit_page_event(w, event, payload);
+}
+
+static void flush_typed_outbound(webview_t *w) {
+    if (!w || !w->bridge || !w->ready || !w->webview || w->typed_flushing) {
+        return;
+    }
+    const char *message = wv_bridge_peek_outbound(w->bridge);
+    if (!message) return;
+    size_t message_len = strlen(message);
+    char *quoted = (char *) malloc(message_len * 6 + 2);
+    if (!quoted) return;
+    json_quote_into(message, quoted, message_len * 6 + 2);
+    size_t js_cap = strlen(quoted) * 2 + 512;
+    char *js = (char *) malloc(js_cap);
+    if (!js) {
+        free(quoted);
+        return;
+    }
+    snprintf(js, js_cap,
+             "var handled=false;"
+             "if(window.naxui&&window.naxui._typed&&"
+             "typeof window.naxui._typed.receive==='function'){"
+             "handled=window.naxui._typed.receive(%s);"
+             "}if(!handled&&window.naxui&&window.naxui.receive){"
+             "window.naxui.receive(%s);}",
+             quoted, quoted);
+    free(quoted);
+    wchar_t *wide = (wchar_t *) calloc(strlen(js) + 1, sizeof(wchar_t));
+    if (!wide) {
+        free(js);
+        return;
+    }
+    utf8_to_wide(js, wide, (int) strlen(js) + 1);
+    free(js);
+
+    exec_handler_t *eh = (exec_handler_t *) calloc(1, sizeof(*eh));
+    if (!eh) {
+        free(wide);
+        return;
+    }
+    eh->iface.lpVtbl = &exec_handler_vtbl;
+    eh->ref = 1;
+    eh->owner = w;
+    eh->typed = 1;
+    w->typed_flushing = 1;
+    HRESULT hr = ICoreWebView2_ExecuteScript(
+        w->webview, wide,
+        (ICoreWebView2ExecuteScriptCompletedHandler *) eh);
+    if (FAILED(hr)) {
+        w->typed_flushing = 0;
+        set_diag_hr("WebView2 typed outbound ExecuteScript rejected", hr);
+    }
+    exec_handler_Release(
+        (ICoreWebView2ExecuteScriptCompletedHandler *) eh);
+    free(wide);
+}
+
+static int respond_native_ok(webview_t *w, const char *id,
+                             const char *result_json) {
+    char error[WV_BRIDGE_MAX_REASON] = "";
+    int rc = wv_bridge_respond_ok(w->bridge, id, result_json, error,
+                                  sizeof(error));
+    if (rc != 0) {
+        wv_bridge_set_last_error(w->bridge,
+                                 error[0] ? error : "native response failed");
+    }
+    return rc;
+}
+
+static void process_native_requests(webview_t *w) {
+    if (!w || !w->bridge) return;
+    while (1) {
+        const char *raw = wv_bridge_take_native_request(w->bridge);
+        if (!raw) break;
+        char copy[NAXUI_SCHEMA_MAX_MESSAGE_BYTES];
+        snprintf(copy, sizeof(copy), "%s", raw);
+        wv_bridge_pop_native_request(w->bridge);
+
+        char id[WV_BRIDGE_MAX_ID + 1] = "";
+        char method[WV_BRIDGE_MAX_NAME + 1] = "";
+        char payload[NAXUI_SCHEMA_MAX_MESSAGE_BYTES] = "{}";
+        char reason[WV_BRIDGE_MAX_REASON] = "";
+        if (!wv_bridge_parse_request(copy, id, sizeof(id), method,
+                                     sizeof(method), payload, sizeof(payload),
+                                     reason, sizeof(reason))) {
+            wv_bridge_set_last_error(w->bridge, reason);
+            emit_bridge_error(w, "INVALID_REQUEST", reason);
+            continue;
+        }
+
+        if (strcmp(method, "navigation.navigate") == 0) {
+            char url[WV_BRIDGE_MAX_PATH] = "";
+            if (!wv_bridge_get_string_field(payload, "url", url,
+                                            sizeof(url)) ||
+                !wv_bridge_check_url(w->bridge, url, WV_URL_NAVIGATION,
+                                     reason, sizeof(reason))) {
+                if (!reason[0]) {
+                    snprintf(reason, sizeof(reason),
+                             "navigation.navigate requires a string url");
+                }
+                wv_bridge_set_last_error(w->bridge, reason);
+                emit_navigation_event(w, "navigation.denied", url, reason);
+                wv_bridge_respond_error(w->bridge, id, "NAVIGATION_DENIED",
+                                        reason);
+                continue;
+            }
+            wchar_t wide[WV_BRIDGE_MAX_PATH];
+            utf8_to_wide(url, wide, WV_BRIDGE_MAX_PATH);
+            HRESULT hr = ICoreWebView2_Navigate(w->webview, wide);
+            if (FAILED(hr)) {
+                snprintf(reason, sizeof(reason),
+                         "WebView2 rejected navigation (HRESULT=0x%08lx)",
+                         (unsigned long) hr);
+                wv_bridge_set_last_error(w->bridge, reason);
+                emit_navigation_event(w, "navigation.denied", url, reason);
+                wv_bridge_respond_error(w->bridge, id, "NAVIGATION_FAILED",
+                                        reason);
+                continue;
+            }
+            char quoted_url[WV_BRIDGE_MAX_PATH * 6 + 2];
+            char result[WV_BRIDGE_MAX_PATH * 6 + 32];
+            json_quote_into(url, quoted_url, sizeof(quoted_url));
+            snprintf(result, sizeof(result), "{\"url\":%s}", quoted_url);
+            respond_native_ok(w, id, result);
+            continue;
+        }
+
+        if (strcmp(method, "download.start") == 0) {
+            wv_bridge_respond_error(
+                w->bridge, id, "UNSUPPORTED_PLATFORM",
+                "WebView2 starts downloads only through DownloadStarting; "
+                "no direct start API is available");
+            continue;
+        }
+
+        if (strcmp(method, "download.cancel") == 0) {
+            char download_id[WV_BRIDGE_MAX_NAME] = "";
+            if (!wv_bridge_get_string_field(payload, "downloadId",
+                                            download_id,
+                                            sizeof(download_id))) {
+                wv_bridge_respond_error(w->bridge, id, "INVALID_PARAMS",
+                                        "download.cancel requires downloadId");
+                continue;
+            }
+            wv_download_entry *entry = find_download(w, download_id);
+            if (!entry || !entry->operation ||
+                FAILED(ICoreWebView2DownloadOperation_Cancel(
+                    entry->operation))) {
+                wv_bridge_respond_error(w->bridge, id, "DOWNLOAD_NOT_FOUND",
+                                        "download is not active");
+                continue;
+            }
+            entry->cancelled = 1;
+            respond_native_ok(w, id, "{\"cancelled\":true}");
+            continue;
+        }
+
+        if (strcmp(method, "print.pdf") == 0) {
+            if (w->print_pending) {
+                wv_bridge_respond_error(w->bridge, id, "PRINT_BUSY",
+                                        "another PDF print is in progress");
+                continue;
+            }
+            char filename[512] = "";
+            char destination[WV_BRIDGE_MAX_PATH] = "";
+            if (!wv_bridge_get_string_field(payload, "filename", filename,
+                                            sizeof(filename)) ||
+                !wv_bridge_resolve_file(w->bridge, WV_RESOLVE_PRINT, filename,
+                                        destination, sizeof(destination),
+                                        reason, sizeof(reason))) {
+                wv_bridge_respond_error(
+                    w->bridge, id, "PRINT_REJECTED",
+                    reason[0] ? reason : "print.pdf requires a filename");
+                continue;
+            }
+            ICoreWebView2_7 *webview7 = NULL;
+            if (FAILED(ICoreWebView2_QueryInterface(
+                    w->webview, &IID_ICoreWebView2_7,
+                    (void **) &webview7)) ||
+                !webview7) {
+                wv_bridge_respond_error(
+                    w->bridge, id, "UNSUPPORTED_PLATFORM",
+                    "this WebView2 runtime does not expose PrintToPdf");
+                continue;
+            }
+            wv_handler *handler = wv_handler_new(
+                &print_vtbl, &IID_ICoreWebView2PrintToPdfCompletedHandler, w,
+                WV_HANDLER_PRINT, NULL);
+            if (!handler) {
+                ICoreWebView2_7_Release(webview7);
+                wv_bridge_respond_error(w->bridge, id, "OUT_OF_MEMORY",
+                                        "could not allocate the print handler");
+                continue;
+            }
+            snprintf(w->print_request_id, sizeof(w->print_request_id), "%s",
+                     id);
+            snprintf(w->print_path, sizeof(w->print_path), "%s", destination);
+            w->print_pending = 1;
+            wchar_t wide_path[WV_BRIDGE_MAX_PATH];
+            utf8_to_wide(destination, wide_path, WV_BRIDGE_MAX_PATH);
+            HRESULT hr = ICoreWebView2_7_PrintToPdf(
+                webview7, wide_path, NULL,
+                (ICoreWebView2PrintToPdfCompletedHandler *) handler);
+            wv_handler_release(handler);
+            ICoreWebView2_7_Release(webview7);
+            if (FAILED(hr)) {
+                w->print_pending = 0;
+                w->print_request_id[0] = 0;
+                w->print_path[0] = 0;
+                snprintf(reason, sizeof(reason),
+                         "WebView2 PrintToPdf failed (HRESULT=0x%08lx)",
+                         (unsigned long) hr);
+                wv_bridge_set_last_error(w->bridge, reason);
+                wv_bridge_respond_error(w->bridge, id, "PRINT_FAILED",
+                                        reason);
+            }
+            continue;
+        }
+
+        if (strcmp(method, "print.dialog") == 0) {
+            ICoreWebView2_16 *webview16 = NULL;
+            if (FAILED(ICoreWebView2_QueryInterface(
+                    w->webview, &IID_ICoreWebView2_16,
+                    (void **) &webview16)) ||
+                !webview16) {
+                wv_bridge_respond_error(
+                    w->bridge, id, "UNSUPPORTED_PLATFORM",
+                    "this WebView2 runtime does not expose ShowPrintUI");
+                continue;
+            }
+            HRESULT hr = ICoreWebView2_16_ShowPrintUI(
+                webview16, COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER);
+            ICoreWebView2_16_Release(webview16);
+            if (FAILED(hr)) {
+                wv_bridge_respond_error(
+                    w->bridge, id, "PRINT_DIALOG_FAILED",
+                    "WebView2 could not open the print dialog");
+                continue;
+            }
+            respond_native_ok(w, id, "{\"started\":true}");
+            continue;
+        }
+
+        if (strcmp(method, "protocol.register") == 0) {
+            char scheme[64] = "";
+            char root[WV_BRIDGE_MAX_PATH] = "";
+            if (!wv_bridge_get_string_field(payload, "scheme", scheme,
+                                            sizeof(scheme)) ||
+                !wv_bridge_get_string_field(payload, "root", root,
+                                            sizeof(root))) {
+                wv_bridge_respond_error(
+                    w->bridge, id, "INVALID_PARAMS",
+                    "protocol.register requires scheme and root");
+                continue;
+            }
+            add_protocol_filters(w);
+            char quoted_scheme[512];
+            char quoted_root[WV_BRIDGE_MAX_PATH * 6 + 2];
+            char result[WV_BRIDGE_MAX_PATH * 6 + 512];
+            json_quote_into(scheme, quoted_scheme, sizeof(quoted_scheme));
+            json_quote_into(root, quoted_root, sizeof(quoted_root));
+            snprintf(result, sizeof(result), "{\"scheme\":%s,\"root\":%s}",
+                     quoted_scheme, quoted_root);
+            respond_native_ok(w, id, result);
+            continue;
+        }
+
+        wv_bridge_respond_error(w->bridge, id, "UNSUPPORTED_METHOD",
+                                "native method is not implemented by Windows");
+    }
+    flush_typed_outbound(w);
+}
+
+static void remove_protocol_filters(webview_t *w) {
+    if (!w || !w->webview || !w->bridge || !wv_bridge_configured(w->bridge)) {
+        return;
+    }
+    int count = wv_bridge_protocol_count(w->bridge);
+    for (int i = 0; i < count; i++) {
+        char scheme[64] = "";
+        if (!wv_bridge_protocol_scheme_at(w->bridge, i, scheme,
+                                          sizeof(scheme))) {
+            continue;
+        }
+        char pattern[96];
+        snprintf(pattern, sizeof(pattern), "%s:*", scheme);
+        wchar_t wide[96];
+        utf8_to_wide(pattern, wide, 96);
+        ICoreWebView2_RemoveWebResourceRequestedFilter(
+            w->webview, wide, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+    }
+}
+
+static void add_protocol_filters(webview_t *w) {
+    if (!w || !w->webview || !w->bridge || !wv_bridge_configured(w->bridge)) {
+        return;
+    }
+    int count = wv_bridge_protocol_count(w->bridge);
+    for (int i = 0; i < count; i++) {
+        char scheme[64] = "";
+        if (!wv_bridge_protocol_scheme_at(w->bridge, i, scheme,
+                                          sizeof(scheme))) {
+            continue;
+        }
+        char pattern[96];
+        snprintf(pattern, sizeof(pattern), "%s:*", scheme);
+        wchar_t wide[96];
+        utf8_to_wide(pattern, wide, 96);
+        HRESULT hr = ICoreWebView2_AddWebResourceRequestedFilter(
+            w->webview, wide, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+        if (FAILED(hr)) {
+            char message[256];
+            snprintf(message, sizeof(message),
+                     "WebView2 could not add a custom-scheme filter for %s "
+                     "(HRESULT=0x%08lx)",
+                     scheme, (unsigned long) hr);
+            set_diag(message);
+        }
+    }
+}
+
+static int read_file_utf8(const char *path, unsigned char **out,
+                          size_t *out_len) {
+    *out = NULL;
+    *out_len = 0;
+    if (!path || !*path) return 0;
+    wchar_t wide[32768];
+    utf8_to_wide(path, wide, 32768);
+    if (!wide[0]) return 0;
+    HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ, NULL,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return 0;
+    LARGE_INTEGER size;
+    if (!GetFileSizeEx(file, &size) || size.QuadPart < 0 ||
+        size.QuadPart > 32 * 1024 * 1024) {
+        CloseHandle(file);
+        return 0;
+    }
+    size_t length = (size_t) size.QuadPart;
+    unsigned char *data = (unsigned char *) malloc(length ? length : 1);
+    if (!data) {
+        CloseHandle(file);
+        return 0;
+    }
+    DWORD read = 0;
+    if (length > 0 && (!ReadFile(file, data, (DWORD) length, &read, NULL) ||
+                       read != length)) {
+        free(data);
+        CloseHandle(file);
+        return 0;
+    }
+    CloseHandle(file);
+    *out = data;
+    *out_len = length;
+    return 1;
+}
+
+static long long file_size_utf8(const char *path) {
+    if (!path || !*path) return -1;
+    wchar_t wide[32768];
+    utf8_to_wide(path, wide, 32768);
+    if (!wide[0]) return -1;
+    HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ, NULL,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return -1;
+    LARGE_INTEGER size;
+    if (!GetFileSizeEx(file, &size) || size.QuadPart < 0) {
+        CloseHandle(file);
+        return -1;
+    }
+    CloseHandle(file);
+    return (long long) size.QuadPart;
+}
+
+static int protocol_path_from_uri(const char *uri, char *out, size_t out_len) {
+    if (!uri || !out || out_len == 0) return 0;
+    const char *scheme_end = strstr(uri, "://");
+    if (!scheme_end) return 0;
+    const char *authority = scheme_end + 3;
+    const char *path = strchr(authority, '/');
+    if (!path) {
+        snprintf(out, out_len, "/");
+        return 1;
+    }
+    size_t length = strcspn(path, "?#");
+    if (length + 1 > out_len) return 0;
+    memcpy(out, path, length);
+    out[length] = 0;
+    return 1;
+}
+
+static void download_filename_from_uri(const char *uri, char *out,
+                                       size_t out_len) {
+    if (!out || out_len == 0) return;
+    out[0] = 0;
+    if (!uri || !*uri) {
+        snprintf(out, out_len, "download.bin");
+        return;
+    }
+    size_t length = strcspn(uri, "?#");
+    size_t start = length;
+    while (start > 0 && uri[start - 1] != '/' && uri[start - 1] != '\\') {
+        start--;
+    }
+    size_t candidate_len = length - start;
+    if (candidate_len == 0 || candidate_len + 1 > out_len) {
+        snprintf(out, out_len, "download.bin");
+        return;
+    }
+    char candidate[512];
+    if (candidate_len >= sizeof(candidate)) {
+        snprintf(out, out_len, "download.bin");
+        return;
+    }
+    memcpy(candidate, uri + start, candidate_len);
+    candidate[candidate_len] = 0;
+    if (!wv_test_safe_filename(candidate)) {
+        snprintf(out, out_len, "download.bin");
+        return;
+    }
+    snprintf(out, out_len, "%s", candidate);
+}
+
+static void unregister_download(webview_t *w, wv_download_entry *entry) {
+    if (!entry) return;
+    entry->active = 0;
+    if (entry->operation && entry->bytes_token_set) {
+        ICoreWebView2DownloadOperation_remove_BytesReceivedChanged(
+            entry->operation, entry->bytes_token);
+        entry->bytes_token_set = 0;
+    }
+    if (entry->operation && entry->state_token_set) {
+        ICoreWebView2DownloadOperation_remove_StateChanged(
+            entry->operation, entry->state_token);
+        entry->state_token_set = 0;
+    }
+    if (entry->bytes_handler) {
+        wv_handler_release(entry->bytes_handler);
+        entry->bytes_handler = NULL;
+    }
+    if (entry->state_handler) {
+        wv_handler_release(entry->state_handler);
+        entry->state_handler = NULL;
+    }
+    if (entry->operation) {
+        ICoreWebView2DownloadOperation_Release(entry->operation);
+        entry->operation = NULL;
+    }
+    entry->id[0] = 0;
+    entry->uri[0] = 0;
+    entry->path[0] = 0;
+    entry->total_bytes = 0;
+    entry->received_bytes = 0;
+    entry->cancelled = 0;
+    entry->sequence = 0;
+    if (w) flush_typed_outbound(w);
+}
+
+static wv_download_entry *find_download(webview_t *w, const char *id) {
+    if (!w || !id) return NULL;
+    for (int i = 0; i < WV_DOWNLOAD_MAX; i++) {
+        if (w->downloads[i].active &&
+            strcmp(w->downloads[i].id, id) == 0) {
+            return &w->downloads[i];
+        }
+    }
+    return NULL;
+}
+
+static wv_download_entry *find_free_download(webview_t *w) {
+    if (!w) return NULL;
+    for (int i = 0; i < WV_DOWNLOAD_MAX; i++) {
+        if (!w->downloads[i].active) return &w->downloads[i];
+    }
+    return NULL;
+}
+
+static void on_download_bytes_changed(webview_t *w, wv_download_entry *entry) {
+    if (!w || !entry || !entry->active || !entry->operation) return;
+    INT64 received = 0;
+    if (FAILED(ICoreWebView2DownloadOperation_get_BytesReceived(
+                   entry->operation, &received))) {
+        return;
+    }
+    entry->received_bytes = received;
+    long long max_bytes = wv_bridge_max_download_bytes(w->bridge);
+    if (max_bytes > 0 && received > max_bytes) {
+        entry->cancelled = 1;
+        ICoreWebView2DownloadOperation_Cancel(entry->operation);
+        char payload[512];
+        char quoted_id[96];
+        json_quote_into(entry->id, quoted_id, sizeof(quoted_id));
+        snprintf(payload, sizeof(payload),
+                 "{\"downloadId\":%s,\"code\":\"DOWNLOAD_TOO_LARGE\","
+                 "\"message\":\"download exceeds maxBytes\"}",
+                 quoted_id);
+        emit_page_event(w, "download.error", payload);
+        unregister_download(w, entry);
+        return;
+    }
+    char payload[256];
+    char quoted_id[96];
+    json_quote_into(entry->id, quoted_id, sizeof(quoted_id));
+    snprintf(payload, sizeof(payload),
+             "{\"downloadId\":%s,\"receivedBytes\":%lld,\"totalBytes\":%lld}",
+             quoted_id, (long long) received, entry->total_bytes);
+    emit_page_event(w, "download.progress", payload);
+}
+
+static void on_download_state_changed(webview_t *w, wv_download_entry *entry) {
+    if (!w || !entry || !entry->active || !entry->operation) return;
+    COREWEBVIEW2_DOWNLOAD_STATE state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+    if (FAILED(ICoreWebView2DownloadOperation_get_State(
+                   entry->operation, &state))) {
+        return;
+    }
+    if (state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED) {
+        INT64 bytes = 0;
+        ICoreWebView2DownloadOperation_get_BytesReceived(entry->operation,
+                                                        &bytes);
+        char quoted_id[96];
+        char quoted_path[WV_BRIDGE_MAX_PATH * 6 + 2];
+        json_quote_into(entry->id, quoted_id, sizeof(quoted_id));
+        json_quote_into(entry->path, quoted_path, sizeof(quoted_path));
+        char payload[WV_BRIDGE_MAX_PATH * 6 + 256];
+        snprintf(payload, sizeof(payload),
+                 "{\"downloadId\":%s,\"path\":%s,\"bytes\":%lld}",
+                 quoted_id, quoted_path, (long long) bytes);
+        emit_page_event(w, "download.completed", payload);
+        unregister_download(w, entry);
+        return;
+    }
+    if (state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED) {
+        char quoted_id[96];
+        json_quote_into(entry->id, quoted_id, sizeof(quoted_id));
+        char payload[512];
+        if (entry->cancelled) {
+            snprintf(payload, sizeof(payload),
+                     "{\"downloadId\":%s}", quoted_id);
+            emit_page_event(w, "download.cancelled", payload);
+        } else {
+            COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason =
+                COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
+            ICoreWebView2DownloadOperation_get_InterruptReason(
+                entry->operation, &reason);
+            snprintf(payload, sizeof(payload),
+                     "{\"downloadId\":%s,\"code\":\"DOWNLOAD_FAILED\","
+                     "\"message\":\"WebView2 download was interrupted "
+                     "(reason=%d)\"}",
+                     quoted_id, (int) reason);
+            emit_page_event(w, "download.error", payload);
+        }
+        unregister_download(w, entry);
+    }
+}
+
+static void on_navigation_starting(webview_t *w,
+                                   ICoreWebView2NavigationStartingEventArgs *args) {
+    if (!w || !args) return;
+    LPWSTR wide_uri = NULL;
+    if (FAILED(ICoreWebView2NavigationStartingEventArgs_get_Uri(args,
+                                                                &wide_uri)) ||
+        !wide_uri) {
+        ICoreWebView2NavigationStartingEventArgs_put_Cancel(args, TRUE);
+        emit_bridge_error(w, "NAVIGATION_DENIED",
+                          "WebView2 provided no navigation URL");
+        return;
+    }
+    char url[WV_BRIDGE_MAX_PATH] = "";
+    wide_to_utf8(wide_uri, url, sizeof(url));
+    wv_co_task_mem_free(wide_uri);
+    if (strcmp(url, "about:blank") == 0 && w->allow_about_blank_once) {
+        w->allow_about_blank_once = 0;
+        emit_page_event(w, "navigation.allowed",
+                       "{\"url\":\"about:blank\"}");
+        return;
+    }
+    if (!w->bridge || !wv_bridge_configured(w->bridge)) {
+        ICoreWebView2NavigationStartingEventArgs_put_Cancel(args, TRUE);
+        wv_bridge_set_last_error(w->bridge,
+                                 "navigation policy is not configured");
+        char quoted_url[WV_BRIDGE_MAX_PATH * 6 + 2];
+        char quoted_reason[512];
+        json_quote_into(url, quoted_url, sizeof(quoted_url));
+        json_quote_into("navigation policy is not configured", quoted_reason,
+                        sizeof(quoted_reason));
+        char payload[WV_BRIDGE_MAX_PATH * 6 + 600];
+        snprintf(payload, sizeof(payload),
+                 "{\"url\":%s,\"reason\":%s}", quoted_url, quoted_reason);
+        emit_page_event(w, "navigation.denied", payload);
+        return;
+    }
+    char reason[WV_BRIDGE_MAX_REASON] = "";
+    if (!wv_bridge_check_url(w->bridge, url, WV_URL_NAVIGATION, reason,
+                             sizeof(reason))) {
+        ICoreWebView2NavigationStartingEventArgs_put_Cancel(args, TRUE);
+        wv_bridge_set_last_error(w->bridge, reason);
+        char quoted_url[WV_BRIDGE_MAX_PATH * 6 + 2];
+        char quoted_reason[WV_BRIDGE_MAX_REASON * 6 + 2];
+        json_quote_into(url, quoted_url, sizeof(quoted_url));
+        json_quote_into(reason, quoted_reason, sizeof(quoted_reason));
+        char payload[WV_BRIDGE_MAX_PATH * 6 + WV_BRIDGE_MAX_REASON * 6 + 64];
+        snprintf(payload, sizeof(payload),
+                 "{\"url\":%s,\"reason\":%s}", quoted_url, quoted_reason);
+        emit_page_event(w, "navigation.denied", payload);
+        return;
+    }
+    char quoted_url[WV_BRIDGE_MAX_PATH * 6 + 2];
+    json_quote_into(url, quoted_url, sizeof(quoted_url));
+    char payload[WV_BRIDGE_MAX_PATH * 6 + 32];
+    snprintf(payload, sizeof(payload), "{\"url\":%s}", quoted_url);
+    emit_page_event(w, "navigation.allowed", payload);
+}
+
+static void on_new_window_requested(webview_t *w,
+                                    ICoreWebView2NewWindowRequestedEventArgs *args) {
+    if (!w || !args) return;
+    LPWSTR wide_uri = NULL;
+    ICoreWebView2NewWindowRequestedEventArgs_put_Handled(args, TRUE);
+    if (FAILED(ICoreWebView2NewWindowRequestedEventArgs_get_Uri(
+            args, &wide_uri)) ||
+        !wide_uri) {
+        emit_bridge_error(w, "NEW_WINDOW_DENIED",
+                          "WebView2 provided no new-window URL");
+        return;
+    }
+    char url[WV_BRIDGE_MAX_PATH] = "";
+    wide_to_utf8(wide_uri, url, sizeof(url));
+    wv_co_task_mem_free(wide_uri);
+    char reason[WV_BRIDGE_MAX_REASON] = "";
+    int allowed = w->bridge &&
+                  wv_bridge_check_url(w->bridge, url, WV_URL_EXTERNAL,
+                                      reason, sizeof(reason));
+    if (allowed) {
+        wchar_t wide[WV_BRIDGE_MAX_PATH];
+        utf8_to_wide(url, wide, WV_BRIDGE_MAX_PATH);
+        HINSTANCE opened = ShellExecuteW(NULL, L"open", wide, NULL, NULL,
+                                         SW_SHOWNORMAL);
+        allowed = (INT_PTR) opened > 32;
+        if (!allowed) {
+            snprintf(reason, sizeof(reason),
+                     "the operating system could not open the external URL");
+        }
+    }
+    if (!allowed) {
+        wv_bridge_set_last_error(w->bridge,
+                                 reason[0] ? reason
+                                           : "new-window policy is not configured");
+    }
+    char quoted_url[WV_BRIDGE_MAX_PATH * 6 + 2];
+    json_quote_into(url, quoted_url, sizeof(quoted_url));
+    char payload[WV_BRIDGE_MAX_PATH * 6 + 64];
+    snprintf(payload, sizeof(payload),
+             "{\"url\":%s,\"opened\":%s}", quoted_url,
+             allowed ? "true" : "false");
+    emit_page_event(w, "navigation.external", payload);
+    if (!allowed) {
+        char quoted_reason[WV_BRIDGE_MAX_REASON * 6 + 2];
+        json_quote_into(reason, quoted_reason, sizeof(quoted_reason));
+        char denied[WV_BRIDGE_MAX_PATH * 6 + WV_BRIDGE_MAX_REASON * 6 + 64];
+        snprintf(denied, sizeof(denied),
+                 "{\"url\":%s,\"reason\":%s}", quoted_url, quoted_reason);
+        emit_page_event(w, "navigation.denied", denied);
+    }
+}
+
+static void on_download_starting(webview_t *w,
+                                 ICoreWebView2DownloadStartingEventArgs *args) {
+    if (!w || !args) return;
+    ICoreWebView2DownloadOperation *operation = NULL;
+    if (FAILED(ICoreWebView2DownloadStartingEventArgs_get_DownloadOperation(
+            args, &operation)) ||
+        !operation) {
+        ICoreWebView2DownloadStartingEventArgs_put_Cancel(args, TRUE);
+        ICoreWebView2DownloadStartingEventArgs_put_Handled(args, TRUE);
+        emit_bridge_error(w, "DOWNLOAD_REJECTED",
+                          "WebView2 provided no download operation");
+        return;
+    }
+    unsigned long long sequence = ++w->download_sequence;
+    char id[64];
+    snprintf(id, sizeof(id), "d-%llu", sequence);
+    char quoted_id[128];
+    json_quote_into(id, quoted_id, sizeof(quoted_id));
+    LPWSTR wide_uri = NULL;
+    char url[WV_BRIDGE_MAX_PATH] = "";
+    if (SUCCEEDED(ICoreWebView2DownloadOperation_get_Uri(operation,
+                                                         &wide_uri)) &&
+        wide_uri) {
+        wide_to_utf8(wide_uri, url, sizeof(url));
+        wv_co_task_mem_free(wide_uri);
+    }
+    char reason[WV_BRIDGE_MAX_REASON] = "";
+    if (!w->bridge || !wv_bridge_configured(w->bridge) ||
+        !wv_bridge_check_download_url(w->bridge, url, reason,
+                                      sizeof(reason))) {
+        ICoreWebView2DownloadStartingEventArgs_put_Cancel(args, TRUE);
+        ICoreWebView2DownloadStartingEventArgs_put_Handled(args, TRUE);
+        wv_bridge_set_last_error(w->bridge,
+                                 reason[0] ? reason
+                                           : "download policy is not configured");
+        char quoted_reason[WV_BRIDGE_MAX_REASON * 6 + 2];
+        json_quote_into(reason[0] ? reason
+                                  : "download policy is not configured",
+                        quoted_reason, sizeof(quoted_reason));
+        char payload[512];
+        snprintf(payload, sizeof(payload),
+                 "{\"downloadId\":%s,\"code\":\"DOWNLOAD_ORIGIN_DENIED\","
+                 "\"message\":%s}",
+                 quoted_id, quoted_reason);
+        emit_page_event(w, "download.error", payload);
+        ICoreWebView2DownloadOperation_Release(operation);
+        return;
+    }
+    char filename[512] = "";
+    download_filename_from_uri(url, filename, sizeof(filename));
+    char path[WV_BRIDGE_MAX_PATH] = "";
+    if (!wv_bridge_resolve_file(w->bridge, WV_RESOLVE_DOWNLOAD, filename,
+                                path, sizeof(path), reason,
+                                sizeof(reason))) {
+        ICoreWebView2DownloadStartingEventArgs_put_Cancel(args, TRUE);
+        ICoreWebView2DownloadStartingEventArgs_put_Handled(args, TRUE);
+        wv_bridge_set_last_error(w->bridge, reason);
+        char quoted_reason[WV_BRIDGE_MAX_REASON * 6 + 2];
+        json_quote_into(reason, quoted_reason, sizeof(quoted_reason));
+        char payload[512];
+        snprintf(payload, sizeof(payload),
+                 "{\"downloadId\":%s,\"code\":\"DOWNLOAD_REJECTED\","
+                 "\"message\":%s}",
+                 quoted_id, quoted_reason);
+        emit_page_event(w, "download.error", payload);
+        ICoreWebView2DownloadOperation_Release(operation);
+        return;
+    }
+    INT64 total = 0;
+    ICoreWebView2DownloadOperation_get_TotalBytesToReceive(operation, &total);
+    long long max_bytes = wv_bridge_max_download_bytes(w->bridge);
+    if (max_bytes > 0 && total > max_bytes) {
+        ICoreWebView2DownloadStartingEventArgs_put_Cancel(args, TRUE);
+        ICoreWebView2DownloadStartingEventArgs_put_Handled(args, TRUE);
+        char payload[512];
+        snprintf(payload, sizeof(payload),
+                 "{\"downloadId\":%s,\"code\":\"DOWNLOAD_TOO_LARGE\","
+                 "\"message\":\"download exceeds maxBytes\"}",
+                 quoted_id);
+        emit_page_event(w, "download.error", payload);
+        ICoreWebView2DownloadOperation_Release(operation);
+        return;
+    }
+    wv_download_entry *entry = find_free_download(w);
+    if (!entry) {
+        ICoreWebView2DownloadStartingEventArgs_put_Cancel(args, TRUE);
+        ICoreWebView2DownloadStartingEventArgs_put_Handled(args, TRUE);
+        char payload[512];
+        snprintf(payload, sizeof(payload),
+                 "{\"downloadId\":%s,\"code\":\"DOWNLOAD_QUEUE_FULL\","
+                 "\"message\":\"download tracker is full\"}",
+                 quoted_id);
+        emit_page_event(w, "download.error", payload);
+        ICoreWebView2DownloadOperation_Release(operation);
+        return;
+    }
+    memset(entry, 0, sizeof(*entry));
+    snprintf(entry->id, sizeof(entry->id), "%s", id);
+    snprintf(entry->uri, sizeof(entry->uri), "%s", url);
+    snprintf(entry->path, sizeof(entry->path), "%s", path);
+    entry->total_bytes = (long long) total;
+    entry->operation = operation;
+    entry->active = 1;
+    wchar_t wide_path[WV_BRIDGE_MAX_PATH];
+    utf8_to_wide(path, wide_path, WV_BRIDGE_MAX_PATH);
+    ICoreWebView2DownloadStartingEventArgs_put_ResultFilePath(args,
+                                                              wide_path);
+    ICoreWebView2DownloadStartingEventArgs_put_Handled(args, TRUE);
+    entry->bytes_handler = wv_handler_new(
+        &download_bytes_vtbl, &IID_ICoreWebView2BytesReceivedChangedEventHandler,
+        w, WV_HANDLER_DOWNLOAD_BYTES, entry);
+    if (entry->bytes_handler) {
+        EventRegistrationToken token;
+        if (SUCCEEDED(ICoreWebView2DownloadOperation_add_BytesReceivedChanged(
+                operation,
+                (ICoreWebView2BytesReceivedChangedEventHandler *)
+                    entry->bytes_handler,
+                &token))) {
+            entry->bytes_token = token;
+            entry->bytes_token_set = 1;
+        } else {
+            wv_handler_release(entry->bytes_handler);
+            entry->bytes_handler = NULL;
+        }
+    }
+    entry->state_handler = wv_handler_new(
+        &download_state_vtbl, &IID_ICoreWebView2StateChangedEventHandler, w,
+        WV_HANDLER_DOWNLOAD_STATE, entry);
+    if (entry->state_handler) {
+        EventRegistrationToken token;
+        if (SUCCEEDED(ICoreWebView2DownloadOperation_add_StateChanged(
+                operation,
+                (ICoreWebView2StateChangedEventHandler *) entry->state_handler,
+                &token))) {
+            entry->state_token = token;
+            entry->state_token_set = 1;
+        } else {
+            wv_handler_release(entry->state_handler);
+            entry->state_handler = NULL;
+        }
+    }
+    char quoted_url[WV_BRIDGE_MAX_PATH * 6 + 2];
+    char quoted_path[WV_BRIDGE_MAX_PATH * 6 + 2];
+    json_quote_into(url, quoted_url, sizeof(quoted_url));
+    json_quote_into(path, quoted_path, sizeof(quoted_path));
+    char payload[WV_BRIDGE_MAX_PATH * 12 + 256];
+    snprintf(payload, sizeof(payload),
+             "{\"downloadId\":%s,\"url\":%s,\"path\":%s,\"totalBytes\":%lld}",
+             quoted_id, quoted_url, quoted_path, (long long) total);
+    emit_page_event(w, "download.started", payload);
+}
+
+static const char *permission_name(COREWEBVIEW2_PERMISSION_KIND kind) {
+    switch (kind) {
+    case COREWEBVIEW2_PERMISSION_KIND_MICROPHONE: return "microphone";
+    case COREWEBVIEW2_PERMISSION_KIND_CAMERA: return "camera";
+    case COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION: return "geolocation";
+    case COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS: return "notifications";
+    case COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ: return "clipboard-read";
+    case COREWEBVIEW2_PERMISSION_KIND_OTHER_SENSORS: return "other-sensors";
+    case COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS:
+        return "multiple-automatic-downloads";
+    case COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE: return "file-read-write";
+    case COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY: return "autoplay";
+    case COREWEBVIEW2_PERMISSION_KIND_LOCAL_FONTS: return "local-fonts";
+    case COREWEBVIEW2_PERMISSION_KIND_MIDI_SYSTEM_EXCLUSIVE_MESSAGES:
+        return "midi-system-exclusive-messages";
+    case COREWEBVIEW2_PERMISSION_KIND_WINDOW_MANAGEMENT:
+        return "window-management";
+    case COREWEBVIEW2_PERMISSION_KIND_PERSISTENT_STORAGE:
+        return "persistent-storage";
+    default: return "unknown";
+    }
+}
+
+static void on_permission_requested(
+    webview_t *w, ICoreWebView2PermissionRequestedEventArgs *args) {
+    if (!w || !args) return;
+    COREWEBVIEW2_PERMISSION_KIND kind =
+        COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
+    ICoreWebView2PermissionRequestedEventArgs_get_PermissionKind(args, &kind);
+    const char *permission = permission_name(kind);
+    int allow = w->bridge && wv_bridge_check_permission(w->bridge, permission);
+    ICoreWebView2PermissionRequestedEventArgs_put_State(
+        args, allow ? COREWEBVIEW2_PERMISSION_STATE_ALLOW
+                    : COREWEBVIEW2_PERMISSION_STATE_DENY);
+    char quoted_permission[128];
+    json_quote_into(permission, quoted_permission, sizeof(quoted_permission));
+    char payload[256];
+    snprintf(payload, sizeof(payload),
+             "{\"permission\":%s,\"decision\":\"%s\"}",
+             quoted_permission, allow ? "allow" : "deny");
+    emit_page_event(w, "permission.decided", payload);
+}
+
+static void respond_resource(webview_t *w,
+                             ICoreWebView2WebResourceRequestedEventArgs *args,
+                             IStream *content, int status,
+                             const wchar_t *reason) {
+    if (!w || !args || !w->environment) return;
+    ICoreWebView2WebResourceResponse *response = NULL;
+    HRESULT hr = ICoreWebView2Environment_CreateWebResourceResponse(
+        w->environment, content, status, reason, NULL, &response);
+    if (FAILED(hr) || !response) return;
+    ICoreWebView2WebResourceRequestedEventArgs_put_Response(args, response);
+    ICoreWebView2WebResourceResponse_Release(response);
+}
+
+static void on_web_resource_requested(
+    webview_t *w, ICoreWebView2WebResourceRequestedEventArgs *args) {
+    if (!w || !args) return;
+    ICoreWebView2WebResourceRequest *request = NULL;
+    if (FAILED(ICoreWebView2WebResourceRequestedEventArgs_get_Request(
+            args, &request)) ||
+        !request) {
+        emit_page_event(w, "protocol.request",
+                       "{\"scheme\":\"\",\"path\":\"\",\"status\":\"denied\"}");
+        respond_resource(w, args, NULL, 403, L"Forbidden");
+        return;
+    }
+    LPWSTR wide_uri = NULL;
+    if (FAILED(ICoreWebView2WebResourceRequest_get_Uri(request, &wide_uri)) ||
+        !wide_uri) {
+        ICoreWebView2WebResourceRequest_Release(request);
+        emit_page_event(w, "protocol.request",
+                       "{\"scheme\":\"\",\"path\":\"\",\"status\":\"denied\"}");
+        respond_resource(w, args, NULL, 403, L"Forbidden");
+        return;
+    }
+    char uri[WV_BRIDGE_MAX_PATH] = "";
+    wide_to_utf8(wide_uri, uri, sizeof(uri));
+    wv_co_task_mem_free(wide_uri);
+    ICoreWebView2WebResourceRequest_Release(request);
+    const char *colon = strchr(uri, ':');
+    char scheme[64] = "";
+    if (colon && (size_t) (colon - uri) < sizeof(scheme)) {
+        size_t length = (size_t) (colon - uri);
+        memcpy(scheme, uri, length);
+        scheme[length] = 0;
+    }
+    char url_path[WV_BRIDGE_MAX_PATH] = "";
+    protocol_path_from_uri(uri, url_path, sizeof(url_path));
+    char quoted_scheme[256];
+    char quoted_path[WV_BRIDGE_MAX_PATH * 6 + 2];
+    json_quote_into(scheme, quoted_scheme, sizeof(quoted_scheme));
+    json_quote_into(url_path, quoted_path, sizeof(quoted_path));
+    char reason[WV_BRIDGE_MAX_REASON] = "";
+    char resolved[WV_BRIDGE_MAX_PATH] = "";
+    if (!w->bridge ||
+        !wv_bridge_resolve_protocol_path(w->bridge, scheme, url_path,
+                                         resolved, sizeof(resolved), reason,
+                                         sizeof(reason))) {
+        wv_bridge_set_last_error(w->bridge,
+                                 reason[0] ? reason
+                                           : "protocol scheme is not allowlisted");
+        char quoted_reason[WV_BRIDGE_MAX_REASON * 6 + 2];
+        json_quote_into(reason[0] ? reason
+                                  : "protocol scheme is not allowlisted",
+                        quoted_reason, sizeof(quoted_reason));
+        char payload[WV_BRIDGE_MAX_PATH * 6 + 600];
+        snprintf(payload, sizeof(payload),
+                 "{\"scheme\":%s,\"path\":%s,\"status\":\"denied\","
+                 "\"reason\":%s}",
+                 quoted_scheme, quoted_path, quoted_reason);
+        emit_page_event(w, "protocol.request", payload);
+        respond_resource(w, args, NULL, 403, L"Forbidden");
+        return;
+    }
+    unsigned char *data = NULL;
+    size_t data_len = 0;
+    if (!read_file_utf8(resolved, &data, &data_len)) {
+        char payload[WV_BRIDGE_MAX_PATH * 6 + 256];
+        snprintf(payload, sizeof(payload),
+                 "{\"scheme\":%s,\"path\":%s,\"status\":\"not-found\"}",
+                 quoted_scheme, quoted_path);
+        emit_page_event(w, "protocol.request", payload);
+        respond_resource(w, args, NULL, 404, L"Not Found");
+        return;
+    }
+    IStream *stream = SHCreateMemStream(data, (UINT) data_len);
+    free(data);
+    if (!stream) {
+        char payload[WV_BRIDGE_MAX_PATH * 6 + 256];
+        snprintf(payload, sizeof(payload),
+                 "{\"scheme\":%s,\"path\":%s,\"status\":\"error\"}",
+                 quoted_scheme, quoted_path);
+        emit_page_event(w, "protocol.request", payload);
+        respond_resource(w, args, NULL, 500, L"Internal Server Error");
+        return;
+    }
+    respond_resource(w, args, stream, 200, L"OK");
+    IStream_Release(stream);
+    char payload[WV_BRIDGE_MAX_PATH * 6 + 256];
+    snprintf(payload, sizeof(payload),
+             "{\"scheme\":%s,\"path\":%s,\"status\":\"served\"}",
+             quoted_scheme, quoted_path);
+    emit_page_event(w, "protocol.request", payload);
+}
+
 static HRESULT STDMETHODCALLTYPE controller_handler_Invoke(
     ICoreWebView2CreateCoreWebView2ControllerCompletedHandler *This,
     HRESULT error_code, ICoreWebView2Controller *result) {
@@ -539,6 +1936,93 @@ static HRESULT STDMETHODCALLTYPE controller_handler_Invoke(
     ICoreWebView2Controller_put_IsVisible(result, TRUE);
     resize_controller(w);
 
+    if (!w->bridge) {
+        w->bridge = wv_bridge_new();
+        if (w->bridge) wv_bridge_set_platform(w->bridge, "windows");
+    }
+    if (w->bridge) {
+        w->nav_handler = wv_handler_new(
+            &nav_vtbl, &IID_ICoreWebView2NavigationStartingEventHandler, w,
+            WV_HANDLER_NAV, NULL);
+        if (w->nav_handler) {
+            EventRegistrationToken token;
+            if (SUCCEEDED(ICoreWebView2_add_NavigationStarting(
+                    w->webview,
+                    (ICoreWebView2NavigationStartingEventHandler *)
+                        w->nav_handler,
+                    &token))) {
+                w->nav_token = token;
+                w->nav_token_set = 1;
+            }
+        }
+        w->new_window_handler = wv_handler_new(
+            &new_window_vtbl, &IID_ICoreWebView2NewWindowRequestedEventHandler,
+            w, WV_HANDLER_NEW_WINDOW, NULL);
+        if (w->new_window_handler) {
+            EventRegistrationToken token;
+            if (SUCCEEDED(ICoreWebView2_add_NewWindowRequested(
+                    w->webview,
+                    (ICoreWebView2NewWindowRequestedEventHandler *)
+                        w->new_window_handler,
+                    &token))) {
+                w->new_window_token = token;
+                w->new_window_token_set = 1;
+            }
+        }
+        w->permission_handler = wv_handler_new(
+            &permission_vtbl,
+            &IID_ICoreWebView2PermissionRequestedEventHandler, w,
+            WV_HANDLER_PERMISSION, NULL);
+        if (w->permission_handler) {
+            EventRegistrationToken token;
+            if (SUCCEEDED(ICoreWebView2_add_PermissionRequested(
+                    w->webview,
+                    (ICoreWebView2PermissionRequestedEventHandler *)
+                        w->permission_handler,
+                    &token))) {
+                w->permission_token = token;
+                w->permission_token_set = 1;
+            }
+        }
+        w->resource_handler = wv_handler_new(
+            &resource_vtbl,
+            &IID_ICoreWebView2WebResourceRequestedEventHandler, w,
+            WV_HANDLER_RESOURCE, NULL);
+        if (w->resource_handler) {
+            EventRegistrationToken token;
+            if (SUCCEEDED(ICoreWebView2_add_WebResourceRequested(
+                    w->webview,
+                    (ICoreWebView2WebResourceRequestedEventHandler *)
+                        w->resource_handler,
+                    &token))) {
+                w->resource_token = token;
+                w->resource_token_set = 1;
+            }
+        }
+        ICoreWebView2_4 *webview4 = NULL;
+        if (SUCCEEDED(ICoreWebView2_QueryInterface(
+                w->webview, &IID_ICoreWebView2_4, (void **) &webview4)) &&
+            webview4) {
+            w->download_handler = wv_handler_new(
+                &download_start_vtbl,
+                &IID_ICoreWebView2DownloadStartingEventHandler, w,
+                WV_HANDLER_DOWNLOAD_START, NULL);
+            if (w->download_handler) {
+                EventRegistrationToken token;
+                if (SUCCEEDED(ICoreWebView2_4_add_DownloadStarting(
+                        webview4,
+                        (ICoreWebView2DownloadStartingEventHandler *)
+                            w->download_handler,
+                        &token))) {
+                    w->download_token = token;
+                    w->download_token_set = 1;
+                }
+            }
+            ICoreWebView2_4_Release(webview4);
+        }
+        add_protocol_filters(w);
+    }
+
     message_handler_t *mh = (message_handler_t *) calloc(1, sizeof(*mh));
     if (mh) {
         mh->iface.lpVtbl = &message_handler_vtbl;
@@ -555,12 +2039,20 @@ static HRESULT STDMETHODCALLTYPE controller_handler_Invoke(
         }
     }
 
+    char *script_text = injected_script();
+    wchar_t *script_wide = script_text
+        ? (wchar_t *) calloc(strlen(script_text) + 1, sizeof(wchar_t))
+        : NULL;
+    if (script_wide) {
+        utf8_to_wide(script_text, script_wide,
+                     (int) strlen(script_text) + 1);
+    }
     add_script_handler_t *sh = (add_script_handler_t *) calloc(1, sizeof(*sh));
     if (sh) {
         sh->iface.lpVtbl = &add_script_handler_vtbl;
         sh->ref = 1;
         HRESULT add_hr = ICoreWebView2_AddScriptToExecuteOnDocumentCreated(
-            w->webview, INJECT_JS,
+            w->webview, script_wide ? script_wide : L"",
             (ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler *) sh);
         add_script_handler_Release(
             (ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler *) sh);
@@ -570,9 +2062,11 @@ static HRESULT STDMETHODCALLTYPE controller_handler_Invoke(
             set_diag_hr("AddScriptToExecuteOnDocumentCreated failed", add_hr);
         }
     }
+    free(script_wide);
 
     w->ready = 1;
     apply_pending(w);
+    flush_typed_outbound(w);
     return S_OK;
 }
 
@@ -645,7 +2139,8 @@ static void resolve_user_data(webview_t *w) {
     }
 }
 
-webview_t *webview_create(int debug, void *parent) {
+static webview_t *create_webview(int debug, void *parent,
+                                 const char *policy) {
     (void) debug;
     (void) parent;
     if (!load_loader()) return NULL;
@@ -665,6 +2160,26 @@ webview_t *webview_create(int debug, void *parent) {
         set_diag("out of memory allocating the WebView2 window");
         return NULL;
     }
+    w->bridge = wv_bridge_new();
+    if (!w->bridge) {
+        set_diag("out of memory allocating the WebView2 bridge");
+        free(w);
+        return NULL;
+    }
+    wv_bridge_set_platform(w->bridge, "windows");
+    if (policy) {
+        char error[WV_BRIDGE_MAX_REASON] = "";
+        if (!wv_bridge_configure(w->bridge, policy, error, sizeof(error))) {
+            char message[512];
+            snprintf(message, sizeof(message),
+                     "WebView policy rejected: %s",
+                     error[0] ? error : "invalid policy");
+            set_diag(message);
+            wv_bridge_free(w->bridge);
+            free(w);
+            return NULL;
+        }
+    }
     resolve_user_data(w);
     w->hwnd = CreateWindowExW(0, WINDOW_CLASS, L"NaxUI",
                               WS_OVERLAPPEDWINDOW | WS_VISIBLE,
@@ -675,6 +2190,7 @@ webview_t *webview_create(int debug, void *parent) {
         snprintf(buf, sizeof(buf), "CreateWindowExW failed (GetLastError=%lu)",
                  (unsigned long) GetLastError());
         set_diag(buf);
+        wv_bridge_free(w->bridge);
         free(w);
         return NULL;
     }
@@ -686,6 +2202,7 @@ webview_t *webview_create(int debug, void *parent) {
     if (!eh) {
         set_diag("out of memory allocating the WebView2 environment handler");
         DestroyWindow(w->hwnd);
+        wv_bridge_free(w->bridge);
         free(w);
         return NULL;
     }
@@ -704,6 +2221,19 @@ webview_t *webview_create(int debug, void *parent) {
     return w;
 }
 
+webview_t *webview_create(int debug, void *parent) {
+    return create_webview(debug, parent, NULL);
+}
+
+webview_t *webview_create_with_policy(int debug, void *parent,
+                                      const char *policy) {
+    if (!policy) {
+        set_diag("WebView policy JSON is required");
+        return NULL;
+    }
+    return create_webview(debug, parent, policy);
+}
+
 static ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandlerVtbl
     env_handler_vtbl = {
         env_handler_QueryInterface,
@@ -714,6 +2244,61 @@ static ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandlerVtbl
 
 void webview_destroy(webview_t *w) {
     if (!w) return;
+    for (int i = 0; i < WV_DOWNLOAD_MAX; i++) {
+        if (w->downloads[i].active) unregister_download(NULL,
+                                                        &w->downloads[i]);
+    }
+    if (w->webview && w->nav_token_set) {
+        ICoreWebView2_remove_NavigationStarting(w->webview, w->nav_token);
+        w->nav_token_set = 0;
+    }
+    if (w->nav_handler) {
+        wv_handler_release(w->nav_handler);
+        w->nav_handler = NULL;
+    }
+    if (w->webview && w->new_window_token_set) {
+        ICoreWebView2_remove_NewWindowRequested(w->webview,
+                                                w->new_window_token);
+        w->new_window_token_set = 0;
+    }
+    if (w->new_window_handler) {
+        wv_handler_release(w->new_window_handler);
+        w->new_window_handler = NULL;
+    }
+    if (w->webview && w->permission_token_set) {
+        ICoreWebView2_remove_PermissionRequested(w->webview,
+                                                 w->permission_token);
+        w->permission_token_set = 0;
+    }
+    if (w->permission_handler) {
+        wv_handler_release(w->permission_handler);
+        w->permission_handler = NULL;
+    }
+    if (w->webview && w->resource_token_set) {
+        ICoreWebView2_remove_WebResourceRequested(w->webview,
+                                                  w->resource_token);
+        w->resource_token_set = 0;
+    }
+    if (w->resource_handler) {
+        wv_handler_release(w->resource_handler);
+        w->resource_handler = NULL;
+    }
+    if (w->webview && w->download_token_set) {
+        ICoreWebView2_4 *webview4 = NULL;
+        if (SUCCEEDED(ICoreWebView2_QueryInterface(
+                w->webview, &IID_ICoreWebView2_4,
+                (void **) &webview4)) &&
+            webview4) {
+            ICoreWebView2_4_remove_DownloadStarting(webview4,
+                                                    w->download_token);
+            ICoreWebView2_4_Release(webview4);
+        }
+        w->download_token_set = 0;
+    }
+    if (w->download_handler) {
+        wv_handler_release(w->download_handler);
+        w->download_handler = NULL;
+    }
     if (w->message_handler && w->message_token_set && w->webview) {
         ICoreWebView2_remove_WebMessageReceived(w->webview, w->message_token);
         w->message_token_set = 0;
@@ -748,6 +2333,10 @@ void webview_destroy(webview_t *w) {
     if (w->hwnd) {
         DestroyWindow(w->hwnd);
         w->hwnd = NULL;
+    }
+    if (w->bridge) {
+        wv_bridge_free(w->bridge);
+        w->bridge = NULL;
     }
     free(w);
 }
@@ -791,6 +2380,27 @@ void webview_set_html(webview_t *w, const char *html) {
 
 void webview_navigate(webview_t *w, const char *url) {
     if (!w || !url) return;
+    char reason[WV_BRIDGE_MAX_REASON] = "";
+    if (!w->bridge || !wv_bridge_configured(w->bridge)) {
+        snprintf(reason, sizeof(reason),
+                 "navigation policy is not configured");
+        wv_bridge_set_last_error(w->bridge, reason);
+        emit_navigation_event(w, "navigation.denied", url, reason);
+        return;
+    }
+    if (!wv_bridge_check_url(w->bridge, url, WV_URL_NAVIGATION, reason,
+                             sizeof(reason))) {
+        wv_bridge_set_last_error(w->bridge, reason);
+        emit_navigation_event(w, "navigation.denied", url, reason);
+        return;
+    }
+    if (strlen(url) >= sizeof(w->pending_url)) {
+        snprintf(reason, sizeof(reason),
+                 "navigation URL exceeds the WebView2 pending buffer");
+        wv_bridge_set_last_error(w->bridge, reason);
+        emit_navigation_event(w, "navigation.denied", url, reason);
+        return;
+    }
     snprintf(w->pending_url, sizeof(w->pending_url), "%s", url);
     w->has_pending_url = 1;
     w->has_pending_html = 0;
@@ -805,13 +2415,16 @@ void webview_eval(webview_t *w, const char *js) {
 }
 
 void webview_pump(webview_t *w) {
-    (void) w;
     MSG msg;
     int guard = 0;
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE) && guard < 256) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
         guard += 1;
+    }
+    if (w) {
+        process_native_requests(w);
+        flush_typed_outbound(w);
     }
 }
 
@@ -820,6 +2433,113 @@ const char *webview_poll_message(webview_t *w) {
     char *out = w->messages[w->msg_head];
     w->msg_head = (w->msg_head + 1) % WV_MSG_QUEUE;
     return out;
+}
+
+int webview_configure_policy(webview_t *w, const char *policy) {
+    if (!w || !w->bridge || !policy) return 0;
+    wv_bridge *candidate = wv_bridge_new();
+    if (!candidate) {
+        set_diag("could not allocate the WebView policy candidate");
+        return 0;
+    }
+    wv_bridge_set_platform(candidate, "windows");
+    char error[WV_BRIDGE_MAX_REASON] = "";
+    if (!wv_bridge_configure(candidate, policy, error, sizeof(error))) {
+        char message[512];
+        snprintf(message, sizeof(message),
+                 "WebView policy rejected: %s",
+                 error[0] ? error : "invalid policy");
+        set_diag(message);
+        wv_bridge_free(candidate);
+        return 0;
+    }
+    wv_bridge_free(candidate);
+
+    remove_protocol_filters(w);
+    if (!wv_bridge_configure(w->bridge, policy, error, sizeof(error))) {
+        add_protocol_filters(w);
+        char message[512];
+        snprintf(message, sizeof(message),
+                 "WebView policy rejected: %s",
+                 error[0] ? error : "invalid policy");
+        set_diag(message);
+        return 0;
+    }
+    add_protocol_filters(w);
+    return 1;
+}
+
+const char *webview_policy_error(webview_t *w) {
+    if (!w || !w->bridge) return "no WebView handle";
+    return wv_bridge_config_error(w->bridge);
+}
+
+const char *webview_poll_request(webview_t *w) {
+    if (!w || !w->bridge) return "";
+    const char *request = wv_bridge_take_host_request(w->bridge);
+    if (!request) return "";
+    static char copy[NAXUI_SCHEMA_MAX_MESSAGE_BYTES];
+    snprintf(copy, sizeof(copy), "%s", request);
+    wv_bridge_pop_host_request(w->bridge);
+    return copy;
+}
+
+const char *webview_poll_event(webview_t *w) {
+    if (!w || !w->bridge) return "";
+    const char *event = wv_bridge_take_native_event(w->bridge);
+    if (!event) return "";
+    static char copy[NAXUI_SCHEMA_MAX_MESSAGE_BYTES];
+    snprintf(copy, sizeof(copy), "%s", event);
+    wv_bridge_pop_native_event(w->bridge);
+    return copy;
+}
+
+int webview_respond_ok(webview_t *w, const char *id,
+                       const char *result_json) {
+    if (!w || !w->bridge) return -1;
+    char error[WV_BRIDGE_MAX_REASON] = "";
+    int rc = wv_bridge_respond_ok(w->bridge, id, result_json, error,
+                                  sizeof(error));
+    if (rc == 0) flush_typed_outbound(w);
+    return rc;
+}
+
+int webview_respond_error(webview_t *w, const char *id,
+                          const char *code, const char *message) {
+    if (!w || !w->bridge) return -1;
+    int rc = wv_bridge_respond_error(w->bridge, id, code, message);
+    if (rc == 0) flush_typed_outbound(w);
+    return rc;
+}
+
+int webview_subscribe(webview_t *w, const char *event) {
+    if (!w || !w->bridge) return 0;
+    return wv_bridge_subscribe_native(w->bridge, event) ? 1 : 0;
+}
+
+int webview_unsubscribe(webview_t *w, const char *event) {
+    if (!w || !w->bridge) return 0;
+    return wv_bridge_unsubscribe_native(w->bridge, event) ? 1 : 0;
+}
+
+int webview_emit(webview_t *w, const char *event,
+                 const char *payload_json) {
+    if (!w || !w->bridge) return 0;
+    int ok = wv_bridge_emit(w->bridge, event, payload_json) ? 1 : 0;
+    flush_typed_outbound(w);
+    return ok;
+}
+
+const char *webview_last_error(webview_t *w) {
+    if (!w || !w->bridge) return "";
+    return wv_bridge_last_error(w->bridge);
+}
+
+int webview_deliver_drop_paths(webview_t *w, const char *paths_json) {
+    if (!w || !w->bridge || !paths_json) return 0;
+    int ok = wv_bridge_deliver_drop_paths(w->bridge, paths_json) ? 1 : 0;
+    flush_typed_outbound(w);
+    return ok;
 }
 
 void webview_post(webview_t *w, const char *text) {

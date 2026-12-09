@@ -48,7 +48,7 @@ jobs:
             -Wno-unused-parameter -DNAXUI_MACOS_TEST_CONTROL native/macos.m
           xcrun clang -fsyntax-only -Wall -Wextra native/glyph_atlas.c
           xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
-            -Wno-unused-parameter webview/macos.m
+            -Wno-unused-parameter -Iwebview webview/macos.m
           bash -n tests/smoke/webview_smoke_macos.sh
           bash -n tests/smoke/macos_desktop_smoke.sh
           bash -n tests/smoke/multiwindow_macos_smoke.sh
@@ -61,6 +61,19 @@ jobs:
           bash -n tests/smoke/scroll_interaction_macos_smoke.sh
           bash -n tests/smoke/rich_editor_macos_smoke.sh
           bash -n tests/smoke/markdown_macos_smoke.sh
+
+      - name: WebView typed bridge checks
+        run: |
+          node --test tests/webview_ipc/client_test.mjs
+          mkdir -p build-macos/webview-ipc
+          cc -std=c11 -Wall -Wextra -Werror -Iwebview \
+            tests/webview_ipc/bridge_security_test.c webview/bridge.c \
+            -o build-macos/webview-ipc/bridge_security_test
+          ./build-macos/webview-ipc/bridge_security_test
+          node webview/tools/generate.mjs
+          git diff --exit-code -- webview/generated
+          cc -std=c11 -Wall -Wextra -Werror -Iwebview -fsyntax-only \
+            webview/bridge.c webview/shim.c
 
       - name: Build macOS targets
         run: |
@@ -231,8 +244,8 @@ jobs:
           otool -L "$binary" \
             | grep -F "/System/Library/Frameworks/WebKit.framework/"
           strings "$binary" | grep -F "webview-macos-wkwebview" >/dev/null
-          echo "CI covers the WKWebView Objective-C build, linked WebKit framework, arm64 Mach-O output, and backend marker."
-          echo "Real Aqua window, JS eval, bidirectional messages, and screenshot evidence are matching-host local-only; CI makes no runtime WKWebView claim."
+          echo "CI covers the WKWebView Objective-C build, linked WebKit framework, arm64 Mach-O output, backend marker, generated client reproducibility, and shared bridge security tests."
+          echo "Real Aqua typed IPC/events/navigation/download/permission/print/protocol/drop and screenshot evidence are matching-host local-only; CI makes no runtime WKWebView claim."
 
       - name: Portable and headless runtime checks
         run: |

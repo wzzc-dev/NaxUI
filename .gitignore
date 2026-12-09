@@ -47,6 +47,7 @@ __pycache__/
 !/docs/evidence/overlays/*.log
 !/docs/a11y-evidence/*.log
 !/docs/evidence/macos-voiceover/**/*.log
+!/docs/evidence/webview-ipc/**/*.log
 
 # Browser E2E output
 /node_modules/

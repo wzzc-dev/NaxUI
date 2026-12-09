@@ -1,0 +1,10 @@
+{
+  "protocolVersion": 1,
+  "maxMessageBytes": 65536,
+  "sourceSha256": "f8a089a9b6a34d050d7257e4a3a715c5a3ae58836a202ba870ac61b093fef934",
+  "outputs": {
+    "naxui-webview-client.js": "b6d104cd745963f7e13526ed6a0bd2bacc7d458bc45ea771e0fcbfd3591411b0",
+    "naxui-webview-client.d.ts": "e3e9e70696a2823cfdb3f947617a29f68c7931e2c26ed1b58a22d6ce6e09b655",
+    "bridge_generated.h": "204dcf6fc5dc66693c8b285a58605b8f15f9ff07ec63d3cb2fca90099ffbeeaa"
+  }
+}

@@ -11,8 +11,12 @@ case "$(uname -s):$(uname -m)" in
         naxui_init_linux_build
 
         mkdir -p "$ROOT/webview/lib"
-        gcc -O2 -fPIC -c "$ROOT/webview/shim.c" -o "$ROOT/webview/shim.o"
-        ar rcs "$ROOT/webview/lib/libnaxui_webview.a" "$ROOT/webview/shim.o"
+        gcc -std=c11 -O2 -fPIC -Wall -Wextra -I"$ROOT/webview" \
+            -c "$ROOT/webview/bridge.c" -o "$ROOT/webview/bridge.o"
+        gcc -std=c11 -O2 -fPIC -Wall -Wextra -I"$ROOT/webview" \
+            -c "$ROOT/webview/shim.c" -o "$ROOT/webview/shim.o"
+        ar rcs "$ROOT/webview/lib/libnaxui_webview.a" \
+            "$ROOT/webview/bridge.o" "$ROOT/webview/shim.o"
 
         cd "$ROOT"
         NAX_ROOT="$NAX_ROOT" "$NAX_BIN" build "$SOURCE" -o "$OUTPUT" \
@@ -23,18 +27,23 @@ case "$(uname -s):$(uname -m)" in
         naxui_init_macos_build
         OBJ_DIR="$ROOT/webview/lib"
         OBJ="$OBJ_DIR/macos.o"
+        BRIDGE_OBJ="$OBJ_DIR/bridge.o"
         mkdir -p "$OBJ_DIR" "$(dirname "$OUTPUT")"
 
         echo "== compile Objective-C WKWebView backend =="
         xcrun clang -fobjc-arc -fblocks -O2 -Wall -Wextra \
             -Wno-unused-parameter \
+            -I"$ROOT/webview" \
             -c "$ROOT/webview/macos.m" -o "$OBJ"
+        echo "== compile shared WebView bridge =="
+        xcrun clang -std=c11 -O2 -Wall -Wextra -I"$ROOT/webview" \
+            -c "$ROOT/webview/bridge.c" -o "$BRIDGE_OBJ"
 
         cd "$ROOT"
         echo "== link $(basename "$OUTPUT") =="
         NAX_ROOT="$NAX_ROOT" "$NAX_BIN" build --target darwin_arm64 \
             -o "$OUTPUT" \
-            --ldflags "$OBJ -framework Cocoa -framework Foundation -framework WebKit -framework CoreGraphics -lobjc" \
+            --ldflags "$OBJ $BRIDGE_OBJ -framework Cocoa -framework Foundation -framework WebKit -framework CoreGraphics -lobjc" \
             "$SOURCE"
         file "$OUTPUT"
         file "$OUTPUT" | grep -F "Mach-O 64-bit executable arm64"
