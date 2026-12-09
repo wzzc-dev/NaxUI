@@ -1,0 +1,14 @@
+2026-12-09 02:43:59.184 naxui[68054:575603] _NS_4445425547=NO
+[NaxUI] render candidate=metal device=Apple M4
+[NaxUI] macOS Cocoa present-candidates=metal,coregraphics candidate=metal reason=- window-id=0 window-count=1
+[NaxUI] macOS window id=0 cocoa-window=193 title=Benchmark content=800x600 scale=2
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+RENDER backend=metal first-frame=1 frames=1 drawable=1600x1200 device=Apple M4 text=glyph-atlas+color-textures glyphs=240 quads=17056 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=23
+ready
+[NaxUI] a11y JSON exceeded 16384 bytes
+start
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes

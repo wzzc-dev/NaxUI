@@ -1,0 +1,102 @@
+run: building mygo
+run: building gpui
+    Finished `release` profile [optimized] target(s) in 0.74s
+warning: the following packages contain code that will be rejected by a future version of Rust: block v0.1.6, proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+run: building naxui
+In file included from /Users/USER/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/naxui-frames.m:3:
+/Users/USER/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/../../native/macos.m:5059:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5059 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+In file included from /Users/USER/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/naxui-frames.m:3:
+/Users/USER/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/../../native/macos.m:5086:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5086 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+2 warnings generated.
+Apple strip could not process the Nax Mach-O output. The benchmark will use the release binary as linked.
+/tmp/mygo-comparison-2673878952/naxui: Mach-O 64-bit executable arm64
+NaxUI benchmark binary size 9512624 bytes
+2026-12-09 03:03:14.675 mygo[73753:600663] _NS_4445425547=NO
+2026-12-09 03:03:15.260 gpui[73758:600727] _NS_4445425547=NO
+2026-12-09 03:03:15.823 naxui[73759:600738] _NS_4445425547=NO
+2026-12-09 03:03:15.954 mygo[73764:600757] _NS_4445425547=NO
+run: round 1 mygo counter: map[idleCpuMsPerSec:3.247348 idleMemory:3.2932992e+07 startupMs:141.078208]
+2026-12-09 03:03:18.444 gpui[73773:600828] _NS_4445425547=NO
+run: round 1 gpui counter: map[idleCpuMsPerSec:6.371835 idleMemory:2.944296e+07 startupMs:156.402209]
+2026-12-09 03:03:20.617 naxui[73782:600859] _NS_4445425547=NO
+run: round 1 naxui counter: map[idleCpuMsPerSec:396.338253 idleMemory:1.04285192e+08 startupMs:172.455542]
+2026-12-09 03:03:22.794 mygo[73791:600915] _NS_4445425547=NO
+run: round 1 mygo list: map[cpuMsPerFrame:1.4973173 fps:59.907502815652634 maxMs:17.19 p50Ms:16.669 p99Ms:17.19 peakMemory:1.20816816e+08]
+2026-12-09 03:03:23.228 gpui[73796:600939] _NS_4445425547=NO
+run: round 1 gpui list: map[cpuMsPerFrame:1.6424428 fps:59.973971296457336 maxMs:16.759 p50Ms:16.665 p99Ms:16.759 peakMemory:9.9730344e+07]
+2026-12-09 03:03:23.633 naxui[73797:600956] _NS_4445425547=NO
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+run: round 1 naxui list: map[cpuMsPerFrame:34.3679468 fps:19.51124335398273 maxMs:54.828 p50Ms:51.331 p99Ms:54.828 peakMemory:1.409362e+08]
+2026-12-09 03:03:24.517 mygo[73802:600982] _NS_4445425547=NO
+run: round 1 mygo grid: map[cpuMsPerFrame:3.2429944999999996 fps:59.27576865853008 maxMs:17.867 p50Ms:16.877 p99Ms:17.867 peakMemory:1.3156472e+08]
+2026-12-09 03:03:24.961 gpui[73807:601011] _NS_4445425547=NO
+run: round 1 gpui grid: map[cpuMsPerFrame:12.2760677 fps:60.00744092267441 maxMs:16.669 p50Ms:16.666 p99Ms:16.669 peakMemory:1.11854504e+08]
+2026-12-09 03:03:25.332 naxui[73810:601025] _NS_4445425547=NO
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+run: round 1 naxui grid: map[cpuMsPerFrame:90.4639463 fps:9.292117218200284 maxMs:111.792 p50Ms:108.218 p99Ms:111.792 peakMemory:2.11584104e+08]
+2026-12-09 03:03:27.099 mygo[73819:601077] _NS_4445425547=NO
+run: round 1 mygo document: map[cpuMsPerFrame:2.4638768 fps:59.58836358435925 maxMs:17.086 p50Ms:16.841 p99Ms:17.086 peakMemory:1.28042208e+08]
+2026-12-09 03:03:27.545 gpui[73822:601107] _NS_4445425547=NO
+run: round 1 gpui document: map[cpuMsPerFrame:1.756176 fps:59.97900734742839 maxMs:16.751 p50Ms:16.664 p99Ms:16.751 peakMemory:1.01057448e+08]
+2026-12-09 03:03:27.943 naxui[73823:601119] _NS_4445425547=NO
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+[NaxUI] a11y JSON exceeded 16384 bytes
+run: round 1 naxui document: map[cpuMsPerFrame:1292.3253758 fps:0.759330962600824 maxMs:1337.993 p50Ms:1327.039 p99Ms:1337.993 peakMemory:1.3860972e+08]
+saved UI benchmark results to /Users/USER/Code/naxui-ui-benchmark/unlocked-20261209-030255/smoke.json

@@ -1,0 +1,7 @@
+IME selftest ok=1 mark-text=にほん mark-bytes=6 mark-utf16=3 commit=日本 commit-event=1 cancel=1
+A11Y selftest ok=1 count=2 root-label=根 child0-role=AXGroup child0-label=卡片 child0-children=1 nested-role=AXTextField nested-value=名字
+METAL offscreen ok=1 device=Apple M4 size=128x128 quadrants=4 colors=4 hash=93b557e4ede98383 png=./naxui-metal-probe.png
+GLYPH atlas-selftest ok=1 text="Atlas 日本 国 g A — 你好" quads=13 unique=12 rasters=12 second-rasters=0 occupancy=22359 atlas=512x512 old-pixels=11183 atlas-pixels=11183 overflow-glyphs=4 grew=1 rebuilds=0 png=./naxui-glyph-atlas.png
+COLOR emoji-selftest ok=1 text="Nax 😀 👨‍👩‍👧‍👦 done" color-runs=2 color-glyphs=2 rasterized=2 color-pixels=6704 non-gray-pixels=4968 unique-colors=199 fallback-color-runs=0 fallback-glyphs=9 png=./naxui-color-emoji.png
+GLYPH atlas-benchmark ok=1 text="NaxUI 你好 日本 atlas 123" frames=60 frame=480x620 quads=17 unique-glyphs=15 rasters=15 second-rasters=0 old-texture-uploads=60 old-upload-bytes=71424000 atlas-texture-uploads=2 atlas-upload-bytes=1193630 saved-bytes=70230370 reduction=98%
+[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1 atlas=1 color=1 benchmark=1

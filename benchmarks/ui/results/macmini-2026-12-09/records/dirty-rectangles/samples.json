@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-09T05:08:56Z",
+  "samples": [
+    {
+      "round": 1,
+      "framework": "naxui",
+      "scene": "grid",
+      "cpuMsPerFrame": 6.697700541666666,
+      "fps": 60.547256376761354,
+      "maxMs": 21.004,
+      "p50Ms": 16.414,
+      "p99Ms": 20.49,
+      "peakMemory": 148849720.0
+    },
+    {
+      "round": 2,
+      "framework": "naxui",
+      "scene": "grid",
+      "cpuMsPerFrame": 7.9963775749999995,
+      "fps": 59.961744407068295,
+      "maxMs": 24.858,
+      "p50Ms": 16.738,
+      "p99Ms": 22.124,
+      "peakMemory": 148784184.0
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+2026-12-09 03:20:04.319 gpui[78539:624518] _NS_4445425547=NO
+start
+done {"frames":1,"wallUs":23054,"p50Us":23054,"p99Us":23054,"maxUs":23054}
+content-bounds=800x600 scale=2.0

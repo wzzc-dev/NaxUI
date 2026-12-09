@@ -1,0 +1,128 @@
+{
+  "date": "2026-12-08T20:39:32Z",
+  "samples": [
+    {
+      "round": 1,
+      "framework": "naxui",
+      "scene": "counter",
+      "idleCpuMsPerSec": 1.597996,
+      "idleMemory": 39961584.0,
+      "startupMs": 113.892583
+    },
+    {
+      "round": 1,
+      "framework": "naxui",
+      "scene": "document",
+      "cpuMsPerFrame": 7.8921464,
+      "fps": 61.42836301091121,
+      "maxMs": 21.865,
+      "p50Ms": 16.519,
+      "p99Ms": 20.17,
+      "peakMemory": 197313616.0
+    },
+    {
+      "round": 1,
+      "framework": "naxui",
+      "scene": "grid",
+      "cpuMsPerFrame": 8.028563675,
+      "fps": 60.3716782370665,
+      "maxMs": 22.151,
+      "p50Ms": 16.404,
+      "p99Ms": 22.131,
+      "peakMemory": 188875856.0
+    },
+    {
+      "round": 1,
+      "framework": "naxui",
+      "scene": "list",
+      "cpuMsPerFrame": 7.185538808333334,
+      "fps": 60.80188566914755,
+      "maxMs": 29.219,
+      "p50Ms": 16.512,
+      "p99Ms": 22.441,
+      "peakMemory": 141165552.0
+    },
+    {
+      "round": 2,
+      "framework": "naxui",
+      "scene": "counter",
+      "idleCpuMsPerSec": 1.584838,
+      "idleMemory": 40125448.0,
+      "startupMs": 112.306
+    },
+    {
+      "round": 2,
+      "framework": "naxui",
+      "scene": "document",
+      "cpuMsPerFrame": 8.049466208333333,
+      "fps": 61.294384157444846,
+      "maxMs": 24.825,
+      "p50Ms": 16.383,
+      "p99Ms": 20.561,
+      "peakMemory": 198165584.0
+    },
+    {
+      "round": 2,
+      "framework": "naxui",
+      "scene": "grid",
+      "cpuMsPerFrame": 7.973802050000001,
+      "fps": 60.38963391803919,
+      "maxMs": 24.617,
+      "p50Ms": 16.473,
+      "p99Ms": 22.951,
+      "peakMemory": 192791584.0
+    },
+    {
+      "round": 2,
+      "framework": "naxui",
+      "scene": "list",
+      "cpuMsPerFrame": 7.204462225,
+      "fps": 60.979668870234754,
+      "maxMs": 22.682,
+      "p50Ms": 16.376,
+      "p99Ms": 21.185,
+      "peakMemory": 133284920.0
+    },
+    {
+      "round": 3,
+      "framework": "naxui",
+      "scene": "counter",
+      "idleCpuMsPerSec": 1.5489140000000001,
+      "idleMemory": 40010760.0,
+      "startupMs": 114.316666
+    },
+    {
+      "round": 3,
+      "framework": "naxui",
+      "scene": "document",
+      "cpuMsPerFrame": 7.940113433333334,
+      "fps": 61.6408169051995,
+      "maxMs": 25.641,
+      "p50Ms": 16.21,
+      "p99Ms": 22.047,
+      "peakMemory": 197985336.0
+    },
+    {
+      "round": 3,
+      "framework": "naxui",
+      "scene": "grid",
+      "cpuMsPerFrame": 8.142846866666666,
+      "fps": 60.63288606474379,
+      "maxMs": 22.445,
+      "p50Ms": 16.483,
+      "p99Ms": 21.574,
+      "peakMemory": 185123920.0
+    },
+    {
+      "round": 3,
+      "framework": "naxui",
+      "scene": "list",
+      "cpuMsPerFrame": 7.263454983333333,
+      "fps": 61.2021634964796,
+      "maxMs": 24.632,
+      "p50Ms": 16.37,
+      "p99Ms": 23.393,
+      "peakMemory": 133383224.0
+    }
+  ]
+}

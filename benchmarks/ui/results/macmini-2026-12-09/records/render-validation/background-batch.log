@@ -1,0 +1,4 @@
+[NaxUI] render candidate=metal device=Apple M4
+[NaxUI] macOS Cocoa present-candidates=metal,coregraphics candidate=metal reason=- window-id=0 window-count=1
+[NaxUI] macOS window id=0 cocoa-window=3696 title=NaxUI background probe content=800x600 scale=2
+Metal rectangle batches match Core Graphics pixels for three 600-cell frames.

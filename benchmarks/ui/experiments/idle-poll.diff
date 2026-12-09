@@ -1,0 +1,30 @@
+--- a/benchmarks/ui/naxui-frames.m
++++ b/benchmarks/ui/naxui-frames.m
+@@ -1,3 +1,4 @@
++#define nu_poll naxui_bench_platform_poll
+ // Build the normal macOS backend with a benchmark-only presentation wrapper.
+ #define nu_present naxui_bench_platform_present
+ #include "../../native/macos.m"
+@@ -66,3 +67,22 @@
+     }
+     last_frame_ns = now;
+ }
++
++#undef nu_poll
++
++// Diagnostic for this static counter scene. Animated scenes retain the
++// production poll path. No scheduled tasks are installed by the counter.
++int nu_poll(void) {
++    int event = naxui_bench_platform_poll();
++    if (measured_frames || event || !g_metal_frames || !g_app) return event;
++    @autoreleasepool {
++        while (!event) {
++            NSEvent *native_event = [g_app nextEventMatchingMask:NSEventMaskAny
++                untilDate:[NSDate distantFuture] inMode:NSDefaultRunLoopMode dequeue:YES];
++            if (!native_event) return 0;
++            [g_app sendEvent:native_event];
++            event = naxui_bench_platform_poll();
++        }
++    }
++    return event;
++}

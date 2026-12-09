@@ -1,0 +1,92 @@
+{
+  "date": "2026-12-08T18:51:48Z",
+  "commit": "904a74239c5fb0b0d1843abaf6d5aa7c485f3912",
+  "machine": {
+    "os": "macOS 26.5.2",
+    "model": "Mac16,10",
+    "cpu": "Apple M4",
+    "cpus": 10,
+    "memory": 17179869184,
+    "display": "3840 x 2160 (2160p/4K UHD 1 - Ultra High Definition)"
+  },
+  "versions": {
+    "go": "1.27.3",
+    "gpui": "0.2.2",
+    "gpuiShaders": "runtime",
+    "mygo": "1.0.0-beta.7",
+    "naxui": "NaxUI 0.2.6 @ 0514f3d, benchmark-source=c188a81eebdb9652c323c0dc0e668d585faa9518c3472749a28af267283f97a6, nax v0.7.4 - release build 2026-12-09",
+    "rustc": "1.100.1"
+  },
+  "runs": 3,
+  "frames": 120,
+  "warmup": 20,
+  "idle": "3s",
+  "frameworks": {
+    "gpui": {
+      "size": 3648992,
+      "scenes": {
+        "counter": {
+          "idleCpuMsPerSec": {
+            "median": 0.24063566666666666,
+            "low": 0.20618,
+            "high": 0.28188266666666667
+          },
+          "idleMemory": {
+            "median": 29475728,
+            "low": 29442960,
+            "high": 29541264
+          },
+          "startupMs": {
+            "median": 156.427625,
+            "low": 154.894209,
+            "high": 163.707
+          }
+        }
+      }
+    },
+    "mygo": {
+      "size": 9884530,
+      "scenes": {
+        "counter": {
+          "idleCpuMsPerSec": {
+            "median": 0.37600100000000003,
+            "low": 0.3384203333333333,
+            "high": 0.39263866666666664
+          },
+          "idleMemory": {
+            "median": 34145480,
+            "low": 32998576,
+            "high": 34260048
+          },
+          "startupMs": {
+            "median": 181.776916,
+            "low": 136.710416,
+            "high": 192.236542
+          }
+        }
+      }
+    },
+    "naxui": {
+      "size": 9512624,
+      "scenes": {
+        "counter": {
+          "idleCpuMsPerSec": {
+            "median": 373.8466713333333,
+            "low": 371.099839,
+            "high": 374.74583
+          },
+          "idleMemory": {
+            "median": 107594784,
+            "low": 105546784,
+            "high": 108020720
+          },
+          "startupMs": {
+            "median": 158.676083,
+            "low": 152.10675,
+            "high": 164.633958
+          }
+        }
+      }
+    }
+  }
+}

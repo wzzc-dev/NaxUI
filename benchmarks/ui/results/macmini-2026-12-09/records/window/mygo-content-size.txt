@@ -1,0 +1,5 @@
+2026-12-09 03:20:03.922 mygo[78521:624354] _NS_4445425547=NO
+start
+ready
+content-bounds=800x600 scale=2.0
+done {"frames":1,"wallUs":76779,"p50Us":76779,"p99Us":76779,"maxUs":76779}

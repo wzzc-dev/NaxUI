@@ -1,0 +1,56 @@
+import co
+import libc
+import naxui.core as ui
+import naxui.native
+
+type state_t = struct {
+    bool same_thread
+    int dismissed
+    bool observed_background
+    bool observed_same_thread
+    bool observed_expiry
+}
+
+fn wake_from_background(ref<ui.signal_t<int>> background) {
+    co.sleep(350)
+    background.set(1)
+}
+
+fn wake_from_same_thread(ref<state_t> state) {
+    co.sleep(600)
+    state.same_thread = true
+    native.request_frame()
+    co.sleep(900)
+    native.quit()
+}
+
+fn main() {
+    var state = new state_t()
+    var background = ui.signal<int>(0)
+    var started_at = (libc.uv_hrtime() / 1000000) as int
+    @async(wake_from_background(background))
+    @async(wake_from_same_thread(state), co.SAME)
+    var opened = native.run('NaxUI idle wake check', 420, 220, fn():ui.node_t {
+        state.observed_background = state.observed_background || background.get() == 1
+        state.observed_same_thread = state.observed_same_thread || state.same_thread
+        state.observed_expiry = state.observed_expiry || state.dismissed > 0
+        return ui.overlay([
+            ui.text('Idle wake check'),
+            ui.toast_stack([
+                ui.toast('Timed notification')
+                    .set_started_at(started_at)
+                    .timeout(1000)
+                    .set_open(state.dismissed == 0)
+                    .on_dismiss(fn() {
+                        state.dismissed += 1
+                    }),
+            ]),
+        ])
+    })
+    if !opened || !state.observed_background || !state.observed_same_thread ||
+       !state.observed_expiry || state.dismissed != 1 {
+        println('[FAIL] Idle wake check')
+        libc.exit(1)
+    }
+    println('[PASS] Background signal, same-thread coroutine, toast expiry, and idle quit')
+}

@@ -1,0 +1,17 @@
+state idle
+a11y initial
+scroll 240 300 -480
+state scrolled
+key home
+state top
+click 141 307
+a11y clicked
+a11y-native clicked
+click 182 428
+ime-mark にほん
+ime-commit 日本
+type-exact Nax
+a11y typed
+resize 620 420
+state resized
+close

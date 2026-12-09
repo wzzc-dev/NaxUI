@@ -6,6 +6,41 @@
 // itself as not runtime-verified.
 
 #include "platform.h"
+#include <stddef.h>
+#include <stdatomic.h>
+#include <stdint.h>
+
+static _Atomic uint64_t nu_view_revision;
+void nu_post_wake(void);
+
+void nu_invalidate_view(void) {
+    atomic_fetch_add_explicit(&nu_view_revision, 1, memory_order_release);
+#if defined(__APPLE__) && !defined(NAXUI_PORTABLE)
+    nu_post_wake();
+#endif
+}
+
+uint64_t nu_view_version(void) {
+    return atomic_load_explicit(&nu_view_revision, memory_order_acquire);
+}
+
+#if !defined(__APPLE__) || defined(NAXUI_PORTABLE)
+const int *nu_wrap_text(const char *text, int length, int size, int bold,
+                        int width, int *count) {
+    (void)text;
+    (void)length;
+    (void)size;
+    (void)bold;
+    (void)width;
+    *count = 0;
+    return NULL;
+}
+
+int nu_wait_idle(int timeout_ms) {
+    (void)timeout_ms;
+    return 0;
+}
+#endif
 
 #if defined(NAXUI_PORTABLE)
 

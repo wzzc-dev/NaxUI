@@ -1,0 +1,63 @@
+Preparing worktree (detached HEAD 0514f3d)
+HEAD is now at 0514f3d feat: add signed POSIX runtime updater (#46)
+run: building mygo
+run: building gpui
+    Finished `release` profile [optimized] target(s) in 0.79s
+warning: the following packages contain code that will be rejected by a future version of Rust: block v0.1.6, proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+run: building naxui
+In file included from <TMPDIR>/naxui-ui-experiment.6I0Fou/baseline/benchmarks/ui/naxui-frames.m:3:
+<TMPDIR>/naxui-ui-experiment.6I0Fou/baseline/benchmarks/ui/../../native/macos.m:5059:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5059 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+In file included from <TMPDIR>/naxui-ui-experiment.6I0Fou/baseline/benchmarks/ui/naxui-frames.m:3:
+<TMPDIR>/naxui-ui-experiment.6I0Fou/baseline/benchmarks/ui/../../native/macos.m:5086:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5086 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+2 warnings generated.
+Apple strip could not process the Nax Mach-O output. The benchmark will use the release binary as linked.
+<TMPDIR>/naxui-ui-experiment.6I0Fou/bin/naxui: Mach-O 64-bit executable arm64
+NaxUI benchmark binary size 9512528 bytes
+run: built UI benchmark apps in <TMPDIR>/naxui-ui-experiment.6I0Fou/bin
+run: building naxui
+In file included from <TMPDIR>/naxui-ui-experiment.6I0Fou/baseline/benchmarks/ui/naxui-frames.m:4:
+<TMPDIR>/naxui-ui-experiment.6I0Fou/baseline/benchmarks/ui/../../native/macos.m:5059:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5059 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+In file included from <TMPDIR>/naxui-ui-experiment.6I0Fou/baseline/benchmarks/ui/naxui-frames.m:4:
+<TMPDIR>/naxui-ui-experiment.6I0Fou/baseline/benchmarks/ui/../../native/macos.m:5086:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5086 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+2 warnings generated.
+Apple strip could not process the Nax Mach-O output. The benchmark will use the release binary as linked.
+<TMPDIR>/naxui-ui-experiment.6I0Fou/idle/naxui: Mach-O 64-bit executable arm64
+NaxUI benchmark binary size 9512656 bytes
+run: built UI benchmark apps in <TMPDIR>/naxui-ui-experiment.6I0Fou/idle
+1 mygo {'cpuMsPerSec': 1.440077426331225, 'physicalBytes': 35112064}
+1 gpui {'cpuMsPerSec': 3.301692747041081, 'physicalBytes': 34309032}
+1 naxui {'cpuMsPerSec': 376.65558618658895, 'physicalBytes': 102351904}
+1 naxui-idle-experiment {'cpuMsPerSec': 1.5062111419766666, 'physicalBytes': 42697760}
+2 gpui {'cpuMsPerSec': 3.2835038554182447, 'physicalBytes': 34128808}
+2 naxui {'cpuMsPerSec': 377.3465033479086, 'physicalBytes': 102597640}
+2 naxui-idle-experiment {'cpuMsPerSec': 1.6364444055706802, 'physicalBytes': 42533920}
+2 mygo {'cpuMsPerSec': 1.502682391920176, 'physicalBytes': 35112064}
+3 naxui {'cpuMsPerSec': 376.17450956253793, 'physicalBytes': 102237192}
+3 naxui-idle-experiment {'cpuMsPerSec': 1.6340254318846767, 'physicalBytes': 42746888}
+3 mygo {'cpuMsPerSec': 1.463194495988383, 'physicalBytes': 35292336}
+3 gpui {'cpuMsPerSec': 3.367461465818836, 'physicalBytes': 34046864}

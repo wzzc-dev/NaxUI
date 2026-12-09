@@ -1,0 +1,11 @@
+mygo-grid window=826 bounds=800x632 points
+could not create image from window
+Window image unavailable in the SSH session. Continuing window dimension checks.
+gpui-grid window=834 bounds=800x628 points
+naxui-grid window=843 bounds=800x628 points
+mygo-list window=854 bounds=800x632 points
+gpui-list window=862 bounds=800x628 points
+naxui-list window=871 bounds=800x628 points
+mygo-document window=882 bounds=800x632 points
+gpui-document window=890 bounds=800x628 points
+naxui-document window=899 bounds=800x628 points

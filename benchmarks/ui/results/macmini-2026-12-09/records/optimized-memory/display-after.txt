@@ -1,0 +1,7 @@
+display ID=1 active=1 online=1 asleep=0 1920x1080
+CGSSessionScreenIsLocked=(null)
+kCGSSessionOnConsoleKey=1
+kCGSessionLoginDoneKey=1
+CVDisplayLink create=0
+CVDisplayLink callback=0 start=0
+CVDisplayLink start=0 ticks=59

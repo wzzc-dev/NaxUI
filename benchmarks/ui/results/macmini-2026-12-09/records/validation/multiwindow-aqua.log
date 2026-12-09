@@ -1,0 +1,3 @@
+== compile Cocoa window probe ==
+== launch real Cocoa multi-window app ==
+macos_window_ctl: no on-screen window for pid 24082

@@ -1,0 +1,4 @@
+== compile Cocoa window probe ==
+== launch real Cocoa scroll-interaction window ==
+PASS render RENDER backend=metal first-frame=1 frames=1 drawable=1720x1400 device=Apple M4 text=glyph-atlas+color-textures glyphs=17 quads=426 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=97
+macos_window_ctl: no on-screen window for pid 24214
