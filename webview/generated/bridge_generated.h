@@ -11,7 +11,14 @@
 #define NAXUI_SCHEMA_NATIVE_METHOD_COUNT 6
 #define NAXUI_SCHEMA_HOST_METHOD_COUNT 1
 
-static const char *NAXUI_SCHEMA_METHODS[NAXUI_SCHEMA_METHOD_COUNT] = {
+#if defined(__GNUC__) || defined(__clang__)
+#define NAXUI_SCHEMA_MAYBE_UNUSED __attribute__((unused))
+#else
+#define NAXUI_SCHEMA_MAYBE_UNUSED
+#endif
+
+static const char *NAXUI_SCHEMA_METHODS[NAXUI_SCHEMA_METHOD_COUNT]
+    NAXUI_SCHEMA_MAYBE_UNUSED = {
     "bridge.info",
     "host.echo",
     "host.ping",
@@ -27,7 +34,8 @@ static const char *NAXUI_SCHEMA_METHODS[NAXUI_SCHEMA_METHOD_COUNT] = {
     "protocol.register",
 };
 
-static const char *NAXUI_SCHEMA_EVENTS[NAXUI_SCHEMA_EVENT_COUNT] = {
+static const char *NAXUI_SCHEMA_EVENTS[NAXUI_SCHEMA_EVENT_COUNT]
+    NAXUI_SCHEMA_MAYBE_UNUSED = {
     "download.started",
     "download.progress",
     "download.completed",
@@ -44,7 +52,8 @@ static const char *NAXUI_SCHEMA_EVENTS[NAXUI_SCHEMA_EVENT_COUNT] = {
     "host.event",
 };
 
-static const char *NAXUI_SCHEMA_SHARED_METHODS[NAXUI_SCHEMA_SHARED_METHOD_COUNT + 1] = {
+static const char *NAXUI_SCHEMA_SHARED_METHODS[NAXUI_SCHEMA_SHARED_METHOD_COUNT + 1]
+    NAXUI_SCHEMA_MAYBE_UNUSED = {
     "bridge.info",
     "host.echo",
     "events.subscribe",
@@ -54,7 +63,8 @@ static const char *NAXUI_SCHEMA_SHARED_METHODS[NAXUI_SCHEMA_SHARED_METHOD_COUNT 
     (const char *) 0,
 };
 
-static const char *NAXUI_SCHEMA_NATIVE_METHODS[NAXUI_SCHEMA_NATIVE_METHOD_COUNT + 1] = {
+static const char *NAXUI_SCHEMA_NATIVE_METHODS[NAXUI_SCHEMA_NATIVE_METHOD_COUNT + 1]
+    NAXUI_SCHEMA_MAYBE_UNUSED = {
     "navigation.navigate",
     "download.start",
     "download.cancel",
@@ -64,12 +74,14 @@ static const char *NAXUI_SCHEMA_NATIVE_METHODS[NAXUI_SCHEMA_NATIVE_METHOD_COUNT 
     (const char *) 0,
 };
 
-static const char *NAXUI_SCHEMA_HOST_METHODS[NAXUI_SCHEMA_HOST_METHOD_COUNT + 1] = {
+static const char *NAXUI_SCHEMA_HOST_METHODS[NAXUI_SCHEMA_HOST_METHOD_COUNT + 1]
+    NAXUI_SCHEMA_MAYBE_UNUSED = {
     "host.ping",
     (const char *) 0,
 };
 
-static const char NAXUI_GENERATED_CLIENT_JS[] =
+static const char NAXUI_GENERATED_CLIENT_JS[]
+    NAXUI_SCHEMA_MAYBE_UNUSED =
     "\n(function (root) {\n  \"use strict\";\n  var PROTOCOL_VERSION = 1;\n  var MAX_MESSAGE_BYTES = 6553" \
     "6;\n  var METHODS = Object.freeze([\"bridge.info\",\"host.echo\",\"host.ping\",\"events.subscribe\"," \
     "\"events.unsubscribe\",\"files.drop\",\"permission.request\",\"navigation.navigate\",\"download.star" \

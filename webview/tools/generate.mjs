@@ -528,30 +528,42 @@ function renderCHeader(schema, clientBody) {
 #define NAXUI_SCHEMA_NATIVE_METHOD_COUNT ${native ? native.split("\n").length : 0}
 #define NAXUI_SCHEMA_HOST_METHOD_COUNT ${host ? host.split("\n").length : 0}
 
-static const char *NAXUI_SCHEMA_METHODS[NAXUI_SCHEMA_METHOD_COUNT] = {
+#if defined(__GNUC__) || defined(__clang__)
+#define NAXUI_SCHEMA_MAYBE_UNUSED __attribute__((unused))
+#else
+#define NAXUI_SCHEMA_MAYBE_UNUSED
+#endif
+
+static const char *NAXUI_SCHEMA_METHODS[NAXUI_SCHEMA_METHOD_COUNT]
+    NAXUI_SCHEMA_MAYBE_UNUSED = {
 ${methods}
 };
 
-static const char *NAXUI_SCHEMA_EVENTS[NAXUI_SCHEMA_EVENT_COUNT] = {
+static const char *NAXUI_SCHEMA_EVENTS[NAXUI_SCHEMA_EVENT_COUNT]
+    NAXUI_SCHEMA_MAYBE_UNUSED = {
 ${events}
 };
 
-static const char *NAXUI_SCHEMA_SHARED_METHODS[NAXUI_SCHEMA_SHARED_METHOD_COUNT + 1] = {
+static const char *NAXUI_SCHEMA_SHARED_METHODS[NAXUI_SCHEMA_SHARED_METHOD_COUNT + 1]
+    NAXUI_SCHEMA_MAYBE_UNUSED = {
 ${shared}
     (const char *) 0,
 };
 
-static const char *NAXUI_SCHEMA_NATIVE_METHODS[NAXUI_SCHEMA_NATIVE_METHOD_COUNT + 1] = {
+static const char *NAXUI_SCHEMA_NATIVE_METHODS[NAXUI_SCHEMA_NATIVE_METHOD_COUNT + 1]
+    NAXUI_SCHEMA_MAYBE_UNUSED = {
 ${native}
     (const char *) 0,
 };
 
-static const char *NAXUI_SCHEMA_HOST_METHODS[NAXUI_SCHEMA_HOST_METHOD_COUNT + 1] = {
+static const char *NAXUI_SCHEMA_HOST_METHODS[NAXUI_SCHEMA_HOST_METHOD_COUNT + 1]
+    NAXUI_SCHEMA_MAYBE_UNUSED = {
 ${host}
     (const char *) 0,
 };
 
-static const char NAXUI_GENERATED_CLIENT_JS[] =
+static const char NAXUI_GENERATED_CLIENT_JS[]
+    NAXUI_SCHEMA_MAYBE_UNUSED =
 ${cStringLiteral(clientBody)};
 
 #endif

@@ -1,3 +1,11 @@
+#if defined(__APPLE__)
+#if !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1
+#endif
+#elif !defined(_WIN32) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE 1
+#endif
+
 #include "bridge.h"
 
 #include <ctype.h>
@@ -21,6 +29,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #define WV_PATH_SEP '/'
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 #endif
 
 #include "generated/bridge_generated.h"

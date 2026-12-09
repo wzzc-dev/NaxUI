@@ -5,6 +5,6 @@
   "outputs": {
     "naxui-webview-client.js": "b6d104cd745963f7e13526ed6a0bd2bacc7d458bc45ea771e0fcbfd3591411b0",
     "naxui-webview-client.d.ts": "e3e9e70696a2823cfdb3f947617a29f68c7931e2c26ed1b58a22d6ce6e09b655",
-    "bridge_generated.h": "204dcf6fc5dc66693c8b285a58605b8f15f9ff07ec63d3cb2fca90099ffbeeaa"
+    "bridge_generated.h": "123d9f55dba1204143ba19b9d337b8a030918c0b8611d652218d3790fcc386d7"
   }
 }

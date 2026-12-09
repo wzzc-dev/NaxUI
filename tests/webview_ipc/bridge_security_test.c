@@ -1,3 +1,11 @@
+#if defined(__APPLE__)
+#if !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1
+#endif
+#elif !defined(_WIN32) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE 1
+#endif
+
 #include "bridge.h"
 #include "generated/bridge_generated.h"
 
@@ -446,7 +454,7 @@ int main(void) {
 
     snprintf(drop_payload, sizeof(drop_payload),
              "{\"paths\":[\"%s\"]}", allowed_drop);
-    char drop_request[4096];
+    char drop_request[8192];
     snprintf(drop_request, sizeof(drop_request),
              "{\"naxui\":1,\"kind\":\"request\",\"id\":\"drop1\","
              "\"method\":\"files.drop\",\"payload\":%s}",
