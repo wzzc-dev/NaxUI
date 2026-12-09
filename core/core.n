@@ -6141,6 +6141,16 @@ pub fn default_label(node_t n):string {
     return default_role(n)
 }
 
+fn a11y_expanded_relevant(node_t node):bool {
+    if node.kind == kind_t.TREE_ITEM || node.kind == kind_t.SELECT ||
+       node.kind == kind_t.ACCORDION_HEADER ||
+       node.kind == kind_t.MODAL || node.kind == kind_t.POPOVER ||
+       node.kind == kind_t.POPOVER_PANEL || node.kind == kind_t.TOAST {
+        return true
+    }
+    return false
+}
+
 fn node_t.a11y_build_focused(self, string path, string focus):a11y_node_t {
     var current_value = ''
     var current_checked = false
@@ -6152,8 +6162,6 @@ fn node_t.a11y_build_focused(self, string path, string focus):a11y_node_t {
     var current_multiline = false
     var current_selection_start = 0
     var current_selection_end = 0
-    var current_expanded_relevant = false
-    var current_live_region = false
     if self.kind == kind_t.INPUT {
         current_value = self.text
         current_multiline = self.style.rows > 1
@@ -6202,15 +6210,6 @@ fn node_t.a11y_build_focused(self, string path, string focus):a11y_node_t {
               self.kind == kind_t.TOAST {
         current_expanded = self.open
     }
-    if self.kind == kind_t.TREE_ITEM || self.kind == kind_t.SELECT ||
-       self.kind == kind_t.ACCORDION_HEADER ||
-       self.kind == kind_t.MODAL || self.kind == kind_t.POPOVER ||
-       self.kind == kind_t.POPOVER_PANEL || self.kind == kind_t.TOAST {
-        current_expanded_relevant = true
-    }
-    if self.kind == kind_t.TOAST {
-        current_live_region = true
-    }
     var out = a11y_node_t{
         path: path,
         role: default_role(self),
@@ -6219,10 +6218,10 @@ fn node_t.a11y_build_focused(self, string path, string focus):a11y_node_t {
         value: current_value,
         checked: current_checked,
         expanded: current_expanded,
-        expanded_relevant: current_expanded_relevant,
+        expanded_relevant: a11y_expanded_relevant(self),
         selected: current_selected,
         focused: focus.len() > 0 && path == focus,
-        live_region: current_live_region,
+        live_region: self.kind == kind_t.TOAST,
         range_value: current_range,
         min: current_min,
         max: current_max,
