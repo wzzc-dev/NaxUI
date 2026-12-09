@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { TextEncoder } from "node:util";
 import vm from "node:vm";
 
-const ROOT = resolve(dirname(new URL(import.meta.url).pathname), "../..");
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const CLIENT_PATH = join(ROOT, "webview/generated/naxui-webview-client.js");
 const TYPES_PATH = join(ROOT, "webview/generated/naxui-webview-client.d.ts");
 const SOURCE = readFileSync(CLIENT_PATH, "utf8");

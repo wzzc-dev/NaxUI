@@ -64,7 +64,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'WebView client tests failed' }
           node webview/tools/generate.mjs
           if ($LASTEXITCODE -ne 0) { throw 'WebView generator failed' }
-          git diff --exit-code -- webview/generated
+          git diff --ignore-cr-at-eol --exit-code -- webview/generated
 
       - name: Developer CLI smoke (PowerShell)
         shell: pwsh
