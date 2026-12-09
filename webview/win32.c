@@ -108,7 +108,6 @@ struct webview_s {
     char print_request_id[WV_BRIDGE_MAX_ID + 1];
     char print_path[WV_BRIDGE_MAX_PATH];
     int print_pending;
-    int allow_about_blank_once;
 };
 
 // Nax links with a bare ld invocation; provide the symbol normally supplied by
@@ -489,8 +488,6 @@ static HRESULT STDMETHODCALLTYPE add_script_handler_Invoke(
         return S_OK;
     }
     w->ready = 1;
-    apply_pending(w);
-    flush_typed_outbound(w);
     return S_OK;
 }
 
@@ -858,7 +855,6 @@ static void apply_pending(webview_t *w) {
         wchar_t *wide = (wchar_t *) malloc(sizeof(wchar_t) * 262144);
         if (wide) {
             utf8_to_wide(w->pending_html, wide, 262144);
-            w->allow_about_blank_once = 1;
             ICoreWebView2_NavigateToString(w->webview, wide);
             free(wide);
         }
@@ -1530,8 +1526,7 @@ static void on_navigation_starting(webview_t *w,
     char url[WV_BRIDGE_MAX_PATH] = "";
     wide_to_utf8(wide_uri, url, sizeof(url));
     wv_co_task_mem_free(wide_uri);
-    if (strcmp(url, "about:blank") == 0 && w->allow_about_blank_once) {
-        w->allow_about_blank_once = 0;
+    if (strcmp(url, "about:blank") == 0) {
         emit_page_event(w, "navigation.allowed",
                        "{\"url\":\"about:blank\"}");
         return;
@@ -2432,6 +2427,7 @@ void webview_pump(webview_t *w) {
         guard += 1;
     }
     if (w) {
+        apply_pending(w);
         process_native_requests(w);
         flush_typed_outbound(w);
     }
