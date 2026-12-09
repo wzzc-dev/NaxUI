@@ -2,7 +2,7 @@ name: linux-probe
 
 on:
   push:
-    branches: [wzzc-dev/naxui-linux-probe]
+    branches: [wzzc-dev/naxui-linux-probe-2]
 
 permissions:
   contents: read

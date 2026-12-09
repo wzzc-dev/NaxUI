@@ -77,13 +77,29 @@ fn path_line([ui.hit_t] hits, string path, int px, int py) {
     var value = ui.hit_at(hits, px, py)
     match ui.hit_at_path(hits, path) {
         is ui.hit_t hit -> {
+            var local = ui.hit_local_point(hit, px, py)
             println(fmt.sprintf(
-                'hits=%d %s at(%d,%d)=%s rect=(%d,%d,%d,%d) local=(%d,%d,%d,%d) transform=%s/%d/%d/%d/%d/%d',
+                'hits=%d %s at(%d,%d)=%s rect=(%d,%d,%d,%d) local=(%d,%d,%d,%d) point=(%d,%d) transform=%s/%d/%d/%d/%d/%d',
                 hits.len(), path, px, py, value,
                 hit.x, hit.y, hit.w, hit.h,
                 hit.local_x, hit.local_y, hit.local_w, hit.local_h,
+                local.x, local.y,
                 uf(hit.transform.active), hit.transform.a, hit.transform.b,
                 hit.transform.c, hit.transform.d, hit.transform.tx, hit.transform.ty))
+            var at = 0
+            for at < hit.clip_quads.len() {
+                println(fmt.sprintf('quad %d: %d,%d %d,%d %d,%d %d,%d',
+                    at / 8,
+                    hit.clip_quads[at],
+                    hit.clip_quads[at + 1],
+                    hit.clip_quads[at + 2],
+                    hit.clip_quads[at + 3],
+                    hit.clip_quads[at + 4],
+                    hit.clip_quads[at + 5],
+                    hit.clip_quads[at + 6],
+                    hit.clip_quads[at + 7]))
+                at += 8
+            }
         }
         is null -> {
             println(fmt.sprintf('hits=%d %s missing at(%d,%d)=%s', hits.len(), path, px, py, value))
