@@ -1,0 +1,48 @@
+run: building mygo
+run: building gpui
+    Finished `release` profile [optimized] target(s) in 0.69s
+warning: the following packages contain code that will be rejected by a future version of Rust: block v0.1.6, proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+run: building naxui
+In file included from /Users/USER/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/naxui-frames.m:3:
+/Users/USER/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/../../native/macos.m:5059:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5059 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+In file included from /Users/USER/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/naxui-frames.m:3:
+/Users/USER/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/../../native/macos.m:5086:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5086 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+2 warnings generated.
+Apple strip could not process the Nax Mach-O output. The benchmark will use the release binary as linked.
+/tmp/mygo-comparison-3472794284/naxui: Mach-O 64-bit executable arm64
+NaxUI benchmark binary size 9512624 bytes
+2026-12-09 02:52:06.240 mygo[70368:586512] _NS_4445425547=NO
+2026-12-09 02:52:06.817 gpui[70373:586577] _NS_4445425547=NO
+2026-12-09 02:52:07.570 naxui[70379:586599] _NS_4445425547=NO
+2026-12-09 02:52:07.757 mygo[70381:586621] _NS_4445425547=NO
+run: round 1 mygo counter: map[idleCpuMsPerSec:0.39263866666666664 idleMemory:3.2998576e+07 startupMs:136.710416]
+2026-12-09 02:52:14.244 gpui[70410:586745] _NS_4445425547=NO
+run: round 1 gpui counter: map[idleCpuMsPerSec:0.20618 idleMemory:2.944296e+07 startupMs:154.894209]
+2026-12-09 02:52:20.405 naxui[70435:586879] _NS_4445425547=NO
+run: round 1 naxui counter: map[idleCpuMsPerSec:373.8466713333333 idleMemory:1.0802072e+08 startupMs:158.676083]
+2026-12-09 02:52:26.580 mygo[70462:586996] _NS_4445425547=NO
+run: round 2 mygo counter: map[idleCpuMsPerSec:0.37600100000000003 idleMemory:3.414548e+07 startupMs:181.776916]
+2026-12-09 02:52:32.779 gpui[70489:587136] _NS_4445425547=NO
+run: round 2 gpui counter: map[idleCpuMsPerSec:0.24063566666666666 idleMemory:2.9541264e+07 startupMs:156.427625]
+2026-12-09 02:52:38.946 naxui[70514:587258] _NS_4445425547=NO
+run: round 2 naxui counter: map[idleCpuMsPerSec:371.099839 idleMemory:1.07594784e+08 startupMs:164.633958]
+2026-12-09 02:52:45.127 mygo[70539:587386] _NS_4445425547=NO
+run: round 3 mygo counter: map[idleCpuMsPerSec:0.3384203333333333 idleMemory:3.4260048e+07 startupMs:192.236542]
+2026-12-09 02:52:51.334 gpui[70564:587521] _NS_4445425547=NO
+run: round 3 gpui counter: map[idleCpuMsPerSec:0.28188266666666667 idleMemory:2.9475728e+07 startupMs:163.707]
+2026-12-09 02:52:57.499 naxui[70593:587630] _NS_4445425547=NO
+run: round 3 naxui counter: map[idleCpuMsPerSec:374.74583 idleMemory:1.05546784e+08 startupMs:152.10675]
+saved UI benchmark results to /Users/USER/Code/naxui-ui-benchmark/counter-locked.json

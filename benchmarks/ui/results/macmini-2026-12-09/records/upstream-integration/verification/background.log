@@ -1,0 +1,5 @@
+[NaxUI] render candidate=metal device=Apple M4
+[NaxUI] macOS Cocoa present-candidates=metal,coregraphics candidate=metal reason=- window-id=0 window-count=1
+[NaxUI] macOS window id=0 cocoa-window=4592 title=NaxUI background probe content=800x600 scale=2
+RENDER backend=metal first-frame=1 frames=1 drawable=1600x1200 device=Apple M4 text=glyph-atlas+color-textures glyphs=0 quads=0 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=0
+Full Core Graphics raster and Metal background agree on eight frames, including repeated, clipped, and 600-cell backgrounds.

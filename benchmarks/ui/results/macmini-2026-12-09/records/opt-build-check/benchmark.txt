@@ -1,0 +1,31 @@
+run: building naxui
+In file included from <home>/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/naxui-frames.m:3:
+<home>/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/../../native/macos.m:5202:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5202 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+In file included from <home>/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/naxui-frames.m:3:
+<home>/Code/naxui-ui-benchmark/naxui-src/benchmarks/ui/../../native/macos.m:5229:23: warning: 'setAllowedFileTypes:' is deprecated: first deprecated in macOS 12.0 - Use -allowedContentTypes instead [-Wdeprecated-declarations]
+ 5229 |     if (types) [panel setAllowedFileTypes:types];
+      |                       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: property 'allowedFileTypes' is declared deprecated here
+  286 | @property (nullable, copy) NSArray<NSString *> *allowedFileTypes API_DEPRECATED("Use -allowedContentTypes instead", macos(10.3,12.0));
+      |                                                 ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSSavePanel.h:286:49: note: 'setAllowedFileTypes:' has been explicitly marked deprecated here
+2 warnings generated.
+Apple strip could not process the Nax Mach-O output. The benchmark will use the release binary as linked.
+<tmp>/mygo-comparison-2026532572/naxui: Mach-O 64-bit executable arm64
+NaxUI benchmark binary size 9601376 bytes
+2026-12-09 04:11:36.224 naxui[92419:678539] _NS_4445425547=NO
+2026-12-09 04:11:36.371 naxui[92420:678595] _NS_4445425547=NO
+run: round 1 naxui counter: map[idleCpuMsPerSec:1.475599 idleMemory:4.0027192e+07 startupMs:116.334292]
+2026-12-09 04:11:40.837 naxui[92441:678663] _NS_4445425547=NO
+run: round 1 naxui list: map[cpuMsPerFrame:4.4888734999999995 fps:60.09182030142057 maxMs:18.947 p50Ms:16.801 p99Ms:18.947 peakMemory:1.37839648e+08]
+2026-12-09 04:11:41.396 naxui[92442:678681] _NS_4445425547=NO
+run: round 1 naxui grid: map[cpuMsPerFrame:7.8377839 fps:61.05975307435857 maxMs:18.103 p50Ms:16.593 p99Ms:18.103 peakMemory:1.69624584e+08]
+2026-12-09 04:11:41.919 naxui[92447:678701] _NS_4445425547=NO
+run: round 1 naxui document: map[cpuMsPerFrame:12.5885644 fps:61.32881135564271 maxMs:18.754 p50Ms:16.601 p99Ms:18.754 peakMemory:1.42001184e+08]
+run: saved UI benchmark results to <home>/Code/naxui-ui-benchmark/opt-build-check/short.json

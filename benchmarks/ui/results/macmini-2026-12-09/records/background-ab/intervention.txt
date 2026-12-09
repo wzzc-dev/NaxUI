@@ -1,0 +1,1 @@
+Full-background control returns 0 from nui_update_background_damage. Both variants reuse a bitmap when the rectangle sequence is identical.

@@ -1545,9 +1545,18 @@ Windows GUI 已通过。macOS/Linux 的 watch 语义只覆盖当前 smoke 的轮
 
 ### 本地测试
 
+macOS arm64 上的三框架 UI 性能基准、每轮原始测量、profile 和复跑脚本见
+[`benchmarks/ui/README.md`](benchmarks/ui/README.md)。基准固定使用 Nax
+`weekly.2026.50`。[Mach-O `strip -x` 兼容问题](benchmarks/ui/issues/nax-weekly-2026-50-darwin-strip.md) ·
+[测试失败时的退出码问题](benchmarks/ui/issues/nax-weekly-2026-50-test-exit-status.md)
+
+原生窗口按需更新。界面信号的变化会请求新一帧，外部的普通状态变化可通过
+`native.request_frame()` 触发同一流程。`ui.virtual_list_cached()` 可复用滚动范围重叠的
+行节点，行数据变化后调用该列表缓存的 `clear()`。
+
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/markdown/markdown.n` **13/13**；`tests/rich_editor/rich_editor.n` **16/16**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/widgets/widgets.n` **25/25**；`tests/controls_wave1/controls_wave1.n` **9/9**；`tests/web_widgets/controls_wave1/controls_wave1.n` **4/4**；`tests/overlays/overlays.n` **19/19**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/desktop_lifecycle/desktop_lifecycle.n` **14/14**；`tests/svg/svg.n` **17/17**（共 242/242） |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/markdown/markdown.n` **13/13**；`tests/rich_editor/rich_editor.n` **16/16**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/widgets/widgets.n` **26/26**；`tests/controls_wave1/controls_wave1.n` **9/9**；`tests/web_widgets/controls_wave1/controls_wave1.n` **4/4**；`tests/overlays/overlays.n` **19/19**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/desktop_lifecycle/desktop_lifecycle.n` **14/14**；`tests/svg/svg.n` **17/17**（共 243/243） |
 | 开发者 CLI smoke | `./tests/cli/naxui_cli_smoke.sh --quick` 或 `--full` | quick：三个模板 init/doctor/test 发现与 fail-closed 负例；full 另含真实 native 构建、三模板 PNG snapshot、失败测试和 watch 重建/清理；evidence 在 `test-results/cli/` |
 | macOS desktop services smoke | `./tests/smoke/macos_desktop_smoke.sh` | Aqua 真实 NSMenu/右键 popup、NSOpenPanel/NSSavePanel/NSAlert、Carbon hotkey 注册/注销、callback/repaint、截图与关闭 |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |

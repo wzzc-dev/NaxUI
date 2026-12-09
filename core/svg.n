@@ -289,7 +289,15 @@ pub fn svg_float_text(float value):string {
     if value == 0.0 {
         return '0'
     }
-    return fmt.sprintf('%.3f', value)
+    var text = fmt.sprintf('%.3f', value)
+    var end = text.len()
+    for end > 0 && text[end - 1] == 48 {
+        end -= 1
+    }
+    if end > 0 && text[end - 1] == 46 {
+        end -= 1
+    }
+    return text.slice(0, end)
 }
 
 fn svg_alpha_text(u8 alpha):string {
@@ -378,15 +386,15 @@ fn svg_read_group(string s, int start, int count):svg_group_t {
 
 fn svg_find_tag_end(string s, int start):int {
     var i = start
-    var quote = 0
+    var quote_mark = 0
     for i < s.len() {
         var c = s[i] as int
-        if quote != 0 {
-            if c == quote {
-                quote = 0
+        if quote_mark != 0 {
+            if c == quote_mark {
+                quote_mark = 0
             }
         } else if c == 34 || c == 39 {
-            quote = c
+            quote_mark = c
         } else if c == 62 {
             return i
         }
@@ -449,14 +457,14 @@ fn svg_parse_attrs(ref<svg_state_t> st, string text):svg_attrs_t {
             svg_fail(st, 'attribute ' + name + ' has no value')
             return attrs
         }
-        var quote = text[pos]
-        if quote != 34 && quote != 39 {
+        var quote_mark = text[pos]
+        if quote_mark != 34 && quote_mark != 39 {
             svg_fail(st, 'attribute ' + name + ' must be quoted')
             return attrs
         }
         pos += 1
         var value_start = pos
-        for pos < text.len() && text[pos] != quote {
+        for pos < text.len() && text[pos] != quote_mark {
             if text[pos] == 60 {
                 svg_fail(st, 'attribute ' + name + ' contains <')
                 return attrs
@@ -1101,7 +1109,7 @@ fn svg_shape_body(svg_shape_t shape):string {
     }
     if shape.stroke.enabled {
         out += ' stroke="' + svg_color_hex(shape.stroke.r, shape.stroke.g, shape.stroke.b) + '"'
-        out += fmt.sprintf(' stroke-width="%.3f"', shape.stroke.width)
+        out += ' stroke-width="' + svg_float_text(shape.stroke.width) + '"'
         if shape.stroke.a < 255 {
             out += ' stroke-opacity="' + svg_alpha_text(shape.stroke.a) + '"'
         }
@@ -1557,7 +1565,7 @@ pub fn empty_svg_doc():svg_doc_t {
         ratio_h: 2,
         shape_count: 0,
         ignored: 0,
-        shapes: [],
+        shapes: vec<svg_shape_t>.cap_of(0),
         body: '',
         commands: '',
     }

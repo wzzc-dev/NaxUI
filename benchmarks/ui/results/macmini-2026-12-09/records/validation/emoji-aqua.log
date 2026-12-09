@@ -1,0 +1,4 @@
+== compile Cocoa window probe ==
+== launch real Cocoa color-emoji window ==
+PASS render RENDER backend=metal first-frame=1 frames=1 drawable=1520x1200 device=Apple M4 text=glyph-atlas+color-textures glyphs=11 quads=284 color-glyphs=6 color-quads=6 atlas=1024x1024 atlas-glyphs=123
+macos_window_ctl: no on-screen window for pid 24656

@@ -1,0 +1,87 @@
+{
+  "date": "2026-12-09T04:56:36Z",
+  "samples": [
+    {
+      "round": 1,
+      "framework": "naxui",
+      "scene": "counter",
+      "idleCpuMsPerSec": 3.5207743999999996,
+      "idleMemory": 42304496.0,
+      "startupMs": 127.556375
+    },
+    {
+      "round": 1,
+      "framework": "naxui",
+      "scene": "document",
+      "cpuMsPerFrame": 8.294001575,
+      "fps": 60.32306014862596,
+      "maxMs": 19.866,
+      "p50Ms": 16.641,
+      "p99Ms": 18.512,
+      "peakMemory": 197772416.0
+    },
+    {
+      "round": 1,
+      "framework": "naxui",
+      "scene": "grid",
+      "cpuMsPerFrame": 7.772438233333333,
+      "fps": 60.426033750961146,
+      "maxMs": 25.902,
+      "p50Ms": 16.606,
+      "p99Ms": 21.339,
+      "peakMemory": 156451872.0
+    },
+    {
+      "round": 1,
+      "framework": "naxui",
+      "scene": "list",
+      "cpuMsPerFrame": 3.705873216666667,
+      "fps": 60.34999982397917,
+      "maxMs": 18.233,
+      "p50Ms": 16.643,
+      "p99Ms": 17.507,
+      "peakMemory": 140756000.0
+    },
+    {
+      "round": 2,
+      "framework": "naxui",
+      "scene": "counter",
+      "idleCpuMsPerSec": 2.9698492,
+      "idleMemory": 42812448.0,
+      "startupMs": 115.76775
+    },
+    {
+      "round": 2,
+      "framework": "naxui",
+      "scene": "document",
+      "cpuMsPerFrame": 8.294539708333334,
+      "fps": 60.298962254859596,
+      "maxMs": 19.92,
+      "p50Ms": 16.643,
+      "p99Ms": 18.272,
+      "peakMemory": 197739624.0
+    },
+    {
+      "round": 2,
+      "framework": "naxui",
+      "scene": "grid",
+      "cpuMsPerFrame": 8.070498391666666,
+      "fps": 60.27279466867041,
+      "maxMs": 21.714,
+      "p50Ms": 16.597,
+      "p99Ms": 21.357,
+      "peakMemory": 155321400.0
+    },
+    {
+      "round": 2,
+      "framework": "naxui",
+      "scene": "list",
+      "cpuMsPerFrame": 3.7123797166666668,
+      "fps": 60.425607768316134,
+      "maxMs": 18.126,
+      "p50Ms": 16.654,
+      "p99Ms": 17.948,
+      "peakMemory": 140592184.0
+    }
+  ]
+}

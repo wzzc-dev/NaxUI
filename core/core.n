@@ -1,6 +1,8 @@
 mod core
 
 import fmt
+import fmt.utils as fmt_utils
+import strings
 
 // ---------------------------------------------------------------------------
 // Colors
@@ -185,6 +187,7 @@ pub fn theme():theme_t {
 
 pub fn set_theme(theme_t t) {
     g_theme = t
+    invalidate_view()
 }
 
 pub fn toggle_theme():theme_t {
@@ -1481,9 +1484,8 @@ pub fn now_ms():int {
     return (g_clock as clock_fn_t)()
 }
 
-// Native multi-window runs rebuild a view every frame.  A motion epoch keeps
-// relative animations anchored to the last input event for that window instead
-// of restarting from zero on every rebuild.
+// Native windows use a motion epoch to anchor relative animations across
+// layout and paint passes for the same view update.
 pub fn set_motion_epoch(int ms) {
     g_motion_epoch_ms = ms
 }
@@ -1925,10 +1927,10 @@ fn new_node(kind_t kind):node_t {
         multi: false,
         tab_stop: false,
         style: base_style(),
-        children: [],
-        columns: [],
-        options: [],
-        selected_indices: [],
+        children: vec<node_t>.cap_of(0),
+        columns: vec<table_column_t>.cap_of(0),
+        options: vec<string>.cap_of(0),
+        selected_indices: vec<int>.cap_of(0),
         item_height: 38,
         overscan: 2,
         min_value: 0,
@@ -1968,7 +1970,7 @@ fn new_node(kind_t kind):node_t {
         pointer_moves: vec<fn(int, int)>.cap_of(0),
         tooltip_text: '',
         tooltip_delay_ms: 500,
-        runs: [],
+        runs: vec<text_run_t>.cap_of(0),
         editor: rich_editor_empty(),
         editor_changes: vec<fn(rich_editor_t)>.cap_of(0),
         badge_tone: badge_tone_t.NEUTRAL,
@@ -2725,11 +2727,11 @@ fn markdown_parse_blockquote([string] lines, int start, int end, int depth):mark
     var quoted = vec<string>.cap_of(4)
     var i = start
     for i < end {
-        var quote = markdown_quote_line(lines[i])
-        if !quote.ok {
+        var quoted_line = markdown_quote_line(lines[i])
+        if !quoted_line.ok {
             break
         }
-        quoted.push(quote.content)
+        quoted.push(quoted_line.content)
         i += 1
     }
     var n = column()
@@ -4353,6 +4355,40 @@ pub fn virtual_list(int total, int item_height, int viewport_height, int scroll_
     return n
 }
 
+pub type virtual_list_cache_t = struct {
+    int first
+    [node_t] rows
+}
+
+pub fn virtual_list_cache():ref<virtual_list_cache_t> {
+    return new virtual_list_cache_t()
+}
+
+pub fn virtual_list_cache_t.clear(&self) {
+    self.rows = vec<node_t>.cap_of(0)
+}
+
+// Keep visible and overscan rows from the last view. Own one cache per list
+// and clear it when the data rendered at existing indices changes.
+pub fn virtual_list_cached(ref<virtual_list_cache_t> cache, int total,
+                           int item_height, int viewport_height, int scroll_y,
+                           fn(int):node_t render):node_t {
+    var old_rows = cache.rows
+    var old_first = cache.first
+    var list = virtual_list(total, item_height, viewport_height, scroll_y, fn(int index):node_t {
+        var previous = index - old_first
+        if previous >= 0 && previous < old_rows.len() {
+            return old_rows[previous]
+        }
+        return render(index)
+    })
+    cache.rows = list.children
+    if list.children.len() > 0 {
+        cache.first = list.children[0].value
+    }
+    return list
+}
+
 // ---------------------------------------------------------------------------
 // Fluent modifiers: every method returns a copy, so chains read like markup.
 // ---------------------------------------------------------------------------
@@ -5346,6 +5382,23 @@ pub fn node_t.on_row_click(self, fn(int) f):node_t {
 // Signals
 // ---------------------------------------------------------------------------
 
+pub type view_invalidation_fn_t = fn()
+view_invalidation_fn_t? g_view_invalidation = null
+
+pub fn set_view_invalidation(fn() callback) {
+    g_view_invalidation = callback as view_invalidation_fn_t
+}
+
+pub fn clear_view_invalidation() {
+    g_view_invalidation = null
+}
+
+fn invalidate_view() {
+    if g_view_invalidation is view_invalidation_fn_t {
+        (g_view_invalidation as view_invalidation_fn_t)()
+    }
+}
+
 pub type signal_t<T> = struct {
     T value
     vec<fn()> subscribers
@@ -5377,6 +5430,7 @@ pub fn signal_t<T>.subscribe(&self, fn() f) {
 }
 
 pub fn signal_t<T>.notify(&self) {
+    invalidate_view()
     for f in self.subscribers {
         f()
     }
@@ -6469,19 +6523,33 @@ fn node_t.collect_kind_paths(self, string path, kind_t kind, bool require_open, 
 }
 
 pub fn open_modal_path(node_t root):string {
-    var paths = root.collect_kind_paths('0', kind_t.MODAL, true, vec<string>.cap_of(2))
-    if paths.len() == 0 {
-        return ''
-    }
-    return paths[paths.len() - 1]
+    return last_open_path(root, kind_t.MODAL)
 }
 
 pub fn open_popover_path(node_t root):string {
-    var paths = root.collect_kind_paths('0', kind_t.POPOVER, true, vec<string>.cap_of(4))
-    if paths.len() == 0 {
-        return ''
+    return last_open_path(root, kind_t.POPOVER)
+}
+
+fn node_t.last_open_suffix(self, kind_t kind):string {
+    var index = self.children.len() - 1
+    for index >= 0 {
+        var suffix = self.children[index].last_open_suffix(kind)
+        if suffix.len() > 0 {
+            var path = '.' + decimal(index)
+            if suffix != '.' { path += suffix }
+            return path
+        }
+        index -= 1
     }
-    return paths[paths.len() - 1]
+    if self.kind == kind && self.open { return '.' }
+    return ''
+}
+
+fn last_open_path(node_t root, kind_t kind):string {
+    var suffix = root.last_open_suffix(kind)
+    if suffix == '.' { return '0' }
+    if suffix.len() > 0 { return '0' + suffix }
+    return ''
 }
 
 pub fn popover_ancestor_for_path(node_t root, string path):string {
@@ -6512,6 +6580,16 @@ fn toast_timeout_ms(node_t node):int {
         return 5000
     }
     return node.timeout_ms
+}
+
+// Native windows only need to run the toast clock after their view has
+// contained a toast or stack.
+pub fn has_toasts(node_t root):bool {
+    if root.kind == kind_t.TOAST || root.kind == kind_t.TOAST_STACK { return true }
+    for child in root.children {
+        if has_toasts(child) { return true }
+    }
+    return false
 }
 
 type toast_pause_state_t = struct {
@@ -6860,6 +6938,33 @@ fn node_t.collect_expired_toasts(self, string path, int at_ms, [string] out):[st
     return out
 }
 
+fn node_t.toast_timer_pending(self, string path, int at_ms):bool {
+    if self.kind == kind_t.TOAST && self.open &&
+       !toast_episode_dismissed(path, self.started_at) &&
+       toast_remaining_ms(self, path, at_ms) > 0 {
+        var key = toast_scope_key(path)
+        if !g_toast_pauses.contains(key) {
+            return true
+        }
+        var pause = g_toast_pauses[key]
+        if pause.episode != self.started_at || !pause.paused {
+            return true
+        }
+    }
+    var index = 0
+    for child in self.children {
+        if child.toast_timer_pending(path + '.' + fmt.sprintf('%d', index), at_ms) {
+            return true
+        }
+        index += 1
+    }
+    return false
+}
+
+pub fn toast_timer_pending(node_t root, int at_ms):bool {
+    return root.toast_timer_pending('0', at_ms)
+}
+
 pub fn expire_toasts(node_t root, int at_ms):int {
     toast_runtime_sync(root)
     var expired = root.collect_expired_toasts('0', at_ms, vec<string>.cap_of(4))
@@ -7138,7 +7243,7 @@ fn node_t.a11y_build_focused(self, string path, string focus):a11y_node_t {
         }
         if visible {
             var child = c.a11y_build_focused(
-                path + '.' + fmt.sprintf('%d', idx), focus,
+                path + '.' + decimal(idx), focus,
             )
             if self.kind == kind_t.POPOVER {
                 if idx == 0 {
@@ -7279,108 +7384,148 @@ fn a11y_node_t.with_select_popup(self, node_t select_node, string select_path,
 
 fn json_quote(string s):string {
     var out = '"'
+    var start = 0
     var i = 0
     for i < s.len() {
-        var ch = s[i]
+        var ch = s[i] as int
+        var escape = ''
         if ch == 34 {
-            out += '\\"'
+            escape = '\\"'
         } else if ch == 92 {
-            out += '\\\\'
+            escape = '\\\\'
         } else if ch == 10 {
-            out += '\\n'
+            escape = '\\n'
         } else if ch == 13 {
-            out += '\\r'
+            escape = '\\r'
         } else if ch == 9 {
-            out += '\\t'
-        } else {
-            out += s.slice(i, i + 1)
+            escape = '\\t'
+        } else if ch < 32 {
+            escape = '\\u00' + hex_digit(ch / 16) + hex_digit(ch % 16)
+        }
+        if escape.len() > 0 {
+            out += s.slice(start, i) + escape
+            start = i + 1
         }
         i += 1
     }
-    return out + '"'
+    if start == 0 {
+        return '"' + s + '"'
+    }
+    return out + s.slice(start, s.len()) + '"'
+}
+
+fn json_bool(bool value):string {
+    if value { return 'true' }
+    return 'false'
+}
+
+fn decimal(int value):string {
+    return fmt_utils.itos<int>(value as anyptr)
+}
+
+fn a11y_node_t.write_json(self, box_t? maybe_box, bool bounds, [string] parts):[string] {
+    parts.push('{"path":')
+    parts.push(json_quote(self.path))
+    parts.push(',"role":')
+    parts.push(json_quote(self.role))
+    parts.push(',"label":')
+    parts.push(json_quote(self.label))
+    if self.hint.len() > 0 {
+        parts.push(',"hint":')
+        parts.push(json_quote(self.hint))
+    }
+    parts.push(',"value":')
+    parts.push(json_quote(self.value))
+    parts.push(',"checked":')
+    parts.push(json_bool(self.checked))
+    parts.push(',"expanded":')
+    parts.push(json_bool(self.expanded))
+    parts.push(',"expandedRelevant":')
+    parts.push(json_bool(self.expanded_relevant))
+    parts.push(',"selected":')
+    parts.push(json_bool(self.selected))
+    parts.push(',"focused":')
+    parts.push(json_bool(self.focused))
+    parts.push(',"liveRegion":')
+    parts.push(json_bool(self.live_region))
+    parts.push(',"rangeValue":')
+    parts.push(json_bool(self.range_value))
+    parts.push(',"min":')
+    parts.push(decimal(self.min))
+    parts.push(',"max":')
+    parts.push(decimal(self.max))
+    parts.push(',"multiline":')
+    parts.push(json_bool(self.multiline))
+    parts.push(',"selectionStart":')
+    parts.push(decimal(self.selection_start))
+    parts.push(',"selectionEnd":')
+    parts.push(decimal(self.selection_end))
+    parts.push(',"actionable":')
+    parts.push(json_bool(self.actionable))
+    parts.push(',"enabled":')
+    parts.push(json_bool(self.enabled))
+
+    var boxes = vec<box_t>.cap_of(0)
+    if bounds {
+        var x = 0
+        var y = 0
+        var w = 0
+        var h = 0
+        match maybe_box {
+            is box_t found -> {
+                x = found.x
+                y = found.y
+                w = found.w
+                h = found.h
+                boxes = found.children
+            }
+            is null -> {
+            }
+        }
+        if self.explicit_bounds {
+            x = self.bounds_x
+            y = self.bounds_y
+            w = self.bounds_w
+            h = self.bounds_h
+        }
+        parts.push(',"x":')
+        parts.push(decimal(x))
+        parts.push(',"y":')
+        parts.push(decimal(y))
+        parts.push(',"w":')
+        parts.push(decimal(w))
+        parts.push(',"h":')
+        parts.push(decimal(h))
+    }
+    parts.push(',"children":[')
+    var index = 0
+    for child in self.children {
+        if index > 0 { parts.push(',') }
+        box_t? child_box = null
+        if bounds && !child.explicit_bounds {
+            // Children may omit hidden toasts, so use the node's original
+            // index within its parent's layout rather than the output index.
+            var child_index = 0
+            var at = self.path.len() + 1
+            for at < child.path.len() && child.path[at] != 46 {
+                child_index = child_index * 10 + (child.path[at] as int) - 48
+                at += 1
+            }
+            if child_index < boxes.len() {
+                child_box = boxes[child_index]
+            }
+        }
+        parts = child.write_json(child_box, bounds, parts)
+        index += 1
+    }
+    parts.push(']}')
+    return parts
 }
 
 fn a11y_node_t.to_json(self):string {
-    var out = '{"path":' + json_quote(self.path)
-    out += ',"role":' + json_quote(self.role)
-    out += ',"label":' + json_quote(self.label)
-    if self.hint.len() > 0 {
-        out += ',"hint":' + json_quote(self.hint)
-    }
-    out += ',"value":' + json_quote(self.value)
-    out += ',"checked":'
-    if self.checked {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"expanded":'
-    if self.expanded {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"expandedRelevant":'
-    if self.expanded_relevant {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"selected":'
-    if self.selected {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"focused":'
-    if self.focused {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"liveRegion":'
-    if self.live_region {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"rangeValue":'
-    if self.range_value {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"min":' + fmt.sprintf('%d', self.min)
-    out += ',"max":' + fmt.sprintf('%d', self.max)
-    out += ',"multiline":'
-    if self.multiline {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"selectionStart":' + fmt.sprintf('%d', self.selection_start)
-    out += ',"selectionEnd":' + fmt.sprintf('%d', self.selection_end)
-    out += ',"actionable":'
-    if self.actionable {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"enabled":'
-    if self.enabled {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"children":['
-    var idx = 0
-    for c in self.children {
-        if idx > 0 { out += ',' }
-        out += c.to_json()
-        idx += 1
-    }
-    out += ']}'
-    return out
+    var parts = vec<string>.cap_of(64)
+    parts = self.write_json(null, false, parts)
+    return strings.join(parts, '')
 }
 
 pub fn a11y_json(node_t root):string {
@@ -7392,116 +7537,13 @@ pub fn a11y_json_focused(node_t root, string focus):string {
 }
 
 fn a11y_node_t.to_json_with_bounds(self, box_t box):string {
-    var x = 0
-    var y = 0
-    var w = 0
-    var h = 0
-    if self.explicit_bounds {
-        x = self.bounds_x
-        y = self.bounds_y
-        w = self.bounds_w
-        h = self.bounds_h
-    } else {
-        var b = box_at_path(box, self.path)
-        match b {
-            is box_t found -> {
-                x = found.x
-                y = found.y
-                w = found.w
-                h = found.h
-            }
-            is null -> {
-            }
-        }
-    }
-    var out = '{"path":' + json_quote(self.path)
-    out += ',"role":' + json_quote(self.role)
-    out += ',"label":' + json_quote(self.label)
-    if self.hint.len() > 0 {
-        out += ',"hint":' + json_quote(self.hint)
-    }
-    out += ',"value":' + json_quote(self.value)
-    out += ',"checked":'
-    if self.checked {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"expanded":'
-    if self.expanded {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"expandedRelevant":'
-    if self.expanded_relevant {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"selected":'
-    if self.selected {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"focused":'
-    if self.focused {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"liveRegion":'
-    if self.live_region {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"rangeValue":'
-    if self.range_value {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"min":' + fmt.sprintf('%d', self.min)
-    out += ',"max":' + fmt.sprintf('%d', self.max)
-    out += ',"multiline":'
-    if self.multiline {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"selectionStart":' + fmt.sprintf('%d', self.selection_start)
-    out += ',"selectionEnd":' + fmt.sprintf('%d', self.selection_end)
-    out += ',"actionable":'
-    if self.actionable {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"enabled":'
-    if self.enabled {
-        out += 'true'
-    } else {
-        out += 'false'
-    }
-    out += ',"x":' + fmt.sprintf('%d', x)
-    out += ',"y":' + fmt.sprintf('%d', y)
-    out += ',"w":' + fmt.sprintf('%d', w)
-    out += ',"h":' + fmt.sprintf('%d', h)
-    out += ',"children":['
-    var idx = 0
-    for c in self.children {
-        if idx > 0 { out += ',' }
-        out += c.to_json_with_bounds(box)
-        idx += 1
-    }
-    out += ']}'
-    return out
+    var parts = vec<string>.cap_of(64)
+    parts = self.write_json(box, true, parts)
+    return strings.join(parts, '')
 }
 
 pub fn a11y_json_with_bounds(node_t root, box_t box):string {
-    return a11y_tree(root).to_json_with_bounds(box)
+    return a11y_json_with_bounds_focused(root, box, '')
 }
 
 pub fn a11y_json_with_bounds_focused(node_t root, box_t box, string focus):string {
@@ -7550,10 +7592,12 @@ text_metrics_fn_t? g_text_metrics = null
 
 pub fn set_text_measure(fn(string, int, bool):int measure) {
     g_text_measure = measure as text_measure_fn_t
+    g_text_wrap = null
 }
 
 pub fn clear_text_measure() {
     g_text_measure = null
+    g_text_wrap = null
 }
 
 pub fn set_text_metrics(fn(string, int, bool, int):int metrics) {
@@ -8162,33 +8206,59 @@ pub fn wrap_text(string s, int font_size, int avail):[string] {
     return wrap_text_weighted(s, font_size, avail, false)
 }
 
+pub type text_wrap_t = struct {
+    int count
+    [string] lines
+}
+
+pub type text_wrap_fn_t = fn(string, int, int, bool, bool):text_wrap_t
+text_wrap_fn_t? g_text_wrap = null
+
+// A backend may return a line count without allocating strings for layout.
+// Returning count=0 requests the shared grapheme-boundary path.
+pub fn set_text_wrap(fn(string, int, int, bool, bool):text_wrap_t wrap) {
+    g_text_wrap = wrap as text_wrap_fn_t
+}
+
+fn text_line_count(string s, int font_size, int avail, bool bold):int {
+    if s.len() == 0 || avail <= 0 {
+        return 1
+    }
+    if g_text_wrap is text_wrap_fn_t {
+        var wrapped = (g_text_wrap as text_wrap_fn_t)(s, font_size, avail, bold, false)
+        if wrapped.count > 0 {
+            return wrapped.count
+        }
+    }
+    return wrap_text_fallback(s, font_size, avail, bold).len()
+}
+
 pub fn wrap_text_weighted(string s, int font_size, int avail, bool bold):[string] {
+    if s.len() == 0 || avail <= 0 {
+        return [s]
+    }
+    if g_text_wrap is text_wrap_fn_t {
+        var wrapped = (g_text_wrap as text_wrap_fn_t)(s, font_size, avail, bold, true)
+        if wrapped.count > 0 {
+            return wrapped.lines
+        }
+    }
+    return wrap_text_fallback(s, font_size, avail, bold)
+}
+
+fn wrap_text_fallback(string s, int font_size, int avail, bool bold):[string] {
     var out = vec<string>.cap_of(4)
-    if s.len() == 0 {
-        out.push('')
-        return out
-    }
-    if avail <= 0 {
-        out.push(s)
-        return out
-    }
-    var line = ''
+    var start = 0
     var i = 0
     for i < s.len() {
         var next = next_text_cluster(s, i)
-        var ch = s.slice(i, next)
-        var candidate = line + ch
-        if line.len() > 0 && text_width_weighted(candidate, font_size, bold) > avail {
-            out.push(line)
-            line = ch
-        } else {
-            line = candidate
+        if i > start && text_width_weighted(s.slice(start, next), font_size, bold) > avail {
+            out.push(s.slice(start, i))
+            start = i
         }
         i = next
     }
-    if line.len() > 0 {
-        out.push(line)
-    }
+    out.push(s.slice(start, s.len()))
     return out
 }
 

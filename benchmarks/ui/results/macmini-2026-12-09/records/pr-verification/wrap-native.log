@@ -1,0 +1,2 @@
+Production break checks: 2400 paragraph layouts, 40 short ASCII layouts, 5 shared-path inputs, 0 failures
+{"paragraphs":40,"characters":19816,"widths":20,"rounds":3,"legacyMs":164.423259,"preparedMs":0.238705,"prepareMs":5.867028,"ratio":688.81,"differentBreaks":72,"compared":2400,"verifiedMs":6.451906,"verifiedRatio":25.48,"verifiedDifferentBreaks":0,"rangeMs":0.338176,"rangeDifferentBreaks":72,"fastMs":9.391235,"fastRatio":17.51,"fastDifferentBreaks":0}

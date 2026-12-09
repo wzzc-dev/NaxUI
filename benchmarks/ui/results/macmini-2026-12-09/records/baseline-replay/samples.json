@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-09T07:26:37Z",
+  "samples": [
+    {
+      "round": 1,
+      "framework": "naxui",
+      "scene": "counter",
+      "idleCpuMsPerSec": 364.9568446,
+      "idleMemory": 107250696.0,
+      "startupMs": 135.953792
+    }
+  ]
+}

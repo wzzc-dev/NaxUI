@@ -1,0 +1,23 @@
+tag=weekly.2026.49
+commit=ec02d4607d78cb9099b9c92d40aa69c2ace251dc
+platform=darwin-arm64
+nax v0.7.4 - release build 2026-12-09
+[NaxUI] wrote ./naxui-native-macos.png
+[NaxUI] wrote ./naxui-native-macos.png
+For the weekly.2026.50 candidate snapshot:
+nax weekly.2026.50 - release build 2026-12-08
+[NaxUI] wrote ./naxui-native-macos.png
+/Users/USER/Code/naxui-ui-benchmark/pr-candidate-20261209-150244-record/snapshot/baseline/naxui-native-macos.png
+  pixelWidth: 480
+  pixelHeight: 620
+696199f3be2b097bb71c5b5a7e0e04b9bc3105e72f00ede5086cedb5fa410988  baseline/naxui-native-macos.png
+/Users/USER/Code/naxui-ui-benchmark/pr-candidate-20261209-150244-record/snapshot/candidate-pinned/naxui-native-macos.png
+  pixelWidth: 480
+  pixelHeight: 620
+696199f3be2b097bb71c5b5a7e0e04b9bc3105e72f00ede5086cedb5fa410988  candidate-pinned/naxui-native-macos.png
+/Users/USER/Code/naxui-ui-benchmark/pr-candidate-20261209-150244-record/snapshot/candidate/naxui-native-macos.png
+  pixelWidth: 480
+  pixelHeight: 620
+696199f3be2b097bb71c5b5a7e0e04b9bc3105e72f00ede5086cedb5fa410988  candidate/naxui-native-macos.png
+Baseline and candidate-pinned headless snapshot PNG files are byte-identical.
+Baseline and candidate headless snapshot PNG files are byte-identical.

@@ -1,0 +1,238 @@
+mod ui
+
+import fmt
+import libc
+import os
+import naxui.core as ui
+import naxui.desktop as desktop
+import naxui.native as native
+
+const LIST_ROWS = 100000
+const LIST_ROW_HEIGHT = 40
+const GRID_ROWS = 30
+const GRID_COLUMNS = 20
+
+#linkid naxui_bench_configure
+fn naxui_bench_configure(int warmup, int frames)
+
+#linkid naxui_bench_frame_index
+fn naxui_bench_frame_index():int
+
+type benchmark_state_t = struct {
+    string scene
+    bool menu_ready
+    [string] paragraphs
+}
+
+fn environment_int(string name, int fallback):int {
+    var raw = libc.getenv(name.to_cstr())
+    if raw == null {
+        return fallback
+    }
+    var parsed = libc.atoi(raw)
+    if parsed < 1 {
+        return fallback
+    }
+    return parsed as int
+}
+
+fn words(int seed, int count):string {
+    [string] word_list = [
+        'window', 'button', 'layout', 'render', 'scroll', 'update', 'shadow', 'cursor',
+        'memory', 'thread', 'signal', 'bitmap', 'stroke', 'column', 'editor', 'kernel',
+        'packet', 'vector', 'syntax', 'buffer', 'format', 'cipher', 'socket', 'module',
+        'branch', 'commit', 'server', 'client', 'screen', 'pointer', 'display', 'palette',
+    ]
+    var state = seed as u32
+    var out = ''
+    var i = 0
+    for i < count {
+        state = state * 1103515245 + 12345
+        if i > 0 {
+            out += ' '
+        }
+        out += word_list[((state >> 16) % word_list.len() as u32) as int]
+        i += 1
+    }
+    return out
+}
+
+fn cell_value(int cell, int frame):f64 {
+    return ((cell * 7919 + frame * 31) % 100000) as f64 / 100.0
+}
+
+fn cell_color(f64 value):ui.color_t {
+    if value < 333.0 {
+        return ui.rgb(0xf6, 0xc9, 0xc4)
+    }
+    if value < 666.0 {
+        return ui.rgb(0xf4, 0xe8, 0xb8)
+    }
+    return ui.rgb(0xc6, 0xe9, 0xc8)
+}
+
+fn document_width(int frame):int {
+    var radians = frame as f64 / 30.0
+    return libc.round(600.0 + 150.0 * libc.sin(radians)) as int
+}
+
+fn install_menu() {
+    var result = desktop.set_menu_bar(desktop.menu_bar([
+        desktop.submenu('benchmark.app', 'Benchmark', [
+            desktop.menu_item('benchmark.quit', 'Quit')
+                .accel('CmdOrCtrl+Q')
+                .action(fn() {
+                    native.quit()
+                }),
+        ]),
+        desktop.submenu('benchmark.window', 'Window', []),
+    ]))
+    if !result.ok {
+        println(fmt.sprintf('benchmark menu unavailable: %s', result.blocker))
+    }
+}
+
+fn counter_view(ref<ui.signal_t<int>> counter):ui.node_t {
+    return ui.column().fill().center().gap(16).bg(ui.white()).with_children([
+        ui.spacer(1).grow(1),
+        ui.text(fmt.sprintf('%d', counter.get())).font(56).bold(),
+        ui.row().gap(8).center().with_children([
+            ui.button('−').w(44).on_click(fn() {
+                counter.set(counter.get() - 1)
+            }),
+            ui.button('Reset').on_click(fn() {
+                counter.set(0)
+            }),
+            ui.button('+').w(44).on_click(fn() {
+                counter.set(counter.get() + 1)
+            }),
+        ]),
+        ui.spacer(1).grow(1),
+    ])
+}
+
+fn list_row(int index):ui.node_t {
+    return ui.row().pad_xy(12, 0).gap(12).align(ui.align_t.CENTER).with_children([
+        ui.column().grow(1).with_children([
+            ui.text(fmt.sprintf('Item %d', index)).font(13),
+            ui.text(words(index + 1, 6)).font(11).fg(ui.muted()),
+        ]),
+        ui.text(fmt.sprintf('%.2f', cell_value(index, 0))).font(13),
+    ])
+}
+
+fn list_view(int frame):ui.node_t {
+    return ui.virtual_list(
+        LIST_ROWS,
+        LIST_ROW_HEIGHT,
+        600,
+        frame * 8,
+        fn(int index):ui.node_t {
+            return list_row(index)
+        },
+    ).bg(ui.white()).border(ui.line_color(), 0).radius(0)
+}
+
+fn grid_cell(int index, int frame):ui.node_t {
+    var value = cell_value(index, frame)
+    return ui.text(fmt.sprintf('%.2f', value))
+        .font(11)
+        .fg(ui.rgb(0x10, 0x10, 0x10))
+        .bg(cell_color(value))
+        .size(40, 20)
+        .align(ui.align_t.CENTER)
+}
+
+fn grid_view(int frame):ui.node_t {
+    var rows = vec<ui.node_t>.cap_of(GRID_ROWS)
+    var row_index = 0
+    for row_index < GRID_ROWS {
+        var cells = vec<ui.node_t>.cap_of(GRID_COLUMNS)
+        var column = 0
+        for column < GRID_COLUMNS {
+            cells.push(grid_cell(row_index * GRID_COLUMNS + column, frame))
+            column += 1
+        }
+        rows.push(ui.row().with_children(cells))
+        row_index += 1
+    }
+    return ui.column().fill().bg(ui.white()).with_children(rows)
+}
+
+fn document_view([string] paragraphs, int frame):ui.node_t {
+    var content = vec<ui.node_t>.cap_of(paragraphs.len())
+    for paragraph in paragraphs {
+        content.push(ui.text(paragraph).font(13))
+    }
+    var body = ui.column()
+        .w(document_width(frame))
+        .pad_xy(12, 12)
+        .gap(8)
+        .with_children(content)
+    return ui.column().fill().scroll().bg(ui.white()).with_children([body])
+}
+
+fn paragraphs():[string] {
+    var out = vec<string>.cap_of(40)
+    var i = 0
+    for i < 40 {
+        out.push(words(i + 1, 70))
+        i += 1
+    }
+    return out
+}
+
+fn make_view(ref<benchmark_state_t> state, ref<ui.signal_t<int>> counter):fn():ui.node_t {
+    return fn():ui.node_t {
+        if !state.menu_ready {
+            install_menu()
+            state.menu_ready = true
+        }
+
+        if state.scene == 'counter' {
+            return ui.overlay([counter_view(counter)])
+        }
+        var frame = naxui_bench_frame_index()
+        if state.scene == 'list' {
+            return ui.overlay([list_view(frame)])
+        }
+        if state.scene == 'grid' {
+            return ui.overlay([grid_view(frame)])
+        }
+        return ui.overlay([document_view(state.paragraphs, frame)])
+    }
+}
+
+fn main() {
+    var scene = 'counter'
+    var args = os.args()
+    if args.len() > 1 {
+        scene = args[1]
+    }
+    if scene != 'counter' && scene != 'list' && scene != 'grid' && scene != 'document' {
+        println(fmt.sprintf('unknown benchmark scene: %s', scene))
+        libc.exit(2)
+        return
+    }
+
+    var state = new benchmark_state_t()
+    state.scene = scene
+    if scene == 'document' {
+        state.paragraphs = paragraphs()
+    }
+    var counter = ui.signal<int>(0)
+
+    var width = 800
+    var height = 600
+    if scene == 'counter' {
+        width = 360
+        height = 260
+        naxui_bench_configure(0, 0)
+    } else {
+        naxui_bench_configure(environment_int('BENCH_WARMUP', 120),
+                              environment_int('BENCH_FRAMES', 600))
+    }
+    if !native.run('Benchmark', width, height, make_view(state, counter)) {
+        libc.exit(1)
+    }
+}
