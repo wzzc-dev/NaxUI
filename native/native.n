@@ -866,14 +866,14 @@ fn draw_state_ui(ui.node_t node, ui.box_t box, int w, int h, string focus, int a
         var transformed_focus = false
         match ui.hit_at_path(state_hits, focus) {
             is ui.hit_t hit -> {
-                if hit.transform.active {
+                if ui.hit_transform_active(hit.transform) {
                     canvas.push_affine(
-                        hit.transform.a,
-                        hit.transform.b,
-                        hit.transform.c,
-                        hit.transform.d,
-                        hit.transform.tx,
-                        hit.transform.ty,
+                        hit.transform[0],
+                        hit.transform[1],
+                        hit.transform[2],
+                        hit.transform[3],
+                        hit.transform[4],
+                        hit.transform[5],
                     )
                     transformed_focus = true
                 }
@@ -972,7 +972,7 @@ fn draw_state_ui(ui.node_t node, ui.box_t box, int w, int h, string focus, int a
                 var preedit_y = py
                 match ui.hit_at_path(state_hits, focus) {
                     is ui.hit_t hit -> {
-                        if hit.transform.active {
+                        if ui.hit_transform_active(hit.transform) {
                             var mapped_caret = ui.hit_screen_point(hit, px, py + caret_height)
                             var mapped_origin = ui.hit_screen_point(hit, px, py)
                             spot_x = mapped_caret.x as int
