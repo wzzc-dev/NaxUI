@@ -867,7 +867,7 @@ Relaunch 和 Quit；动作与按钮/菜单走同一 Nax callback 路径，不替
 smoke 会打包并 `lsregister` `.app`，检查 document type/UTI/URL scheme；本机未安装
 `duti`，因此没有修改或断言默认 `.naxdoc` handler，实际 blocker 写入 `summary.txt`。
 `NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 的纯 Nax 部分为
-**242/242**；overlay 场景还在干净的 `build-macos/smoke/overlays-clean-2`
+**243/243**；overlay 场景还在干净的 `build-macos/smoke/overlays-clean-2`
 输出目录以独立 smoke 完成 full `SUMMARY PASS`，并生成了公开 AX 剪枝、
 dialog/popover state 和 toast live-region 断言。此次没有把完整 Aqua driver
 序列作为一个命令重新全绿，因此 lifecycle 证据仍以独立 smoke 为准。

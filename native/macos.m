@@ -3637,13 +3637,6 @@ static NSRect nui_a11y_node_rect(NSDictionary *node) {
                       MAX(width.doubleValue, 1), MAX(height.doubleValue, 1));
 }
 
-static NSRect nui_a11y_child_frame(NSDictionary *node, NSRect parent,
-                                   NSUInteger index, NSUInteger count) {
-    NSRect frame = nui_a11y_node_rect(node);
-    if (frame.size.width > 0 && frame.size.height > 0) return frame;
-    return nui_a11y_slice(parent, index, count);
-}
-
 static NSRect nui_a11y_json_frame(NSDictionary *node, NSRect fallback) {
     NSNumber *x = [node[@"x"] isKindOfClass:[NSNumber class]] ? node[@"x"] : nil;
     NSNumber *y = [node[@"y"] isKindOfClass:[NSNumber class]] ? node[@"y"] : nil;
