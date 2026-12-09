@@ -1113,19 +1113,18 @@ static int wv_path_equal_or_child(const char *root, const char *candidate) {
     if (strcmp(root, candidate) == 0) return 1;
 #endif
     size_t root_len = strlen(root);
+    size_t candidate_len = strlen(candidate);
     if (root_len == 0) return 0;
     char separator = root[root_len - 1];
-    if (separator != '/' && separator != '\\') {
-        char with_sep[WV_BRIDGE_MAX_PATH];
-        snprintf(with_sep, sizeof(with_sep), "%s%c", root, WV_PATH_SEP);
-        root = with_sep;
-        root_len = strlen(root);
-    }
+    if (candidate_len < root_len) return 0;
 #if defined(_WIN32)
-    return _strnicmp(root, candidate, root_len) == 0;
+    if (_strnicmp(root, candidate, root_len) != 0) return 0;
 #else
-    return strncmp(root, candidate, root_len) == 0;
+    if (strncmp(root, candidate, root_len) != 0) return 0;
 #endif
+    if (separator == '/' || separator == '\\') return 1;
+    if (candidate_len == root_len) return 0;
+    return candidate[root_len] == '/' || candidate[root_len] == '\\';
 }
 
 int wv_test_path_within_root(const char *root, const char *candidate) {
@@ -1786,11 +1785,13 @@ int wv_bridge_unsubscribe_native(wv_bridge *bridge, const char *event) {
     for (int i = 0; i < bridge->native_sub_count; i++) {
         if (strcmp(bridge->native_subs[i], event) == 0) {
             for (int j = i + 1; j < bridge->native_sub_count; j++) {
-                snprintf(bridge->native_subs[j - 1],
-                         sizeof(bridge->native_subs[j - 1]), "%s",
-                         bridge->native_subs[j]);
+                memmove(bridge->native_subs[j - 1],
+                        bridge->native_subs[j],
+                        sizeof(bridge->native_subs[0]));
             }
             bridge->native_sub_count--;
+            memset(bridge->native_subs[bridge->native_sub_count], 0,
+                   sizeof(bridge->native_subs[0]));
             return 1;
         }
     }
@@ -1812,11 +1813,13 @@ int wv_bridge_unsubscribe_page(wv_bridge *bridge, const char *event) {
     for (int i = 0; i < bridge->page_sub_count; i++) {
         if (strcmp(bridge->page_subs[i], event) == 0) {
             for (int j = i + 1; j < bridge->page_sub_count; j++) {
-                snprintf(bridge->page_subs[j - 1],
-                         sizeof(bridge->page_subs[j - 1]), "%s",
-                         bridge->page_subs[j]);
+                memmove(bridge->page_subs[j - 1],
+                        bridge->page_subs[j],
+                        sizeof(bridge->page_subs[0]));
             }
             bridge->page_sub_count--;
+            memset(bridge->page_subs[bridge->page_sub_count], 0,
+                   sizeof(bridge->page_subs[0]));
             return 1;
         }
     }
