@@ -653,17 +653,6 @@ static void nui_add_world_clip_path(CGContextRef ctx, CGPoint quad[4]) {
     CGPathRelease(path);
 }
 
-static void nui_clip_to_world_rect(CGContextRef ctx, CGRect rect) {
-    CGPoint quad[4];
-    quad[0] = CGPointMake(CGRectGetMinX(rect), CGRectGetMinY(rect));
-    quad[1] = CGPointMake(CGRectGetMaxX(rect), CGRectGetMinY(rect));
-    quad[2] = CGPointMake(CGRectGetMaxX(rect), CGRectGetMaxY(rect));
-    quad[3] = CGPointMake(CGRectGetMinX(rect), CGRectGetMaxY(rect));
-    CGContextBeginPath(ctx);
-    nui_add_world_clip_path(ctx, quad);
-    CGContextClip(ctx);
-}
-
 static void nui_clip_for_text(CGContextRef ctx, nu_surface_t *surface, CGRect clip) {
     int i;
     if (surface == nui_active_surface() && g_clip_depth > 0) {
@@ -673,7 +662,7 @@ static void nui_clip_for_text(CGContextRef ctx, nu_surface_t *surface, CGRect cl
         CGContextClip(ctx);
         return;
     }
-    nui_clip_to_world_rect(ctx, clip);
+    CGContextClipToRect(ctx, clip);
 }
 
 static void nui_clip_begin(CGContextRef ctx) {
