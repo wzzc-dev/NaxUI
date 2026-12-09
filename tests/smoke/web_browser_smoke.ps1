@@ -3,7 +3,8 @@
     Real-browser interaction and a11y smoke for the Windows Web target.
 
 .DESCRIPTION
-    Builds web_counter, todo, web_scroll, web_e2e, web_layout_primitives, web_svg,
+    Builds web_counter, todo, web_scroll, web_e2e, web_rtl_transform,
+    web_layout_primitives, web_svg,
     web_widgets, controls_wave1, web_auth, web_overlays, tooltip, rich_text,
     rich_editor and web_color_emoji
     for Windows,
@@ -61,6 +62,7 @@ $builds = @(
     @('examples/todo/todo.n', 'todo.exe'),
     @('tests/web_scroll/web_scroll.n', 'web_scroll.exe'),
     @('tests/web_e2e/web_e2e.n', 'web_e2e.exe'),
+    @('tests/web_rtl_transform/web_rtl_transform.n', 'web_rtl_transform.exe'),
     @('tests/web_layout_primitives/web_layout_primitives.n', 'web_layout_primitives.exe'),
     @('tests/web_svg/web_svg.n', 'web_svg.exe'),
     @('tests/web_widgets/web_widgets.n', 'web_widgets.exe'),
