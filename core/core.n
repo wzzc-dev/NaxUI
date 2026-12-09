@@ -5933,8 +5933,28 @@ pub fn resolved_margins(node_t n):edges_t {
 // scaled by 1e6 so inverse hit tests stay deterministic with no host math
 // dependency. Rotation is quantized to whole degrees for hit testing only;
 // Web keeps the original CSS fraction and macOS keeps the float CTM angle.
+fn normalized_degrees(int degrees):int {
+    if degrees < 0 {
+        return normalized_degrees(degrees + 360)
+    }
+    if degrees >= 360 {
+        return normalized_degrees(degrees - 360)
+    }
+    return degrees
+}
+
+fn normalized_mdeg(int milli_degrees):int {
+    if milli_degrees < 0 {
+        return normalized_mdeg(milli_degrees + 360000)
+    }
+    if milli_degrees >= 360000 {
+        return normalized_mdeg(milli_degrees - 360000)
+    }
+    return milli_degrees
+}
+
 pub fn cos_scaled_deg(int degrees):int {
-    var d = ((degrees % 360) + 360) % 360
+    var d = normalized_degrees(degrees)
     var table = [
         1000000, 999848, 999391, 998630, 997564, 996195, 994522, 992546,
         990268, 987688, 984808, 981627, 978148, 974370, 970296, 965926,
@@ -5966,7 +5986,7 @@ pub fn sin_scaled_deg(int degrees):int {
 }
 
 pub fn cos_scaled_mdeg(int milli_degrees):int {
-    var normalized = ((milli_degrees % 360000) + 360000) % 360000
+    var normalized = normalized_mdeg(milli_degrees)
     var whole = normalized / 1000
     var fraction = normalized % 1000
     var from = cos_scaled_deg(whole)

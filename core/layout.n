@@ -2553,6 +2553,27 @@ fn no_clip():clip_t {
     return clip_t{x: 0, y: 0, w: 0, h: 0, active: false, quads: []}
 }
 
+fn identity_transform():[int] {
+    var out = vec<int>.cap_of(6)
+    out.push(1000000)
+    out.push(0)
+    out.push(0)
+    out.push(1000000)
+    out.push(0)
+    out.push(0)
+    return out
+}
+
+// Pinned Nax integer division treats negative numerators as unsigned in this
+// code shape. Normalize the sign before dividing so transformed geometry stays
+// deterministic on Linux as well as macOS.
+fn fixed_div(int numerator, int denominator):int {
+    if numerator >= 0 {
+        return numerator / denominator
+    }
+    return 0 - ((0 - numerator) / denominator)
+}
+
 pub fn hit_transform_active([int] transform):bool {
     if transform.len() < 6 {
         return false
@@ -2562,7 +2583,7 @@ pub fn hit_transform_active([int] transform):bool {
            transform[4] != 0 || transform[5] != 0
 }
 
-fn node_transform_part(node_t n, box_t b, int at_ms, int part):int {
+fn node_transform_coeffs(node_t n, box_t b, int at_ms):[int] {
     var translate_x = style_translate_x_at(n.style, at_ms)
     var translate_y = style_translate_y_at(n.style, at_ms)
     var scale = style_scale_at(n.style, at_ms)
@@ -2570,48 +2591,53 @@ fn node_transform_part(node_t n, box_t b, int at_ms, int part):int {
     if translate_x == 0 && translate_y == 0 &&
        scale > 0.9999 && scale < 1.0001 &&
        rotate_degrees > -0.0001 && rotate_degrees < 0.0001 {
-        if part == 0 || part == 3 {
-            return 1000000
-        }
-        return 0
+        return identity_transform()
     }
     var scale_milli = (scale * 1000000.0) as int
     var rotate_milli = (rotate_degrees * 1000.0) as int
     var cosine = cos_scaled_mdeg(rotate_milli)
     var sine = sin_scaled_mdeg(rotate_milli)
-    var a = cosine * scale_milli / 1000000
-    var bcoef = sine * scale_milli / 1000000
+    var a = fixed_div(cosine * scale_milli, 1000000)
+    var bcoef = fixed_div(sine * scale_milli, 1000000)
     var c = 0 - bcoef
     var d = a
     var center_x = b.x + b.w / 2
     var center_y = b.y + b.h / 2
-    if part == 0 {
-        return a
-    }
-    if part == 1 {
-        return bcoef
-    }
-    if part == 2 {
-        return c
-    }
-    if part == 3 {
-        return d
-    }
-    if part == 4 {
-        return center_x + translate_x -
-               (a * center_x + c * center_y) / 1000000
-    }
-    if part == 5 {
-        return center_y + translate_y -
-               (bcoef * center_x + d * center_y) / 1000000
-    }
-    return 0
+    var scaled_center_x = fixed_div(a * center_x + c * center_y, 1000000)
+    var scaled_center_y = fixed_div(bcoef * center_x + d * center_y, 1000000)
+    var tx = center_x + translate_x - scaled_center_x
+    var ty = center_y + translate_y - scaled_center_y
+    var out = vec<int>.cap_of(6)
+    out.push(a)
+    out.push(bcoef)
+    out.push(c)
+    out.push(d)
+    out.push(tx)
+    out.push(ty)
+    return out
+}
+
+fn compose_transform([int] parent, [int] local):[int] {
+    var local_a = local[0]
+    var local_b = local[1]
+    var local_c = local[2]
+    var local_d = local[3]
+    var local_tx = local[4]
+    var local_ty = local[5]
+    var out = vec<int>.cap_of(6)
+    out.push(fixed_div(parent[0] * local_a + parent[2] * local_b, 1000000))
+    out.push(fixed_div(parent[1] * local_a + parent[3] * local_b, 1000000))
+    out.push(fixed_div(parent[0] * local_c + parent[2] * local_d, 1000000))
+    out.push(fixed_div(parent[1] * local_c + parent[3] * local_d, 1000000))
+    out.push(fixed_div(parent[0] * local_tx + parent[2] * local_ty, 1000000) + parent[4])
+    out.push(fixed_div(parent[1] * local_tx + parent[3] * local_ty, 1000000) + parent[5])
+    return out
 }
 
 fn transform_point([int] t, int x, int y):hit_point_t {
     return hit_point_t{
-        x: ((t[0] * x + t[2] * y) / 1000000 + t[4]) as i32,
-        y: ((t[1] * x + t[3] * y) / 1000000 + t[5]) as i32,
+        x: (fixed_div(t[0] * x + t[2] * y, 1000000) + t[4]) as i32,
+        y: (fixed_div(t[1] * x + t[3] * y, 1000000) + t[5]) as i32,
     }
 }
 
@@ -2626,8 +2652,8 @@ fn inverse_transform_point([int] t, int x, int y):hit_point_t {
     var dx = x - t[4]
     var dy = y - t[5]
     return hit_point_t{
-        x: ((t[3] * dx - t[2] * dy) * 1000000 / determinant) as i32,
-        y: ((0 - t[1] * dx + t[0] * dy) * 1000000 / determinant) as i32,
+        x: fixed_div((t[3] * dx - t[2] * dy) * 1000000, determinant) as i32,
+        y: fixed_div((0 - t[1] * dx + t[0] * dy) * 1000000, determinant) as i32,
     }
 }
 
@@ -2783,35 +2809,16 @@ fn node_t.sibling_indices(self, bool floating):[int] {
     return out
 }
 
-fn node_t.collect_hits_at(self, box_t b, clip_t clip,
-                          int parent_a, int parent_b, int parent_c,
-                          int parent_d, int parent_tx, int parent_ty,
+fn node_t.collect_hits_at(self, box_t b, clip_t clip, [int] parent_transform,
                           int at_ms, bool apply_transforms):[hit_t] {
     var out = vec<hit_t>.cap_of(8)
     if self.hidden_for_hit() {
         return out
     }
-    var cum_a = parent_a
-    var cum_b = parent_b
-    var cum_c = parent_c
-    var cum_d = parent_d
-    var cum_tx = parent_tx
-    var cum_ty = parent_ty
+    var transform = parent_transform
     if apply_transforms {
-        var local_a = node_transform_part(self, b, at_ms, 0)
-        var local_b = node_transform_part(self, b, at_ms, 1)
-        var local_c = node_transform_part(self, b, at_ms, 2)
-        var local_d = node_transform_part(self, b, at_ms, 3)
-        var local_tx = node_transform_part(self, b, at_ms, 4)
-        var local_ty = node_transform_part(self, b, at_ms, 5)
-        cum_a = (parent_a * local_a + parent_c * local_b) / 1000000
-        cum_b = (parent_b * local_a + parent_d * local_b) / 1000000
-        cum_c = (parent_a * local_c + parent_c * local_d) / 1000000
-        cum_d = (parent_b * local_c + parent_d * local_d) / 1000000
-        cum_tx = (parent_a * local_tx + parent_c * local_ty) / 1000000 + parent_tx
-        cum_ty = (parent_b * local_tx + parent_d * local_ty) / 1000000 + parent_ty
+        transform = compose_transform(parent_transform, node_transform_coeffs(self, b, at_ms))
     }
-    var transform = [cum_a, cum_b, cum_c, cum_d, cum_tx, cum_ty]
     var children = self.children
     var local_clip_x = clip.x
     var local_clip_y = clip.y
@@ -2948,12 +2955,7 @@ fn node_t.collect_hits_at(self, box_t b, clip_t clip,
                         active: local_has_clip,
                         quads: child_quads,
                     },
-                    cum_a,
-                    cum_b,
-                    cum_c,
-                    cum_d,
-                    cum_tx,
-                    cum_ty,
+                    transform,
                     at_ms,
                     apply_transforms,
                 )
@@ -3016,30 +3018,11 @@ fn node_t.collect_hits_at(self, box_t b, clip_t clip,
     return out
 }
 
-fn node_t.collect_floating_hits_at(self, box_t b, clip_t clip,
-                                   int parent_a, int parent_b, int parent_c,
-                                   int parent_d, int parent_tx, int parent_ty,
-                                   int at_ms, bool apply_transforms,
-                                   [hit_t] out):[hit_t] {
-    var cum_a = parent_a
-    var cum_b = parent_b
-    var cum_c = parent_c
-    var cum_d = parent_d
-    var cum_tx = parent_tx
-    var cum_ty = parent_ty
+fn node_t.collect_floating_hits_at(self, box_t b, clip_t clip, [int] parent_transform,
+                                   int at_ms, bool apply_transforms, [hit_t] out):[hit_t] {
+    var transform = parent_transform
     if apply_transforms {
-        var local_a = node_transform_part(self, b, at_ms, 0)
-        var local_b = node_transform_part(self, b, at_ms, 1)
-        var local_c = node_transform_part(self, b, at_ms, 2)
-        var local_d = node_transform_part(self, b, at_ms, 3)
-        var local_tx = node_transform_part(self, b, at_ms, 4)
-        var local_ty = node_transform_part(self, b, at_ms, 5)
-        cum_a = (parent_a * local_a + parent_c * local_b) / 1000000
-        cum_b = (parent_b * local_a + parent_d * local_b) / 1000000
-        cum_c = (parent_a * local_c + parent_c * local_d) / 1000000
-        cum_d = (parent_b * local_c + parent_d * local_d) / 1000000
-        cum_tx = (parent_a * local_tx + parent_c * local_ty) / 1000000 + parent_tx
-        cum_ty = (parent_b * local_tx + parent_d * local_ty) / 1000000 + parent_ty
+        transform = compose_transform(parent_transform, node_transform_coeffs(self, b, at_ms))
     }
     for idx in self.sibling_indices(false) {
         if idx < b.children.len() {
@@ -3048,9 +3031,7 @@ fn node_t.collect_floating_hits_at(self, box_t b, clip_t clip,
             if c.hidden_for_hit() {
                 // Hidden overlays must not expose descendant hit targets.
             } else {
-                out = c.collect_floating_hits_at(cb, clip, cum_a, cum_b, cum_c, cum_d,
-                                                 cum_tx, cum_ty, at_ms,
-                                                 apply_transforms, out)
+                out = c.collect_floating_hits_at(cb, clip, transform, at_ms, apply_transforms, out)
             }
         }
     }
@@ -3059,15 +3040,11 @@ fn node_t.collect_floating_hits_at(self, box_t b, clip_t clip,
             var cb = b.children[idx]
             var c = self.children[idx]
             if !c.hidden_for_hit() {
-                var child_hits = c.collect_hits_at(cb, clip, cum_a, cum_b, cum_c,
-                                                   cum_d, cum_tx, cum_ty,
-                                                   at_ms, apply_transforms)
+                var child_hits = c.collect_hits_at(cb, clip, transform, at_ms, apply_transforms)
                 for hit in child_hits {
                     out.push(hit)
                 }
-                out = c.collect_floating_hits_at(cb, clip, cum_a, cum_b, cum_c, cum_d,
-                                                 cum_tx, cum_ty, at_ms,
-                                                 apply_transforms, out)
+                out = c.collect_floating_hits_at(cb, clip, transform, at_ms, apply_transforms, out)
             }
         }
     }
@@ -3075,12 +3052,9 @@ fn node_t.collect_floating_hits_at(self, box_t b, clip_t clip,
 }
 
 pub fn hit_test_at(node_t root, box_t b, int at_ms):[hit_t] {
-    var hits = root.collect_hits_at(b, no_clip(),
-                                    1000000, 0, 0, 1000000, 0, 0,
-                                    at_ms, true)
-    return root.collect_floating_hits_at(b, no_clip(),
-                                         1000000, 0, 0, 1000000, 0, 0,
-                                         at_ms, true, hits)
+    var identity = identity_transform()
+    var hits = root.collect_hits_at(b, no_clip(), identity, at_ms, true)
+    return root.collect_floating_hits_at(b, no_clip(), identity, at_ms, true, hits)
 }
 
 pub fn hit_test(node_t root, box_t b):[hit_t] {
@@ -3090,7 +3064,7 @@ pub fn hit_test(node_t root, box_t b):[hit_t] {
 pub fn hit_test_viewport_mode(node_t root, box_t b, int x, int y, int w, int h,
                               int at_ms, bool apply_transforms):[hit_t] {
     var quads = vec<int>.cap_of(8)
-    var identity = [1000000, 0, 0, 1000000, 0, 0]
+    var identity = identity_transform()
     var clip = clip_t{
         x: x,
         y: y,
@@ -3099,10 +3073,8 @@ pub fn hit_test_viewport_mode(node_t root, box_t b, int x, int y, int w, int h,
         active: true,
         quads: append_clip_quad(quads, identity, x, y, w, h),
     }
-    var hits = root.collect_hits_at(b, clip, 1000000, 0, 0, 1000000, 0, 0,
-                                    at_ms, apply_transforms)
-    return root.collect_floating_hits_at(b, clip, 1000000, 0, 0, 1000000, 0, 0,
-                                         at_ms, apply_transforms, hits)
+    var hits = root.collect_hits_at(b, clip, identity, at_ms, apply_transforms)
+    return root.collect_floating_hits_at(b, clip, identity, at_ms, apply_transforms, hits)
 }
 
 pub fn hit_test_viewport_at(node_t root, box_t b, int x, int y, int w, int h, int at_ms):[hit_t] {
@@ -3959,22 +3931,9 @@ pub fn box_at_path(box_t root, string path):box_t? {
 }
 
 fn node_t.visual_bounds_walk(self, box_t b, [int] parts, int depth,
-                             int parent_a, int parent_b, int parent_c,
-                             int parent_d, int parent_tx, int parent_ty,
+                             [int] parent_transform,
                              int at_ms):hit_bounds_t? {
-    var local_a = node_transform_part(self, b, at_ms, 0)
-    var local_b = node_transform_part(self, b, at_ms, 1)
-    var local_c = node_transform_part(self, b, at_ms, 2)
-    var local_d = node_transform_part(self, b, at_ms, 3)
-    var local_tx = node_transform_part(self, b, at_ms, 4)
-    var local_ty = node_transform_part(self, b, at_ms, 5)
-    var cum_a = (parent_a * local_a + parent_c * local_b) / 1000000
-    var cum_b = (parent_b * local_a + parent_d * local_b) / 1000000
-    var cum_c = (parent_a * local_c + parent_c * local_d) / 1000000
-    var cum_d = (parent_b * local_c + parent_d * local_d) / 1000000
-    var cum_tx = (parent_a * local_tx + parent_c * local_ty) / 1000000 + parent_tx
-    var cum_ty = (parent_b * local_tx + parent_d * local_ty) / 1000000 + parent_ty
-    var transform = [cum_a, cum_b, cum_c, cum_d, cum_tx, cum_ty]
+    var transform = compose_transform(parent_transform, node_transform_coeffs(self, b, at_ms))
     if depth >= parts.len() {
         return transformed_bounds(transform, b.x, b.y, b.w, b.h)
     }
@@ -3986,12 +3945,7 @@ fn node_t.visual_bounds_walk(self, box_t b, [int] parts, int depth,
         b.children[idx],
         parts,
         depth + 1,
-        cum_a,
-        cum_b,
-        cum_c,
-        cum_d,
-        cum_tx,
-        cum_ty,
+        transform,
         at_ms,
     )
 }
@@ -4004,8 +3958,8 @@ pub fn visual_bounds_at_path(node_t root, box_t box, string path, int at_ms):hit
     if parts.len() == 0 || parts[0] != 0 {
         return null
     }
-    return root.visual_bounds_walk(box, parts, 1,
-                                   1000000, 0, 0, 1000000, 0, 0, at_ms)
+    var identity = identity_transform()
+    return root.visual_bounds_walk(box, parts, 1, identity, at_ms)
 }
 
 // ---------------------------------------------------------------------------
