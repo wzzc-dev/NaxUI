@@ -25,9 +25,9 @@ $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $Root
 
-$NaxTag = 'weekly.2026.49'
-$NaxCommit = 'ec02d4607d78cb9099b9c92d40aa69c2ace251dc'
-$NaxTarballSha256 = '14b10b92f134ef87df7f8e6fc03fee5f10a62ea046e17186e4a37350b1a56787'
+$NaxTag = 'weekly.2026.50'
+$NaxCommit = 'f19737caacc3a7aa270a74ae79ff0cd67fe79bce'
+$NaxTarballSha256 = 'ace4a973c21c4da4aa7fb7936f172cc9c17a7dd61217d46ba24436683aa01568'
 $NaxTarballUrl = "https://codeload.github.com/naxlang/nax/tar.gz/refs/tags/$NaxTag"
 $NaxGitUrl = 'https://github.com/naxlang/nax.git'
 $ZigVersion = '0.14.1'
@@ -110,28 +110,6 @@ function Reset-ExtractedSource([string]$Tarball) {
     return $NaxSrc
 }
 
-function Repair-NaxGcBitsSize {
-    # Mirrors scripts/patches/nax-gc-bits-size.patch. Fresh tarball checkouts
-    # do not include git metadata, so Windows applies the one-line fix here.
-    $typeC = Join-Path $NaxSrc 'utils\type.c'
-    $source = [System.IO.File]::ReadAllText($typeC, [System.Text.Encoding]::UTF8)
-    $fixed = '    gc_bits_size = align_up(gc_bits_size, 8) / 8;'
-    if ($source.Contains($fixed)) {
-        Write-Host 'Nax GC bitmap sizing fix already applied'
-        return
-    }
-
-    $broken = '    gc_bits_size = align_up(gc_bits_size, ptr_size);'
-    if (([regex]::Matches($source, [regex]::Escape($broken))).Count -ne 1) {
-        throw "could not apply the Nax GC bitmap sizing fix to $typeC"
-    }
-
-    $source = $source.Replace($broken, $fixed)
-    $utf8 = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($typeC, $source, $utf8)
-    Write-Host 'patched Nax GC bitmap sizing'
-}
-
 function Resolve-Zig {
     $candidates = @($env:ZIG, (Join-Path $ToolchainDir 'zigwheel\ziglang\zig.exe'), (Join-Path $ToolchainDir 'zig\zig.exe'))
     foreach ($candidate in $candidates) {
@@ -157,7 +135,6 @@ function Resolve-Zig {
 }
 
 $NaxSrc = Get-NaxSource
-Repair-NaxGcBitsSize
 
 $zig = Resolve-Zig
 $gcc = Get-Command gcc -ErrorAction SilentlyContinue

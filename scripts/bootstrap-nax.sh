@@ -5,20 +5,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOST_OS="$(uname -s)"
 HOST_ARCH="$(uname -m)"
 
-NAX_TAG="weekly.2026.49"
-NAX_COMMIT="ec02d4607d78cb9099b9c92d40aa69c2ace251dc"
-NAX_TARBALL_SHA256="14b10b92f134ef87df7f8e6fc03fee5f10a62ea046e17186e4a37350b1a56787"
+NAX_TAG="weekly.2026.50"
+NAX_COMMIT="f19737caacc3a7aa270a74ae79ff0cd67fe79bce"
+NAX_TARBALL_SHA256="ace4a973c21c4da4aa7fb7936f172cc9c17a7dd61217d46ba24436683aa01568"
 NAX_TARBALL_URL="https://codeload.github.com/naxlang/nax/tar.gz/refs/tags/${NAX_TAG}"
-GC_BITS_PATCH="scripts/patches/nax-gc-bits-size.patch"
 
 case "${HOST_OS}:${HOST_ARCH}" in
     Linux:x86_64)
         NAX_PLATFORM="linux-amd64"
-        FRAME_PATCH="scripts/patches/nax-amd64-frame.patch"
         ;;
     Darwin:arm64)
         NAX_PLATFORM="darwin-arm64"
-        FRAME_PATCH=""
         ;;
     *)
         echo "error: the pinned Nax toolchain is validated only on Linux x86_64 and macOS arm64." >&2
@@ -26,10 +23,7 @@ case "${HOST_OS}:${HOST_ARCH}" in
         exit 2
         ;;
 esac
-PATCHES="${FRAME_PATCH:-none}"
-if [[ -n "${GC_BITS_PATCH}" ]]; then
-    PATCHES="${PATCHES} ${GC_BITS_PATCH}"
-fi
+PATCHES="none"
 
 TOOLCHAIN_DIR="${NAX_TOOLCHAIN_DIR:-${ROOT}/.toolchain}"
 NAX_SRC="${TOOLCHAIN_DIR}/nax-src"
@@ -87,15 +81,6 @@ fi
 rm -rf "${NAX_SRC}"
 mkdir -p "${NAX_SRC}"
 tar -xzf "${NAX_TARBALL}" --strip-components=1 -C "${NAX_SRC}"
-
-if [[ -n "${FRAME_PATCH}" ]]; then
-    echo "Applying the pinned amd64 frame-addressing fix"
-    patch -p1 -d "${NAX_SRC}" < "${ROOT}/${FRAME_PATCH}"
-fi
-if [[ -n "${GC_BITS_PATCH}" ]]; then
-    echo "Applying the pinned GC bitmap sizing fix"
-    patch -p1 -d "${NAX_SRC}" < "${ROOT}/${GC_BITS_PATCH}"
-fi
 
 cat > "${PIN_FILE}" <<EOF
 tag=${NAX_TAG}
