@@ -392,7 +392,7 @@ Mobile/PWA 是 Web target 的窄视口外壳，不是新的 native 后端。服�
 - **桌面不变**：所有触控命中规则只在 `max-width:480px` 或 `pointer:coarse`
   生效；safe-area 的 `max()` 在普通桌面 inset=0 时回到原 32 px/16 px；PWA head
   和 manifest 是附加元数据。现有 1000×900 Playwright 测试继续覆盖桌面行为。
-- **原生移动 blocker**：pinned Nax `v0.7.4` (`weekly.2026.49`) 的 target
+- **原生移动 blocker**：pinned Nax `v0.7.4` (`weekly.2026.50`) 的 target
   registry 只有 `linux_amd64`、`linux_arm64`、`linux_riscv64`、`darwin_amd64`、
   `darwin_arm64`、`windows_amd64`；`--target ios_arm64` 和
   `--target android_arm64` 都以精确的 `Invalid target` 失败，

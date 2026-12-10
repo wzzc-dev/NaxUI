@@ -952,7 +952,7 @@ Windows/Linux 的 CI 只做编译/静态检查，不冒充 GUI 运行时证据�
 .toolchain/nax-src/build/nax --version
 ```
 
-脚本固定 Nax 为 `weekly.2026.49`（commit `ec02d4607d78cb9099b9c92d40aa69c2ace251dc`），校验 tarball SHA-256 后才解压和构建。Linux x86_64 和 macOS arm64 使用同一套 bootstrap 脚本的不同工具链分支；其他宿主会明确报错。`NAX_TOOLCHAIN_DIR` 可以改变缓存位置，`NAX_ROOT`/`NAX_BIN` 可以指向已有编译器。
+脚本固定 Nax 为 `weekly.2026.50`（commit `f19737caacc3a7aa270a74ae79ff0cd67fe79bce`），校验 tarball SHA-256 后才解压和构建。该版本已包含 GC bitmap 对齐和 Linux amd64 栈帧修复，bootstrap 不再应用下游补丁。Linux x86_64 和 macOS arm64 使用同一套 bootstrap 脚本的不同工具链分支；其他宿主会明确报错。`NAX_TOOLCHAIN_DIR` 可以改变缓存位置，`NAX_ROOT`/`NAX_BIN` 可以指向已有编译器。
 
 Windows 使用 `scripts/bootstrap-nax.ps1`，可以自动下载匹配的 Zig：
 
@@ -1277,7 +1277,7 @@ Web 目标是当前唯一的 mobile/PWA 载体；它不是原生 iOS/Android 后
 ```
 
 **原生 iOS/Android 的精确 blocker**：仓库 pin 的 Nax `v0.7.4`
-(`weekly.2026.49`) 只注册 `linux_amd64`、`linux_arm64`、`linux_riscv64`、
+(`weekly.2026.50`) 只注册 `linux_amd64`、`linux_arm64`、`linux_riscv64`、
 `darwin_amd64`、`darwin_arm64`、`windows_amd64` 六个 target。
 `nax build --target ios_arm64 ...` 和 `--target android_arm64` 都以 exit 1 失败，
 输出 `Invalid target: ios_arm64` / `Invalid target: android_arm64` 和上述六项
