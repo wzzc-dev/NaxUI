@@ -360,6 +360,8 @@ typedef struct {
     int size;
     int bold;
     int italic;
+    int rgb;
+    int alpha;
     char *text;
     CTLineRef line;
     CGFloat ascent;
@@ -390,6 +392,10 @@ typedef struct {
 } nu_wrap_width_t;
 
 static nu_line_cache_t g_lines[NU_LINE_CACHE];
+// Lines that carry an explicit foreground color. CoreText ignores the
+// CGContext fill color when the attributed string has no foreground color
+// attribute and falls back to black, so drawing paths keep their own cache.
+static nu_line_cache_t g_color_lines[NU_LINE_CACHE];
 static nu_typesetter_cache_t g_typesetters[NU_TYPESETTER_CACHE];
 static nu_wrap_width_t g_wrap_widths[NU_WRAP_WIDTH_CACHE];
 static uint8_t g_wrap_width_next[NU_WRAP_WIDTH_CACHE / NU_TEXT_CACHE_WAYS];
@@ -857,20 +863,46 @@ static CTFontRef nui_font_for(int size, int bold, int italic) {
 }
 
 static CFAttributedStringRef nui_attributed_string(const char *text, size_t length,
-                                                    CTFontRef font) {
+                                                    CTFontRef font, int rgb,
+                                                    int alpha) {
     CFStringRef string;
     CFAttributedStringRef attributed;
+    CGColorRef color = NULL;
+    const void *keys[2];
+    const void *values[2];
+    CFIndex count = 1;
     if (!font) return NULL;
     string = CFStringCreateWithBytes(NULL, (const UInt8 *)text, (CFIndex)length,
                                      kCFStringEncodingUTF8, false);
     if (!string) return NULL;
-    const void *key = kCTFontAttributeName;
-    const void *value = font;
+    keys[0] = kCTFontAttributeName;
+    values[0] = font;
+    if (alpha >= 0) {
+        // CTLineDraw ignores the context fill color without this attribute and
+        // draws black, so drawing lines bake rgb/alpha into the line itself.
+        CGFloat components[4] = {
+            ((rgb >> 16) & 0xff) / 255.0,
+            ((rgb >> 8) & 0xff) / 255.0,
+            (rgb & 0xff) / 255.0,
+            alpha / 255.0,
+        };
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        if (space) {
+            color = CGColorCreate(space, components);
+            CGColorSpaceRelease(space);
+        }
+        if (color) {
+            keys[1] = kCTForegroundColorAttributeName;
+            values[1] = color;
+            count = 2;
+        }
+    }
     CFDictionaryRef attributes = CFDictionaryCreate(
-        NULL, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks,
+        NULL, keys, values, count, &kCFTypeDictionaryKeyCallBacks,
         &kCFTypeDictionaryValueCallBacks);
     attributed = attributes ? CFAttributedStringCreate(NULL, string, attributes) : NULL;
     if (attributes) CFRelease(attributes);
+    if (color) CGColorRelease(color);
     CFRelease(string);
     return attributed;
 }
@@ -889,7 +921,21 @@ static CTLineRef nui_shape_line(const char *text, size_t length,
                                int size, int bold, int italic) {
     @autoreleasepool {
         CFAttributedStringRef attributed =
-            nui_attributed_string(text, length, nui_font_for(size, bold, italic));
+            nui_attributed_string(text, length, nui_font_for(size, bold, italic),
+                                  0, -1);
+        if (!attributed) return NULL;
+        CTLineRef line = CTLineCreateWithAttributedString(attributed);
+        CFRelease(attributed);
+        return line;
+    }
+}
+
+static CTLineRef nui_shape_colored_line(const char *text, size_t length, int size,
+                                        int bold, int italic, int rgb, int alpha) {
+    @autoreleasepool {
+        CFAttributedStringRef attributed =
+            nui_attributed_string(text, length, nui_font_for(size, bold, italic),
+                                  rgb, alpha);
         if (!attributed) return NULL;
         CTLineRef line = CTLineCreateWithAttributedString(attributed);
         CFRelease(attributed);
@@ -917,7 +963,21 @@ static void nui_remember_line(nu_line_cache_t *cached, uint64_t hash,
     if (!copy) return;
     free(cached->text);
     if (cached->line) CFRelease(cached->line);
-    *cached = (nu_line_cache_t){hash, size, bold, italic, copy, CFRetain(line), ascent};
+    *cached = (nu_line_cache_t){hash, size, bold, italic, 0, -1, copy,
+                                CFRetain(line), ascent};
+}
+
+static void nui_remember_colored_line(nu_line_cache_t *cached, uint64_t hash,
+                                      const char *text, size_t length, int size,
+                                      int bold, int italic, int rgb, int alpha,
+                                      CTLineRef line, CGFloat ascent) {
+    if (length > 1024) return;
+    char *copy = strndup(text, length);
+    if (!copy) return;
+    free(cached->text);
+    if (cached->line) CFRelease(cached->line);
+    *cached = (nu_line_cache_t){hash, size, bold, italic, rgb, alpha, copy,
+                                CFRetain(line), ascent};
 }
 
 static CTLineRef nui_make_line(const char *text, int size, int bold, int italic,
@@ -939,6 +999,43 @@ static CTLineRef nui_make_line(const char *text, int size, int bold, int italic,
     CTLineGetTypographicBounds(line, &line_ascent, NULL, NULL);
     if (ascent) *ascent = line_ascent;
     nui_remember_line(cached, hash, text, length, size, bold, italic, line, line_ascent);
+    return line;
+}
+
+static uint64_t nui_colored_line_hash(const char *text, size_t length, int size,
+                                      int bold, int italic, int rgb, int alpha) {
+    int fields[2] = {rgb, alpha};
+    return nui_hash_mix(nui_line_hash(text, length, size, bold, italic), fields,
+                        sizeof(fields));
+}
+
+// Drawing counterpart of nui_make_line: the line carries its own foreground
+// color so CTLineDraw reproduces the theme color instead of CoreText's black
+// fallback. The color is part of the cache key, so the same string drawn in
+// different colors never reuses the wrong line.
+static CTLineRef nui_make_colored_line(const char *text, int size, int bold,
+                                       int italic, int rgb, int alpha,
+                                       CGFloat *ascent) {
+    if (ascent) *ascent = 0;
+    if (!text || !text[0] || size <= 0) return NULL;
+    if (alpha < 0) alpha = 0;
+    if (alpha > 255) alpha = 255;
+    size_t length = strlen(text);
+    uint64_t hash = nui_colored_line_hash(text, length, size, bold, italic, rgb, alpha);
+    nu_line_cache_t *cached = &g_color_lines[nui_line_slot(hash, length)];
+    if (cached->text && cached->hash == hash && cached->size == size &&
+        cached->bold == bold && cached->italic == italic && cached->rgb == rgb &&
+        cached->alpha == alpha && strcmp(cached->text, text) == 0) {
+        if (ascent) *ascent = cached->ascent;
+        return CFRetain(cached->line);
+    }
+    CTLineRef line = nui_shape_colored_line(text, length, size, bold, italic, rgb, alpha);
+    if (!line) return NULL;
+    CGFloat line_ascent = 0;
+    CTLineGetTypographicBounds(line, &line_ascent, NULL, NULL);
+    if (ascent) *ascent = line_ascent;
+    nui_remember_colored_line(cached, hash, text, length, size, bold, italic, rgb,
+                              alpha, line, line_ascent);
     return line;
 }
 
@@ -990,7 +1087,8 @@ static nu_typesetter_cache_t *nui_typesetter_for(const char *text, int length,
         if (entry->id < oldest->id) oldest = entry;
     }
     CFAttributedStringRef attributed =
-        nui_attributed_string(text, (size_t)length, nui_font_for(size, bold, 0));
+        nui_attributed_string(text, (size_t)length, nui_font_for(size, bold, 0),
+                              0, -1);
     if (!attributed) return NULL;
     CTTypesetterRef typesetter = CTTypesetterCreateWithAttributedString(attributed);
     CFRelease(attributed);
@@ -1410,7 +1508,7 @@ static void nui_draw_text_on_surface(nu_surface_t *surface, int x, int y,
     CTLineRef line;
     CGFloat ascent;
     if (!surface || !surface->ctx || !text || !text[0] || alpha <= 0) return;
-    line = nui_make_line(text, size, bold, italic, &ascent);
+    line = nui_make_colored_line(text, size, bold, italic, rgb, alpha, &ascent);
     if (!line) return;
     nui_draw_shaped_text(surface, line, ascent, x, y, rgb, alpha, clip);
     CFRelease(line);
@@ -7899,7 +7997,8 @@ static int nui_queue_text(int x, int y, const char *text, int size, int bold,
         return 1;
     }
     command = &g_text_commands[g_text_command_count];
-    command->line = nui_make_line(text, size, bold, italic, &command->ascent);
+    command->line = nui_make_colored_line(text, size, bold, italic, rgb, alpha,
+                                           &command->ascent);
     if (!command->line) {
         nui_flush_text_commands_software();
         g_text_frame_software = 1;
@@ -8156,64 +8255,69 @@ int nu_svg(int x, int y, int width, int height, const char *commands,
     return header_ok;
 }
 
-int nu_measure_text(const char *text, int size, int bold) {
+// Core splits text on '\n' before wrapping, but CTLine has no line-break
+// awareness: measuring a multi-line string as one CTLine reports the sum of
+// every line as a single width and inflates the intrinsic width used by
+// layout. Measure line by line and keep the widest one.
+static int nui_measure_segment(const char *segment, int size, int bold,
+                               int italic, int selector) {
     CTLineRef line;
-    CGFloat ascent;
-    CGFloat descent;
-    CGFloat leading;
+    CGFloat ascent = 0;
+    CGFloat descent = 0;
+    CGFloat leading = 0;
     double width;
-    if (!text || !text[0] || size <= 0) return 0;
-    line = nui_make_line(text, size, bold, 0, &ascent);
+    if (!segment || !segment[0] || size <= 0) return 0;
+    line = nui_make_line(segment, size, bold, italic, &ascent);
     if (!line) return 0;
     width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
     CFRelease(line);
+    if (selector == 1) return (int) ceil(ascent);
+    if (selector == 2) return (int) ceil(descent);
     if (width < 0) return 0;
     return (int) ceil(width);
 }
 
+static int nui_measure_text_lines(const char *text, int size, int bold,
+                                  int italic, int selector) {
+    char buffer[NU_TEXT_BYTES_MAX];
+    const char *cursor;
+    int best = -1;
+    if (!text || !text[0] || size <= 0) return 0;
+    if (!strchr(text, '\n'))
+        return nui_measure_segment(text, size, bold, italic, selector);
+    cursor = text;
+    for (;;) {
+        const char *break_at = strchr(cursor, '\n');
+        size_t length = break_at ? (size_t)(break_at - cursor) : strlen(cursor);
+        int value;
+        if (length > 0 && cursor[length - 1] == '\r') length--;
+        if (length >= sizeof(buffer)) length = sizeof(buffer) - 1;
+        memcpy(buffer, cursor, length);
+        buffer[length] = '\0';
+        value = nui_measure_segment(buffer, size, bold, italic, selector);
+        if (value > best) best = value;
+        if (!break_at) break;
+        cursor = break_at + 1;
+    }
+    return best < 0 ? 0 : best;
+}
+
+int nu_measure_text(const char *text, int size, int bold) {
+    return nui_measure_text_lines(text, size, bold, 0, 0);
+}
+
 int nu_measure_text_metric(const char *text, int size, int bold, int selector) {
-    CTLineRef line;
-    CGFloat ascent;
-    CGFloat descent;
-    CGFloat leading;
-    double width;
     if (selector == 0) return nu_measure_text(text, size, bold);
     if (selector != 1 && selector != 2) return -1;
     if (!text || !text[0] || size <= 0) return -1;
-    line = nui_make_line(text, size, bold, 0, &ascent);
-    if (!line) return -1;
-    width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
-    CFRelease(line);
-    if (width < 0) return -1;
-    if (selector == 1) return (int) ceil(ascent);
-    return (int) ceil(descent);
+    return nui_measure_text_lines(text, size, bold, 0, selector);
 }
 
 int nu_measure_text_styled(const char *text, int size, int bold, int italic,
                            int selector) {
-    CTLineRef line;
-    CGFloat ascent;
-    CGFloat descent;
-    CGFloat leading;
-    double width;
-    if (selector == 0) {
-        if (!text || !text[0] || size <= 0) return 0;
-        line = nui_make_line(text, size, bold, italic, &ascent);
-        if (!line) return 0;
-        width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
-        CFRelease(line);
-        if (width < 0) return 0;
-        return (int) ceil(width);
-    }
-    if (selector != 1 && selector != 2) return -1;
-    if (!text || !text[0] || size <= 0) return -1;
-    line = nui_make_line(text, size, bold, italic, &ascent);
-    if (!line) return -1;
-    width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
-    CFRelease(line);
-    if (width < 0) return -1;
-    if (selector == 1) return (int) ceil(ascent);
-    return (int) ceil(descent);
+    if (selector != 0 && selector != 1 && selector != 2) return -1;
+    if (!text || !text[0] || size <= 0) return selector == 0 ? 0 : -1;
+    return nui_measure_text_lines(text, size, bold, italic, selector);
 }
 
 void nu_push_clip(int x, int y, int width, int height) {
@@ -8779,8 +8883,11 @@ void nu_close(void) {
     for (int i = 0; i < NU_LINE_CACHE; i++) {
         free(g_lines[i].text);
         if (g_lines[i].line) CFRelease(g_lines[i].line);
+        free(g_color_lines[i].text);
+        if (g_color_lines[i].line) CFRelease(g_color_lines[i].line);
     }
     memset(g_lines, 0, sizeof(g_lines));
+    memset(g_color_lines, 0, sizeof(g_color_lines));
     for (int i = 0; i < NU_TYPESETTER_CACHE; i++)
         nui_typesetter_clear(&g_typesetters[i]);
     memset(g_wrap_widths, 0, sizeof(g_wrap_widths));

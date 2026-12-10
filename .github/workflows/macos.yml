@@ -336,12 +336,20 @@ jobs:
           test "$(sips -g pixelHeight naxui-native-macos.png | awk '/pixelHeight/{print $2}')" = "620"
           sips -s format bmp naxui-native-macos.png --out naxui-native-macos.bmp >/dev/null
           python3 ../../tests/smoke/macos_bmp_stats.py naxui-native-macos.bmp \
+            --theme-colors \
             | tee /tmp/snapshot-stats.txt
           grep -q '^width=480$' /tmp/snapshot-stats.txt
           grep -q '^height=620$' /tmp/snapshot-stats.txt
           colors="$(sed -n 's/^colors=//p' /tmp/snapshot-stats.txt)"
           test -n "$colors"
           test "$colors" -gt 20
+          # Text must use astryx_dark_tokens().text_primary; pure black means
+          # CoreText fell back to its default fill instead of the theme color.
+          text_primary="$(sed -n 's/^text_primary=//p' /tmp/snapshot-stats.txt)"
+          pure_black="$(sed -n 's/^pure_black=//p' /tmp/snapshot-stats.txt)"
+          test -n "$text_primary"
+          test "$text_primary" -gt 100
+          test "$pure_black" -eq 0
 
       - name: Web HTTP smoke on macOS
         run: ./tests/smoke/web_smoke.sh

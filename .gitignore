@@ -18,6 +18,9 @@
 /native_counter_portable
 /headless_report
 
+# Snapshots written into the repository root by examples and smoke tests
+/naxui-*.png
+
 # Native shim build products
 /native/lib/
 /gpu/lib/

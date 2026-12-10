@@ -121,9 +121,24 @@ def color_components(image, selector):
     return list(merged.values())
 
 
+def count_color(image, target):
+    data, offset, width, height, stride, bpp, top_down = image
+    red, green, blue = target
+    total = 0
+    for row in range(height):
+        base = offset + row * stride
+        for x in range(width):
+            at = base + x * bpp
+            if data[at + 2] == red and data[at + 1] == green and data[at] == blue:
+                total += 1
+    return total
+
+
 def main():
     if len(sys.argv) not in (2, 3):
-        raise SystemExit(f"usage: {sys.argv[0]} <bmp> [--regions]")
+        raise SystemExit(
+            f"usage: {sys.argv[0]} <bmp> [--regions] [--theme-colors]"
+        )
     path = sys.argv[1]
     image = load_bmp(path)
     data, _, width, height, _, _, _ = image
@@ -131,6 +146,16 @@ def main():
     print(f"height={height}")
     print(f"colors={sampled_colors(image)}")
     print(f"sha256={hashlib.sha256(data).hexdigest()}")
+
+    if len(sys.argv) == 3 and sys.argv[2] == "--theme-colors":
+        # Only valid for headless CoreGraphics snapshots, which are written
+        # without a display color profile. Window screenshots go through
+        # WindowServer and sips shifts channels, so exact colors do not hold.
+        # text_primary matches astryx_dark_tokens().text_primary; pure_black
+        # catches text that fell back to CoreText's default black fill.
+        print(f"text_primary={count_color(image, (223, 226, 229))}")
+        print(f"pure_black={count_color(image, (0, 0, 0))}")
+        return
 
     if len(sys.argv) == 3 and sys.argv[2] == "--regions":
         # WindowServer applies the display color profile when screencapture
