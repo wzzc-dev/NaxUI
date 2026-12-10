@@ -1,0 +1,68 @@
+mod desktop
+
+import fmt
+import libc
+import os
+import naxui.core as ui
+import naxui.examples.astryx_proto.view
+import naxui.headless as headless
+import naxui.native as native
+
+fn usage() {
+    println('usage: astryx_proto [--snapshot <path>] [--time <ms>] [--dump]')
+}
+
+fn main() {
+    var args = os.args()
+    var snapshot_mode = false
+    var dump_mode = false
+    var snapshot_path = ''
+    var fixed_time = 1400
+    var i = 1
+    for i < args.len() {
+        var arg = args[i]
+        if arg == '--snapshot' {
+            if i + 1 >= args.len() {
+                usage()
+                return
+            }
+            snapshot_mode = true
+            snapshot_path = args[i + 1]
+            i += 2
+        } else if arg == '--time' {
+            if i + 1 >= args.len() {
+                usage()
+                return
+            }
+            fixed_time = ui.int_value(args[i + 1])
+            i += 2
+        } else if arg == '--dump' {
+            dump_mode = true
+            i += 1
+        } else {
+            usage()
+            return
+        }
+    }
+    ui.set_theme(ui.astryx_theme())
+    if dump_mode {
+        ui.freeze_clock(fixed_time)
+        var root = view.view(0)
+        println(headless.tree(root))
+        println(headless.boxes(root, 1280))
+        return
+    }
+    if snapshot_mode {
+        ui.freeze_clock(fixed_time)
+        var ok = native.snapshot(view.view(0), 1280, 2000, snapshot_path)
+        if !ok {
+            println(fmt.sprintf('[NaxUI] snapshot failed: %s', snapshot_path))
+            libc.exit(1)
+        }
+        println(fmt.sprintf('[NaxUI] wrote %s at %dms', snapshot_path, fixed_time))
+        return
+    }
+    native.run('NaxUI Components', 1280, 1000, fn():ui.node_t {
+        return view.view(-1)
+    })
+}

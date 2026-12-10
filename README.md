@@ -9,6 +9,8 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的声明式原生 UI 框�
 
 当前 `package.toml` 版本为 **0.2.6**。仓库包含 Nax 核心库、Linux/Windows/macOS 原生窗口后端、Web 与 WebView 载体、headless/GPU/portable 目标、可运行示例、运行时 smoke 和四个平台的 CI workflow。
 
+默认视觉基线是一套 Astryx-inspired dark tokens：canvas/surface/recess/popover 层级、text/border/overlay 状态、brand/success/warning/danger、control heights、radius、type scale 和 motion duration 都集中在 `core/core.n` 的 `astryx_tokens_t`。现有 `theme_t` 只是这些 token 的兼容投影，`ui.set_theme()`、`ui.astryx_light_theme()` 与 `ui.reset_theme()` 可以切换或恢复默认主题。
+
 ## 目录
 
 - [概览](#概览)
@@ -38,11 +40,17 @@ NaxUI 的设计目标是让界面代码保持 Nax 的值语义：视图函数返
 
 ## 截图
 
-以下截图均来自仓库自身示例的真实构建与运行结果；Native 示例图通常由 Cocoa/CoreGraphics 离屏快照生成，表单控件和颜色 emoji 图来自真实 Aqua/Linux Xvfb 窗口 smoke 与 Windows 本机 DirectWrite/D2D 离屏 DIB smoke，Web 图由 Playwright Chromium 访问真实 Nax `std/http` 服务捕获。macOS 真实窗口的 glyph-atlas 与颜色 emoji 证据另见 [`docs/macos-bringup.md`](docs/macos-bringup.md)；Linux 原生 color emoji 证据见 [`docs/linux-bringup.md`](docs/linux-bringup.md) 第 10 节；Windows 颜色 emoji 与文本路径证据见 [`docs/windows-bringup.md`](docs/windows-bringup.md) §16。
+以下截图均来自仓库自身示例的真实构建与运行结果。`native-showcase.png` 与 `native-counter.png` 已切换到默认 Astryx dark tokens，并由 Linux x86_64 pinned toolchain 的 native `--snapshot` 入口生成；其余 Native 证据图仍来自对应平台的 Cocoa/CoreGraphics、Aqua/Linux Xvfb 或 Windows DirectWrite/D2D 路径，Web 图由 Playwright Chromium 访问真实 Nax `std/http` 服务捕获。macOS 真实窗口的 glyph-atlas 与颜色 emoji 证据另见 [`docs/macos-bringup.md`](docs/macos-bringup.md)；Linux 原生 color emoji 证据见 [`docs/linux-bringup.md`](docs/linux-bringup.md) 第 10 节；Windows 颜色 emoji 与文本路径证据见 [`docs/windows-bringup.md`](docs/windows-bringup.md) §16。
 
-Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
+Showcase 截图可以按当前主题重新生成：
 
 ```bash
+# Linux x86_64
+./scripts/build-native.sh examples/showcase/showcase.n ./build/showcase
+./build/showcase --snapshot docs/screenshots/readme/native-showcase.png
+
+# macOS arm64
+./scripts/build-native-macos.sh examples/showcase/showcase.n build-macos/showcase
 ./build-macos/showcase --snapshot docs/screenshots/readme/native-showcase.png
 ```
 
@@ -50,11 +58,11 @@ Showcase 截图可以按“macOS arm64”一节的构建命令重新生成：
   <tr>
     <td width="50%" valign="top">
       <a href="docs/screenshots/readme/native-showcase.png"><img src="docs/screenshots/readme/native-showcase.png" alt="NaxUI Showcase 示例截图" width="100%"></a><br>
-      <sub><a href="examples/showcase/showcase.n"><code>examples/showcase/showcase.n</code></a>：按钮、表单、grid/wrap/scroll 与样式组合。</sub>
+      <sub><a href="examples/showcase/showcase.n"><code>examples/showcase/showcase.n</code></a>：Astryx dark 默认主题、按钮/表单、grid/wrap/scroll 与 token/代码卡片。</sub>
     </td>
     <td width="50%" valign="top">
       <a href="docs/screenshots/readme/native-counter.png"><img src="docs/screenshots/readme/native-counter.png" alt="NaxUI Native Counter 示例截图" width="100%"></a><br>
-      <sub><a href="examples/native_counter/native_counter.n"><code>examples/native_counter/native_counter.n</code></a>：原生计数器、复选框和单行/多行输入。</sub>
+      <sub><a href="examples/native_counter/native_counter.n"><code>examples/native_counter/native_counter.n</code></a>：默认 Astryx dark 下的原生计数器、复选框和单行/多行输入。</sub>
     </td>
   </tr>
   <tr>
@@ -649,8 +657,8 @@ Nax 核心用 UTF-8 scalar 解码后的 grapheme cluster 识别 emoji run：简�
 
 ### 主题、动画与图片（v1）
 
-- **主题令牌**：`theme_t` 统一声明颜色、间距、字号和圆角。`light_theme()`、`dark_theme()`、`theme()`、`set_theme()` 和 `toggle_theme()` 支持运行时切换；`space_*()`、`font_*()`、`radius_*()` 读取当前主题。既有 `primary_color()`、`muted()`、`card_color()` 等 helper 保留，并映射到当前 `theme_t`。
-- **语义 token**：组件默认样式保存 `color_token_t`（如 `CARD`、`INK`、`PRIMARY`），native 在 draw 时解析，Web 输出 `--nax-color-*` CSS 变量，因此切换主题不需要重建另一套组件。自定义主题可修改 `theme_t` 字段后调用 `ui.set_theme()`。
+- **主题令牌**：`astryx_tokens_t` 是默认视觉基线的 canonical token 集（Astryx dark/light），`theme_t` 是面向既有组件的兼容投影。`theme()` 未设置时返回 `astryx_dark_theme()`；`light_theme()`、`dark_theme()`、`astryx_light_theme()`、`astryx_theme()`、`set_theme()`、`reset_theme()` 和 `toggle_theme()` 支持运行时切换或恢复默认；`space_*()`、`font_*()`、`radius_*()` 读取当前投影。
+- **语义 token**：组件默认样式保存 `color_token_t`（如 `CARD`、`INK`、`PRIMARY`），native 在 draw 时解析，Web 输出 `--nax-color-*` CSS 变量，因此切换主题不需要重建另一套组件。按钮 hover 使用 `overlay_pressed` 兼容投影，输入框/select focus 使用 brand/focus token，disabled 在 native 与 Web 都真实降低可交互视觉；自定义主题可修改 token 字段后调用 `ui.set_theme()`。
 - **动画 v1**：`ui.animate(from, to, duration_ms, easing)` 和 `ui.animate_color(from, to, duration_ms, easing)` 创建补间；`*_at(start_ms, ...)` 版本用于固定起始时间。节点修饰符支持 `.opacity()`、`.offset()`、`.animate_opacity()`、`.animate_offset_x/y()` 与 `.animate_bg/fg/border()`。Native 使用现有 16 ms poll/present 循环重绘，Web 序列化为 CSS keyframes；没有新增线程。
 - **确定性时钟**：native 窗口安装单调时钟，`animations_active()` 驱动动画帧。测试/headless 可调用 `freeze_clock(ms)`、`set_clock(fn)`、`clear_clock()` 和 `animations_active_at(root, ms)`，在同一毫秒得到相同的 opacity、offset 和颜色。
 - **图片**：`ui.image(path).size(w, h).alt('...')` 在 native 走 `canvas_t.image` 光栅路径，Web 输出带 missing fallback 的 `<img>`。macOS 使用 ImageIO，Linux/Windows/GPU 使用 vendored `stb_image`；解码器启用 PNG/JPEG，当前 fixture、测试和截图验证 PNG。Native 路径按进程工作目录解析；Web 资源只允许 `assets/`、`examples/` 和 PWA 图标目录 `packaging/icons/` 下的 PNG/JPEG，并通过 `/asset?path=` 提供。
@@ -892,7 +900,8 @@ Windows/Linux 的 CI 只做编译/静态检查，不冒充 GUI 运行时证据�
 - [`examples/web_counter/web_counter.n`](examples/web_counter/web_counter.n)：服务端渲染的计数器、受控输入和逐键事件。
 - [`examples/native_counter/native_counter.n`](examples/native_counter/native_counter.n)：原生窗口、IME、多行输入、进度条和无头快照。
 - [`examples/todo/todo_core.n`](examples/todo/todo_core.n)：Todo 共享状态、视图和事件逻辑；Web 入口 [`todo.n`](examples/todo/todo.n)，原生入口 [`native.n`](examples/todo/native.n)。
-- [`examples/showcase/showcase.n`](examples/showcase/showcase.n)：布局、控件和样式组合展示。
+- [`examples/showcase/showcase.n`](examples/showcase/showcase.n)：Astryx dark 默认主题下的布局、控件和样式组合展示入口。
+- [`examples/astryx_proto/desktop/desktop.n`](examples/astryx_proto/desktop/desktop.n) / [`examples/astryx_proto/site/site.n`](examples/astryx_proto/site/site.n)：111 个组件、11 个分组的 Astryx 组件目录；共享视图在 [`examples/astryx_proto/view/view.n`](examples/astryx_proto/view/view.n)，Native 与 Web 使用同一组 `astryx_dark_tokens()`；[真实 X11 窗口截图](docs/evidence/astryx/native-catalog-live.png)。
 - [`examples/widgets/widgets.n`](examples/widgets/widgets.n)：tabs、table、10,000 行虚拟列表和原生快照/窗口。
 - [`examples/widgets_web/widgets_web.n`](examples/widgets_web/widgets_web.n)：Web 端的语义 tabs、真实 table 和 scrollTop 虚拟列表。
 - [`examples/form_widgets/form_widgets.n`](examples/form_widgets/form_widgets.n)：radio/switch/slider/普通/搜索/多选 select/tree 的值语义 native 示例，包含快照和真实窗口入口；[真实 macOS 窗口截图](docs/screenshots/readme/native-form-widgets.png)、[搜索过滤](docs/screenshots/readme/native-form-widgets-search.png)、[无匹配空态](docs/screenshots/readme/native-form-widgets-search-empty.png)、[多选](docs/screenshots/readme/native-form-widgets-multi.png) 和 [radio roving focus](docs/screenshots/readme/native-form-widgets-radio.png)。
@@ -1746,7 +1755,7 @@ macOS arm64 上的三框架 UI 性能基准、每轮原始测量、profile 和�
 | `headless/` | 无窗口节点树/布局盒输出 |
 | `web/` | Nax `std/http` 服务端 HTML、会话、认证、持久化和事件协议 |
 | `webview/` | GTK3/WebKitGTK、Win32/WebView2、Cocoa/WKWebView 适配器 |
-| `examples/` | counter、todo、showcase、widgets、widgets_web、form_widgets、rich_text、rich_editor、markdown、WebView 和 bridge 示例 |
+| `examples/` | counter、todo、showcase、Astryx 组件目录、widgets、widgets_web、form_widgets、rich_text、rich_editor、markdown、WebView 和 bridge 示例 |
 | `bin/naxui-cli` | 开发者 CLI 的 POSIX 入口；命令名刻意与打包应用 `/usr/bin/naxui` 区分 |
 | `templates/naxui-cli/` | `counter`、`todo`、`desktop` 项目脚手架模板 |
 | `tests/` | Nax 测试文件、Web/HTTP/HTTPS 测试和运行时 smoke |

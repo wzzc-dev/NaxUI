@@ -20,6 +20,10 @@ test 'color hex' {
     var c = ui.rgb(53, 99, 233)
     testing.assert(c.hex() == '#3563e9')
     testing.assert(c.pack() == 0x3563e9)
+    testing.assert(ui.astryx_dark_tokens().dark)
+    testing.assert(ui.astryx_dark_tokens().canvas.hex() == '#111112')
+    testing.assert(ui.astryx_dark_theme().paper.pack() == ui.astryx_dark_tokens().canvas.pack())
+    testing.assert(ui.astryx_light_tokens().canvas.hex() == '#f8f4ed')
 }
 
 test 'tree modifiers' {
@@ -230,6 +234,18 @@ test 'tap toggles checkbox and fires buttons' {
 test 'text wrapping' {
     var lines = ui.wrap_text('这是一段需要换行的中文文本，长度超过可用宽度。', 16, 120)
     testing.assert(lines.len() > 1)
+    var explicit = ui.wrap_text('one\ntwo', 10, 100)
+    testing.assert(explicit.len() == 2)
+    testing.assert(explicit[0] == 'one')
+    testing.assert(explicit[1] == 'two')
+    var trailing = ui.wrap_text('one\n', 10, 100)
+    testing.assert(trailing.len() == 2)
+    testing.assert(trailing[1] == '')
+    var blank = ui.wrap_text('a\n\nb', 10, 100)
+    testing.assert(blank.len() == 3)
+    testing.assert(blank[1] == '')
+    var unbounded = ui.wrap_text('one\ntwo', 10, 0)
+    testing.assert(unbounded.len() == 2)
     var root = ui.card().with_children([
         ui.muted_text('这是一段需要换行的中文文本，长度超过可用宽度，用来验证原生布局不会溢出。'),
     ])

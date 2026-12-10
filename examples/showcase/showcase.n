@@ -1,64 +1,279 @@
 mod showcase
 
-import fmt
 import os
 import naxui.core as ui
 import naxui.headless as headless
 import naxui.native as native
 
-fn view():ui.node_t {
-    return ui.column().pad(32).gap(18).fill().with_children([
-        ui.row().gap(12).align(ui.align_t.CENTER).with_children([
-            ui.text('NaxUI').font(40).bold().fg(ui.primary_color()),
-            ui.text('一个贴着 Nax 语法生长的 GUI 框架').font(14).fg(ui.muted()),
+fn tok():ui.astryx_tokens_t {
+    return ui.astryx_dark_tokens()
+}
+
+fn clear():ui.color_t {
+    return ui.rgba(0, 0, 0, 0)
+}
+
+fn dot(int size, ui.color_t color):ui.node_t {
+    return ui.column().size(size, size).radius(size / 2).bg(color)
+}
+
+fn pill(string label, ui.color_t bg, ui.color_t fg, int height):ui.node_t {
+    return ui.row().h(height).pad_xy(9, 0).radius(999).bg(bg).align(ui.align_t.CENTER).with_children([
+        ui.text(label).font(10).bold().fg(fg),
+    ])
+}
+
+fn brand_mark():ui.node_t {
+    return ui.column().size(30, 30).radius(9).bg(tok().accent).center().with_children([
+        ui.text('N').font(16).bold().fg(tok().on_accent),
+    ])
+}
+
+fn nav_item(string label, bool active):ui.node_t {
+    var fg = tok().text_secondary
+    var bg = clear()
+    if active {
+        fg = tok().text_primary
+        bg = tok().overlay_hover
+    }
+    var text = ui.text(label).font(12).fg(fg)
+    if active {
+        text = text.bold()
+    }
+    return ui.row().h(30).pad_xy(11, 0).radius(999).bg(bg).align(ui.align_t.CENTER).with_children([
+        text,
+    ])
+}
+
+fn top_nav():ui.node_t {
+    return ui.row().fill().h(54).pad_xy(18, 0).radius(18).bg(tok().surface).border(tok().border_emphasized, 1).align(ui.align_t.CENTER).with_children([
+        ui.row().w(230).gap(10).align(ui.align_t.CENTER).with_children([
+            brand_mark(),
+            ui.text('NaxUI').font(18).bold().fg(tok().text_primary),
+            pill('0.2.6', tok().overlay_pressed, tok().text_secondary, 22),
         ]),
-        ui.muted_text('同一棵节点树可以渲染到原生窗口、浏览器，或者无 DOM 的测试后端。'),
-        ui.divider(),
-        ui.row().gap(10).with_children([
-            ui.primary_button('主要操作').on_click(fn() {}),
-            ui.button('次要操作').on_click(fn() {}),
-            ui.button('已禁用').set_disabled(true),
+        ui.row().grow(1).gap(4).align(ui.align_t.CENTER).with_children([
+            nav_item('Overview', true),
+            nav_item('Components', false),
+            nav_item('Docs', false),
+            nav_item('Examples', false),
         ]),
-        ui.card().gap(12).with_children([
-            ui.text('表单控件').bold().font(18),
-            ui.input('输入一些文字…').on_input(fn(string value) {}),
-            ui.checkbox('启用通知', true).on_change(fn(bool value) {}),
-            ui.text('进度 72%').font(13).fg(ui.muted()),
-            ui.progress(72),
+        ui.row().w(310).gap(8).align(ui.align_t.CENTER).with_children([
+            ui.spacer(1).grow(1),
+            pill('⌘ K', tok().overlay_hover, tok().text_secondary, 26),
+            pill('GitHub  ↗', tok().accent, tok().on_accent, 32),
         ]),
-        ui.card().gap(10).role('group').label('高级布局').hint('grid / wrap / scroll').with_children([
-            ui.text('高级布局').bold().font(18),
-            ui.grid(2).gap(10).with_children([
-                ui.primary_button('Grid A').on_click(fn() {}),
-                ui.button('Grid B').on_click(fn() {}),
-                ui.button('Grid C').on_click(fn() {}),
-                ui.button('Grid D').on_click(fn() {}),
+    ])
+}
+
+fn focus_field(string placeholder):ui.node_t {
+    var field = ui.input(placeholder).fill()
+    field.style.padding_y = 8
+    return ui.column().fill().pad(2).radius(14).border(tok().focus_ring, 2).with_children([
+        field,
+    ])
+}
+
+fn preview_window():ui.node_t {
+    return ui.column().fill().pad(14).gap(10).radius(14).bg(tok().canvas).border(tok().border, 1).with_children([
+        ui.row().align(ui.align_t.CENTER).with_children([
+            ui.row().gap(5).with_children([
+                dot(7, tok().danger),
+                dot(7, tok().warning),
+                dot(7, tok().success),
             ]),
-            ui.row().gap(8).wrap().with_children([
-                ui.text('basis').font(12).bold().fg(ui.primary_color()).bg(ui.accent_soft()).pad(6).radius(6).basis(70),
-                ui.text('wrap').font(12).bold().fg(ui.primary_color()).bg(ui.accent_soft()).pad(6).radius(6).basis(70),
-                ui.text('grid').font(12).bold().fg(ui.primary_color()).bg(ui.accent_soft()).pad(6).radius(6).basis(70),
-                ui.text('scroll').font(12).bold().fg(ui.primary_color()).bg(ui.accent_soft()).pad(6).radius(6).basis(80),
-                ui.text('clip').font(12).bold().fg(ui.primary_color()).bg(ui.accent_soft()).pad(6).radius(6).basis(70),
-            ]),
-            ui.column().h(96).gap(6).scroll().on_scroll(fn(int delta) {}).with_children([
-                ui.muted_text('可滚动行 1：滚轮向上/向下会触发 on_scroll。'),
-                ui.muted_text('可滚动行 2：容器外的内容被命中测试裁剪。'),
-                ui.muted_text('可滚动行 3：Native 绘制时使用 canvas clip。'),
-                ui.muted_text('可滚动行 4：Web 端保存 scrollTop。'),
-                ui.muted_text('可滚动行 5：scroll_to 设置初始偏移。'),
-            ]),
+            ui.spacer(1).grow(1),
+            ui.text('window.nax').font(10).fg(tok().text_disabled),
         ]),
-        ui.card().gap(8).with_children([
-            ui.text('为什么是值语义？').bold().font(18),
-            ui.muted_text('node_t 是普通 struct，修饰符返回新的 node_t；children 是 [node_t]。没有虚 DOM，也不需要生命周期标注。'),
-            ui.muted_text('布局与绘制都只依赖数组下标和递归，GC 负责回收整棵树。'),
-        ]),
+        ui.text('Welcome back').font(21).bold().fg(tok().text_primary),
+        ui.text('One tree, every target.').font(12).fg(tok().text_secondary),
+        focus_field('you@example.com'),
         ui.row().gap(8).with_children([
-            ui.text('signal<T>').font(12).bold().fg(ui.primary_color()).bg(ui.accent_soft()).pad(6).radius(6),
-            ui.text('union event_t').font(12).bold().fg(ui.primary_color()).bg(ui.accent_soft()).pad(6).radius(6),
-            ui.text('canvas_t interface').font(12).bold().fg(ui.primary_color()).bg(ui.accent_soft()).pad(6).radius(6),
+            ui.primary_button('Continue'),
+            ui.button('Later'),
         ]),
+        ui.row().fill().align(ui.align_t.CENTER).with_children([
+            ui.text('Setup').font(10).fg(tok().text_secondary),
+            ui.spacer(1).grow(1),
+            ui.text('68%').font(10).bold().fg(tok().text_primary),
+        ]),
+        ui.progress(68).h(8),
+    ])
+}
+
+fn preview_card():ui.node_t {
+    return ui.column().w(340).pad(16).gap(12).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
+        ui.row().align(ui.align_t.CENTER).with_children([
+            ui.text('Component preview').font(12).bold().fg(tok().text_secondary),
+            ui.spacer(1).grow(1),
+            pill('LIVE', tok().success_soft, tok().success, 22),
+        ]),
+        preview_window(),
+    ])
+}
+
+fn hero():ui.node_t {
+    return ui.row().fill().gap(26).with_children([
+        ui.column().grow(1).gap(16).with_children([
+            ui.row().gap(8).with_children([
+                pill('ASTRIX DEFAULT', tok().brand_soft, tok().brand, 24),
+                pill('VALUE SEMANTICS', tok().overlay_hover, tok().text_secondary, 24),
+            ]),
+            ui.text('Native UIs,\nwritten in Nax.').font(50).bold().fg(tok().text_primary),
+            ui.text('One explicit node_t tree for native windows, the browser, WebView, and headless tests.')
+                .font(15)
+                .fg(tok().text_secondary)
+                .w(500),
+            ui.row().gap(10).align(ui.align_t.CENTER).with_children([
+                ui.primary_button('Get started'),
+                ui.button('View components'),
+                ui.spacer(1).grow(1),
+                ui.avatar('NX', 30).bg(tok().overlay_pressed).fg(tok().text_primary),
+            ]),
+            ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+                dot(6, tok().success),
+                ui.text('Native · Web · WebView · Headless').font(11).fg(tok().text_disabled),
+            ]),
+        ]),
+        preview_card(),
+    ])
+}
+
+fn metric(string value, string label, ui.color_t accent):ui.node_t {
+    return ui.column().grow(1).pad(16).gap(7).radius(16).bg(tok().surface).border(tok().border, 1).with_children([
+        ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+            ui.text(value).font(27).bold().fg(tok().text_primary),
+            dot(7, accent),
+        ]),
+        ui.text(label).font(11).fg(tok().text_secondary),
+    ])
+}
+
+fn metrics():ui.node_t {
+    return ui.row().fill().gap(14).with_children([
+        metric('4', 'render targets', tok().brand),
+        metric('1', 'node tree', tok().success),
+        metric('0', 'virtual DOM', tok().warning),
+    ])
+}
+
+fn section_header(string title, string badge, ui.color_t badge_bg, ui.color_t badge_fg):ui.node_t {
+    return ui.row().fill().align(ui.align_t.CENTER).with_children([
+        ui.text(title).font(16).bold().fg(tok().text_primary),
+        ui.spacer(1).grow(1),
+        pill(badge, badge_bg, badge_fg, 22),
+    ])
+}
+
+fn components_card():ui.node_t {
+    return ui.column().grow(1).h(350).pad(20).gap(14).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
+        section_header('Default components', 'ASTRIX', tok().brand_soft, tok().brand),
+        ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+            ui.primary_button('Primary'),
+            ui.button('Secondary'),
+            ui.button('Disabled').set_disabled(true),
+        ]),
+        ui.row().fill().gap(14).align(ui.align_t.CENTER).with_children([
+            focus_field('Search components…').grow(1),
+            ui.switch('Sync', true),
+        ]),
+        ui.row().fill().gap(18).align(ui.align_t.CENTER).with_children([
+            ui.checkbox('Notifications', true),
+            ui.checkbox('Auto-save', false),
+        ]),
+        ui.segmented(['Design', 'Code', 'Preview'], 0).w(310),
+        ui.row().fill().align(ui.align_t.CENTER).with_children([
+            ui.text('Build progress').font(10).fg(tok().text_secondary),
+            ui.spacer(1).grow(1),
+            ui.text('68%').font(10).bold().fg(tok().text_primary),
+        ]),
+        ui.progress(68).h(8),
+        ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+            ui.badge('Stable', ui.badge_tone_t.SUCCESS),
+            ui.badge('Beta', ui.badge_tone_t.PRIMARY),
+            ui.badge('Deprecated', ui.badge_tone_t.WARNING),
+            ui.badge('Blocked', ui.badge_tone_t.DANGER),
+        ]),
+    ])
+}
+
+fn token_row(string label, ui.color_t color):ui.node_t {
+    return ui.row().fill().h(22).align(ui.align_t.CENTER).gap(10).with_children([
+        ui.column().size(14, 14).radius(4).bg(color).border(tok().border_emphasized, 1),
+        ui.text(label).font(11).fg(tok().text_secondary),
+        ui.spacer(1).grow(1),
+        ui.text(color.hex()).font(10).fg(tok().text_disabled),
+    ])
+}
+
+fn token_card():ui.node_t {
+    return ui.column().w(330).h(350).pad(20).gap(10).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
+        section_header('Design tokens', 'DARK', tok().overlay_hover, tok().text_secondary),
+        token_row('canvas', tok().canvas),
+        token_row('surface', tok().surface),
+        token_row('popover', tok().popover),
+        token_row('brand', tok().brand),
+        token_row('success', tok().success),
+        token_row('danger', tok().danger),
+        ui.divider(),
+        ui.row().gap(12).align(ui.align_t.CENTER).with_children([
+            ui.text('Aa').font(36).bold().fg(tok().text_primary),
+            ui.column().gap(2).with_children([
+                ui.text('Display 42 / Body 14').font(11).fg(tok().text_secondary),
+                ui.text('radius 8 · 12 · 16 · pill').font(10).fg(tok().text_disabled),
+            ]),
+        ]),
+    ])
+}
+
+fn code_line(string number, string code, string comment):ui.node_t {
+    return ui.row().gap(10).align(ui.align_t.CENTER).with_children([
+        ui.text(number).font(10).fg(tok().text_disabled).w(14),
+        ui.text(code).font(11).fg(tok().text_primary),
+        ui.spacer(1).grow(1),
+        ui.text(comment).font(10).fg(tok().text_disabled),
+    ])
+}
+
+fn code_card():ui.node_t {
+    return ui.column().fill().pad(20).gap(12).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
+        section_header('One tree. Four renderers.', 'NAX', tok().success_soft, tok().success),
+        ui.row().fill().gap(24).with_children([
+            ui.column().grow(1).pad(14).gap(5).radius(12).bg(tok().canvas).border(tok().border, 1).with_children([
+                code_line('1', 'let view = ui.card().gap(12)', ''),
+                code_line('2', '  .with_children([', ''),
+                code_line('3', '    ui.heading("NaxUI")', ''),
+                code_line('4', '    ui.primary_button("Run")', ''),
+                code_line('5', '  ])', 'no DOM diff'),
+            ]),
+            ui.column().w(300).gap(8).with_children([
+                ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+                    dot(6, tok().success), ui.text('Native window').font(11).fg(tok().text_secondary),
+                ]),
+                ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+                    dot(6, tok().success), ui.text('Web HTML + ARIA').font(11).fg(tok().text_secondary),
+                ]),
+                ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+                    dot(6, tok().success), ui.text('WebView bridge').font(11).fg(tok().text_secondary),
+                ]),
+                ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+                    dot(6, tok().success), ui.text('Headless geometry').font(11).fg(tok().text_secondary),
+                ]),
+            ]),
+        ]),
+    ])
+}
+
+fn view():ui.node_t {
+    return ui.column().fill().bg(tok().canvas).pad(32).gap(18).with_children([
+        top_nav(),
+        hero(),
+        metrics(),
+        ui.row().fill().gap(16).with_children([
+            components_card(),
+            token_card(),
+        ]),
+        code_card(),
     ])
 }
 
@@ -71,11 +286,11 @@ fn main() {
         }
         var root = view()
         println(headless.tree(root))
-        var ok = native.snapshot(root, 680, 1040, args[2])
+        var ok = native.snapshot(root, 960, 1140, args[2])
         if ok {
-            println(fmt.sprintf('[NaxUI] wrote %s', args[2]))
+            println('[NaxUI] wrote ' + args[2])
         }
         return
     }
-    native.run('NaxUI Showcase', 720, 1040, view)
+    native.run('NaxUI Showcase', 1000, 1140, view)
 }

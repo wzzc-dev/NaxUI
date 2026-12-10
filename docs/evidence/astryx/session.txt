@@ -1,0 +1,7 @@
+2026-12-10 Linux x86_64 real X11 window capture
+toolchain: Nax v0.7.4, weekly.2026.49, nax-src 52d69d7de7b7
+display: Xvfb :88 1400x1100x24
+window: "NaxUI Components", geometry 1280x1000 at 0,0
+backend: native: GTK3 + GtkGLArea window backend (:88)
+capture: import -window root /tmp/astryx-live.png, cropped to 1280x1000
+pixel check: canvas corner rgb(17,17,18) = #111112; full frame 8757 colors

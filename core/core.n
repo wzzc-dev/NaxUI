@@ -114,6 +114,62 @@ pub type theme_t = struct {
     int radius_lg
 }
 
+// Tokens measured from the Astryx component library. Keep these as the
+// canonical values; theme_t is the compatibility projection used by existing
+// widgets.
+pub type astryx_tokens_t = struct {
+    bool dark
+    color_t canvas
+    color_t surface
+    color_t recess
+    color_t popover
+    color_t text_primary
+    color_t text_secondary
+    color_t text_disabled
+    color_t border
+    color_t border_emphasized
+    color_t overlay_hover
+    color_t overlay_pressed
+    color_t accent
+    color_t on_accent
+    color_t brand
+    color_t brand_soft
+    color_t success
+    color_t success_soft
+    color_t warning
+    color_t warning_soft
+    color_t danger
+    color_t danger_soft
+    color_t danger_text
+    color_t track
+    color_t focus_ring
+    int radius_inner
+    int radius_element
+    int radius_container
+    int radius_page
+    int radius_full
+    int control_sm
+    int control_md
+    int control_lg
+    int duration_fast
+    int duration_medium
+    int duration_slow
+    int type_display
+    int type_display_line
+    int type_section
+    int type_section_line
+    int type_body
+    int type_body_line
+    int type_caption
+    int type_caption_line
+    int space_2
+    int space_4
+    int space_6
+    int space_8
+    int space_12
+    int space_16
+}
+
 pub fn light_theme():theme_t {
     return theme_t{
         dark: false,
@@ -172,6 +228,159 @@ pub fn dark_theme():theme_t {
     }
 }
 
+pub fn astryx_dark_tokens():astryx_tokens_t {
+    return astryx_tokens_t{
+        dark: true,
+        canvas: rgb(17, 17, 18),
+        surface: rgb(31, 31, 34),
+        recess: rgba(17, 17, 18, 127),
+        popover: rgb(40, 41, 44),
+        text_primary: rgb(223, 226, 229),
+        text_secondary: rgb(176, 181, 187),
+        text_disabled: rgb(111, 116, 124),
+        border: rgba(242, 244, 246, 26),
+        border_emphasized: rgba(242, 244, 246, 54),
+        overlay_hover: rgba(255, 255, 255, 13),
+        overlay_pressed: rgba(255, 255, 255, 26),
+        accent: rgb(223, 226, 229),
+        on_accent: rgb(21, 17, 12),
+        brand: rgb(61, 135, 255),
+        brand_soft: rgba(61, 135, 255, 42),
+        success: rgb(38, 181, 96),
+        success_soft: rgba(38, 181, 96, 42),
+        warning: rgb(242, 192, 11),
+        warning_soft: rgba(242, 192, 11, 38),
+        danger: rgb(245, 57, 79),
+        danger_soft: rgba(255, 152, 144, 60),
+        danger_text: rgb(255, 152, 144),
+        track: rgb(90, 94, 102),
+        focus_ring: rgb(61, 135, 255),
+        radius_inner: 8,
+        radius_element: 12,
+        radius_container: 16,
+        radius_page: 32,
+        radius_full: 9999,
+        control_sm: 28,
+        control_md: 32,
+        control_lg: 36,
+        duration_fast: 175,
+        duration_medium: 410,
+        duration_slow: 975,
+        type_display: 42,
+        type_display_line: 52,
+        type_section: 20,
+        type_section_line: 28,
+        type_body: 14,
+        type_body_line: 20,
+        type_caption: 12,
+        type_caption_line: 20,
+        space_2: 2,
+        space_4: 4,
+        space_6: 6,
+        space_8: 8,
+        space_12: 12,
+        space_16: 16,
+    }
+}
+
+pub fn astryx_light_tokens():astryx_tokens_t {
+    return astryx_tokens_t{
+        dark: false,
+        canvas: rgb(248, 244, 237),
+        surface: rgb(255, 255, 255),
+        recess: rgba(5, 54, 89, 13),
+        popover: rgb(255, 255, 255),
+        text_primary: rgb(21, 17, 12),
+        text_secondary: rgb(68, 85, 100),
+        text_disabled: rgb(139, 145, 151),
+        border: rgba(5, 54, 89, 26),
+        border_emphasized: rgba(5, 54, 89, 54),
+        overlay_hover: rgba(5, 54, 89, 10),
+        overlay_pressed: rgba(5, 54, 89, 20),
+        accent: rgb(21, 17, 12),
+        on_accent: rgb(248, 244, 237),
+        brand: rgb(34, 91, 255),
+        brand_soft: rgba(34, 91, 255, 32),
+        success: rgb(13, 134, 38),
+        success_soft: rgba(13, 134, 38, 28),
+        warning: rgb(233, 175, 8),
+        warning_soft: rgba(233, 175, 8, 32),
+        danger: rgb(227, 25, 59),
+        danger_soft: rgba(227, 25, 59, 28),
+        danger_text: rgb(190, 24, 56),
+        track: rgb(204, 211, 219),
+        focus_ring: rgb(34, 91, 255),
+        radius_inner: 8,
+        radius_element: 12,
+        radius_container: 16,
+        radius_page: 32,
+        radius_full: 9999,
+        control_sm: 28,
+        control_md: 32,
+        control_lg: 36,
+        duration_fast: 175,
+        duration_medium: 410,
+        duration_slow: 975,
+        type_display: 42,
+        type_display_line: 52,
+        type_section: 20,
+        type_section_line: 28,
+        type_body: 14,
+        type_body_line: 20,
+        type_caption: 12,
+        type_caption_line: 20,
+        space_2: 2,
+        space_4: 4,
+        space_6: 6,
+        space_8: 8,
+        space_12: 12,
+        space_16: 16,
+    }
+}
+
+fn astryx_theme_from(astryx_tokens_t t):theme_t {
+    return theme_t{
+        dark: t.dark,
+        paper: t.canvas,
+        card: t.surface,
+        ink: t.text_primary,
+        muted: t.text_secondary,
+        line: t.border,
+        primary: t.brand,
+        primary_hover: t.brand,
+        success: t.success,
+        warning: t.warning,
+        danger: t.danger,
+        accent_soft: t.overlay_pressed,
+        track: t.track,
+        space_xs: t.space_4,
+        space_sm: t.space_8,
+        space_md: t.space_12,
+        space_lg: t.space_16,
+        space_xl: t.space_16,
+        font_body: t.type_body,
+        font_heading: t.type_display,
+        font_small: t.type_caption,
+        radius_sm: t.radius_inner,
+        radius_md: t.radius_element,
+        radius_lg: t.radius_container,
+    }
+}
+
+// Neutral dark preset measured from the Astryx component library. Existing
+// widgets consume this theme_t projection; new work should read the tokens.
+pub fn astryx_dark_theme():theme_t {
+    return astryx_theme_from(astryx_dark_tokens())
+}
+
+pub fn astryx_theme():theme_t {
+    return astryx_dark_theme()
+}
+
+pub fn astryx_light_theme():theme_t {
+    return astryx_theme_from(astryx_light_tokens())
+}
+
 theme_t? g_theme = null
 
 pub fn theme():theme_t {
@@ -180,7 +389,7 @@ pub fn theme():theme_t {
             return t
         }
         is null -> {
-            return light_theme()
+            return astryx_dark_theme()
         }
     }
 }
@@ -190,14 +399,19 @@ pub fn set_theme(theme_t t) {
     invalidate_view()
 }
 
+pub fn reset_theme() {
+    g_theme = null
+    invalidate_view()
+}
+
 pub fn toggle_theme():theme_t {
     var current = theme()
     if current.dark {
-        var next = light_theme()
+        var next = astryx_light_theme()
         set_theme(next)
         return next
     }
-    var next = dark_theme()
+    var next = astryx_dark_theme()
     set_theme(next)
     return next
 }
@@ -1662,13 +1876,22 @@ pub fn anim_t.value_at(self, int at_ms):int {
     }
     var t = elapsed * 1000 / self.duration_ms
     var e = ease_progress(self.easing, t)
-    return self.from + (self.to - self.from) * e / 1000
+    return lerp_int(self.from, self.to, e)
+}
+
+// Keep the intermediate numerator non-negative. Descending ranges otherwise
+// turn 24 -> 0 into a huge offset under Nax's current integer division.
+fn lerp_int(int from, int to, int t):int {
+    if to >= from {
+        return from + (to - from) * t / 1000
+    }
+    return from - (from - to) * t / 1000
 }
 
 fn lerp_byte(u8 from, u8 to, int t):u8 {
     var a = from as int
     var b = to as int
-    return (a + (b - a) * t / 1000) as u8
+    return lerp_int(a, b, t) as u8
 }
 
 pub fn color_anim_t.value_at(self, int at_ms):color_t {
@@ -3090,9 +3313,9 @@ pub fn button(string label):node_t {
     n.text = label
     n.style.padding_x = 10
     n.style.padding_y = 10
-    n.style.radius = radius_md()
-    n.style.bg = white()
-    n.style.bg_token = color_token_t.CARD
+    n.style.radius = 999
+    n.style.bg = rgba(0, 0, 0, 0)
+    n.style.bg_token = color_token_t.TRANSPARENT
     n.style.fg = ink()
     n.style.fg_token = color_token_t.INK
     n.style.border_width = 1
@@ -3104,10 +3327,10 @@ pub fn button(string label):node_t {
 pub fn primary_button(string label):node_t {
     var n = button(label)
     n.kind = kind_t.PRIMARY_BUTTON
-    n.style.bg = primary_color()
-    n.style.bg_token = color_token_t.PRIMARY
-    n.style.fg = white()
-    n.style.fg_token = color_token_t.WHITE
+    n.style.bg = ink()
+    n.style.bg_token = color_token_t.INK
+    n.style.fg = paper()
+    n.style.fg_token = color_token_t.PAPER
     n.style.border_width = 0
     return n
 }
@@ -3119,8 +3342,8 @@ pub fn input(string placeholder):node_t {
     n.style.padding_y = 10
     n.style.width = 260
     n.style.radius = radius_md()
-    n.style.bg = white()
-    n.style.bg_token = color_token_t.CARD
+    n.style.bg = paper()
+    n.style.bg_token = color_token_t.PAPER
     n.style.border_width = 1
     n.style.border_color = line_color()
     n.style.border_token = color_token_t.LINE
@@ -3352,8 +3575,8 @@ pub fn select_menu([string] options, int selected_index):node_t {
     n.style.padding_y = 8
     n.style.font_size = 15
     n.style.radius = radius_md()
-    n.style.bg = white()
-    n.style.bg_token = color_token_t.CARD
+    n.style.bg = paper()
+    n.style.bg_token = color_token_t.PAPER
     n.style.border_width = 1
     n.style.border_color = line_color()
     n.style.border_token = color_token_t.LINE
@@ -8825,8 +9048,11 @@ pub fn set_text_wrap(fn(string, int, int, bool, bool):text_wrap_t wrap) {
 }
 
 fn text_line_count(string s, int font_size, int avail, bool bold):int {
-    if s.len() == 0 || avail <= 0 {
+    if s.len() == 0 {
         return 1
+    }
+    if avail <= 0 {
+        return split_lines(s).len()
     }
     if g_text_wrap is text_wrap_fn_t {
         var wrapped = (g_text_wrap as text_wrap_fn_t)(s, font_size, avail, bold, false)
@@ -8838,8 +9064,11 @@ fn text_line_count(string s, int font_size, int avail, bool bold):int {
 }
 
 pub fn wrap_text_weighted(string s, int font_size, int avail, bool bold):[string] {
-    if s.len() == 0 || avail <= 0 {
+    if s.len() == 0 {
         return [s]
+    }
+    if avail <= 0 {
+        return split_lines(s)
     }
     if g_text_wrap is text_wrap_fn_t {
         var wrapped = (g_text_wrap as text_wrap_fn_t)(s, font_size, avail, bold, true)
@@ -8852,17 +9081,20 @@ pub fn wrap_text_weighted(string s, int font_size, int avail, bool bold):[string
 
 fn wrap_text_fallback(string s, int font_size, int avail, bool bold):[string] {
     var out = vec<string>.cap_of(4)
-    var start = 0
-    var i = 0
-    for i < s.len() {
-        var next = next_text_cluster(s, i)
-        if i > start && text_width_weighted(s.slice(start, next), font_size, bold) > avail {
-            out.push(s.slice(start, i))
-            start = i
+    for line in split_lines(s) {
+        var start = 0
+        var i = 0
+        for i < line.len() {
+            var next = next_text_cluster(line, i)
+            if avail > 0 && i > start &&
+               text_width_weighted(line.slice(start, next), font_size, bold) > avail {
+                out.push(line.slice(start, i))
+                start = i
+            }
+            i = next
         }
-        i = next
+        out.push(line.slice(start, line.len()))
     }
-    out.push(s.slice(start, s.len()))
     return out
 }
 

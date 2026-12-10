@@ -64,6 +64,15 @@ fn scaled(color_t c, int opacity):color_t {
     return out
 }
 
+fn hovered_path([string] chain, string path):bool {
+    for item in chain {
+        if item == path {
+            return true
+        }
+    }
+    return false
+}
+
 fn paint_checkbox(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
     var s = 18
     var bx = b.x + b.padding_left
@@ -453,7 +462,7 @@ fn paint_scrollbar(node_t n, box_t b, canvas_t c, int alpha, int offset_x, int o
 }
 
 fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int offset_x, int offset_y,
-               string scrollbar_hover, string scrollbar_drag,
+               [string] hover_chain, string scrollbar_hover, string scrollbar_drag,
                string rating_hover, int rating_preview) {
     if n.kind == kind_t.TOAST && (b.w <= 0 || b.h <= 0) {
         return
@@ -465,6 +474,9 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
     }
     var opacity = style_opacity_at(n.style, at_ms)
     var alpha = parent_alpha * opacity / 255
+    if n.disabled && (n.kind == kind_t.BUTTON || n.kind == kind_t.PRIMARY_BUTTON) {
+        alpha = alpha * 115 / 255
+    }
     var own_x = offset_x + style_offset_x_at(n.style, at_ms)
     var own_y = offset_y + style_offset_y_at(n.style, at_ms)
     var x = b.x + own_x
@@ -494,6 +506,22 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
 
     if bg.a > 0 {
         c.rect(x, y, b.w, b.h, n.style.radius, bg)
+    }
+    if !n.disabled && (n.kind == kind_t.BUTTON || n.kind == kind_t.PRIMARY_BUTTON) &&
+       hovered_path(hover_chain, b.path) {
+        var inset = 1
+        if b.w > inset * 2 && b.h > inset * 2 {
+            var hover_radius = n.style.radius - inset
+            if hover_radius < 0 { hover_radius = 0 }
+            c.rect(
+                x + inset,
+                y + inset,
+                b.w - inset * 2,
+                b.h - inset * 2,
+                hover_radius,
+                scaled(accent_soft(), alpha),
+            )
+        }
     }
     if n.style.border_width > 0 {
         c.stroke(x, y, b.w, b.h, n.style.radius, n.style.border_width, border)
@@ -952,7 +980,7 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                     child_preview = -1
                 }
                 paint_alpha(child, b.children[idx], c, at_ms, alpha, own_x, own_y,
-                            scrollbar_hover, scrollbar_drag, rating_hover,
+                            hover_chain, scrollbar_hover, scrollbar_drag, rating_hover,
                             child_preview)
             }
         }
@@ -973,7 +1001,7 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                     child_preview = -1
                 }
                 paint_alpha(child, b.children[idx], c, at_ms, alpha, own_x, own_y,
-                            scrollbar_hover, scrollbar_drag, rating_hover,
+                            hover_chain, scrollbar_hover, scrollbar_drag, rating_hover,
                             child_preview)
             }
         }
@@ -987,22 +1015,23 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
 }
 
 pub fn paint(node_t n, box_t b, canvas_t c) {
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0, '', '', '', -1)
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0, [], '', '', '', -1)
 }
 
 pub fn paint_root(node_t n, box_t b, canvas_t c, int w, int h) {
     c.clear(w, h, paper())
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0, '', '', '', -1)
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0, [], '', '', '', -1)
 }
 
 pub fn paint_root_viewport(node_t n, box_t b, canvas_t c, int w, int h, int x, int y, int vw, int vh) {
     c.clear(w, h, paper())
     c.push_clip(x, y, vw, vh)
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0, '', '', '', -1)
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0, [], '', '', '', -1)
     c.pop_clip()
 }
 
 pub type scrollbar_paint_state_t = struct {
+    [string] hover_chain
     string hover
     string drag
     string rating_hover
@@ -1014,7 +1043,7 @@ pub fn paint_root_viewport_state(node_t n, box_t b, canvas_t c, int w, int h,
                                  scrollbar_paint_state_t scrollbar) {
     c.clear(w, h, paper())
     c.push_clip(x, y, vw, vh)
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0, scrollbar.hover, scrollbar.drag,
+    paint_alpha(n, b, c, now_ms(), 255, 0, 0, scrollbar.hover_chain, scrollbar.hover, scrollbar.drag,
                 scrollbar.rating_hover, scrollbar.rating_preview)
     c.pop_clip()
 }
@@ -1024,7 +1053,7 @@ pub fn paint_tooltip(string text, box_t trigger, canvas_t c, int w, int h, int v
     c.push_clip(vx, vy, vw, vh)
     c.rect(layout.box.x + 1, layout.box.y + 3, layout.box.w, layout.box.h,
            layout.node.style.radius, rgba(0, 0, 0, 55))
-    paint_alpha(layout.node, layout.box, c, now_ms(), 255, 0, 0, '', '', '', -1)
+    paint_alpha(layout.node, layout.box, c, now_ms(), 255, 0, 0, [], '', '', '', -1)
     c.pop_clip()
 }
 

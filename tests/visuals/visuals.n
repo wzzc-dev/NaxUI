@@ -68,6 +68,60 @@ fn fake_canvas_t.push_affine(&self, int a, int b, int c, int d, int tx, int ty) 
 fn fake_canvas_t.pop_affine(&self) {
 }
 
+test 'default theme uses astryx dark tokens' {
+    ui.reset_theme()
+    var t = ui.theme()
+    testing.assert(t.dark)
+    testing.assert(t.paper.pack() == ui.astryx_dark_tokens().canvas.pack())
+    testing.assert(t.card.pack() == ui.astryx_dark_tokens().surface.pack())
+    testing.assert(t.primary.pack() == ui.astryx_dark_tokens().brand.pack())
+}
+
+test 'button hover and disabled state use shared theme tokens' {
+    ui.reset_theme()
+    var root = ui.column().size(200, 60).with_children([
+        ui.button('Hover').w(100).h(40),
+    ])
+    var box = ui.layout(root, 0, 0, 200)
+    var plain = new fake_canvas_t()
+    ui.canvas_t plain_canvas = plain
+    ui.paint_root_viewport_state(root, box, plain_canvas, 200, 100, 0, 0, 200, 100,
+        ui.scrollbar_paint_state_t{
+            hover_chain: [],
+            hover: '',
+            drag: '',
+            rating_hover: '',
+            rating_preview: -1,
+        })
+    testing.assert(plain.rects == 0)
+    var hover = new fake_canvas_t()
+    ui.canvas_t hover_canvas = hover
+    ui.paint_root_viewport_state(root, box, hover_canvas, 200, 100, 0, 0, 200, 100,
+        ui.scrollbar_paint_state_t{
+            hover_chain: ['0.0'],
+            hover: '',
+            drag: '',
+            rating_hover: '',
+            rating_preview: -1,
+        })
+    testing.assert(hover.rects == 1)
+    testing.assert(hover.last_rect_color.pack() == ui.accent_soft().pack())
+    var disabled = ui.button('Disabled').w(100).h(40).bg(ui.white()).set_disabled(true)
+    var disabled_box = ui.layout(disabled, 0, 0, 200)
+    var disabled_canvas_node = new fake_canvas_t()
+    ui.canvas_t disabled_canvas = disabled_canvas_node
+    ui.paint_root_viewport_state(disabled, disabled_box, disabled_canvas, 200, 100, 0, 0, 200, 100,
+        ui.scrollbar_paint_state_t{
+            hover_chain: ['0'],
+            hover: '',
+            drag: '',
+            rating_hover: '',
+            rating_preview: -1,
+        })
+    testing.assert(disabled_canvas_node.rects == 1)
+    testing.assert(disabled_canvas_node.last_rect_color.a == 115)
+}
+
 test 'runtime theme changes resolved helper colors' {
     var light = ui.light_theme()
     var dark = ui.dark_theme()
@@ -86,7 +140,8 @@ test 'runtime theme changes resolved helper colors' {
     testing.assert(ui.muted().pack() != light_muted)
     var next = ui.toggle_theme()
     testing.assert(next.dark == false)
-    testing.assert(ui.primary_color().pack() == light_primary)
+    testing.assert(next.paper.pack() == ui.astryx_light_theme().paper.pack())
+    testing.assert(ui.primary_color().pack() == ui.astryx_light_theme().primary.pack())
     ui.set_theme(ui.light_theme())
 }
 
@@ -121,6 +176,15 @@ test 'numeric animation interpolates and eases deterministically' {
     testing.assert(middle.g == 50)
     testing.assert(middle.b == 25)
     testing.assert(middle.a == 255)
+    var descending = ui.animate_at(0, 24, 0, 700, ui.easing_t.EASE_OUT)
+    testing.assert(descending.value_at(80) == 19)
+    testing.assert(descending.value_at(420) == 4)
+    testing.assert(descending.value_at(700) == 0)
+    var fade_out = ui.animate_color_at(0, ui.rgb(255, 100, 50), ui.rgb(0, 0, 0), 700, ui.easing_t.EASE_OUT)
+    var faded = fade_out.value_at(420)
+    testing.assert(faded.r == 41)
+    testing.assert(faded.g == 16)
+    testing.assert(faded.b == 8)
 }
 
 test 'custom clock hook supplies deterministic animation time' {
@@ -213,7 +277,7 @@ test 'html theme tokens switch and text backgrounds paint' {
     var light = html.render_root(root)
     testing.assert(light.contains('--nax-color-paper:rgb(244,246,250)'))
     testing.assert(light.contains('color:var(--nax-color-muted)'))
-    testing.assert(light.contains('background:var(--nax-color-primary)'))
+    testing.assert(light.contains('background:var(--nax-color-ink)'))
     testing.assert(light.contains('background:rgb(53,99,233)'))
     testing.assert(light.contains('border-radius:8px'))
     ui.set_theme(ui.dark_theme())

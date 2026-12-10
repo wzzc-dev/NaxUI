@@ -1055,6 +1055,7 @@ fn draw_state(ui.node_t node, int w, int h, string focus, int anchor, int caret,
     draw_state_ui(node, box, w, h, focus, anchor, caret, '',
                   select_ui_state_t{cursor: 0, query: ''}, '',
                   ui.scrollbar_paint_state_t{
+                      hover_chain: [],
                       hover: '',
                       drag: '',
                       rating_hover: '',
@@ -2156,6 +2157,7 @@ fn run_open_windows([window_spec_t] specs):bool {
                     },
                     active_tooltip,
                     ui.scrollbar_paint_state_t{
+                        hover_chain: w.hover,
                         hover: w.scrollbar_hover,
                         drag: w.scrollbar_drag,
                         rating_hover: w.rating_hover,
