@@ -1,0 +1,1209 @@
+mod view
+
+import fmt
+import naxui.core as ui
+
+// ---------------------------------------------------------------------------
+// NaxUI Astryx variant
+//
+// 111 component entries in the same section order as
+// https://astryx.atmeta.com/components/. Colours, radii, control heights,
+// type scale, motion and spacing come from ui.astryx_dark_tokens().
+// ---------------------------------------------------------------------------
+
+fn tok():ui.astryx_tokens_t { return ui.astryx_dark_tokens() }
+fn canvas():ui.color_t { return tok().canvas }
+fn surface():ui.color_t { return tok().surface }
+fn recess():ui.color_t { return tok().recess }
+fn popover():ui.color_t { return tok().popover }
+fn ink():ui.color_t { return tok().text_primary }
+fn muted():ui.color_t { return tok().text_secondary }
+fn faint():ui.color_t { return tok().text_disabled }
+fn line():ui.color_t { return tok().border }
+fn line_strong():ui.color_t { return tok().border_emphasized }
+fn hover():ui.color_t { return tok().overlay_hover }
+fn pressed():ui.color_t { return tok().overlay_pressed }
+fn accent():ui.color_t { return tok().accent }
+fn on_accent():ui.color_t { return tok().on_accent }
+fn brand():ui.color_t { return tok().brand }
+fn brand_soft():ui.color_t { return tok().brand_soft }
+fn success():ui.color_t { return tok().success }
+fn success_soft():ui.color_t { return tok().success_soft }
+fn warning():ui.color_t { return tok().warning }
+fn warning_soft():ui.color_t { return tok().warning_soft }
+fn danger():ui.color_t { return tok().danger }
+fn danger_soft():ui.color_t { return tok().danger_soft }
+fn danger_text():ui.color_t { return tok().danger_text }
+fn track():ui.color_t { return tok().track }
+fn focus():ui.color_t { return tok().focus_ring }
+fn r_inner():int { return tok().radius_inner }
+fn r_element():int { return tok().radius_element }
+fn r_container():int { return tok().radius_container }
+fn r_full():int { return tok().radius_full }
+fn c_sm():int { return tok().control_sm }
+fn c_md():int { return tok().control_md }
+fn c_lg():int { return tok().control_lg }
+fn t_display():int { return tok().type_display }
+fn t_section():int { return tok().type_section }
+fn t_section_line():int { return tok().type_section_line }
+fn t_body():int { return tok().type_body }
+fn t_caption():int { return tok().type_caption }
+fn t_caption_line():int { return tok().type_caption_line }
+fn s2():int { return tok().space_2 }
+fn s4():int { return tok().space_4 }
+fn s8():int { return tok().space_8 }
+fn s12():int { return tok().space_12 }
+fn s16():int { return tok().space_16 }
+fn clear():ui.color_t { return ui.rgba(0, 0, 0, 0) }
+fn white():ui.color_t { return ui.white() }
+
+type component_group_t = struct {
+    string title
+    [string] names
+}
+
+fn library_groups():[component_group_t] {
+    return [
+        component_group_t{
+            title: 'Action',
+            names: [
+                'Button', 'Button Group', 'Dropdown Menu', 'Icon Button', 'Link',
+                'More Menu', 'Segmented Control', 'Toggle Button',
+                'Toggle Button Group', 'Toolbar',
+            ],
+        },
+        component_group_t{
+            title: 'Chat',
+            names: [
+                'Chat Composer', 'Chat Layout', 'Chat Message',
+                'Chat Message Metadata', 'Chat System Message', 'Chat Tool Calls',
+                'Comment Pin',
+            ],
+        },
+        component_group_t{
+            title: 'Container',
+            names: [
+                'Card', 'Carousel', 'Clickable Card', 'Collapsible',
+                'Selectable Card',
+            ],
+        },
+        component_group_t{
+            title: 'Content',
+            names: [
+                'Avatar', 'Avatar Group', 'Blockquote', 'Citation', 'Code',
+                'Code Block', 'Empty State', 'Heading', 'Icon', 'Kbd', 'Markdown',
+                'Text', 'Thumbnail', 'Timer', 'Timestamp', 'Token',
+                'Rich Text View',
+            ],
+        },
+        component_group_t{
+            title: 'Feedback & Status',
+            names: [
+                'Badge', 'Banner', 'Info Tip', 'Progress Bar', 'Skeleton',
+                'Spinner', 'Status Dot',
+            ],
+        },
+        component_group_t{
+            title: 'Form Controls',
+            names: [
+                'Calendar', 'Checkbox Input', 'Complex Selector', 'Date Input',
+                'Date Range Input', 'Date Time Input', 'Field', 'File Input',
+                'Multi Selector', 'Number Input', 'Power Search', 'Radio List',
+                'Selectable Card Group', 'Selector', 'Slider', 'Switch',
+                'Text Area', 'Text Input', 'Time Input', 'Tokenizer',
+                'Transfer List', 'Transfer List Selector', 'Typeahead',
+                'Typeahead Item', 'Rich Text Editor',
+                'Rich Text Editor Auto-Link Plugin', 'Rich Text Editor Toolbar',
+            ],
+        },
+        component_group_t{
+            title: 'Layout',
+            names: [
+                'App Shell', 'Aspect Ratio', 'Divider', 'Form Layout', 'Grid',
+                'Layout', 'Resize Handle', 'Scrollable Area', 'Section', 'Stack',
+            ],
+        },
+        component_group_t{
+            title: 'Navigation',
+            names: [
+                'Breadcrumbs', 'Outline', 'Pagination', 'Side Nav', 'Stepper',
+                'Tab List', 'Top Nav', 'Top Nav Mega Menu',
+                'Top Nav Mega Menu Featured Card', 'Top Nav Menu',
+            ],
+        },
+        component_group_t{
+            title: 'Overlay',
+            names: [
+                'Bottom Sheet', 'Bottom Sheet Switcher (Deprecated)',
+                'Command Palette', 'Dialog', 'Drawer', 'Hover Card', 'Lightbox',
+                'Overlay', 'Popover', 'Toast', 'Tooltip',
+            ],
+        },
+        component_group_t{
+            title: 'Table & List',
+            names: [
+                'List', 'Metadata List', 'Overflow List', 'Table',
+                'Table Selection Toolbar', 'Tree List',
+            ],
+        },
+        component_group_t{
+            title: 'Utility',
+            names: ['VisuallyHidden'],
+        },
+    ]
+}
+
+fn component_total():int {
+    var total = 0
+    for group in library_groups() {
+        total += group.names.len()
+    }
+    return total
+}
+
+fn fade(int start_ms, int delay, int duration):ui.anim_t {
+    if start_ms < 0 {
+        return ui.animate(0, 255, duration, ui.easing_t.EASE_OUT)
+    }
+    return ui.animate_at(start_ms + delay, 0, 255, duration, ui.easing_t.EASE_OUT)
+}
+
+fn rise(int start_ms, int delay, int distance, int duration):ui.anim_t {
+    if start_ms < 0 {
+        return ui.animate(distance, 0, duration, ui.easing_t.EASE_OUT)
+    }
+    return ui.animate_at(start_ms + delay, distance, 0, duration, ui.easing_t.EASE_OUT)
+}
+
+fn glyph(string label, int size, ui.color_t fg):ui.node_t {
+    return ui.column().size(size, size).center().with_children([
+        ui.text(label).font(size).bold().fg(fg),
+    ])
+}
+
+fn icon_search(int size, ui.color_t fg):ui.node_t {
+    return ui.column().w(size).h(size).with_children([
+        ui.column().absolute(0, 0).w(size - 3).h(size - 3).radius((size - 3) / 2).border(fg, 1),
+        ui.column().absolute(size - 4, size - 3).w(4).h(1).bg(fg),
+    ])
+}
+
+fn icon_chevron_down(int size, ui.color_t fg):ui.node_t {
+    return glyph('v', size, fg)
+}
+
+fn icon_chevron_right(int size, ui.color_t fg):ui.node_t {
+    return glyph('>', size, fg)
+}
+
+fn icon_plus(int size, ui.color_t fg):ui.node_t {
+    return ui.column().size(size, size).with_children([
+        ui.column().absolute(size / 2 - 1, 1).w(1).h(size - 2).bg(fg),
+        ui.column().absolute(1, size / 2 - 1).w(size - 2).h(1).bg(fg),
+    ])
+}
+
+fn icon_check(int size, ui.color_t fg):ui.node_t {
+    return glyph('✓', size, fg)
+}
+
+fn icon_more(int size, ui.color_t fg):ui.node_t {
+    return ui.row().size(size, size).gap(2).center().with_children([
+        dot(2, fg), dot(2, fg), dot(2, fg),
+    ])
+}
+
+fn icon_arrow(int size, ui.color_t fg):ui.node_t {
+    return glyph('→', size, fg)
+}
+
+fn icon_link(int size, ui.color_t fg):ui.node_t {
+    return glyph('↗', size, fg)
+}
+
+fn icon_sun(int size, ui.color_t fg):ui.node_t {
+    return glyph('◐', size, fg)
+}
+
+fn icon_terminal(int size, ui.color_t fg):ui.node_t {
+    return glyph('>_', size, fg)
+}
+
+fn dot(int size, ui.color_t fg):ui.node_t {
+    return ui.column().size(size, size).radius(size / 2).bg(fg)
+}
+
+fn presence(string state, int size):ui.node_t {
+    var fg = faint()
+    if state == 'online' { fg = success() }
+    if state == 'busy' { fg = warning() }
+    if state == 'away' { fg = danger() }
+    return ui.column().size(size, size).radius(size / 2).bg(surface()).border(surface(), 2).with_children([
+        ui.column().absolute(2, 2).w(size - 4).h(size - 4).radius((size - 4) / 2).bg(fg),
+    ])
+}
+
+fn pill(string label, ui.color_t bg, ui.color_t fg, int height):ui.node_t {
+    return ui.row().h(height).pad_xy(8, 0).radius(r_full()).bg(bg).align(ui.align_t.CENTER).with_children([
+        ui.text(label).font(9).bold().fg(fg),
+    ])
+}
+
+fn button(string label, ui.color_t bg, ui.color_t fg, int height, int pad):ui.node_t {
+    return ui.row().h(height).pad_xy(pad, 0).radius(r_full()).bg(bg).align(ui.align_t.CENTER).with_children([
+        ui.text(label).font(9).bold().fg(fg),
+    ]).on_click(fn() {})
+}
+
+fn secondary_button(string label, ui.color_t fg, int height, int pad):ui.node_t {
+    return ui.row().h(height).pad_xy(pad, 0).radius(r_full()).bg(clear()).border(line_strong(), 1).align(ui.align_t.CENTER).with_children([
+        ui.text(label).font(9).bold().fg(fg),
+    ]).on_click(fn() {})
+}
+
+fn brand_mark():ui.node_t {
+    return ui.column().size(24, 24).radius(r_inner()).bg(accent()).center().with_children([
+        ui.text('N').font(13).bold().fg(on_accent()),
+    ])
+}
+
+fn nav_link(string label, bool active):ui.node_t {
+    var fg = muted()
+    if active { fg = ink() }
+    return ui.row().h(32).pad_xy(s12(), 0).radius(r_element()).align(ui.align_t.CENTER).with_children([
+        ui.text(label).font(t_body()).bold().fg(fg),
+    ]).on_click(fn() {})
+}
+
+fn search_field(int width, string placeholder):ui.node_t {
+    return ui.row().w(width).h(c_md()).pad_xy(10, 0).gap(s8()).radius(r_element()).bg(hover()).border(line(), 1).align(ui.align_t.CENTER).with_children([
+        icon_search(12, muted()),
+        ui.text(placeholder).font(t_body()).fg(muted()),
+    ])
+}
+
+fn top_nav():ui.node_t {
+    return ui.column().fill().bg(surface().with_alpha(204)).with_children([
+        ui.row().fill().h(48).pad_xy(s16(), 0).align(ui.align_t.CENTER).with_children([
+            ui.row().w(320).gap(9).align(ui.align_t.CENTER).with_children([
+                brand_mark(),
+                ui.text('NaxUI').font(15).bold().fg(ink()),
+                pill('ASTRIX VARIANT', brand_soft(), brand(), 18),
+            ]),
+            ui.row().grow(1).gap(s2()).align(ui.align_t.CENTER).with_children([
+                nav_link('Docs', false), nav_link('Components', true),
+                nav_link('Templates', false), nav_link('Themes', false),
+                nav_link('Playground', false),
+            ]),
+            ui.row().w(320).gap(10).align(ui.align_t.CENTER).with_children([
+                ui.spacer(1).grow(1),
+                search_field(176, 'Search components...'),
+                ui.column().size(c_sm(), c_sm()).radius(r_inner()).center().with_children([icon_sun(12, muted())]),
+                button('Get started', accent(), on_accent(), c_md(), s12()),
+            ]),
+        ]),
+        ui.column().fill().h(1).bg(line()),
+    ])
+}
+
+fn side_group(string label, int start_ms, int delay):ui.node_t {
+    return ui.row().fill().h(24).pad_xy(10, 0).gap(5).align(ui.align_t.CENTER).opacity(0).animate_opacity(fade(start_ms, delay, 300)).with_children([
+        icon_chevron_down(9, faint()),
+        ui.text(label).font(t_caption()).bold().fg(muted()),
+    ])
+}
+
+fn side_item(string label, bool active):ui.node_t {
+    var bg = clear()
+    var fg = muted()
+    if active {
+        bg = accent().with_alpha(51)
+        fg = ink()
+    }
+    return ui.row().fill().h(32).pad_xy(s8(), 0).radius(r_element()).bg(bg).align(ui.align_t.CENTER).with_children([
+        ui.text(label).font(t_body()).fg(fg),
+    ]).on_click(fn() {})
+}
+
+fn sidebar(int start_ms):ui.node_t {
+    var rows = vec<ui.node_t>.cap_of(3)
+    rows.push(ui.column().fill().pad(s8()).with_children([search_field(244, 'Search components...')]))
+    var items = vec<ui.node_t>.cap_of(140)
+    items.push(side_item('Overview', true))
+    var delay = 40
+    for group in library_groups() {
+        items.push(side_group(group.title, start_ms, delay))
+        delay += 15
+        for name in group.names {
+            items.push(side_item(name, false))
+        }
+    }
+    rows.push(ui.column().fill().pad_xy(s8(), 0).gap(0).with_children(items))
+    return ui.column().w(260).fill().stretch().bg(surface()).scroll().with_children(rows)
+}
+
+fn hero(int start_ms):ui.node_t {
+    return ui.column().fill().center().gap(0).opacity(0).offset(0, 12)
+        .animate_opacity(fade(start_ms, 60, 410))
+        .animate_offset_y(rise(start_ms, 60, 12, 410))
+        .with_children([
+            ui.text('Browse the library').font(t_display()).bold().fg(ink()).center().w(660),
+            ui.column().h(s8()),
+            ui.text('Every component, with copy-ready examples for every variant, state, and pattern.')
+                .font(t_body()).fg(muted()).center().w(620),
+            ui.column().h(s16()),
+            ui.row().gap(12).align(ui.align_t.CENTER).with_children([
+                button('Install core library', accent(), on_accent(), c_lg(), s12()),
+                secondary_button('View Figma', ink(), c_lg(), s12()),
+            ]),
+        ])
+}
+
+fn mini_line(int width, int height, ui.color_t fg):ui.node_t {
+    return ui.column().w(width).h(height).radius(height / 2).bg(fg)
+}
+
+fn mini_chip(string label, ui.color_t bg, ui.color_t fg):ui.node_t {
+    return ui.row().h(20).pad_xy(8, 0).radius(r_full()).bg(bg).align(ui.align_t.CENTER).with_children([
+        ui.text(label).font(9).bold().fg(fg),
+    ])
+}
+
+fn mini_square(string label, bool active):ui.node_t {
+    var bg = clear()
+    var fg = muted()
+    if active {
+        bg = pressed()
+        fg = ink()
+    }
+    return ui.column().size(25, 25).radius(r_inner()).bg(bg).center().with_children([
+        ui.text(label).font(9).bold().fg(fg),
+    ])
+}
+
+fn mini_field(string placeholder, bool focused):ui.node_t {
+    if focused {
+        return ui.column().fill().pad(2).radius(r_element()).border(focus(), 2).with_children([
+            ui.row().fill().h(26).pad_xy(7, 0).radius(r_inner()).bg(canvas().with_alpha(150)).align(ui.align_t.CENTER).with_children([
+                ui.text(placeholder).font(9).fg(ink()),
+                ui.spacer(1).grow(1),
+                icon_chevron_down(8, muted()),
+            ]),
+        ])
+    }
+    return ui.row().fill().h(30).pad_xy(8, 0).radius(r_element()).bg(canvas().with_alpha(150)).border(line(), 1).align(ui.align_t.CENTER).with_children([
+        ui.text(placeholder).font(9).fg(muted()),
+        ui.spacer(1).grow(1),
+        icon_chevron_down(8, faint()),
+    ])
+}
+
+fn mini_avatar(string initials, int size, ui.color_t bg):ui.node_t {
+    return ui.column().size(size, size).radius(size / 2).bg(bg).center().with_children([
+        ui.text(initials).font(size / 3).bold().fg(ink()),
+    ])
+}
+
+fn mini_check(bool checked, bool enabled):ui.node_t {
+    var bg = clear()
+    var border = line_strong()
+    var child = ui.spacer(1)
+    if checked {
+        bg = brand()
+        border = clear()
+        child = icon_check(9, white())
+    }
+    if !enabled {
+        bg = hover()
+        border = line()
+        if checked { child = icon_check(9, faint()) }
+    }
+    return ui.column().size(15, 15).radius(4).bg(bg).border(border, 1).center().with_children([child])
+}
+
+fn mini_switch(bool on):ui.node_t {
+    var bg = track()
+    var align = ui.align_t.START
+    if on {
+        bg = brand()
+        align = ui.align_t.END
+    }
+    return ui.column().w(30).h(17).radius(9).bg(bg).pad(2).align(align).with_children([
+        ui.column().size(13, 13).radius(7).bg(white()),
+    ])
+}
+
+fn keyboard_key(string label):ui.node_t {
+    return ui.row().h(20).pad_xy(6, 0).radius(5).bg(hover()).border(line(), 1).center().with_children([
+        ui.text(label).font(8).bold().fg(muted()),
+    ])
+}
+
+fn code_line(string number, string code, ui.color_t fg):ui.node_t {
+    return ui.row().gap(7).align(ui.align_t.CENTER).with_children([
+        ui.text(number).font(8).fg(faint().with_alpha(150)),
+        ui.text(code).font(9).fg(fg),
+    ])
+}
+
+fn popover_item(string label, ui.node_t icon, bool destructive):ui.node_t {
+    var fg = ink()
+    if destructive { fg = danger_text() }
+    return ui.row().fill().h(22).pad_xy(7, 0).gap(7).radius(7).align(ui.align_t.CENTER).with_children([
+        icon,
+        ui.text(label).font(9).fg(fg),
+    ])
+}
+
+fn chat_bubble(string body, bool mine):ui.node_t {
+    var bg = hover()
+    if mine { bg = brand_soft() }
+    return ui.column().pad_xy(9, 7).radius(r_element()).bg(bg).with_children([
+        ui.text(body).font(9).fg(ink()),
+    ])
+}
+
+fn message_avatar(string initials, ui.color_t bg):ui.node_t {
+    return mini_avatar(initials, 24, bg)
+}
+
+fn tool_call_row(string title, string meta, bool done):ui.node_t {
+    var badge_bg = warning_soft()
+    var badge_fg = warning()
+    var badge_text = 'Running'
+    var icon = icon_terminal(11, warning())
+    if done {
+        badge_bg = success_soft()
+        badge_fg = success()
+        badge_text = 'Done'
+        icon = icon_check(11, success())
+    }
+    return ui.row().fill().h(42).pad_xy(9, 0).gap(8).radius(r_inner()).bg(hover()).border(line(), 1).align(ui.align_t.CENTER).with_children([
+        ui.column().size(22, 22).radius(7).bg(pressed()).center().with_children([icon]),
+        ui.column().gap(2).with_children([
+            ui.text(title).font(9).bold().fg(ink()),
+            ui.text(meta).font(8).fg(faint()),
+        ]),
+        ui.spacer(1).grow(1),
+        pill(badge_text, badge_bg, badge_fg, 18),
+    ])
+}
+
+fn avatar_holder(string initials, int size, ui.color_t bg, string state):ui.node_t {
+    return ui.column().size(size, size).margin_start(-7).with_children([
+        ui.column().size(size, size).radius(size / 2).bg(bg).border(surface(), 2).center().with_children([
+            ui.text(initials).font(9).bold().fg(ink()),
+        ]),
+        ui.column().absolute(size - 10, size - 10).with_children([presence(state, 9)]),
+    ])
+}
+
+fn more_avatar_count(int size, int count):ui.node_t {
+    return ui.column().size(size, size).margin_start(-7).radius(size / 2).bg(pressed()).border(surface(), 2).center().with_children([
+        ui.text('+' + fmt.sprintf('%d', count)).font(9).bold().fg(muted()),
+    ])
+}
+
+fn status_row(string label, string meta, string state):ui.node_t {
+    return ui.row().fill().h(31).pad_xy(9, 0).gap(7).radius(r_inner()).bg(hover()).align(ui.align_t.CENTER).with_children([
+        presence(state, 8),
+        ui.text(label).font(9).bold().fg(ink()),
+        ui.spacer(1).grow(1),
+        ui.text(meta).font(8).fg(faint()),
+    ])
+}
+
+fn focus_state_button(string label):ui.node_t {
+    return ui.column().radius(r_full()).pad(2).border(focus(), 2).with_children([
+        button(label, hover(), ink(), 20, 7),
+    ])
+}
+
+fn demo_buttons():ui.node_t {
+    return ui.column().gap(9).center().with_children([
+        ui.text('VARIANTS').font(8).bold().fg(faint()),
+        ui.row().gap(6).align(ui.align_t.CENTER).with_children([
+            button('Primary', accent(), on_accent(), 27, 9),
+            secondary_button('Secondary', ink(), 27, 9),
+            button('Ghost', clear(), muted(), 27, 9),
+            button('Danger', danger_soft(), danger_text(), 27, 8),
+        ]),
+        ui.column().h(3),
+        ui.text('STATES').font(8).bold().fg(faint()),
+        ui.row().gap(6).align(ui.align_t.CENTER).with_children([
+            button('Rest', accent(), on_accent(), 25, 7),
+            button('Hover', hover(), ink(), 25, 7),
+            focus_state_button('Focus'),
+            button('Pressed', pressed(), ink(), 25, 7),
+            button('Disabled', hover(), faint(), 25, 7).set_disabled(true),
+        ]),
+    ])
+}
+
+fn demo_button_group():ui.node_t {
+    return ui.column().gap(10).center().with_children([
+        ui.row().h(29).pad(3).gap(2).radius(r_full()).bg(hover()).align(ui.align_t.CENTER).with_children([
+            mini_chip('Copy', pressed(), ink()),
+            mini_chip('Cut', clear(), muted()),
+            mini_chip('Paste', clear(), muted()),
+        ]),
+        ui.row().gap(5).align(ui.align_t.CENTER).with_children([
+            button('Save', accent(), on_accent(), 27, 9),
+            secondary_button('Cancel', ink(), 27, 9),
+        ]),
+    ])
+}
+
+fn demo_dropdown_menu():ui.node_t {
+    return ui.column().w(248).gap(6).with_children([
+        mini_field('Choose an action', false),
+        ui.column().fill().pad(4).gap(1).radius(r_element()).bg(popover()).border(line(), 1).with_children([
+            popover_item('Duplicate', icon_plus(9, muted()), false),
+            popover_item('Rename', icon_link(9, muted()), false),
+            popover_item('Delete', icon_more(9, danger_text()), true),
+        ]),
+    ])
+}
+
+fn demo_toolbar():ui.node_t {
+    return ui.column().gap(10).center().with_children([
+        ui.row().h(30).pad(3).gap(2).radius(r_element()).bg(hover()).border(line(), 1).align(ui.align_t.CENTER).with_children([
+            mini_square('B', true), mini_square('I', false), mini_square('U', false),
+            ui.column().w(1).h(14).bg(line()),
+            mini_square('↗', false), mini_square('+', false),
+            ui.column().w(1).h(14).bg(line()),
+            mini_square('•••', false),
+        ]),
+        ui.text('Formatting toolbar').font(8).fg(faint()),
+    ])
+}
+
+fn demo_chat_message():ui.node_t {
+    return ui.column().w(252).gap(8).with_children([
+        ui.row().gap(7).align(ui.align_t.START).with_children([
+            message_avatar('MY', ui.rgb(78, 90, 112)),
+            ui.column().gap(3).with_children([
+                ui.row().gap(5).align(ui.align_t.CENTER).with_children([
+                    ui.text('Maya').font(9).bold().fg(ink()),
+                    ui.text('2:41 PM').font(8).fg(faint()),
+                ]),
+                chat_bubble('Can we ship the new component tokens?', false),
+            ]),
+        ]),
+        ui.row().gap(7).align(ui.align_t.START).with_children([
+            message_avatar('AX', brand()),
+            ui.column().gap(3).with_children([
+                ui.row().gap(5).align(ui.align_t.CENTER).with_children([
+                    ui.text('Astryx').font(9).bold().fg(ink()),
+                    ui.text('now').font(8).fg(faint()),
+                ]),
+                chat_bubble('Yes — the action set is ready.', true),
+            ]),
+        ]),
+    ])
+}
+
+fn demo_chat_composer():ui.node_t {
+    return ui.column().w(252).gap(7).with_children([
+        ui.row().gap(5).with_children([
+            mini_chip('Summarize', hover(), muted()),
+            mini_chip('Rewrite', hover(), muted()),
+        ]),
+        ui.row().fill().h(40).pad_xy(9, 0).gap(8).radius(r_element()).bg(canvas().with_alpha(145)).border(line_strong(), 1).align(ui.align_t.CENTER).with_children([
+            icon_plus(12, muted()),
+            ui.text('Message Astryx...').font(9).fg(faint()),
+            ui.spacer(1).grow(1),
+            ui.column().size(25, 25).radius(r_inner()).bg(brand()).center().with_children([icon_arrow(10, white())]),
+        ]),
+        ui.text('Enter to send  ·  Shift+Enter for a new line').font(8).fg(faint()),
+    ])
+}
+
+fn demo_tool_calls():ui.node_t {
+    return ui.column().w(252).gap(6).with_children([
+        tool_call_row('Read design tokens', 'tokens.json  ·  120ms', true),
+        tool_call_row('Write component map', 'writing  ·  84ms', false),
+    ])
+}
+
+fn demo_avatars():ui.node_t {
+    return ui.column().gap(11).center().with_children([
+        ui.row().align(ui.align_t.CENTER).with_children([
+            avatar_holder('MY', 32, ui.rgb(78, 90, 112), 'online'),
+            avatar_holder('JD', 32, ui.rgb(96, 72, 128), 'busy'),
+            avatar_holder('AK', 32, ui.rgb(52, 104, 112), 'online'),
+            avatar_holder('SO', 32, ui.rgb(128, 86, 64), 'away'),
+            more_avatar_count(32, 2),
+        ]),
+        ui.row().gap(6).align(ui.align_t.CENTER).with_children([
+            presence('online', 7),
+            ui.text('4 teammates online').font(9).fg(muted()),
+            dot(3, faint()),
+            ui.text('2 away').font(9).fg(faint()),
+        ]),
+    ])
+}
+
+fn demo_badges():ui.node_t {
+    return ui.column().gap(9).center().with_children([
+        ui.row().gap(5).align(ui.align_t.CENTER).with_children([
+            pill('Neutral', hover(), muted(), 20),
+            pill('Brand', brand_soft(), brand(), 20),
+            pill('Success', success_soft(), success(), 20),
+            pill('Warning', warning_soft(), warning(), 20),
+            pill('Danger', danger_soft(), danger_text(), 20),
+        ]),
+        ui.row().gap(5).align(ui.align_t.CENTER).with_children([
+            pill('Outline', clear(), muted(), 20),
+            pill('Beta', hover(), ink(), 20),
+        ]),
+    ])
+}
+
+fn demo_code():ui.node_t {
+    return ui.column().w(252).gap(7).with_children([
+        ui.row().gap(5).align(ui.align_t.CENTER).with_children([
+            keyboard_key('Ctrl'), keyboard_key('K'),
+            ui.text('Quick search').font(9).fg(muted()),
+            ui.spacer(1).grow(1),
+            ui.text('theme.n').font(8).fg(faint()),
+        ]),
+        ui.column().fill().pad(9).gap(3).radius(r_inner()).bg(canvas().with_alpha(160)).border(line(), 1).with_children([
+            code_line('1', 'const nax = createTheme({', brand()),
+            code_line('2', '  accent: "#DFE2E5",', success()),
+            code_line('3', '  radius: 12,', warning()),
+            code_line('4', '});', faint()),
+        ]),
+    ])
+}
+
+fn demo_kbd():ui.node_t {
+    return ui.column().gap(9).center().with_children([
+        ui.row().gap(5).align(ui.align_t.CENTER).with_children([
+            keyboard_key('Ctrl'), keyboard_key('Shift'), keyboard_key('K'),
+            ui.text('command palette').font(9).fg(muted()),
+        ]),
+        ui.row().gap(5).align(ui.align_t.CENTER).with_children([
+            keyboard_key('Esc'), ui.text('to dismiss').font(8).fg(faint()),
+        ]),
+    ])
+}
+
+fn demo_progress():ui.node_t {
+    return ui.column().w(252).gap(11).with_children([
+        ui.row().align(ui.align_t.CENTER).with_children([
+            ui.text('Uploading components').font(9).bold().fg(ink()),
+            ui.spacer(1).grow(1),
+            ui.text('68%').font(9).bold().fg(brand()),
+        ]),
+        ui.column().fill().h(6).radius(3).bg(track()).with_children([
+            ui.column().w(171).h(6).radius(3).bg(brand()),
+        ]),
+        ui.row().gap(5).align(ui.align_t.CENTER).with_children([
+            pill('Tokens', success_soft(), success(), 18),
+            pill('Components', brand_soft(), brand(), 18),
+            pill('Docs', hover(), faint(), 18),
+        ]),
+    ])
+}
+
+fn demo_skeleton():ui.node_t {
+    return ui.row().w(252).gap(11).align(ui.align_t.CENTER).with_children([
+        ui.column().size(34, 34).radius(17).bg(track().with_alpha(115)),
+        ui.column().gap(7).with_children([
+            mini_line(170, 8, track().with_alpha(125)),
+            mini_line(132, 8, track().with_alpha(110)),
+            mini_line(92, 8, track().with_alpha(95)),
+        ]),
+    ])
+}
+
+fn demo_status():ui.node_t {
+    return ui.column().w(252).gap(7).with_children([
+        status_row('Online', 'Ready for review', 'online'),
+        status_row('Busy', 'In a focus block', 'busy'),
+        status_row('Away', 'Back at 3:30 PM', 'away'),
+    ])
+}
+
+fn demo_field():ui.node_t {
+    return ui.column().w(252).gap(6).with_children([
+        ui.text('Workspace URL').font(9).bold().fg(ink()),
+        ui.row().fill().h(32).pad_xy(9, 0).gap(7).radius(r_element()).bg(canvas().with_alpha(140)).border(line_strong(), 1).align(ui.align_t.CENTER).with_children([
+            ui.text('naxui.design').font(10).fg(ink()),
+            ui.spacer(1).grow(1),
+            icon_check(11, success()),
+        ]),
+        ui.text('Lowercase letters and dashes only.').font(8).fg(faint()),
+    ])
+}
+
+fn demo_checkbox():ui.node_t {
+    return ui.column().w(252).gap(9).with_children([
+        checkbox_row('Email updates', true, true),
+        checkbox_row('Weekly digest', false, true),
+        checkbox_row('Locked by admin', true, false),
+    ])
+}
+
+fn checkbox_row(string label, bool checked, bool enabled):ui.node_t {
+    var box_bg = clear()
+    var box_line = line_strong()
+    var fg = ink()
+    var child = ui.spacer(1)
+    if checked {
+        box_bg = brand()
+        box_line = clear()
+        child = icon_check(9, white())
+    }
+    if !enabled {
+        box_bg = hover()
+        box_line = line()
+        fg = faint()
+        child = ui.spacer(1)
+        if checked { child = icon_check(9, faint()) }
+    }
+    return ui.row().fill().gap(7).align(ui.align_t.CENTER).set_disabled(!enabled).with_children([
+        ui.column().size(16, 16).radius(5).bg(box_bg).border(box_line, 1).center().with_children([child]),
+        ui.text(label).font(9).fg(fg),
+    ])
+}
+
+fn demo_switch():ui.node_t {
+    return ui.column().w(252).gap(9).with_children([
+        switch_row('Auto-save drafts', true, true),
+        switch_row('Beta updates', false, true),
+        switch_row('Locked setting', true, false),
+    ])
+}
+
+fn switch_row(string label, bool on, bool enabled):ui.node_t {
+    var fg = ink()
+    if !enabled { fg = faint() }
+    return ui.row().fill().align(ui.align_t.CENTER).set_disabled(!enabled).with_children([
+        ui.text(label).font(9).fg(fg),
+        ui.spacer(1).grow(1),
+        switch_visual(on, enabled),
+    ])
+}
+
+fn switch_visual(bool on, bool enabled):ui.node_t {
+    var bg = track()
+    var knob = white()
+    var align = ui.align_t.START
+    if on {
+        bg = brand()
+        align = ui.align_t.END
+    }
+    if !enabled {
+        bg = hover()
+        knob = faint()
+    }
+    return ui.column().w(32).h(18).radius(9).bg(bg).pad(2).align(align).with_children([
+        ui.column().size(14, 14).radius(7).bg(knob),
+    ])
+}
+
+fn demo_slider():ui.node_t {
+    return ui.column().w(252).gap(11).with_children([
+        ui.row().align(ui.align_t.CENTER).with_children([
+            ui.text('Corner radius').font(9).bold().fg(ink()),
+            ui.spacer(1).grow(1),
+            ui.text('12 px').font(9).bold().fg(brand()),
+        ]),
+        ui.column().fill().h(14).with_children([
+            ui.column().absolute(0, 5).w(252).h(4).radius(2).bg(track()),
+            ui.column().absolute(0, 5).w(126).h(4).radius(2).bg(brand()),
+            ui.column().absolute(119, 0).size(14, 14).radius(7).bg(white()).border(surface(), 2),
+        ]),
+        ui.row().fill().with_children([
+            ui.text('0').font(8).fg(faint()),
+            ui.spacer(1).grow(1),
+            ui.text('24').font(8).fg(faint()),
+        ]),
+    ])
+}
+
+fn demo_text_input():ui.node_t {
+    return ui.column().w(252).gap(7).with_children([
+        ui.text('Email').font(9).bold().fg(ink()),
+        ui.column().fill().h(34).pad(2).radius(r_element()).border(focus(), 2).with_children([
+            ui.row().fill().h(26).pad_xy(8, 0).radius(r_inner()).bg(canvas().with_alpha(150)).align(ui.align_t.CENTER).with_children([
+                ui.text('maya@naxui.design').font(9).fg(ink()),
+                ui.spacer(1).grow(1),
+                icon_check(10, success()),
+            ]),
+        ]),
+        ui.text('Focused field with a 2px Astryx focus ring.').font(8).fg(faint()),
+    ])
+}
+
+fn demo_popover():ui.node_t {
+    return ui.column().w(252).h(116).with_children([
+        button('Open menu', hover(), ink(), 28, 9).absolute(0, 4),
+        ui.column().absolute(48, 26).w(194).h(80).radius(r_container()).bg(ui.rgba(0, 0, 0, 140)),
+        ui.column().absolute(44, 20).w(194).h(80).radius(r_element()).bg(popover()).border(line(), 1).pad(4).with_children([
+            popover_item('Duplicate', icon_plus(10, muted()), false),
+            popover_item('Rename', icon_link(10, muted()), false),
+            ui.column().fill().h(1).bg(line()),
+            popover_item('Delete', icon_more(10, danger_text()), true),
+        ]),
+    ])
+}
+
+fn demo_toast():ui.node_t {
+    return ui.column().w(252).h(104).with_children([
+        ui.column().absolute(4, 8).w(252).h(80).radius(r_container()).bg(ui.rgba(0, 0, 0, 130)),
+        ui.row().absolute(0, 0).w(252).h(80).pad_xy(11, 0).gap(8).radius(r_element()).bg(popover()).border(line(), 1).align(ui.align_t.CENTER).with_children([
+            ui.column().size(25, 25).radius(8).bg(success_soft()).center().with_children([icon_check(11, success())]),
+            ui.column().gap(2).with_children([
+                ui.text('Changes saved').font(9).bold().fg(ink()),
+                ui.text('18 components updated').font(8).fg(muted()),
+            ]),
+            ui.spacer(1).grow(1),
+            ui.text('Undo').font(9).bold().fg(brand()),
+            ui.text('×').font(11).fg(faint()),
+        ]),
+    ])
+}
+
+fn demo_tooltip():ui.node_t {
+    return ui.column().w(252).h(112).center().with_children([
+        ui.column().w(168).h(34).radius(r_element()).bg(popover()).border(line(), 1).center().with_children([
+            ui.text('Copy component link').font(9).bold().fg(ink()),
+        ]),
+        ui.column().h(5),
+        ui.column().size(28, 28).radius(8).bg(hover()).border(line(), 1).center().with_children([icon_more(10, muted())]),
+        ui.column().h(5),
+        ui.text('Hover 500 ms').font(8).fg(faint()),
+    ])
+}
+
+fn compact_preview(string group, int idx):ui.node_t {
+    if group == 'Action' {
+        if idx % 2 == 0 {
+            return ui.row().gap(6).align(ui.align_t.CENTER).with_children([
+                button('Confirm', accent(), on_accent(), 27, 9),
+                secondary_button('Cancel', ink(), 27, 9),
+            ])
+        }
+        return ui.row().h(29).pad(3).gap(2).radius(r_full()).bg(hover()).align(ui.align_t.CENTER).with_children([
+            mini_chip('Day', pressed(), ink()),
+            mini_chip('Week', clear(), muted()),
+            mini_chip('Month', clear(), muted()),
+        ])
+    }
+    if group == 'Chat' {
+        return ui.column().w(248).gap(7).with_children([
+            ui.row().gap(7).align(ui.align_t.START).with_children([
+                mini_avatar('MY', 22, ui.rgb(78, 90, 112)),
+                chat_bubble('Can we ship the tokens?', false),
+            ]),
+            ui.row().gap(7).align(ui.align_t.START).with_children([
+                mini_avatar('AX', 22, brand()),
+                chat_bubble('Ready when you are.', true),
+            ]),
+        ])
+    }
+    if group == 'Container' {
+        return ui.column().w(234).pad(10).gap(7).radius(r_container()).bg(hover()).border(line(), 1).with_children([
+            ui.row().align(ui.align_t.CENTER).with_children([
+                ui.text('Card title').font(9).bold().fg(ink()),
+                ui.spacer(1).grow(1),
+                mini_check(idx % 2 == 0, true),
+            ]),
+            mini_line(164, 6, line_strong()),
+            mini_line(120, 6, line()),
+        ])
+    }
+    if group == 'Content' {
+        if idx % 3 == 0 {
+            return ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+                mini_avatar('AX', 34, brand()),
+                ui.column().gap(5).with_children([
+                    ui.text('Astryx').font(9).bold().fg(ink()),
+                    mini_line(72, 5, line()),
+                ]),
+            ])
+        }
+        if idx % 3 == 1 {
+            return ui.row().gap(5).align(ui.align_t.CENTER).with_children([
+                keyboard_key('Ctrl'), keyboard_key('K'),
+                ui.text('Shortcut').font(9).fg(muted()),
+            ])
+        }
+        return ui.column().w(230).gap(5).with_children([
+            ui.text('The quick brown fox').font(10).bold().fg(ink()),
+            mini_line(190, 5, line()),
+            mini_line(148, 5, line()),
+        ])
+    }
+    if group == 'Feedback & Status' {
+        if idx % 3 == 0 {
+            return ui.row().gap(5).wrap().align(ui.align_t.CENTER).with_children([
+                mini_chip('Success', success_soft(), success()),
+                mini_chip('Brand', brand_soft(), brand()),
+                mini_chip('Danger', danger_soft(), danger_text()),
+            ])
+        }
+        if idx % 3 == 1 {
+            return ui.column().w(230).gap(7).with_children([
+                ui.row().align(ui.align_t.CENTER).with_children([
+                    ui.text('Progress').font(9).bold().fg(ink()),
+                    ui.spacer(1).grow(1),
+                    ui.text('68%').font(8).bold().fg(brand()),
+                ]),
+                ui.column().fill().h(6).radius(3).bg(track()).with_children([
+                    ui.column().w(156).h(6).radius(3).bg(brand()),
+                ]),
+            ])
+        }
+        return ui.column().w(230).gap(7).with_children([
+            ui.row().gap(7).align(ui.align_t.CENTER).with_children([presence('online', 8), ui.text('Online').font(9).fg(ink())]),
+            ui.row().gap(7).align(ui.align_t.CENTER).with_children([presence('busy', 8), ui.text('Busy').font(9).fg(ink())]),
+        ])
+    }
+    if group == 'Form Controls' {
+        if idx % 3 == 0 {
+            return ui.column().w(230).gap(5).with_children([
+                ui.text('LABEL').font(8).bold().fg(faint()),
+                mini_field('Placeholder', idx % 2 == 0),
+            ])
+        }
+        if idx % 3 == 1 {
+            return ui.row().w(220).h(34).radius(r_element()).bg(canvas().with_alpha(150)).border(line(), 1).align(ui.align_t.CENTER).with_children([
+                ui.column().w(30).h(32).center().with_children([ui.text('−').font(11).fg(muted())]),
+                ui.text('12').font(9).bold().fg(ink()),
+                ui.spacer(1).grow(1),
+                ui.column().w(30).h(32).center().with_children([ui.text('+').font(11).fg(muted())]),
+            ])
+        }
+        return ui.column().w(230).gap(8).with_children([
+            ui.row().gap(7).align(ui.align_t.CENTER).with_children([mini_check(true, true), ui.text('Option A').font(9).fg(ink())]),
+            ui.row().gap(7).align(ui.align_t.CENTER).with_children([mini_check(false, true), ui.text('Option B').font(9).fg(ink())]),
+        ])
+    }
+    if group == 'Layout' {
+        if idx % 3 == 0 {
+            return ui.column().w(220).gap(5).with_children([
+                ui.column().fill().aspect(16, 9).radius(r_element()).bg(hover()).border(line(), 1).center().with_children([ui.text('16 : 9').font(9).fg(muted())]),
+            ])
+        }
+        if idx % 3 == 1 {
+            return ui.column().w(230).gap(9).with_children([mini_line(90, 6, line_strong()), ui.divider(), mini_line(160, 6, line())])
+        }
+        return ui.row().w(224).h(96).gap(5).with_children([
+            ui.column().basis(0).grow(1).fill().radius(r_inner()).bg(hover()),
+            ui.column().basis(0).grow(1).fill().radius(r_inner()).bg(pressed()),
+            ui.column().basis(0).grow(1).fill().radius(r_inner()).bg(hover()),
+        ])
+    }
+    if group == 'Navigation' {
+        if idx % 3 == 0 {
+            return ui.row().h(31).pad(3).gap(2).radius(r_element()).bg(hover()).align(ui.align_t.CENTER).with_children([
+                mini_chip('Preview', accent(), on_accent()),
+                mini_chip('Code', clear(), muted()),
+                mini_chip('API', clear(), muted()),
+            ])
+        }
+        if idx % 3 == 1 {
+            return ui.row().gap(5).align(ui.align_t.CENTER).with_children([
+                mini_square('<', false), mini_square('1', true), mini_square('2', false), mini_square('3', false), mini_square('>', false),
+            ])
+        }
+        return ui.row().gap(6).align(ui.align_t.CENTER).with_children([
+            ui.text('Library').font(9).fg(muted()),
+            ui.text('/').font(9).fg(faint()),
+            ui.text('Components').font(9).bold().fg(ink()),
+        ])
+    }
+    if group == 'Overlay' {
+        return ui.column().w(228).h(114).with_children([
+            ui.column().fill().h(114).radius(r_element()).bg(ui.rgba(0, 0, 0, 125)),
+            ui.column().absolute(18, 18).w(192).pad(9).gap(6).radius(r_element()).bg(popover()).border(line(), 1).with_children([
+                ui.text('Overlay content').font(9).bold().fg(ink()),
+                mini_field('Focus trapped here', true),
+            ]),
+        ])
+    }
+    if group == 'Table & List' {
+        return ui.column().w(228).gap(2).with_children([
+            table_row('Documentation', '24'),
+            table_row('Accessibility', '11'),
+            table_row('Tokens', '08'),
+        ])
+    }
+    return ui.column().w(210).h(94).radius(r_element()).border(line(), 1).center().with_children([
+        ui.text('VisuallyHidden').font(9).bold().fg(ink()),
+        ui.text('present in a11y tree').font(8).fg(faint()),
+    ])
+}
+
+fn table_row(string label, string meta):ui.node_t {
+    return ui.row().fill().h(29).pad_xy(8, 0).align(ui.align_t.CENTER).with_children([
+        ui.text(label).font(8).fg(muted()),
+        ui.spacer(1).grow(1),
+        ui.text(meta).font(8).fg(faint()),
+    ])
+}
+
+fn component_kind(string name):int {
+    if name == 'Button' { return 1 }
+    if name == 'Button Group' { return 2 }
+    if name == 'Dropdown Menu' { return 3 }
+    if name == 'Toolbar' { return 4 }
+    if name == 'Chat Composer' { return 5 }
+    if name == 'Chat Message' { return 6 }
+    if name == 'Chat Tool Calls' { return 7 }
+    if name == 'Avatar' { return 8 }
+    if name == 'Code Block' { return 9 }
+    if name == 'Kbd' { return 10 }
+    if name == 'Badge' { return 11 }
+    if name == 'Progress Bar' { return 12 }
+    if name == 'Skeleton' { return 13 }
+    if name == 'Status Dot' { return 14 }
+    if name == 'Checkbox Input' { return 15 }
+    if name == 'Field' { return 16 }
+    if name == 'Slider' { return 17 }
+    if name == 'Switch' { return 18 }
+    if name == 'Text Input' { return 19 }
+    if name == 'Popover' { return 20 }
+    if name == 'Toast' { return 21 }
+    if name == 'Tooltip' { return 22 }
+    return 0
+}
+
+fn detailed_demo(int kind):ui.node_t {
+    if kind == 1 { return demo_buttons() }
+    if kind == 2 { return demo_button_group() }
+    if kind == 3 { return demo_dropdown_menu() }
+    if kind == 4 { return demo_toolbar() }
+    if kind == 5 { return demo_chat_composer() }
+    if kind == 6 { return demo_chat_message() }
+    if kind == 7 { return demo_tool_calls() }
+    if kind == 8 { return demo_avatars() }
+    if kind == 9 { return demo_code() }
+    if kind == 10 { return demo_kbd() }
+    if kind == 11 { return demo_badges() }
+    if kind == 12 { return demo_progress() }
+    if kind == 13 { return demo_skeleton() }
+    if kind == 14 { return demo_status() }
+    if kind == 15 { return demo_checkbox() }
+    if kind == 16 { return demo_field() }
+    if kind == 17 { return demo_slider() }
+    if kind == 18 { return demo_switch() }
+    if kind == 19 { return demo_text_input() }
+    if kind == 20 { return demo_popover() }
+    if kind == 21 { return demo_toast() }
+    return demo_tooltip()
+}
+
+fn specimen(ui.node_t content):ui.node_t {
+    return ui.column().fill().h(228).bg(recess()).radius(r_container()).center().with_children([
+        ui.spacer(1).grow(1),
+        content,
+        ui.spacer(1).grow(1),
+    ])
+}
+
+fn showcase_card(string label, ui.node_t demo, int start_ms, int delay):ui.node_t {
+    return ui.column().basis(0).grow(1).shrink(1).gap(s4()).opacity(0).offset(0, 14)
+        .animate_opacity(fade(start_ms, delay, 410))
+        .animate_offset_y(rise(start_ms, delay, 14, 410))
+        .with_children([
+            specimen(demo),
+            ui.row().fill().h(t_caption_line()).align(ui.align_t.CENTER).with_children([
+                ui.text(label).font(t_caption()).fg(muted()),
+                ui.spacer(1).grow(1),
+                icon_chevron_right(9, faint()),
+            ]),
+        ])
+}
+
+fn compact_card(string label, ui.node_t demo):ui.node_t {
+    return ui.column().basis(0).grow(1).shrink(1).gap(s4()).with_children([
+        specimen(demo),
+        ui.row().fill().h(t_caption_line()).align(ui.align_t.CENTER).with_children([
+            ui.text(label).font(t_caption()).fg(muted()),
+            ui.spacer(1).grow(1),
+            icon_chevron_right(9, faint()),
+        ]),
+    ])
+}
+
+fn section_header(string title, string count, int start_ms, int delay):ui.node_t {
+    return ui.row().fill().h(t_section_line()).align(ui.align_t.CENTER)
+        .opacity(0)
+        .animate_opacity(fade(start_ms, delay, 300))
+        .with_children([
+            ui.text(title).font(t_section()).bold().fg(ink()),
+            ui.spacer(1).grow(1),
+            ui.text(count).font(t_caption()).fg(muted()),
+        ])
+}
+
+fn catalog_section(component_group_t group, int start_ms, int delay):ui.node_t {
+    var rows = vec<ui.node_t>.cap_of((group.names.len() + 2) / 3)
+    var i = 0
+    for i < group.names.len() {
+        var cards = vec<ui.node_t>.cap_of(3)
+        var j = 0
+        for j < 3 {
+            var index = i + j
+            if index < group.names.len() {
+                var name = group.names[index]
+                var kind = component_kind(name)
+                if kind > 0 {
+                    cards.push(showcase_card(name, detailed_demo(kind), start_ms, delay + 12 + index * 6))
+                } else {
+                    cards.push(compact_card(name, compact_preview(group.title, index)))
+                }
+            } else {
+                cards.push(ui.column().basis(0).grow(1).shrink(1))
+            }
+            j += 1
+        }
+        rows.push(ui.row().fill().gap(s12()).with_children(cards))
+        i += 3
+    }
+    return ui.column().fill().gap(s16()).with_children([
+        section_header(group.title, fmt.sprintf('%d components', group.names.len()), start_ms, delay),
+        ui.column().fill().gap(s12()).with_children(rows),
+    ])
+}
+
+fn content(int start_ms):ui.node_t {
+    var children = vec<ui.node_t>.cap_of(30)
+    children.push(ui.column().fill().h(20))
+    children.push(hero(start_ms))
+    children.push(ui.column().fill().h(20))
+    var group_index = 0
+    for group in library_groups() {
+        children.push(ui.divider())
+        children.push(catalog_section(group, start_ms, 80 + group_index * 35))
+        group_index += 1
+    }
+    children.push(ui.divider())
+    children.push(ui.row().fill().h(24).align(ui.align_t.CENTER).with_children([
+        ui.text('NAXUI  ·  ASTRIX VARIANT').font(8).bold().fg(faint()),
+        ui.spacer(1).grow(1),
+        ui.text(fmt.sprintf('%d COMPONENTS  ·  NATIVE + WEB  ·  SAME NODE TREE', component_total())).font(8).fg(faint()),
+    ]))
+    return ui.column().basis(0).grow(1).shrink(1).fill().bg(surface()).scroll().pad(24).gap(20)
+        .with_children(children)
+}
+
+pub fn view(int start_ms):ui.node_t {
+    return ui.column().fill().bg(surface()).with_children([
+        top_nav(),
+        ui.row().fill().grow(1).with_children([
+            sidebar(start_ms),
+            ui.column().w(1).fill().bg(line()),
+            content(start_ms),
+        ]),
+    ])
+}
+
+
+
+

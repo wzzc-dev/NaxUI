@@ -1,0 +1,24 @@
+mod site
+
+import os
+import naxui.core as ui
+import naxui.examples.astryx_proto.view
+import naxui.web
+import naxui.web.html
+
+fn make_view():fn():ui.node_t {
+    return fn():ui.node_t {
+        return view.view(0)
+    }
+}
+
+fn main() {
+    var port = 8128
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    ui.set_theme(ui.astryx_theme())
+    html.set_full_bleed(true)
+    web.serve_sessions(make_view, port, 'NaxUI Components')
+}
