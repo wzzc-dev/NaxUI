@@ -5,13 +5,23 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
+# The pinned Nax compiler has no incremental mode, so a single job that builds
+# twelve targets pays for twelve full recompiles of the shared core. The work is
+# therefore split across independent jobs that run in parallel. Every job reuses
+# the freshness guards in scripts/build-native-macos.sh, so the Cocoa objects and
+# the shared snapshot/protocol drivers are compiled once per job and reused.
 jobs:
-  macos-arm64:
+  macos-tests-a:
+    name: tests and updater
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     env:
       NAX_BUILD_JOBS: 2
 
@@ -34,11 +44,63 @@ jobs:
       - name: Developer CLI smoke (quick)
         run: ./tests/cli/naxui_cli_smoke.sh --quick
 
-      - name: Nax test suites
-        run: ./scripts/test-nax-macos.sh
+      - name: Nax test suites (shard a)
+        run: |
+          ./scripts/test-nax-macos.sh \
+            tests/tests.n \
+            tests/markdown/markdown.n \
+            tests/alignment/alignment.n \
+            tests/web_layout_primitives/serializer/serializer.n \
+            tests/widgets/widgets.n \
+            tests/web_widgets/controls_wave1/controls_wave1.n \
+            tests/tooltip/tooltip.n \
+            tests/accessibility_labels/accessibility_labels.n \
+            tests/multiwindow/multiwindow.n \
+            tests/desktop_lifecycle/desktop_lifecycle.n
 
       - name: POSIX runtime updater tests
         run: ./tests/updater/test-naxui-update.sh
+
+      - name: Upload POSIX updater evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-updater-evidence
+          path: test-results/updater/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload developer CLI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-cli-evidence
+          path: test-results/cli/
+          if-no-files-found: warn
+          retention-days: 14
+
+  macos-tests-b:
+    name: test shard and source checks
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      NAX_BUILD_JOBS: 2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Apple Silicon macOS runner
+        run: |
+          test "$(uname -s)" = "Darwin"
+          test "$(uname -m)" = "arm64"
+          xcode-select -p
+          xcrun clang --version
+
+      - name: Install CMake, libuv, and OpenSSL 3
+        run: brew install cmake libuv openssl@3
+
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
 
       - name: Objective-C backend syntax check
         run: |
@@ -76,9 +138,49 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -Iwebview -fsyntax-only \
             webview/bridge.c webview/shim.c
 
-      - name: Build macOS targets
+      - name: Nax test suites (shard b)
+        run: |
+          ./scripts/test-nax-macos.sh \
+            tests/rich_text/rich_text.n \
+            tests/rich_editor/rich_editor.n \
+            tests/layout_primitives/layout_primitives.n \
+            tests/rtl_transform/rtl_transform.n \
+            tests/controls_wave1/controls_wave1.n \
+            tests/overlays/overlays.n \
+            tests/visuals/visuals.n \
+            tests/desktop/desktop.n \
+            tests/desktop_shell/desktop_shell.n \
+            tests/svg/svg.n
+
+  macos-native-apps:
+    name: native apps
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      NAX_BUILD_JOBS: 2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Apple Silicon macOS runner
+        run: |
+          test "$(uname -s)" = "Darwin"
+          test "$(uname -m)" = "arm64"
+          xcode-select -p
+          xcrun clang --version
+
+      - name: Install CMake, libuv, and OpenSSL 3
+        run: brew install cmake libuv openssl@3
+
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
+
+      - name: Build native counter, showcases, and shared drivers
         run: |
           ./scripts/build-native-macos.sh
+          NAXUI_BUILD_SUPPORT_BINARIES=0 NAXUI_COPY_RUN_BINARIES=0 \
+            ./scripts/build-native-macos.sh examples/showcase/showcase.n \
+              build-macos/showcase
           NAXUI_MACOS_SMOKE_OUTPUT=build-macos/svg_smoke \
             ./scripts/build-native-macos.sh examples/svg/svg.n \
               build-macos/svg
@@ -88,33 +190,73 @@ jobs:
           NAXUI_MACOS_SMOKE_OUTPUT=build-macos/multiwindow_smoke \
             ./scripts/build-native-macos.sh examples/multiwindow/multiwindow.n \
               build-macos/multiwindow
-          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/desktop_shell_smoke \
-            ./scripts/build-native-macos.sh examples/desktop_shell/desktop_shell.n \
-              build-macos/desktop_shell
-          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/desktop_lifecycle_smoke \
-            ./scripts/build-native-macos.sh examples/desktop_lifecycle/desktop_lifecycle.n \
-              build-macos/desktop_lifecycle
-          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/color_emoji_smoke \
-            ./scripts/build-native-macos.sh examples/color_emoji/color_emoji.n \
-              build-macos/color_emoji
-          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/scroll_interaction_smoke \
-            ./scripts/build-native-macos.sh examples/scroll_interaction/scroll_interaction.n \
-              build-macos/scroll_interaction
-          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/rich_editor_smoke \
-            ./scripts/build-native-macos.sh examples/rich_editor/native.n \
-              build-macos/rich_editor
-          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/markdown_smoke \
-            ./scripts/build-native-macos.sh examples/markdown/native.n \
-              build-macos/markdown
-          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/rtl_transform_smoke \
-            ./scripts/build-native-macos.sh examples/rtl_transform/rtl_transform.n \
-              build-macos/rtl_transform
-          ./scripts/build-portable-macos.sh
-          ./scripts/build-headless-macos.sh
-          ./scripts/build-web.sh
-          ./scripts/build-webview.sh \
-            tests/webview_runtime/webview_runtime.n \
-            build-macos/webview_runtime_smoke
+
+      - name: Guard arm64 conditional-branch reach
+        run: |
+          python3 scripts/check-function-size.py \
+            build-macos/native_counter build-macos/native_counter_smoke \
+            build-macos/showcase \
+            build-macos/svg build-macos/svg_smoke \
+            build-macos/desktop build-macos/desktop_smoke \
+            build-macos/multiwindow build-macos/multiwindow_smoke \
+            build-macos/macos_snapshot build-macos/macos_protocols
+
+      - name: Showcase responsive layout and offscreen render evidence
+        run: |
+          ./build-macos/showcase --layout-check
+          ./build-macos/showcase --describe --width 620 --height 420 \
+            > /tmp/showcase-620.json
+          python3 - <<'PY'
+          import json
+
+          with open("/tmp/showcase-620.json") as handle:
+              doc = json.load(handle)
+          assert doc["width"] == 620, doc["width"]
+          assert doc["height"] == 420, doc["height"]
+          root = doc["root"]
+          assert root["kind"] == "column", root["kind"]
+          assert root["x"] + root["w"] <= 620, (root["x"], root["w"])
+          assert any(child["children"] for child in root["children"]), "no nested boxes"
+          print("showcase describe ok: root box", root["x"], root["w"], "of", doc["width"])
+          PY
+          ./build-macos/showcase --describe --width 960 --height 1140 \
+            > /tmp/showcase-960.json
+          python3 - <<'PY'
+          import json
+
+          # The README hero shot is a 960x1140 render, so pin the three things
+          # that once made it look broken: a nav wrapped onto two lines, the
+          # token card dropping below the components card, and a root box taller
+          # than the viewport so the PNG clipped the last card.
+          with open("/tmp/showcase-960.json") as handle:
+              doc = json.load(handle)
+          root = doc["root"]
+
+          def walk(node):
+              yield node
+              for child in node["children"]:
+                  yield from walk(child)
+
+          titles = {
+              box["text"]: box
+              for box in walk(root)
+              if box.get("text") in ("Default components", "Design tokens")
+          }
+          assert len(titles) == 2, titles
+          components = titles["Default components"]
+          tokens = titles["Design tokens"]
+          assert abs(components["y"] - tokens["y"]) <= 8, (components["y"], tokens["y"])
+          assert tokens["x"] > components["x"], (components["x"], tokens["x"])
+          nav = root["children"][0]
+          assert nav["h"] <= 58, nav["h"]
+          assert root["h"] <= doc["height"], (root["h"], doc["height"])
+          print("showcase 960x1140 ok: nav", nav["h"], "high, cards on one row, root", root["h"], "of", doc["height"])
+          PY
+          ./build-macos/showcase --snapshot /tmp/showcase-620.png \
+            --width 620 --height 420
+          test "$(sips -g pixelWidth /tmp/showcase-620.png | awk '/pixelWidth/{print $2}')" = "620"
+          test "$(sips -g pixelHeight /tmp/showcase-620.png | awk '/pixelHeight/{print $2}')" = "420"
+          echo "CI covers the responsive layout guard at 7 widths and the offscreen renderer used by naxui-cli screenshot."
 
       - name: Verify SVG Mach-O identity and CoreGraphics raster path
         run: |
@@ -166,6 +308,161 @@ jobs:
           strings build-macos/multiwindow_smoke | grep -F "SMOKE control=%s" >/dev/null
           echo "CI covers the real per-window Cocoa/Metal build and multiwindow test-control driver."
           echo "The Aqua two-window screenshot and close-one/last-close lifecycle evidence is local-only."
+
+      - name: Native packaging ad-hoc and fail-closed test
+        run: ./scripts/test-native-signing.sh
+
+      - name: macOS app bundle and DMG ad-hoc and fail-closed test
+        run: ./scripts/test-macos-app-bundle.sh
+
+      - name: Deterministic IME, accessibility, and Metal checks
+        run: |
+          mkdir -p build-macos/protocol-run
+          (
+            cd build-macos/protocol-run
+            ../macos_protocols | tee protocol.txt
+          )
+          output="$(cat build-macos/protocol-run/protocol.txt)"
+          printf '%s\n' "$output"
+          printf '%s\n' "$output" | grep -F "IME selftest ok=1"
+          printf '%s\n' "$output" | grep -F "A11Y selftest ok=1"
+          printf '%s\n' "$output" | grep -F "GLYPH atlas-selftest ok=1"
+          printf '%s\n' "$output" | grep -F "COLOR emoji-selftest ok=1"
+          printf '%s\n' "$output" | grep -F "GLYPH atlas-benchmark ok=1"
+          test -s build-macos/protocol-run/naxui-glyph-atlas.png
+          test -s build-macos/protocol-run/naxui-glyph-atlas.png.old.png
+          test "$(sips -g pixelWidth build-macos/protocol-run/naxui-glyph-atlas.png \
+            | awk '/pixelWidth/{print $2}')" = "800"
+          test "$(sips -g pixelHeight build-macos/protocol-run/naxui-glyph-atlas.png \
+            | awk '/pixelHeight/{print $2}')" = "120"
+          test -s build-macos/protocol-run/naxui-color-emoji.png
+          test "$(sips -g pixelWidth build-macos/protocol-run/naxui-color-emoji.png \
+            | awk '/pixelWidth/{print $2}')" = "800"
+          test "$(sips -g pixelHeight build-macos/protocol-run/naxui-color-emoji.png \
+            | awk '/pixelHeight/{print $2}')" = "160"
+          if printf '%s\n' "$output" | grep -F "metal-available=1"; then
+            printf '%s\n' "$output" \
+              | grep -F "[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1 atlas=1 color=1 benchmark=1"
+            file build-macos/protocol-run/naxui-metal-probe.png
+            test "$(sips -g pixelWidth build-macos/protocol-run/naxui-metal-probe.png \
+              | awk '/pixelWidth/{print $2}')" = "128"
+            test "$(sips -g pixelHeight build-macos/protocol-run/naxui-metal-probe.png \
+              | awk '/pixelHeight/{print $2}')" = "128"
+            sips -s format bmp build-macos/protocol-run/naxui-metal-probe.png \
+              --out build-macos/protocol-run/naxui-metal-probe.bmp >/dev/null
+            python3 tests/smoke/macos_bmp_stats.py \
+              build-macos/protocol-run/naxui-metal-probe.bmp \
+              | tee /tmp/metal-probe-stats.txt
+            colors="$(sed -n 's/^colors=//p' /tmp/metal-probe-stats.txt)"
+            test -n "$colors"
+            test "$colors" -ge 4
+          else
+            printf '%s\n' "$output" | grep -F "metal=0 metal-available=0 atlas=1 color=1 benchmark=1"
+            echo "Metal device unavailable on this CI host; on-screen and offscreen Metal evidence is local-only."
+          fi
+
+      - name: Headless CoreGraphics snapshot
+        run: |
+          mkdir -p build-macos/snapshot-run
+          cd build-macos/snapshot-run
+          ../macos_snapshot
+          file naxui-native-macos.png
+          test -s naxui-native-macos.png
+          test "$(sips -g pixelWidth naxui-native-macos.png | awk '/pixelWidth/{print $2}')" = "480"
+          test "$(sips -g pixelHeight naxui-native-macos.png | awk '/pixelHeight/{print $2}')" = "620"
+          sips -s format bmp naxui-native-macos.png --out naxui-native-macos.bmp >/dev/null
+          python3 ../../tests/smoke/macos_bmp_stats.py naxui-native-macos.bmp \
+            --theme-colors \
+            | tee /tmp/snapshot-stats.txt
+          grep -q '^width=480$' /tmp/snapshot-stats.txt
+          grep -q '^height=620$' /tmp/snapshot-stats.txt
+          colors="$(sed -n 's/^colors=//p' /tmp/snapshot-stats.txt)"
+          test -n "$colors"
+          test "$colors" -gt 20
+          # Text must use astryx_dark_tokens().text_primary; pure black means
+          # CoreText fell back to its default fill instead of the theme color.
+          text_primary="$(sed -n 's/^text_primary=//p' /tmp/snapshot-stats.txt)"
+          pure_black="$(sed -n 's/^pure_black=//p' /tmp/snapshot-stats.txt)"
+          test -n "$text_primary"
+          test "$text_primary" -gt 100
+          test "$pure_black" -eq 0
+
+      - name: Verify Mach-O output and backend identity
+        run: |
+          for binary in \
+            build-macos/native_counter \
+            build-macos/native_counter_smoke \
+            build-macos/macos_snapshot \
+            build-macos/macos_protocols; do
+            file "$binary"
+            file "$binary" | grep -F "Mach-O 64-bit executable arm64"
+            strings "$binary" | grep -F "macos-cocoa-metal-coregraphics"
+          done
+          strings build-macos/native_counter_smoke \
+            | grep -F "RENDER backend=metal first-frame=1"
+          echo "CI covers build, deterministic IME/accessibility/Metal probes, headless rendering, and artifact identity."
+          echo "On-screen Metal, screenshot, and input evidence is local-only and documented in docs/macos-bringup.md."
+
+  macos-native-extras:
+    name: native examples
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      NAX_BUILD_JOBS: 2
+      # This job never runs macos_snapshot or macos_protocols, so it does not pay
+      # for those two full recompiles.
+      NAXUI_BUILD_SHARED_BINARIES: "0"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Apple Silicon macOS runner
+        run: |
+          test "$(uname -s)" = "Darwin"
+          test "$(uname -m)" = "arm64"
+          xcode-select -p
+          xcrun clang --version
+
+      - name: Install CMake, libuv, and OpenSSL 3
+        run: brew install cmake libuv openssl@3
+
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
+
+      - name: Build macOS example targets
+        run: |
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/desktop_shell_smoke \
+            ./scripts/build-native-macos.sh examples/desktop_shell/desktop_shell.n \
+              build-macos/desktop_shell
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/desktop_lifecycle_smoke \
+            ./scripts/build-native-macos.sh examples/desktop_lifecycle/desktop_lifecycle.n \
+              build-macos/desktop_lifecycle
+          NAXUI_BUILD_SUPPORT_BINARIES=0 \
+            ./scripts/build-native-macos.sh examples/color_emoji/color_emoji.n \
+              build-macos/color_emoji
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/scroll_interaction_smoke \
+            ./scripts/build-native-macos.sh examples/scroll_interaction/scroll_interaction.n \
+              build-macos/scroll_interaction
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/rich_editor_smoke \
+            ./scripts/build-native-macos.sh examples/rich_editor/native.n \
+              build-macos/rich_editor
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/markdown_smoke \
+            ./scripts/build-native-macos.sh examples/markdown/native.n \
+              build-macos/markdown
+          NAXUI_MACOS_SMOKE_OUTPUT=build-macos/rtl_transform_smoke \
+            ./scripts/build-native-macos.sh examples/rtl_transform/rtl_transform.n \
+              build-macos/rtl_transform
+
+      - name: Guard arm64 conditional-branch reach
+        run: |
+          python3 scripts/check-function-size.py \
+            build-macos/desktop_shell build-macos/desktop_shell_smoke \
+            build-macos/desktop_lifecycle build-macos/desktop_lifecycle_smoke \
+            build-macos/color_emoji \
+            build-macos/scroll_interaction build-macos/scroll_interaction_smoke \
+            build-macos/rich_editor build-macos/rich_editor_smoke \
+            build-macos/markdown build-macos/markdown_smoke \
+            build-macos/rtl_transform build-macos/rtl_transform_smoke
 
       - name: Verify rich-editor Mach-O identity and editing-driver markers
         run: |
@@ -252,11 +549,37 @@ jobs:
           echo "CI covers arm64 build/static markers for single-instance handoff, application:openFile:/openURLs:, NSDocumentController, Dock menu, document APIs, and quit-cancel/relaunch."
           echo "Real Aqua lifecycle clicks, LaunchServices delivery, dirty quit dialogs, relaunch PID/window, and Dock screenshot are local-only."
 
-      - name: Native packaging ad-hoc and fail-closed test
-        run: ./scripts/test-native-signing.sh
+  macos-web-portable:
+    name: web and portable
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      NAX_BUILD_JOBS: 2
 
-      - name: macOS app bundle and DMG ad-hoc and fail-closed test
-        run: ./scripts/test-macos-app-bundle.sh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Apple Silicon macOS runner
+        run: |
+          test "$(uname -s)" = "Darwin"
+          test "$(uname -m)" = "arm64"
+          xcode-select -p
+          xcrun clang --version
+
+      - name: Install CMake, libuv, and OpenSSL 3
+        run: brew install cmake libuv openssl@3
+
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
+
+      - name: Build portable, headless, web, and webview targets
+        run: |
+          ./scripts/build-portable-macos.sh
+          ./scripts/build-headless-macos.sh
+          ./scripts/build-web.sh
+          ./scripts/build-webview.sh \
+            tests/webview_runtime/webview_runtime.n \
+            build-macos/webview_runtime_smoke
 
       - name: Verify WKWebView Mach-O output and backend identity
         run: |
@@ -277,113 +600,7 @@ jobs:
           ./build-macos/headless_report > /tmp/headless-report.txt
           cat /tmp/headless-report.txt
           grep -q '^column' /tmp/headless-report.txt
-          grep -q '^0 @ 0,0 178x134' /tmp/headless-report.txt
-
-      - name: Deterministic IME, accessibility, and Metal checks
-        run: |
-          mkdir -p build-macos/protocol-run
-          (
-            cd build-macos/protocol-run
-            ../macos_protocols | tee protocol.txt
-          )
-          output="$(cat build-macos/protocol-run/protocol.txt)"
-          printf '%s\n' "$output"
-          printf '%s\n' "$output" | grep -F "IME selftest ok=1"
-          printf '%s\n' "$output" | grep -F "A11Y selftest ok=1"
-          printf '%s\n' "$output" | grep -F "GLYPH atlas-selftest ok=1"
-          printf '%s\n' "$output" | grep -F "COLOR emoji-selftest ok=1"
-          printf '%s\n' "$output" | grep -F "GLYPH atlas-benchmark ok=1"
-          test -s build-macos/protocol-run/naxui-glyph-atlas.png
-          test -s build-macos/protocol-run/naxui-glyph-atlas.png.old.png
-          test "$(sips -g pixelWidth build-macos/protocol-run/naxui-glyph-atlas.png \
-            | awk '/pixelWidth/{print $2}')" = "800"
-          test "$(sips -g pixelHeight build-macos/protocol-run/naxui-glyph-atlas.png \
-            | awk '/pixelHeight/{print $2}')" = "120"
-          test -s build-macos/protocol-run/naxui-color-emoji.png
-          test "$(sips -g pixelWidth build-macos/protocol-run/naxui-color-emoji.png \
-            | awk '/pixelWidth/{print $2}')" = "800"
-          test "$(sips -g pixelHeight build-macos/protocol-run/naxui-color-emoji.png \
-            | awk '/pixelHeight/{print $2}')" = "160"
-          if printf '%s\n' "$output" | grep -F "metal-available=1"; then
-            printf '%s\n' "$output" \
-              | grep -F "[macos-protocols] ime=1 a11y=1 metal=1 metal-available=1 atlas=1 color=1 benchmark=1"
-            file build-macos/protocol-run/naxui-metal-probe.png
-            test "$(sips -g pixelWidth build-macos/protocol-run/naxui-metal-probe.png \
-              | awk '/pixelWidth/{print $2}')" = "128"
-            test "$(sips -g pixelHeight build-macos/protocol-run/naxui-metal-probe.png \
-              | awk '/pixelHeight/{print $2}')" = "128"
-            sips -s format bmp build-macos/protocol-run/naxui-metal-probe.png \
-              --out build-macos/protocol-run/naxui-metal-probe.bmp >/dev/null
-            python3 tests/smoke/macos_bmp_stats.py \
-              build-macos/protocol-run/naxui-metal-probe.bmp \
-              | tee /tmp/metal-probe-stats.txt
-            colors="$(sed -n 's/^colors=//p' /tmp/metal-probe-stats.txt)"
-            test -n "$colors"
-            test "$colors" -ge 4
-          else
-            printf '%s\n' "$output" | grep -F "metal=0 metal-available=0 atlas=1 color=1 benchmark=1"
-            echo "Metal device unavailable on this CI host; on-screen and offscreen Metal evidence is local-only."
-          fi
-
-      - name: Headless CoreGraphics snapshot
-        run: |
-          mkdir -p build-macos/snapshot-run
-          cd build-macos/snapshot-run
-          ../macos_snapshot
-          file naxui-native-macos.png
-          test -s naxui-native-macos.png
-          test "$(sips -g pixelWidth naxui-native-macos.png | awk '/pixelWidth/{print $2}')" = "480"
-          test "$(sips -g pixelHeight naxui-native-macos.png | awk '/pixelHeight/{print $2}')" = "620"
-          sips -s format bmp naxui-native-macos.png --out naxui-native-macos.bmp >/dev/null
-          python3 ../../tests/smoke/macos_bmp_stats.py naxui-native-macos.bmp \
-            --theme-colors \
-            | tee /tmp/snapshot-stats.txt
-          grep -q '^width=480$' /tmp/snapshot-stats.txt
-          grep -q '^height=620$' /tmp/snapshot-stats.txt
-          colors="$(sed -n 's/^colors=//p' /tmp/snapshot-stats.txt)"
-          test -n "$colors"
-          test "$colors" -gt 20
-          # Text must use astryx_dark_tokens().text_primary; pure black means
-          # CoreText fell back to its default fill instead of the theme color.
-          text_primary="$(sed -n 's/^text_primary=//p' /tmp/snapshot-stats.txt)"
-          pure_black="$(sed -n 's/^pure_black=//p' /tmp/snapshot-stats.txt)"
-          test -n "$text_primary"
-          test "$text_primary" -gt 100
-          test "$pure_black" -eq 0
+          grep -q '^0 @ 0,0 232x150' /tmp/headless-report.txt
 
       - name: Web HTTP smoke on macOS
         run: ./tests/smoke/web_smoke.sh
-
-      - name: Upload POSIX updater evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-updater-evidence
-          path: test-results/updater/
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Upload developer CLI evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-cli-evidence
-          path: test-results/cli/
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Verify Mach-O output and backend identity
-        run: |
-          for binary in \
-            build-macos/native_counter \
-            build-macos/native_counter_smoke \
-            build-macos/macos_snapshot \
-            build-macos/macos_protocols; do
-            file "$binary"
-            file "$binary" | grep -F "Mach-O 64-bit executable arm64"
-            strings "$binary" | grep -F "macos-cocoa-metal-coregraphics"
-          done
-          strings build-macos/native_counter_smoke \
-            | grep -F "RENDER backend=metal first-frame=1"
-          echo "CI covers build, core/alignment tests, deterministic IME/accessibility/Metal probes, headless rendering, and artifact identity."
-          echo "On-screen Metal, screenshot, and input evidence is local-only and documented in docs/macos-bringup.md."

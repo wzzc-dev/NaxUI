@@ -21,5 +21,9 @@ source "$NAXUI_CLI_ROOT/scripts/naxui_cli/dev.sh"
 source "$NAXUI_CLI_ROOT/scripts/naxui_cli/doctor.sh"
 # shellcheck source=../scripts/naxui_cli/test.sh
 source "$NAXUI_CLI_ROOT/scripts/naxui_cli/test.sh"
+# shellcheck source=../scripts/naxui_cli/screenshot.sh
+source "$NAXUI_CLI_ROOT/scripts/naxui_cli/screenshot.sh"
+# shellcheck source=../scripts/naxui_cli/agent.sh
+source "$NAXUI_CLI_ROOT/scripts/naxui_cli/agent.sh"
 
 naxui_cli_main "$@"

@@ -1,7 +1,6 @@
 mod native_counter
 
 import fmt
-import os
 import naxui.core as ui
 import naxui.native as native
 
@@ -53,21 +52,13 @@ fn make_view(ref<ui.signal_t<int>> count, ref<ui.signal_t<bool>> done, ref<ui.si
 }
 
 fn main() {
-    var args = os.args()
     var count = ui.signal<int>(12)
     var done = ui.signal<bool>(false)
     var name = ui.signal<string>('')
     var notes = ui.signal<string>('')
     var progress = ui.signal<int>(25)
     var view = make_view(count, done, name, notes, progress)
-    if args.len() > 1 && args[1] == '--snapshot' {
-        var path = './naxui-native.png'
-        if args.len() > 2 {
-            path = args[2]
-        }
-        if native.snapshot(view(), 480, 620, path) {
-            println('[NaxUI] wrote ' + path)
-        }
+    if native.snapshot_main(view, 480, 620) {
         return
     }
     if native.snapshot(view(), 480, 620, './naxui-native.png') {

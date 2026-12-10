@@ -6,46 +6,46 @@ source "$ROOT/scripts/lib.sh"
 naxui_init_macos_build
 
 cd "$ROOT"
-echo "== tests/tests.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/tests.n
-echo "== tests/rich_text/rich_text.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/rich_text/rich_text.n
-echo "== tests/markdown/markdown.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/markdown/markdown.n
-echo "== tests/rich_editor/rich_editor.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/rich_editor/rich_editor.n
-echo "== tests/alignment/alignment.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/alignment/alignment.n
-echo "== tests/layout_primitives/layout_primitives.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/layout_primitives/layout_primitives.n
-echo "== tests/web_layout_primitives/serializer/serializer.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/web_layout_primitives/serializer/serializer.n
-echo "== tests/rtl_transform/rtl_transform.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/rtl_transform/rtl_transform.n
-echo "== tests/widgets/widgets.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/widgets/widgets.n
-echo "== tests/controls_wave1/controls_wave1.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/controls_wave1/controls_wave1.n
-echo "== tests/web_widgets/controls_wave1/controls_wave1.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/web_widgets/controls_wave1/controls_wave1.n
-echo "== tests/overlays/overlays.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/overlays/overlays.n
-echo "== tests/tooltip/tooltip.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/tooltip/tooltip.n
-echo "== tests/visuals/visuals.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/visuals/visuals.n
-echo "== tests/accessibility_labels/accessibility_labels.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/accessibility_labels/accessibility_labels.n
-echo "== tests/desktop/desktop.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/desktop/desktop.n
-echo "== tests/multiwindow/multiwindow.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/multiwindow/multiwindow.n
-echo "== tests/desktop_shell/desktop_shell.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/desktop_shell/desktop_shell.n
-echo "== tests/desktop_lifecycle/desktop_lifecycle.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/desktop_lifecycle/desktop_lifecycle.n
-echo "== tests/svg/svg.n =="
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test tests/svg/svg.n
+
+# Every suite links the whole shared core, and the pinned Nax compiler has no
+# incremental mode, so CI runs this script once per shard and names the suites
+# that shard owns. With no arguments every suite runs, as documented locally.
+NAX_TESTS=(
+    tests/tests.n
+    tests/rich_text/rich_text.n
+    tests/markdown/markdown.n
+    tests/rich_editor/rich_editor.n
+    tests/alignment/alignment.n
+    tests/layout_primitives/layout_primitives.n
+    tests/web_layout_primitives/serializer/serializer.n
+    tests/rtl_transform/rtl_transform.n
+    tests/widgets/widgets.n
+    tests/controls_wave1/controls_wave1.n
+    tests/web_widgets/controls_wave1/controls_wave1.n
+    tests/overlays/overlays.n
+    tests/tooltip/tooltip.n
+    tests/visuals/visuals.n
+    tests/accessibility_labels/accessibility_labels.n
+    tests/desktop/desktop.n
+    tests/multiwindow/multiwindow.n
+    tests/desktop_shell/desktop_shell.n
+    tests/desktop_lifecycle/desktop_lifecycle.n
+    tests/svg/svg.n
+)
+
+if [[ $# -gt 0 ]]; then
+    NAX_TESTS=("$@")
+fi
+
+for path in "${NAX_TESTS[@]}"; do
+    if [[ ! -f "$path" ]]; then
+        echo "error: test file not found: $path" >&2
+        exit 2
+    fi
+    echo "== $path =="
+    NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test "$path"
+done
+
 
 if [[ "${NAXUI_MACOS_AQUA_SMOKE:-0}" == "1" ]]; then
     smoke_bin="${NAXUI_SMOKE_BIN:-$ROOT/build-macos/form_widgets_smoke}"

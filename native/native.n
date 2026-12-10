@@ -3,6 +3,7 @@ mod native
 import fmt
 import co
 import libc
+import os
 import naxui.core as ui
 import naxui.desktop as desktop
 import naxui.native.model as window_model
@@ -1146,6 +1147,208 @@ pub fn snapshot_view(fn():ui.node_t view, int w, int h, string path):bool {
     return snapshot(view(), w, h, path)
 }
 
+// `--snapshot <path>` selects the offscreen renderer and `--width`/`--height`
+// override the size the app would open its window with, so `naxui-cli
+// screenshot` can render any size without duplicating per-app defaults.
+type snapshot_request_t = struct {
+    bool requested
+    string path
+    int width
+    int height
+}
+
+fn parse_pixels(string text):int {
+    if text.len() == 0 {
+        return -1
+    }
+    var value = 0
+    var i = 0
+    for i < text.len() {
+        var ch = text[i] as int
+        if ch < 48 || ch > 57 {
+            return -1
+        }
+        value = value * 10 + ch - 48
+        i += 1
+    }
+    return value
+}
+
+fn arg_after(string name):string {
+    var args = os.args()
+    var i = 1
+    for i + 1 < args.len() {
+        if args[i] == name {
+            return args[i + 1]
+        }
+        i += 1
+    }
+    return ''
+}
+
+pub fn snapshot_request(int default_width, int default_height):snapshot_request_t {
+    var path = arg_after('--snapshot')
+    var request = snapshot_request_t{
+        requested: path.len() > 0,
+        path: path,
+        width: default_width,
+        height: default_height,
+    }
+    var width = parse_pixels(arg_after('--width'))
+    var height = parse_pixels(arg_after('--height'))
+    if width > 0 {
+        request.width = width
+    }
+    if height > 0 {
+        request.height = height
+    }
+    return request
+}
+
+// Render `view` offscreen when `--snapshot` is present and return true; return
+// false so the caller opens a window. A failed render exits non-zero instead of
+// reporting success, because the CLI treats a missing PNG as a failure.
+pub fn snapshot_main(fn():ui.node_t view, int default_width, int default_height):bool {
+    var request = snapshot_request(default_width, default_height)
+    if !request.requested {
+        return false
+    }
+    if !snapshot(view(), request.width, request.height, request.path) {
+        println(fmt.sprintf('snapshot failed: %s', request.path))
+        libc.exit(1)
+    }
+    println(fmt.sprintf('wrote %s (%dx%d)', request.path, request.width, request.height))
+    return true
+}
+
+// Lay out `node` exactly as a `w`x`h` window would, without opening one. CI and
+// agents use the returned boxes to assert responsive geometry over SSH, where no
+// window exists to be measured.
+pub fn layout_tree(ui.node_t node, int w, int h):ui.box_t {
+    use_native_metrics()
+    var box = layout_root_scrolled(node, w, h, 0)
+    ui.clear_text_measure()
+    ui.clear_text_metrics()
+    ui.clear_rich_text_hooks()
+    ui.clear_paint_flush()
+    return box
+}
+
+// True when the process was started with exactly `name`, e.g. `--layout-check`.
+pub fn has_flag(string name):bool {
+    var args = os.args()
+    var i = 1
+    for i < args.len() {
+        if args[i] == name {
+            return true
+        }
+        i += 1
+    }
+    return false
+}
+
+fn json_escape(string text):string {
+    var out = ''
+    var i = 0
+    for i < text.len() {
+        var ch = text[i] as int
+        if ch == 34 {
+            out = out + '\\"'
+        } else if ch == 92 {
+            out = out + '\\\\'
+        } else if ch == 10 {
+            out = out + '\\n'
+        } else if ch == 13 {
+            out = out + '\\r'
+        } else if ch == 9 {
+            out = out + '\\t'
+        } else {
+            out = out + text.slice(i, i + 1)
+        }
+        i += 1
+    }
+    return out
+}
+
+fn box_json(ui.node_t root, ui.box_t box):string {
+    var kind = ''
+    var text = ''
+    match ui.node_at_path(root, box.path) {
+        is ui.node_t node -> {
+            kind = ui.kind_name(node.kind)
+            text = json_escape(node.text)
+        }
+        is null -> {
+        }
+    }
+    var out = fmt.sprintf(
+        '{"kind":"%s","x":%d,"y":%d,"w":%d,"h":%d,"text":"%s","children":[',
+        kind, box.x, box.y, box.w, box.h, text,
+    )
+    var sep = ''
+    for child in box.children {
+        out = out + sep + box_json(root, child)
+        sep = ','
+    }
+    return out + ']}'
+}
+
+fn box_children_fit(ui.box_t box):bool {
+    for child in box.children {
+        if child.w > 0 && (child.x < box.x || child.x + child.w > box.x + box.w) {
+            println(fmt.sprintf(
+                '%s overflows parent %s: x=%d w=%d parent x=%d w=%d',
+                child.path, box.path, child.x, child.w, box.x, box.w,
+            ))
+            return false
+        }
+        if !box_children_fit(child) {
+            return false
+        }
+    }
+    return true
+}
+
+// `--describe` prints the laid-out box tree as JSON so an agent can reason about
+// real geometry over SSH, where no window can be measured.
+pub fn describe_main(fn():ui.node_t view, int default_width, int default_height):bool {
+    if !has_flag('--describe') {
+        return false
+    }
+    var request = snapshot_request(default_width, default_height)
+    var root = view()
+    var box = layout_tree(root, request.width, request.height)
+    println(fmt.sprintf(
+        '{"width":%d,"height":%d,"root":%s}',
+        request.width,
+        request.height,
+        box_json(root, box),
+    ))
+    return true
+}
+
+// `--layout-check` fails when any child box escapes its parent at one of
+// `widths`. Resizing only re-runs layout on the existing tree, so this is the
+// guard that keeps a view responsive instead of spilling outside the window.
+pub fn layout_check_main(fn():ui.node_t view, int height, [int] widths):bool {
+    if !has_flag('--layout-check') {
+        return false
+    }
+    var failures = 0
+    for w in widths {
+        var box = layout_tree(view(), w, height)
+        if !box_children_fit(box) {
+            println(fmt.sprintf('layout check failed at width %d', w))
+            failures += 1
+        }
+    }
+    if failures > 0 {
+        libc.exit(1)
+    }
+    println(fmt.sprintf('layout check passed for %d widths', widths.len()))
+    return true
+}
+
 pub fn accessibility_json(ui.node_t node):string {
     return ui.a11y_json(node)
 }
@@ -2263,6 +2466,16 @@ fn run_open_windows([window_spec_t] specs):bool {
     return true
 }
 
+// Keyboard, pointer, and window events all land here.
+//
+// Keep this dispatcher and its helpers below 1 MiB of generated code. Nax
+// encodes arm64 conditional branches with a 19-bit immediate (+-1 MiB); a
+// target outside that window is masked instead of reported, so the branch
+// wraps by 2 MiB and lands inside an unrelated function's body. That is what
+// used to make resize crash: the handler grew past 1 MiB, its cold paths moved
+// out of reach, and the wrapped targets resolved into core/svg.n code. The
+// three-way split below keeps every function well inside the window, and
+// scripts/check-function-size.py enforces it in CI.
 fn handle_window_event(ref<run_window_t> w, int ev) {
     if !w.state.open {
         return
@@ -2512,317 +2725,7 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         return
     }
     if ev == 1 {
-        var px = nu_event_x()
-        var py = nu_event_y()
-        var shift_click = nu_event_shift() == 1
-        w.pointer_tip = ui.tooltip_session_clear()
-        w.focus_tip = ui.tooltip_session_clear()
-        w.focus_from_keyboard = false
-        if w.state.open_select.len() > 0 {
-            var option_index = select_popup_index(
-                w.root, w.box, w.state.open_select, w.state.select_query, px, py,
-            )
-            if option_index >= 0 {
-                var select_path = w.state.open_select
-                match ui.node_at_path(w.root, select_path) {
-                    is ui.node_t node -> {
-                        if node.multi {
-                            w.state.select_cursor = option_index
-                            w.state.focus = select_path
-                            w.state.focus_editable = false
-                            w.state.caret = -1
-                            w.state.drag_slider = ''
-                            ui.dispatch(w.root, ui.multi_toggle(select_path, option_index))
-                            rebuild_window(w)
-                            return
-                        }
-                    }
-                    is null -> {
-                    }
-                }
-                w.state.open_select = ''
-                w.state.select_query = ''
-                w.state.focus = select_path
-                w.state.focus_editable = false
-                w.state.caret = -1
-                w.state.drag_slider = ''
-                ui.dispatch(w.root, ui.select_value(select_path, option_index))
-                rebuild_window(w)
-                return
-            }
-            if option_index == -2 {
-                w.state.dirty = true
-                return
-            }
-            match ui.box_at_path(w.box, w.state.open_select) {
-                is ui.box_t bb -> {
-                    if px >= bb.x && px < bb.x + bb.w &&
-                       py >= bb.y && py < bb.y + bb.h {
-                        w.state.open_select = ''
-                        w.state.select_query = ''
-                        w.state.dirty = true
-                        return
-                    }
-                }
-                is null -> {
-                }
-            }
-            w.state.open_select = ''
-            w.state.select_query = ''
-            w.state.dirty = true
-        }
-        var hit_path = ui.hit_at(w.hits, px, py)
-        if w.state.active_modal.len() > 0 {
-            var outside_modal = true
-            match ui.box_at_path(w.box, w.state.active_modal) {
-                is ui.box_t mb -> {
-                    if mb.children.len() > 0 {
-                        var body = mb.children[0]
-                        if px >= body.x && px < body.x + body.w &&
-                           py >= body.y && py < body.y + body.h {
-                            outside_modal = false
-                        }
-                    }
-                }
-                is null -> {
-                }
-            }
-            if outside_modal {
-                ui.dispatch(w.root, ui.dismiss(w.state.active_modal))
-                settle_window_event(w)
-                return
-            }
-        }
-        if w.state.active_modal.len() == 0 {
-            var open_popover = ui.open_popover_path(w.root)
-            if open_popover.len() > 0 &&
-               (hit_path.len() == 0 || !ui.path_within(hit_path, open_popover)) {
-                ui.dispatch(w.root, ui.dismiss(open_popover))
-                settle_window_event(w)
-                return
-            }
-        }
-        var popover_owner = ui.popover_ancestor_for_path(w.root, hit_path)
-        if popover_owner.len() > 0 &&
-           !ui.path_within(hit_path, popover_owner + '.1') {
-            match ui.node_at_path(w.root, popover_owner) {
-                is ui.node_t owner -> {
-                    ui.dispatch(w.root, ui.toggle_value(popover_owner, 0, !owner.open))
-                    settle_window_event(w)
-                    return
-                }
-                is null -> {
-                }
-            }
-        }
-        w.scrollbar_drag = ''
-        match scrollbar_hit_at(w.hits, px, py) {
-            is ui.hit_t sb -> {
-                if begin_scrollbar_or_page(w, sb, px, py) {
-                    return
-                }
-            }
-            is null -> {
-            }
-        }
-        match ui.hit_node_at(w.hits, px, py) {
-            is ui.hit_t hit -> {
-                if hit.editable {
-                    var same = w.state.focus == hit.path
-                    if !same {
-                        nu_preedit_reset()
-                        w.state.focus = hit.path
-                        w.state.focus_editable = true
-                        w.state.anchor = ui.node_text_at(w.root, w.state.focus).len()
-                    }
-                    w.state.caret = caret_position(
-                        w.hits, w.root, w.box, w.state.focus, px, py,
-                    )
-                    if !shift_click || !same {
-                        w.state.anchor = w.state.caret
-                    }
-                    match ui.node_at_path(w.root, w.state.focus) {
-                        is ui.node_t node -> {
-                            if node.kind == ui.kind_t.RICH_EDITOR {
-                                dispatch_rich_editor(w, ui.rich_editor_set_selection(
-                                    node.editor,
-                                    w.state.anchor,
-                                    w.state.caret,
-                                ))
-                            } else {
-                                w.state.dirty = true
-                            }
-                        }
-                        is null -> {
-                            w.state.dirty = true
-                        }
-                    }
-                } else {
-                    if w.state.focus.len() > 0 {
-                        nu_preedit_reset()
-                    }
-                    w.state.drag_slider = ''
-                    if hit.focusable {
-                        w.state.focus = hit.path
-                        w.state.focus_editable = false
-                        w.state.caret = -1
-                        w.state.anchor = 0
-                    } else {
-                        w.state.focus = ''
-                        w.state.focus_editable = false
-                        w.state.caret = -1
-                    }
-                    match ui.node_at_path(w.root, hit.path) {
-                        is ui.node_t node -> {
-                            if node.kind == ui.kind_t.SELECT {
-                                if !node.disabled && node.options.len() > 0 {
-                                    w.state.open_select = hit.path
-                                    w.state.select_query = ''
-                                    w.state.select_cursor = select_initial_cursor(node)
-                                    w.state.focus = hit.path
-                                    w.state.focus_editable = false
-                                    w.state.caret = -1
-                                    publish_a11y_popup(
-                                        w.root,
-                                        w.box,
-                                        w.state.focus,
-                                        w.state.open_select,
-                                        w.state.select_query,
-                                        w.state.select_cursor,
-                                    )
-                                    w.state.dirty = true
-                                }
-                            } else if node.kind == ui.kind_t.SLIDER {
-                                if !node.disabled {
-                                    match ui.box_at_path(w.box, hit.path) {
-                                        is ui.box_t bb -> {
-                                            var pointer = ui.hit_local_point(hit, px, py)
-                                            var value = ui.slider_value_at(
-                                                node, (pointer.x as int) - bb.x, bb.w,
-                                            )
-                                            w.state.drag_slider = hit.path
-                                            ui.dispatch(w.root, ui.range_value(hit.path, value))
-                                            rebuild_window(w)
-                                        }
-                                        is null -> {
-                                        }
-                                    }
-                                }
-                            } else if node.kind == ui.kind_t.TREE_ITEM {
-                                if !node.disabled {
-                                    var steps = tree_steps_for_path(w.root, hit.path)
-                                    var index = tree_step_index(steps, hit.path)
-                                    var depth = 0
-                                    if index >= 0 { depth = steps[index].depth }
-                                    var disclosure_right = 6 + depth * 16 + 18
-                                    match ui.box_at_path(w.box, hit.path) {
-                                        is ui.box_t bb -> {
-                                            var pointer = ui.hit_local_point(hit, px, py)
-                                            var local_x = (pointer.x as int) - bb.x
-                                            if node.children.len() > 0 &&
-                                               local_x <= disclosure_right {
-                                                ui.dispatch(w.root, ui.toggle_value(
-                                                    hit.path, node.value,
-                                                    !node.expanded,
-                                                ))
-                                            } else {
-                                                ui.dispatch(w.root, ui.select_value(
-                                                    hit.path, node.value,
-                                                ))
-                                            }
-                                            rebuild_window(w)
-                                        }
-                                        is null -> {
-                                        }
-                                    }
-                                }
-                            } else if node.kind == ui.kind_t.STEPPER_BUTTON {
-                                if !node.disabled {
-                                    var stepper_path = ui.tree_parent_path(hit.path)
-                                    w.state.focus = stepper_path
-                                    w.state.focus_editable = false
-                                    w.state.caret = -1
-                                    match ui.node_at_path(w.root, stepper_path) {
-                                        is ui.node_t stepper -> {
-                                            var next = ui.stepper_step_value(
-                                                stepper.value,
-                                                stepper.min_value,
-                                                stepper.max_value,
-                                                stepper.step,
-                                                node.value,
-                                            )
-                                            if next != stepper.value {
-                                                ui.dispatch(w.root, ui.range_value(stepper_path, next))
-                                                rebuild_window(w)
-                                            }
-                                        }
-                                        is null -> {
-                                        }
-                                    }
-                                }
-                            } else if node.kind == ui.kind_t.RATING ||
-                                      node.kind == ui.kind_t.RATING_STAR {
-                                if !node.disabled {
-                                    var rating_path = hit.path
-                                    var rating_value = node.value
-                                    if node.kind == ui.kind_t.RATING_STAR {
-                                        rating_path = ui.tree_parent_path(hit.path)
-                                    } else {
-                                        match ui.box_at_path(w.box, hit.path) {
-                                            is ui.box_t rb -> {
-                                                var star_gap = node.style.gap
-                                                var star_w = 24
-                                                if node.children.len() > 0 {
-                                                    star_w = node.children[0].style.width
-                                                    if star_w < 1 { star_w = 24 }
-                                                }
-                                                var pointer = ui.hit_local_point(hit, px, py)
-                                                var local_x = (pointer.x as int) - rb.x
-                                                var star_at = (local_x + star_gap) / (star_w + star_gap) + 1
-                                                rating_value = ui.rating_clamp_value(star_at, node.max_value)
-                                            }
-                                            is null -> {
-                                            }
-                                        }
-                                    }
-                                    w.state.focus = rating_path
-                                    w.state.focus_editable = false
-                                    w.state.caret = -1
-                                    ui.dispatch(w.root, ui.range_value(rating_path, rating_value))
-                                    rebuild_window(w)
-                                }
-                            } else {
-                                if node.kind == ui.kind_t.RADIO && !node.disabled {
-                                    w.state.focus = hit.path
-                                    w.state.focus_editable = false
-                                    w.state.caret = -1
-                                }
-                                if node.kind == ui.kind_t.SEGMENTED_ITEM && !node.disabled {
-                                    w.state.focus = hit.path
-                                    w.state.focus_editable = false
-                                    w.state.caret = -1
-                                }
-                                if hit.path != w.state.active_modal {
-                                    ui.tap(w.root, hit.path)
-                                }
-                                settle_window_event(w)
-                            }
-                        }
-                        is null -> {
-                        }
-                    }
-                }
-            }
-            is null -> {
-                if w.state.focus.len() > 0 {
-                    nu_preedit_reset()
-                }
-                w.state.focus = ''
-                w.state.focus_editable = false
-                w.state.caret = -1
-                w.state.dirty = true
-            }
-        }
+        handle_window_pointer_press(w)
         return
     }
     if ev == 4 {
@@ -2943,297 +2846,182 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         return
     }
     if ev == 3 {
-        w.focus_from_keyboard = true
-        var key = nu_event_key()
-        if key == 27 {
-            w.pointer_tip = ui.tooltip_session_clear()
-            w.focus_tip = ui.tooltip_session_clear()
-            if w.state.open_select.len() > 0 {
-                w.state.open_select = ''
-                w.state.select_query = ''
-                w.state.dirty = true
-                return
-            }
-            if ui.dismiss_top_overlay(w.root) {
-                settle_window_event(w)
-                return
-            }
-            w.state.open = false
-            nu_window_close(w.state.id)
-            return
-        }
-        if key == 9 {
-            w.state.open_select = ''
-            w.state.select_query = ''
-            w.state.drag_slider = ''
-            var previous = w.state.focus
-            if w.state.active_modal.len() > 0 {
-                if nu_event_shift() == 1 {
-                    w.state.focus = ui.previous_focusable_in(
-                        w.hits, w.state.focus, w.state.active_modal,
-                    )
-                } else {
-                    w.state.focus = ui.next_focusable_in(
-                        w.hits, w.state.focus, w.state.active_modal,
-                    )
-                }
-            } else {
-                if nu_event_shift() == 1 {
-                    w.state.focus = previous_focus(w.hits, w.state.focus)
-                } else {
-                    w.state.focus = next_focus(w.hits, w.state.focus)
-                }
-            }
-            if w.state.focus != previous {
-                nu_preedit_reset()
-            }
-            w.state.focus_editable = focus_is_editable(w.hits, w.state.focus)
-            if w.state.focus.len() > 0 {
-                if w.state.focus_editable {
-                    var value = ui.node_text_at(w.root, w.state.focus)
-                    w.state.caret = value.len()
-                    w.state.anchor = w.state.caret
-                } else {
-                    w.state.caret = -1
-                    w.state.anchor = 0
-                }
-            }
-            w.state.dirty = true
-            return
-        }
-        if w.state.focus.len() == 0 {
-            var steps = ui.scroll_steps_for_key(
-                w.root,
-                w.box,
-                '',
-                key,
-                viewport_height(w.state.height),
-                w.state.scroll_y,
-                scroll_limit(w.box, w.state.height),
-            )
-            apply_scroll_key_steps(w, steps)
-            return
-        }
-        if !w.state.focus_editable {
-            match ui.node_at_path(w.root, w.state.focus) {
-                is ui.node_t focused -> {
-                    if ui.scroll_key_is_navigation(key) &&
-                       !scroll_key_owned_by_control(focused) {
-                        var steps = ui.scroll_steps_for_key(
-                            w.root,
-                            w.box,
-                            w.state.focus,
-                            key,
-                            viewport_height(w.state.height),
-                            w.state.scroll_y,
-                            scroll_limit(w.box, w.state.height),
-                        )
-                        if apply_scroll_key_steps(w, steps) {
-                            return
-                        }
+        handle_window_key(w)
+        return
+    }
+}
+
+fn handle_window_pointer_press(ref<run_window_t> w) {
+    var px = nu_event_x()
+    var py = nu_event_y()
+    var shift_click = nu_event_shift() == 1
+    w.pointer_tip = ui.tooltip_session_clear()
+    w.focus_tip = ui.tooltip_session_clear()
+    w.focus_from_keyboard = false
+    if w.state.open_select.len() > 0 {
+        var option_index = select_popup_index(
+            w.root, w.box, w.state.open_select, w.state.select_query, px, py,
+        )
+        if option_index >= 0 {
+            var select_path = w.state.open_select
+            match ui.node_at_path(w.root, select_path) {
+                is ui.node_t node -> {
+                    if node.multi {
+                        w.state.select_cursor = option_index
+                        w.state.focus = select_path
+                        w.state.focus_editable = false
+                        w.state.caret = -1
+                        w.state.drag_slider = ''
+                        ui.dispatch(w.root, ui.multi_toggle(select_path, option_index))
+                        rebuild_window(w)
+                        return
                     }
                 }
                 is null -> {
-                    if ui.scroll_key_is_navigation(key) {
-                        var steps = ui.scroll_steps_for_key(
-                            w.root,
-                            w.box,
-                            '',
-                            key,
-                            viewport_height(w.state.height),
-                            w.state.scroll_y,
-                            scroll_limit(w.box, w.state.height),
-                        )
-                        if apply_scroll_key_steps(w, steps) {
-                            return
-                        }
+                }
+            }
+            w.state.open_select = ''
+            w.state.select_query = ''
+            w.state.focus = select_path
+            w.state.focus_editable = false
+            w.state.caret = -1
+            w.state.drag_slider = ''
+            ui.dispatch(w.root, ui.select_value(select_path, option_index))
+            rebuild_window(w)
+            return
+        }
+        if option_index == -2 {
+            w.state.dirty = true
+            return
+        }
+        match ui.box_at_path(w.box, w.state.open_select) {
+            is ui.box_t bb -> {
+                if px >= bb.x && px < bb.x + bb.w &&
+                   py >= bb.y && py < bb.y + bb.h {
+                    w.state.open_select = ''
+                    w.state.select_query = ''
+                    w.state.dirty = true
+                    return
+                }
+            }
+            is null -> {
+            }
+        }
+        w.state.open_select = ''
+        w.state.select_query = ''
+        w.state.dirty = true
+    }
+    var hit_path = ui.hit_at(w.hits, px, py)
+    if w.state.active_modal.len() > 0 {
+        var outside_modal = true
+        match ui.box_at_path(w.box, w.state.active_modal) {
+            is ui.box_t mb -> {
+                if mb.children.len() > 0 {
+                    var body = mb.children[0]
+                    if px >= body.x && px < body.x + body.w &&
+                       py >= body.y && py < body.y + body.h {
+                        outside_modal = false
                     }
                 }
             }
+            is null -> {
+            }
         }
-        if !w.state.focus_editable {
-            match ui.node_at_path(w.root, w.state.focus) {
-                is ui.node_t node -> {
-                    var popover_owner = ui.popover_ancestor_for_path(
-                        w.root, w.state.focus,
-                    )
-                    if (key == 13 || key == 32) &&
-                       popover_owner.len() > 0 &&
-                       !ui.path_within(w.state.focus, popover_owner + '.1') {
-                        match ui.node_at_path(w.root, popover_owner) {
-                            is ui.node_t popover -> {
-                                if !node.disabled && !popover.disabled &&
-                                   popover.kind == ui.kind_t.POPOVER {
-                                    ui.dispatch(w.root, ui.toggle_value(
-                                        popover_owner, 0, !popover.open,
-                                    ))
-                                    settle_window_event(w)
-                                    if ui.open_popover_path(w.root) == popover_owner {
-                                        var panel_focus = ui.first_focusable_in(
-                                            w.hits, popover_owner + '.1',
-                                        )
-                                        if panel_focus.len() > 0 {
-                                            w.state.focus = panel_focus
-                                            w.state.focus_editable =
-                                                focus_is_editable(
-                                                    w.hits, panel_focus,
-                                                )
-                                            w.state.caret = -1
-                                            w.state.anchor = 0
-                                            publish_a11y(
-                                                w.root, w.box, panel_focus,
-                                            )
-                                            w.state.dirty = true
-                                        }
-                                    }
-                                    return
-                                }
-                            }
-                            is null -> {
-                            }
+        if outside_modal {
+            ui.dispatch(w.root, ui.dismiss(w.state.active_modal))
+            settle_window_event(w)
+            return
+        }
+    }
+    if w.state.active_modal.len() == 0 {
+        var open_popover = ui.open_popover_path(w.root)
+        if open_popover.len() > 0 &&
+           (hit_path.len() == 0 || !ui.path_within(hit_path, open_popover)) {
+            ui.dispatch(w.root, ui.dismiss(open_popover))
+            settle_window_event(w)
+            return
+        }
+    }
+    var popover_owner = ui.popover_ancestor_for_path(w.root, hit_path)
+    if popover_owner.len() > 0 &&
+       !ui.path_within(hit_path, popover_owner + '.1') {
+        match ui.node_at_path(w.root, popover_owner) {
+            is ui.node_t owner -> {
+                ui.dispatch(w.root, ui.toggle_value(popover_owner, 0, !owner.open))
+                settle_window_event(w)
+                return
+            }
+            is null -> {
+            }
+        }
+    }
+    w.scrollbar_drag = ''
+    match scrollbar_hit_at(w.hits, px, py) {
+        is ui.hit_t sb -> {
+            if begin_scrollbar_or_page(w, sb, px, py) {
+                return
+            }
+        }
+        is null -> {
+        }
+    }
+    match ui.hit_node_at(w.hits, px, py) {
+        is ui.hit_t hit -> {
+            if hit.editable {
+                var same = w.state.focus == hit.path
+                if !same {
+                    nu_preedit_reset()
+                    w.state.focus = hit.path
+                    w.state.focus_editable = true
+                    w.state.anchor = ui.node_text_at(w.root, w.state.focus).len()
+                }
+                w.state.caret = caret_position(
+                    w.hits, w.root, w.box, w.state.focus, px, py,
+                )
+                if !shift_click || !same {
+                    w.state.anchor = w.state.caret
+                }
+                match ui.node_at_path(w.root, w.state.focus) {
+                    is ui.node_t node -> {
+                        if node.kind == ui.kind_t.RICH_EDITOR {
+                            dispatch_rich_editor(w, ui.rich_editor_set_selection(
+                                node.editor,
+                                w.state.anchor,
+                                w.state.caret,
+                            ))
+                        } else {
+                            w.state.dirty = true
                         }
                     }
-                    if node.kind == ui.kind_t.ACCORDION_HEADER {
-                        if key == 13 || key == 32 {
-                            ui.tap(w.root, w.state.focus)
-                            rebuild_window(w)
-                            return
-                        }
-                        if key == 1005 || key == 1006 || key == 1003 || key == 1004 {
-                            var item_path = ui.tree_parent_path(w.state.focus)
-                            var acc_path = ui.tree_parent_path(item_path)
-                            match ui.node_at_path(w.root, acc_path) {
-                                is ui.node_t acc -> {
-                                    var accordion_delta = 0
-                                    if key == 1005 { accordion_delta = -1 }
-                                    if key == 1006 { accordion_delta = 1 }
-                                    var next_index = -1
-                                    if key == 1003 {
-                                        next_index = ui.accordion_edge_index(acc.children.len(), true)
-                                    } else if key == 1004 {
-                                        next_index = ui.accordion_edge_index(acc.children.len(), false)
-                                    } else {
-                                        next_index = ui.accordion_focus_index(
-                                            node.value, accordion_delta, acc.children.len(),
-                                        )
-                                    }
-                                    if next_index >= 0 {
-                                        w.state.focus = acc_path + '.' +
-                                            fmt.sprintf('%d', next_index) + '.0'
-                                        w.state.focus_editable = false
-                                        w.state.caret = -1
-                                        w.state.dirty = true
-                                    }
-                                }
-                                is null -> {
-                                }
-                            }
-                            return
-                        }
-                        return
+                    is null -> {
+                        w.state.dirty = true
                     }
-                    if node.kind == ui.kind_t.SEGMENTED_ITEM {
-                        if key == 13 || key == 32 {
-                            ui.tap(w.root, w.state.focus)
-                            rebuild_window(w)
-                            return
-                        }
-                        if key == 1001 || key == 1002 || key == 1003 ||
-                           key == 1004 || key == 1005 || key == 1006 {
-                            var group_path = ui.tree_parent_path(w.state.focus)
-                            match ui.node_at_path(w.root, group_path) {
-                                is ui.node_t group -> {
-                                    var target = -1
-                                    if key == 1003 {
-                                        target = ui.segmented_edge_index(group, true)
-                                    } else if key == 1004 {
-                                        target = ui.segmented_edge_index(group, false)
-                                    } else {
-                                        var segment_delta = 1
-                                        if key == 1001 || key == 1005 { segment_delta = -1 }
-                                        target = ui.segmented_step_index(group, node.value, segment_delta)
-                                    }
-                                    if target >= 0 {
-                                        var target_path = group_path + '.' + fmt.sprintf('%d', target)
-                                        w.state.focus = target_path
-                                        w.state.focus_editable = false
-                                        w.state.caret = -1
-                                        ui.dispatch(w.root, ui.select_value(target_path, target))
-                                        rebuild_window(w)
-                                    }
-                                }
-                                is null -> {
-                                }
-                            }
-                            return
-                        }
-                        return
-                    }
-                    if node.kind == ui.kind_t.STEPPER {
-                        if !node.disabled {
-                            var stepper_next = ui.stepper_key_value(
-                                node.value, node.min_value, node.max_value, node.step, key,
-                            )
-                            if stepper_next != node.value {
-                                ui.dispatch(w.root, ui.range_value(w.state.focus, stepper_next))
-                                rebuild_window(w)
-                            }
-                        }
-                        return
-                    }
-                    if node.kind == ui.kind_t.RATING {
-                        if !node.disabled {
-                            var next_rating = ui.rating_key_value(
-                                node.value, node.max_value, key,
-                            )
-                            if next_rating != node.value {
-                                ui.dispatch(w.root, ui.range_value(w.state.focus, next_rating))
-                                rebuild_window(w)
-                            }
-                        }
-                        return
-                    }
-                    if node.kind == ui.kind_t.BREADCRUMB_ITEM {
-                        if key == 13 || key == 32 {
-                            ui.tap(w.root, w.state.focus)
-                            rebuild_window(w)
-                        }
-                        return
-                    }
-                    if node.kind == ui.kind_t.SLIDER {
-                        if !node.disabled {
-                            var slider_next = ui.slider_key_value(node, key)
-                            if slider_next != node.value {
-                                ui.dispatch(w.root, ui.range_value(w.state.focus, slider_next))
-                                rebuild_window(w)
-                            }
-                        }
-                        return
-                    }
-                    if node.kind == ui.kind_t.SELECT {
-                        var query = ''
-                        if node.search_enabled {
-                            query = w.state.select_query
-                        }
-                        if w.state.open_select == w.state.focus {
-                            if key == 8 && node.search_enabled {
-                                if w.state.select_query.len() > 0 {
-                                    var start = ui.prev_char(
-                                        w.state.select_query,
-                                        w.state.select_query.len(),
-                                    )
-                                    w.state.select_query = ui.remove_range(
-                                        w.state.select_query,
-                                        start,
-                                        w.state.select_query.len(),
-                                    )
-                                    w.state.select_cursor = ui.select_cursor_step(
-                                        node,
-                                        w.state.select_query,
-                                        w.state.select_cursor,
-                                        0,
-                                    )
-                                }
+                }
+            } else {
+                if w.state.focus.len() > 0 {
+                    nu_preedit_reset()
+                }
+                w.state.drag_slider = ''
+                if hit.focusable {
+                    w.state.focus = hit.path
+                    w.state.focus_editable = false
+                    w.state.caret = -1
+                    w.state.anchor = 0
+                } else {
+                    w.state.focus = ''
+                    w.state.focus_editable = false
+                    w.state.caret = -1
+                }
+                match ui.node_at_path(w.root, hit.path) {
+                    is ui.node_t node -> {
+                        if node.kind == ui.kind_t.SELECT {
+                            if !node.disabled && node.options.len() > 0 {
+                                w.state.open_select = hit.path
+                                w.state.select_query = ''
+                                w.state.select_cursor = select_initial_cursor(node)
+                                w.state.focus = hit.path
+                                w.state.focus_editable = false
+                                w.state.caret = -1
                                 publish_a11y_popup(
                                     w.root,
                                     w.box,
@@ -3243,128 +3031,433 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                     w.state.select_cursor,
                                 )
                                 w.state.dirty = true
-                            } else if key == 1005 || key == 1008 {
-                                var delta = -1
-                                if key == 1008 {
-                                    delta = -5
-                                }
-                                w.state.select_cursor = ui.select_cursor_step(
-                                    node,
-                                    query,
-                                    w.state.select_cursor,
-                                    delta,
-                                )
-                                publish_a11y_popup(
-                                    w.root,
-                                    w.box,
-                                    w.state.focus,
-                                    w.state.open_select,
-                                    query,
-                                    w.state.select_cursor,
-                                )
-                                w.state.dirty = true
-                            } else if key == 1006 || key == 1009 {
-                                var delta = 1
-                                if key == 1009 {
-                                    delta = 5
-                                }
-                                w.state.select_cursor = ui.select_cursor_step(
-                                    node,
-                                    query,
-                                    w.state.select_cursor,
-                                    delta,
-                                )
-                                publish_a11y_popup(
-                                    w.root,
-                                    w.box,
-                                    w.state.focus,
-                                    w.state.open_select,
-                                    query,
-                                    w.state.select_cursor,
-                                )
-                                w.state.dirty = true
-                            } else if key == 1003 {
-                                w.state.select_cursor = ui.select_cursor_edge(
-                                    node,
-                                    query,
-                                    true,
-                                )
-                                publish_a11y_popup(
-                                    w.root,
-                                    w.box,
-                                    w.state.focus,
-                                    w.state.open_select,
-                                    query,
-                                    w.state.select_cursor,
-                                )
-                                w.state.dirty = true
-                            } else if key == 1004 {
-                                w.state.select_cursor = ui.select_cursor_edge(
-                                    node,
-                                    query,
-                                    false,
-                                )
-                                publish_a11y_popup(
-                                    w.root,
-                                    w.box,
-                                    w.state.focus,
-                                    w.state.open_select,
-                                    query,
-                                    w.state.select_cursor,
-                                )
-                                w.state.dirty = true
-                            } else if key == 13 {
-                                if node.multi {
-                                    w.state.open_select = ''
-                                    w.state.select_query = ''
-                                    publish_a11y(w.root, w.box, w.state.focus)
-                                    w.state.dirty = true
-                                } else if node.options.len() > 0 {
-                                    var picked = w.state.select_cursor
-                                    if picked < 0 {
-                                        picked = ui.select_cursor_step(
-                                            node, query, picked, 0,
+                            }
+                        } else if node.kind == ui.kind_t.SLIDER {
+                            if !node.disabled {
+                                match ui.box_at_path(w.box, hit.path) {
+                                    is ui.box_t bb -> {
+                                        var pointer = ui.hit_local_point(hit, px, py)
+                                        var value = ui.slider_value_at(
+                                            node, (pointer.x as int) - bb.x, bb.w,
                                         )
-                                    }
-                                    if picked >= 0 {
-                                        w.state.open_select = ''
-                                        w.state.select_query = ''
-                                        ui.dispatch(w.root, ui.select_value(
-                                            w.state.focus, picked,
-                                        ))
+                                        w.state.drag_slider = hit.path
+                                        ui.dispatch(w.root, ui.range_value(hit.path, value))
                                         rebuild_window(w)
+                                    }
+                                    is null -> {
                                     }
                                 }
-                            } else if key == 32 {
-                                if node.multi {
-                                    if w.state.select_cursor >= 0 {
-                                        ui.dispatch(w.root, ui.multi_toggle(
-                                            w.state.focus,
-                                            w.state.select_cursor,
-                                        ))
+                            }
+                        } else if node.kind == ui.kind_t.TREE_ITEM {
+                            if !node.disabled {
+                                var steps = tree_steps_for_path(w.root, hit.path)
+                                var index = tree_step_index(steps, hit.path)
+                                var depth = 0
+                                if index >= 0 { depth = steps[index].depth }
+                                var disclosure_right = 6 + depth * 16 + 18
+                                match ui.box_at_path(w.box, hit.path) {
+                                    is ui.box_t bb -> {
+                                        var pointer = ui.hit_local_point(hit, px, py)
+                                        var local_x = (pointer.x as int) - bb.x
+                                        if node.children.len() > 0 &&
+                                           local_x <= disclosure_right {
+                                            ui.dispatch(w.root, ui.toggle_value(
+                                                hit.path, node.value,
+                                                !node.expanded,
+                                            ))
+                                        } else {
+                                            ui.dispatch(w.root, ui.select_value(
+                                                hit.path, node.value,
+                                            ))
+                                        }
                                         rebuild_window(w)
                                     }
-                                } else if !node.search_enabled &&
-                                          node.options.len() > 0 {
-                                    var picked = w.state.select_cursor
-                                    if picked < 0 { picked = 0 }
-                                    if picked >= node.options.len() {
-                                        picked = node.options.len() - 1
+                                    is null -> {
                                     }
-                                    w.state.open_select = ''
-                                    w.state.select_query = ''
-                                    ui.dispatch(w.root, ui.select_value(
-                                        w.state.focus, picked,
-                                    ))
+                                }
+                            }
+                        } else if node.kind == ui.kind_t.STEPPER_BUTTON {
+                            if !node.disabled {
+                                var stepper_path = ui.tree_parent_path(hit.path)
+                                w.state.focus = stepper_path
+                                w.state.focus_editable = false
+                                w.state.caret = -1
+                                match ui.node_at_path(w.root, stepper_path) {
+                                    is ui.node_t stepper -> {
+                                        var next = ui.stepper_step_value(
+                                            stepper.value,
+                                            stepper.min_value,
+                                            stepper.max_value,
+                                            stepper.step,
+                                            node.value,
+                                        )
+                                        if next != stepper.value {
+                                            ui.dispatch(w.root, ui.range_value(stepper_path, next))
+                                            rebuild_window(w)
+                                        }
+                                    }
+                                    is null -> {
+                                    }
+                                }
+                            }
+                        } else if node.kind == ui.kind_t.RATING ||
+                                  node.kind == ui.kind_t.RATING_STAR {
+                            if !node.disabled {
+                                var rating_path = hit.path
+                                var rating_value = node.value
+                                if node.kind == ui.kind_t.RATING_STAR {
+                                    rating_path = ui.tree_parent_path(hit.path)
+                                } else {
+                                    match ui.box_at_path(w.box, hit.path) {
+                                        is ui.box_t rb -> {
+                                            var star_gap = node.style.gap
+                                            var star_w = 24
+                                            if node.children.len() > 0 {
+                                                star_w = node.children[0].style.width
+                                                if star_w < 1 { star_w = 24 }
+                                            }
+                                            var pointer = ui.hit_local_point(hit, px, py)
+                                            var local_x = (pointer.x as int) - rb.x
+                                            var star_at = (local_x + star_gap) / (star_w + star_gap) + 1
+                                            rating_value = ui.rating_clamp_value(star_at, node.max_value)
+                                        }
+                                        is null -> {
+                                        }
+                                    }
+                                }
+                                w.state.focus = rating_path
+                                w.state.focus_editable = false
+                                w.state.caret = -1
+                                ui.dispatch(w.root, ui.range_value(rating_path, rating_value))
+                                rebuild_window(w)
+                            }
+                        } else {
+                            if node.kind == ui.kind_t.RADIO && !node.disabled {
+                                w.state.focus = hit.path
+                                w.state.focus_editable = false
+                                w.state.caret = -1
+                            }
+                            if node.kind == ui.kind_t.SEGMENTED_ITEM && !node.disabled {
+                                w.state.focus = hit.path
+                                w.state.focus_editable = false
+                                w.state.caret = -1
+                            }
+                            if hit.path != w.state.active_modal {
+                                ui.tap(w.root, hit.path)
+                            }
+                            settle_window_event(w)
+                        }
+                    }
+                    is null -> {
+                    }
+                }
+            }
+        }
+        is null -> {
+            if w.state.focus.len() > 0 {
+                nu_preedit_reset()
+            }
+            w.state.focus = ''
+            w.state.focus_editable = false
+            w.state.caret = -1
+            w.state.dirty = true
+        }
+    }
+    return
+}
+
+fn handle_window_key(ref<run_window_t> w) {
+    w.focus_from_keyboard = true
+    var key = nu_event_key()
+    if key == 27 {
+        w.pointer_tip = ui.tooltip_session_clear()
+        w.focus_tip = ui.tooltip_session_clear()
+        if w.state.open_select.len() > 0 {
+            w.state.open_select = ''
+            w.state.select_query = ''
+            w.state.dirty = true
+            return
+        }
+        if ui.dismiss_top_overlay(w.root) {
+            settle_window_event(w)
+            return
+        }
+        w.state.open = false
+        nu_window_close(w.state.id)
+        return
+    }
+    if key == 9 {
+        w.state.open_select = ''
+        w.state.select_query = ''
+        w.state.drag_slider = ''
+        var previous = w.state.focus
+        if w.state.active_modal.len() > 0 {
+            if nu_event_shift() == 1 {
+                w.state.focus = ui.previous_focusable_in(
+                    w.hits, w.state.focus, w.state.active_modal,
+                )
+            } else {
+                w.state.focus = ui.next_focusable_in(
+                    w.hits, w.state.focus, w.state.active_modal,
+                )
+            }
+        } else {
+            if nu_event_shift() == 1 {
+                w.state.focus = previous_focus(w.hits, w.state.focus)
+            } else {
+                w.state.focus = next_focus(w.hits, w.state.focus)
+            }
+        }
+        if w.state.focus != previous {
+            nu_preedit_reset()
+        }
+        w.state.focus_editable = focus_is_editable(w.hits, w.state.focus)
+        if w.state.focus.len() > 0 {
+            if w.state.focus_editable {
+                var value = ui.node_text_at(w.root, w.state.focus)
+                w.state.caret = value.len()
+                w.state.anchor = w.state.caret
+            } else {
+                w.state.caret = -1
+                w.state.anchor = 0
+            }
+        }
+        w.state.dirty = true
+        return
+    }
+    if w.state.focus.len() == 0 {
+        var steps = ui.scroll_steps_for_key(
+            w.root,
+            w.box,
+            '',
+            key,
+            viewport_height(w.state.height),
+            w.state.scroll_y,
+            scroll_limit(w.box, w.state.height),
+        )
+        apply_scroll_key_steps(w, steps)
+        return
+    }
+    if !w.state.focus_editable {
+        match ui.node_at_path(w.root, w.state.focus) {
+            is ui.node_t focused -> {
+                if ui.scroll_key_is_navigation(key) &&
+                   !scroll_key_owned_by_control(focused) {
+                    var steps = ui.scroll_steps_for_key(
+                        w.root,
+                        w.box,
+                        w.state.focus,
+                        key,
+                        viewport_height(w.state.height),
+                        w.state.scroll_y,
+                        scroll_limit(w.box, w.state.height),
+                    )
+                    if apply_scroll_key_steps(w, steps) {
+                        return
+                    }
+                }
+            }
+            is null -> {
+                if ui.scroll_key_is_navigation(key) {
+                    var steps = ui.scroll_steps_for_key(
+                        w.root,
+                        w.box,
+                        '',
+                        key,
+                        viewport_height(w.state.height),
+                        w.state.scroll_y,
+                        scroll_limit(w.box, w.state.height),
+                    )
+                    if apply_scroll_key_steps(w, steps) {
+                        return
+                    }
+                }
+            }
+        }
+    }
+    if !w.state.focus_editable {
+        match ui.node_at_path(w.root, w.state.focus) {
+            is ui.node_t node -> {
+                var popover_owner = ui.popover_ancestor_for_path(
+                    w.root, w.state.focus,
+                )
+                if (key == 13 || key == 32) &&
+                   popover_owner.len() > 0 &&
+                   !ui.path_within(w.state.focus, popover_owner + '.1') {
+                    match ui.node_at_path(w.root, popover_owner) {
+                        is ui.node_t popover -> {
+                            if !node.disabled && !popover.disabled &&
+                               popover.kind == ui.kind_t.POPOVER {
+                                ui.dispatch(w.root, ui.toggle_value(
+                                    popover_owner, 0, !popover.open,
+                                ))
+                                settle_window_event(w)
+                                if ui.open_popover_path(w.root) == popover_owner {
+                                    var panel_focus = ui.first_focusable_in(
+                                        w.hits, popover_owner + '.1',
+                                    )
+                                    if panel_focus.len() > 0 {
+                                        w.state.focus = panel_focus
+                                        w.state.focus_editable =
+                                            focus_is_editable(
+                                                w.hits, panel_focus,
+                                            )
+                                        w.state.caret = -1
+                                        w.state.anchor = 0
+                                        publish_a11y(
+                                            w.root, w.box, panel_focus,
+                                        )
+                                        w.state.dirty = true
+                                    }
+                                }
+                                return
+                            }
+                        }
+                        is null -> {
+                        }
+                    }
+                }
+                if node.kind == ui.kind_t.ACCORDION_HEADER {
+                    if key == 13 || key == 32 {
+                        ui.tap(w.root, w.state.focus)
+                        rebuild_window(w)
+                        return
+                    }
+                    if key == 1005 || key == 1006 || key == 1003 || key == 1004 {
+                        var item_path = ui.tree_parent_path(w.state.focus)
+                        var acc_path = ui.tree_parent_path(item_path)
+                        match ui.node_at_path(w.root, acc_path) {
+                            is ui.node_t acc -> {
+                                var accordion_delta = 0
+                                if key == 1005 { accordion_delta = -1 }
+                                if key == 1006 { accordion_delta = 1 }
+                                var next_index = -1
+                                if key == 1003 {
+                                    next_index = ui.accordion_edge_index(acc.children.len(), true)
+                                } else if key == 1004 {
+                                    next_index = ui.accordion_edge_index(acc.children.len(), false)
+                                } else {
+                                    next_index = ui.accordion_focus_index(
+                                        node.value, accordion_delta, acc.children.len(),
+                                    )
+                                }
+                                if next_index >= 0 {
+                                    w.state.focus = acc_path + '.' +
+                                        fmt.sprintf('%d', next_index) + '.0'
+                                    w.state.focus_editable = false
+                                    w.state.caret = -1
+                                    w.state.dirty = true
+                                }
+                            }
+                            is null -> {
+                            }
+                        }
+                        return
+                    }
+                    return
+                }
+                if node.kind == ui.kind_t.SEGMENTED_ITEM {
+                    if key == 13 || key == 32 {
+                        ui.tap(w.root, w.state.focus)
+                        rebuild_window(w)
+                        return
+                    }
+                    if key == 1001 || key == 1002 || key == 1003 ||
+                       key == 1004 || key == 1005 || key == 1006 {
+                        var group_path = ui.tree_parent_path(w.state.focus)
+                        match ui.node_at_path(w.root, group_path) {
+                            is ui.node_t group -> {
+                                var target = -1
+                                if key == 1003 {
+                                    target = ui.segmented_edge_index(group, true)
+                                } else if key == 1004 {
+                                    target = ui.segmented_edge_index(group, false)
+                                } else {
+                                    var segment_delta = 1
+                                    if key == 1001 || key == 1005 { segment_delta = -1 }
+                                    target = ui.segmented_step_index(group, node.value, segment_delta)
+                                }
+                                if target >= 0 {
+                                    var target_path = group_path + '.' + fmt.sprintf('%d', target)
+                                    w.state.focus = target_path
+                                    w.state.focus_editable = false
+                                    w.state.caret = -1
+                                    ui.dispatch(w.root, ui.select_value(target_path, target))
                                     rebuild_window(w)
                                 }
                             }
-                        } else if !node.disabled &&
-                                  node.options.len() > 0 &&
-                                  (key == 13 || key == 32 || key == 1006 || key == 1005) {
-                            w.state.open_select = w.state.focus
-                            w.state.select_query = ''
-                            w.state.select_cursor = select_initial_cursor(node)
+                            is null -> {
+                            }
+                        }
+                        return
+                    }
+                    return
+                }
+                if node.kind == ui.kind_t.STEPPER {
+                    if !node.disabled {
+                        var stepper_next = ui.stepper_key_value(
+                            node.value, node.min_value, node.max_value, node.step, key,
+                        )
+                        if stepper_next != node.value {
+                            ui.dispatch(w.root, ui.range_value(w.state.focus, stepper_next))
+                            rebuild_window(w)
+                        }
+                    }
+                    return
+                }
+                if node.kind == ui.kind_t.RATING {
+                    if !node.disabled {
+                        var next_rating = ui.rating_key_value(
+                            node.value, node.max_value, key,
+                        )
+                        if next_rating != node.value {
+                            ui.dispatch(w.root, ui.range_value(w.state.focus, next_rating))
+                            rebuild_window(w)
+                        }
+                    }
+                    return
+                }
+                if node.kind == ui.kind_t.BREADCRUMB_ITEM {
+                    if key == 13 || key == 32 {
+                        ui.tap(w.root, w.state.focus)
+                        rebuild_window(w)
+                    }
+                    return
+                }
+                if node.kind == ui.kind_t.SLIDER {
+                    if !node.disabled {
+                        var slider_next = ui.slider_key_value(node, key)
+                        if slider_next != node.value {
+                            ui.dispatch(w.root, ui.range_value(w.state.focus, slider_next))
+                            rebuild_window(w)
+                        }
+                    }
+                    return
+                }
+                if node.kind == ui.kind_t.SELECT {
+                    var query = ''
+                    if node.search_enabled {
+                        query = w.state.select_query
+                    }
+                    if w.state.open_select == w.state.focus {
+                        if key == 8 && node.search_enabled {
+                            if w.state.select_query.len() > 0 {
+                                var start = ui.prev_char(
+                                    w.state.select_query,
+                                    w.state.select_query.len(),
+                                )
+                                w.state.select_query = ui.remove_range(
+                                    w.state.select_query,
+                                    start,
+                                    w.state.select_query.len(),
+                                )
+                                w.state.select_cursor = ui.select_cursor_step(
+                                    node,
+                                    w.state.select_query,
+                                    w.state.select_cursor,
+                                    0,
+                                )
+                            }
                             publish_a11y_popup(
                                 w.root,
                                 w.box,
@@ -3374,296 +3467,426 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
                                 w.state.select_cursor,
                             )
                             w.state.dirty = true
-                        }
-                        return
-                    }
-                    if node.kind == ui.kind_t.TREE_ITEM {
-                        var tree_changed = false
-                        var tree_focus = w.state.focus
-                        var steps = tree_steps_for_path(w.root, w.state.focus)
-                        var at = tree_step_index(steps, w.state.focus)
-                        if key == 13 || key == 32 {
-                            ui.dispatch(w.root, ui.select_value(w.state.focus, node.value))
-                            tree_changed = true
-                        } else if key == 1005 && at > 0 {
-                            var previous = tree_focus_step(steps, at, -1)
-                            if previous.len() > 0 { tree_focus = previous }
-                        } else if key == 1006 && at >= 0 && at + 1 < steps.len() {
-                            var next = tree_focus_step(steps, at, 1)
-                            if next.len() > 0 { tree_focus = next }
-                        } else if key == 1002 {
-                            if node.children.len() > 0 {
-                                if !node.expanded {
-                                    ui.dispatch(w.root, ui.toggle_value(
-                                        w.state.focus, node.value, true,
+                        } else if key == 1005 || key == 1008 {
+                            var delta = -1
+                            if key == 1008 {
+                                delta = -5
+                            }
+                            w.state.select_cursor = ui.select_cursor_step(
+                                node,
+                                query,
+                                w.state.select_cursor,
+                                delta,
+                            )
+                            publish_a11y_popup(
+                                w.root,
+                                w.box,
+                                w.state.focus,
+                                w.state.open_select,
+                                query,
+                                w.state.select_cursor,
+                            )
+                            w.state.dirty = true
+                        } else if key == 1006 || key == 1009 {
+                            var delta = 1
+                            if key == 1009 {
+                                delta = 5
+                            }
+                            w.state.select_cursor = ui.select_cursor_step(
+                                node,
+                                query,
+                                w.state.select_cursor,
+                                delta,
+                            )
+                            publish_a11y_popup(
+                                w.root,
+                                w.box,
+                                w.state.focus,
+                                w.state.open_select,
+                                query,
+                                w.state.select_cursor,
+                            )
+                            w.state.dirty = true
+                        } else if key == 1003 {
+                            w.state.select_cursor = ui.select_cursor_edge(
+                                node,
+                                query,
+                                true,
+                            )
+                            publish_a11y_popup(
+                                w.root,
+                                w.box,
+                                w.state.focus,
+                                w.state.open_select,
+                                query,
+                                w.state.select_cursor,
+                            )
+                            w.state.dirty = true
+                        } else if key == 1004 {
+                            w.state.select_cursor = ui.select_cursor_edge(
+                                node,
+                                query,
+                                false,
+                            )
+                            publish_a11y_popup(
+                                w.root,
+                                w.box,
+                                w.state.focus,
+                                w.state.open_select,
+                                query,
+                                w.state.select_cursor,
+                            )
+                            w.state.dirty = true
+                        } else if key == 13 {
+                            if node.multi {
+                                w.state.open_select = ''
+                                w.state.select_query = ''
+                                publish_a11y(w.root, w.box, w.state.focus)
+                                w.state.dirty = true
+                            } else if node.options.len() > 0 {
+                                var picked = w.state.select_cursor
+                                if picked < 0 {
+                                    picked = ui.select_cursor_step(
+                                        node, query, picked, 0,
+                                    )
+                                }
+                                if picked >= 0 {
+                                    w.state.open_select = ''
+                                    w.state.select_query = ''
+                                    ui.dispatch(w.root, ui.select_value(
+                                        w.state.focus, picked,
                                     ))
-                                    tree_changed = true
-                                } else if at >= 0 && at + 1 < steps.len() &&
-                                          steps[at + 1].depth == steps[at].depth + 1 {
-                                    var first = tree_first_child_step(steps, at)
-                                    if first.len() > 0 { tree_focus = first }
+                                    rebuild_window(w)
                                 }
                             }
-                        } else if key == 1001 {
-                            if node.children.len() > 0 && node.expanded {
+                        } else if key == 32 {
+                            if node.multi {
+                                if w.state.select_cursor >= 0 {
+                                    ui.dispatch(w.root, ui.multi_toggle(
+                                        w.state.focus,
+                                        w.state.select_cursor,
+                                    ))
+                                    rebuild_window(w)
+                                }
+                            } else if !node.search_enabled &&
+                                      node.options.len() > 0 {
+                                var picked = w.state.select_cursor
+                                if picked < 0 { picked = 0 }
+                                if picked >= node.options.len() {
+                                    picked = node.options.len() - 1
+                                }
+                                w.state.open_select = ''
+                                w.state.select_query = ''
+                                ui.dispatch(w.root, ui.select_value(
+                                    w.state.focus, picked,
+                                ))
+                                rebuild_window(w)
+                            }
+                        }
+                    } else if !node.disabled &&
+                              node.options.len() > 0 &&
+                              (key == 13 || key == 32 || key == 1006 || key == 1005) {
+                        w.state.open_select = w.state.focus
+                        w.state.select_query = ''
+                        w.state.select_cursor = select_initial_cursor(node)
+                        publish_a11y_popup(
+                            w.root,
+                            w.box,
+                            w.state.focus,
+                            w.state.open_select,
+                            w.state.select_query,
+                            w.state.select_cursor,
+                        )
+                        w.state.dirty = true
+                    }
+                    return
+                }
+                if node.kind == ui.kind_t.TREE_ITEM {
+                    var tree_changed = false
+                    var tree_focus = w.state.focus
+                    var steps = tree_steps_for_path(w.root, w.state.focus)
+                    var at = tree_step_index(steps, w.state.focus)
+                    if key == 13 || key == 32 {
+                        ui.dispatch(w.root, ui.select_value(w.state.focus, node.value))
+                        tree_changed = true
+                    } else if key == 1005 && at > 0 {
+                        var previous = tree_focus_step(steps, at, -1)
+                        if previous.len() > 0 { tree_focus = previous }
+                    } else if key == 1006 && at >= 0 && at + 1 < steps.len() {
+                        var next = tree_focus_step(steps, at, 1)
+                        if next.len() > 0 { tree_focus = next }
+                    } else if key == 1002 {
+                        if node.children.len() > 0 {
+                            if !node.expanded {
                                 ui.dispatch(w.root, ui.toggle_value(
-                                    w.state.focus, node.value, false,
+                                    w.state.focus, node.value, true,
                                 ))
                                 tree_changed = true
-                            } else if at >= 0 {
-                                var parent_at = tree_parent_step_index(
-                                    steps, at, steps[at].depth,
-                                )
-                                if parent_at >= 0 {
-                                    tree_focus = steps[parent_at].path
+                            } else if at >= 0 && at + 1 < steps.len() &&
+                                      steps[at + 1].depth == steps[at].depth + 1 {
+                                var first = tree_first_child_step(steps, at)
+                                if first.len() > 0 { tree_focus = first }
+                            }
+                        }
+                    } else if key == 1001 {
+                        if node.children.len() > 0 && node.expanded {
+                            ui.dispatch(w.root, ui.toggle_value(
+                                w.state.focus, node.value, false,
+                            ))
+                            tree_changed = true
+                        } else if at >= 0 {
+                            var parent_at = tree_parent_step_index(
+                                steps, at, steps[at].depth,
+                            )
+                            if parent_at >= 0 {
+                                tree_focus = steps[parent_at].path
+                            }
+                        }
+                    }
+                    if tree_focus != w.state.focus {
+                        w.state.focus = tree_focus
+                        w.state.dirty = true
+                    }
+                    if tree_changed {
+                        rebuild_window(w)
+                    }
+                    return
+                }
+                if node.kind == ui.kind_t.RADIO {
+                    var radio_target = -1
+                    var radio_parent = ui.tree_parent_path(w.state.focus)
+                    match ui.node_at_path(w.root, radio_parent) {
+                        is ui.node_t group -> {
+                            if group.kind == ui.kind_t.RADIO_GROUP {
+                                if key == 1001 || key == 1005 {
+                                    radio_target = ui.radio_group_step_index(
+                                        group, node.value, -1,
+                                    )
+                                } else if key == 1002 || key == 1006 {
+                                    radio_target = ui.radio_group_step_index(
+                                        group, node.value, 1,
+                                    )
+                                } else if key == 1003 {
+                                    radio_target = ui.radio_group_edge_index(
+                                        group, true,
+                                    )
+                                } else if key == 1004 {
+                                    radio_target = ui.radio_group_edge_index(
+                                        group, false,
+                                    )
                                 }
                             }
                         }
-                        if tree_focus != w.state.focus {
-                            w.state.focus = tree_focus
-                            w.state.dirty = true
+                        is null -> {
                         }
-                        if tree_changed {
-                            rebuild_window(w)
-                        }
+                    }
+                    if radio_target >= 0 {
+                        var radio_path = radio_parent + '.' +
+                            fmt.sprintf('%d', radio_target)
+                        w.state.focus = radio_path
+                        w.state.focus_editable = false
+                        w.state.caret = -1
+                        ui.tap(w.root, radio_path)
+                        rebuild_window(w)
                         return
                     }
-                    if node.kind == ui.kind_t.RADIO {
-                        var radio_target = -1
-                        var radio_parent = ui.tree_parent_path(w.state.focus)
-                        match ui.node_at_path(w.root, radio_parent) {
-                            is ui.node_t group -> {
-                                if group.kind == ui.kind_t.RADIO_GROUP {
-                                    if key == 1001 || key == 1005 {
-                                        radio_target = ui.radio_group_step_index(
-                                            group, node.value, -1,
-                                        )
-                                    } else if key == 1002 || key == 1006 {
-                                        radio_target = ui.radio_group_step_index(
-                                            group, node.value, 1,
-                                        )
-                                    } else if key == 1003 {
-                                        radio_target = ui.radio_group_edge_index(
-                                            group, true,
-                                        )
-                                    } else if key == 1004 {
-                                        radio_target = ui.radio_group_edge_index(
-                                            group, false,
-                                        )
-                                    }
-                                }
-                            }
-                            is null -> {
-                            }
-                        }
-                        if radio_target >= 0 {
-                            var radio_path = radio_parent + '.' +
-                                fmt.sprintf('%d', radio_target)
-                            w.state.focus = radio_path
-                            w.state.focus_editable = false
-                            w.state.caret = -1
-                            ui.tap(w.root, radio_path)
-                            rebuild_window(w)
-                            return
-                        }
-                        if key == 1001 || key == 1002 || key == 1003 ||
-                           key == 1004 || key == 1005 || key == 1006 {
-                            return
-                        }
-                    }
-                    if node.kind == ui.kind_t.TAB {
-                        var tab_target = -1
-                        var tab_parent = ui.tree_parent_path(w.state.focus)
-                        match ui.node_at_path(w.root, tab_parent) {
-                            is ui.node_t group -> {
-                                if group.kind == ui.kind_t.TABS {
-                                    if key == 1001 || key == 1005 {
-                                        tab_target = ui.tab_group_step_index(
-                                            group, node.value, -1,
-                                        )
-                                    } else if key == 1002 || key == 1006 {
-                                        tab_target = ui.tab_group_step_index(
-                                            group, node.value, 1,
-                                        )
-                                    } else if key == 1003 {
-                                        tab_target = ui.tab_group_edge_index(
-                                            group, true,
-                                        )
-                                    } else if key == 1004 {
-                                        tab_target = ui.tab_group_edge_index(
-                                            group, false,
-                                        )
-                                    }
-                                }
-                            }
-                            is null -> {
-                            }
-                        }
-                        if tab_target >= 0 {
-                            var tab_path = tab_parent + '.' +
-                                fmt.sprintf('%d', tab_target)
-                            w.state.focus = tab_path
-                            w.state.focus_editable = false
-                            w.state.caret = -1
-                            ui.tap(w.root, tab_path)
-                            rebuild_window(w)
-                            return
-                        }
-                        if key == 1001 || key == 1002 || key == 1003 ||
-                           key == 1004 || key == 1005 || key == 1006 {
-                            return
-                        }
-                    }
-                    if key == 13 || key == 32 {
-                        ui.tap(w.root, w.state.focus)
-                        settle_window_event(w)
+                    if key == 1001 || key == 1002 || key == 1003 ||
+                       key == 1004 || key == 1005 || key == 1006 {
+                        return
                     }
                 }
-                is null -> {
+                if node.kind == ui.kind_t.TAB {
+                    var tab_target = -1
+                    var tab_parent = ui.tree_parent_path(w.state.focus)
+                    match ui.node_at_path(w.root, tab_parent) {
+                        is ui.node_t group -> {
+                            if group.kind == ui.kind_t.TABS {
+                                if key == 1001 || key == 1005 {
+                                    tab_target = ui.tab_group_step_index(
+                                        group, node.value, -1,
+                                    )
+                                } else if key == 1002 || key == 1006 {
+                                    tab_target = ui.tab_group_step_index(
+                                        group, node.value, 1,
+                                    )
+                                } else if key == 1003 {
+                                    tab_target = ui.tab_group_edge_index(
+                                        group, true,
+                                    )
+                                } else if key == 1004 {
+                                    tab_target = ui.tab_group_edge_index(
+                                        group, false,
+                                    )
+                                }
+                            }
+                        }
+                        is null -> {
+                        }
+                    }
+                    if tab_target >= 0 {
+                        var tab_path = tab_parent + '.' +
+                            fmt.sprintf('%d', tab_target)
+                        w.state.focus = tab_path
+                        w.state.focus_editable = false
+                        w.state.caret = -1
+                        ui.tap(w.root, tab_path)
+                        rebuild_window(w)
+                        return
+                    }
+                    if key == 1001 || key == 1002 || key == 1003 ||
+                       key == 1004 || key == 1005 || key == 1006 {
+                        return
+                    }
                 }
-            }
-            return
-        }
-        var shift = nu_event_shift() == 1
-        var ctrl = nu_event_ctrl() == 1
-        match ui.node_at_path(w.root, w.state.focus) {
-            is ui.node_t node -> {
-                if node.kind == ui.kind_t.RICH_EDITOR {
-                    handle_rich_editor_key(w, node, key, shift, ctrl)
-                    return
+                if key == 13 || key == 32 {
+                    ui.tap(w.root, w.state.focus)
+                    settle_window_event(w)
                 }
             }
             is null -> {
             }
         }
-        var current = ui.node_text_at(w.root, w.state.focus)
-        w.state.caret = caret_clamp(current, w.state.caret)
-        w.state.anchor = caret_clamp(current, w.state.anchor)
-        if key == 1010 || (ctrl && (key == 97 || key == 65)) {
-            w.state.anchor = 0
-            w.state.caret = current.len()
-            w.state.dirty = true
-            return
-        }
-        if key == 1022 {
-            nu_request_paste()
-            return
-        }
-        if key == 1020 || key == 1021 {
-            var start = min_int(w.state.anchor, w.state.caret)
-            var end = max_int(w.state.anchor, w.state.caret)
-            if start < end {
-                var picked = ui.slice_range(current, start, end)
-                nu_set_clipboard(picked.to_cstr())
-                if key == 1021 {
-                    var next = ui.remove_range(current, start, end)
-                    ui.dispatch(w.root, ui.input_event(w.state.focus, next))
-                    rebuild_window(w)
-                    var refreshed = ui.node_text_at(w.root, w.state.focus)
-                    w.state.caret = caret_clamp(refreshed, start)
-                    w.state.anchor = w.state.caret
-                }
-                w.state.dirty = true
-            }
-            return
-        }
-        if key == 1001 {
-            w.state.caret = ui.prev_char(current, w.state.caret)
-            if !shift { w.state.anchor = w.state.caret }
-            w.state.dirty = true
-            return
-        }
-        if key == 1002 {
-            w.state.caret = ui.next_char(current, w.state.caret)
-            if !shift { w.state.anchor = w.state.caret }
-            w.state.dirty = true
-            return
-        }
-        if key == 1003 {
-            w.state.caret = 0
-            if !shift { w.state.anchor = w.state.caret }
-            w.state.dirty = true
-            return
-        }
-        if key == 1004 {
-            w.state.caret = current.len()
-            if !shift { w.state.anchor = w.state.caret }
-            w.state.dirty = true
-            return
-        }
-        if key == 1005 || key == 1006 {
-            var style = ui.style_at(w.root, w.state.focus)
-            if style.rows > 1 {
-                var lines = ui.split_lines(current)
-                var line = ui.line_index_at(current, w.state.caret)
-                var start = line_offset(current, line)
-                var column = ui.x_for_caret_weighted(
-                    lines[line], w.state.caret - start,
-                    style.font_size, style.bold,
-                )
-                var target = line
-                if key == 1005 && line > 0 {
-                    target = line - 1
-                }
-                if key == 1006 && line + 1 < lines.len() {
-                    target = line + 1
-                }
-                var target_start = line_offset(current, target)
-                w.state.caret = target_start + ui.caret_for_x_weighted(
-                    lines[target], column, style.font_size, style.bold,
-                )
-                if !shift { w.state.anchor = w.state.caret }
-                w.state.dirty = true
-            }
-            return
-        }
-        var next = current
-        var edited = false
-        var next_caret = w.state.caret
-        if key == 8 {
-            if w.state.anchor != w.state.caret {
-                var start = min_int(w.state.anchor, w.state.caret)
-                var end = max_int(w.state.anchor, w.state.caret)
-                next = ui.remove_range(current, start, end)
-                next_caret = start
-                edited = true
-            } else if w.state.caret > 0 {
-                var start = ui.prev_char(current, w.state.caret)
-                next = ui.remove_range(current, start, w.state.caret)
-                next_caret = start
-                edited = true
-            }
-        } else if key == 1007 {
-            if w.state.anchor != w.state.caret {
-                var start = min_int(w.state.anchor, w.state.caret)
-                var end = max_int(w.state.anchor, w.state.caret)
-                next = ui.remove_range(current, start, end)
-                next_caret = start
-                edited = true
-            } else if w.state.caret < current.len() {
-                var end = ui.next_char(current, w.state.caret)
-                next = ui.remove_range(current, w.state.caret, end)
-                next_caret = w.state.caret
-                edited = true
-            }
-        } else if key == 13 {
-            if ui.style_at(w.root, w.state.focus).rows > 1 {
-                var start = min_int(w.state.anchor, w.state.caret)
-                var end = max_int(w.state.anchor, w.state.caret)
-                next = ui.remove_range(current, start, end)
-                next = ui.insert_at(next, start, "\n")
-                next_caret = start + 1
-                edited = true
+        return
+    }
+    var shift = nu_event_shift() == 1
+    var ctrl = nu_event_ctrl() == 1
+    match ui.node_at_path(w.root, w.state.focus) {
+        is ui.node_t node -> {
+            if node.kind == ui.kind_t.RICH_EDITOR {
+                handle_rich_editor_key(w, node, key, shift, ctrl)
+                return
             }
         }
-        if edited {
-            ui.dispatch(w.root, ui.input_event(w.state.focus, next))
-            rebuild_window(w)
-            var refreshed = ui.node_text_at(w.root, w.state.focus)
-            w.state.caret = caret_clamp(refreshed, next_caret)
-            w.state.anchor = w.state.caret
+        is null -> {
+        }
+    }
+    var current = ui.node_text_at(w.root, w.state.focus)
+    w.state.caret = caret_clamp(current, w.state.caret)
+    w.state.anchor = caret_clamp(current, w.state.anchor)
+    if key == 1010 || (ctrl && (key == 97 || key == 65)) {
+        w.state.anchor = 0
+        w.state.caret = current.len()
+        w.state.dirty = true
+        return
+    }
+    if key == 1022 {
+        nu_request_paste()
+        return
+    }
+    if key == 1020 || key == 1021 {
+        var start = min_int(w.state.anchor, w.state.caret)
+        var end = max_int(w.state.anchor, w.state.caret)
+        if start < end {
+            var picked = ui.slice_range(current, start, end)
+            nu_set_clipboard(picked.to_cstr())
+            if key == 1021 {
+                var next = ui.remove_range(current, start, end)
+                ui.dispatch(w.root, ui.input_event(w.state.focus, next))
+                rebuild_window(w)
+                var refreshed = ui.node_text_at(w.root, w.state.focus)
+                w.state.caret = caret_clamp(refreshed, start)
+                w.state.anchor = w.state.caret
+            }
             w.state.dirty = true
         }
         return
     }
+    if key == 1001 {
+        w.state.caret = ui.prev_char(current, w.state.caret)
+        if !shift { w.state.anchor = w.state.caret }
+        w.state.dirty = true
+        return
+    }
+    if key == 1002 {
+        w.state.caret = ui.next_char(current, w.state.caret)
+        if !shift { w.state.anchor = w.state.caret }
+        w.state.dirty = true
+        return
+    }
+    if key == 1003 {
+        w.state.caret = 0
+        if !shift { w.state.anchor = w.state.caret }
+        w.state.dirty = true
+        return
+    }
+    if key == 1004 {
+        w.state.caret = current.len()
+        if !shift { w.state.anchor = w.state.caret }
+        w.state.dirty = true
+        return
+    }
+    if key == 1005 || key == 1006 {
+        var style = ui.style_at(w.root, w.state.focus)
+        if style.rows > 1 {
+            var lines = ui.split_lines(current)
+            var line = ui.line_index_at(current, w.state.caret)
+            var start = line_offset(current, line)
+            var column = ui.x_for_caret_weighted(
+                lines[line], w.state.caret - start,
+                style.font_size, style.bold,
+            )
+            var target = line
+            if key == 1005 && line > 0 {
+                target = line - 1
+            }
+            if key == 1006 && line + 1 < lines.len() {
+                target = line + 1
+            }
+            var target_start = line_offset(current, target)
+            w.state.caret = target_start + ui.caret_for_x_weighted(
+                lines[target], column, style.font_size, style.bold,
+            )
+            if !shift { w.state.anchor = w.state.caret }
+            w.state.dirty = true
+        }
+        return
+    }
+    var next = current
+    var edited = false
+    var next_caret = w.state.caret
+    if key == 8 {
+        if w.state.anchor != w.state.caret {
+            var start = min_int(w.state.anchor, w.state.caret)
+            var end = max_int(w.state.anchor, w.state.caret)
+            next = ui.remove_range(current, start, end)
+            next_caret = start
+            edited = true
+        } else if w.state.caret > 0 {
+            var start = ui.prev_char(current, w.state.caret)
+            next = ui.remove_range(current, start, w.state.caret)
+            next_caret = start
+            edited = true
+        }
+    } else if key == 1007 {
+        if w.state.anchor != w.state.caret {
+            var start = min_int(w.state.anchor, w.state.caret)
+            var end = max_int(w.state.anchor, w.state.caret)
+            next = ui.remove_range(current, start, end)
+            next_caret = start
+            edited = true
+        } else if w.state.caret < current.len() {
+            var end = ui.next_char(current, w.state.caret)
+            next = ui.remove_range(current, w.state.caret, end)
+            next_caret = w.state.caret
+            edited = true
+        }
+    } else if key == 13 {
+        if ui.style_at(w.root, w.state.focus).rows > 1 {
+            var start = min_int(w.state.anchor, w.state.caret)
+            var end = max_int(w.state.anchor, w.state.caret)
+            next = ui.remove_range(current, start, end)
+            next = ui.insert_at(next, start, "\n")
+            next_caret = start + 1
+            edited = true
+        }
+    }
+    if edited {
+        ui.dispatch(w.root, ui.input_event(w.state.focus, next))
+        rebuild_window(w)
+        var refreshed = ui.node_text_at(w.root, w.state.focus)
+        w.state.caret = caret_clamp(refreshed, next_caret)
+        w.state.anchor = w.state.caret
+        w.state.dirty = true
+    }
+    return
 }

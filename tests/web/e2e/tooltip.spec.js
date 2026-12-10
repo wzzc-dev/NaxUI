@@ -146,10 +146,13 @@ test("pointermove channel is throttled instead of flooding the server", async ({
   const trigger = page.getByRole("button", { name: "Hover for tooltip" });
   const box = await trigger.boundingBox();
   const moveStartedAt = Date.now();
-  await page.mouse.move(box.x + 5, box.y + 5);
-  await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5, {
-    steps: 30,
-  });
+  // Buttons are pill shaped (`border-radius: 999px`), so the corner pixels sit
+  // outside the rounded hit area and would read as a pointer leave. Sweep along
+  // the horizontal centreline so the path stays inside the trigger at any
+  // radius the theme picks.
+  const sweepY = box.y + box.height / 2;
+  await page.mouse.move(box.x + 6, sweepY);
+  await page.mouse.move(box.x + box.width - 6, sweepY, { steps: 30 });
   const moveElapsedMs = Date.now() - moveStartedAt;
   await page.waitForTimeout(500);
   await expect(tooltipFor(page, "0.0.2.1.0")).toBeVisible();

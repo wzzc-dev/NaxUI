@@ -1,5 +1,37 @@
 #!/usr/bin/env bash
 
+# naxui_target_fresh <output> [input...]
+#
+# True when <output> exists and none of the NaxUI sources nor the extra inputs
+# are newer than it. The pinned Nax compiler has no incremental mode, so every
+# `nax build` recompiles the shared core; callers use this to avoid rebuilding
+# a target they already produced for the current tree.
+#
+# A find failure (missing input, unsupported predicate) is treated as "stale"
+# so the caller rebuilds instead of silently reusing an unverified artifact.
+#
+# native/lib holds the generated C objects and the libnaxui_native.a archive
+# (gitignored). It lives inside the scanned native/ tree, so it is pruned:
+# otherwise the objects would look like "newer sources" for each other and every
+# call would relink everything.
+naxui_target_fresh() {
+    if [[ "${NAXUI_FORCE_REBUILD:-0}" == "1" ]]; then
+        return 1
+    fi
+    local output="$1"
+    shift
+    if [[ ! -f "${output}" ]]; then
+        return 1
+    fi
+    local newer
+    if ! newer="$(find "${ROOT}/core" "${ROOT}/native" "${ROOT}/package.toml" \
+        "$@" -path "${ROOT}/native/lib" -prune -o \
+        -type f -newer "${output}" -print -quit 2>/dev/null)"; then
+        return 1
+    fi
+    [[ -z "${newer}" ]]
+}
+
 naxui_require_linux_x86_64() {
     local host_os host_arch
     host_os="$(uname -s)"

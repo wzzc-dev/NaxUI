@@ -6,13 +6,70 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
+# scripts/build-native.sh builds the three support examples (multiwindow,
+# desktop_lifecycle, markdown) on every call, and the pinned Nax compiler has no
+# incremental mode. A single job that runs a dozen build-and-run steps therefore
+# pays for a dozen full recompiles of the shared core. The work is split across
+# independent jobs that run in parallel; each job builds the support examples
+# once, later calls in the same job reuse the objects and linked binaries, and
+# the runtime jobs skip them entirely because their smoke scripts only need the
+# target they build themselves. The four example builds have their own two jobs
+# so the native job stays off the critical path.
 jobs:
-  linux-x86_64:
+  linux-tests:
+    name: test suites and updater
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 30
+    env:
+      NAX_BUILD_JOBS: 2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake curl tar patch xvfb weston dbus-daemon \
+            libpng-dev libwebkit2gtk-4.1-0 \
+            libx11-dev libxcb1-dev libx11-xcb1 \
+            libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
+            libegl1 libegl-mesa0 libgles2 \
+            libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk \
+            libgtk-3-dev libatk1.0-dev libatk-bridge2.0-0t64 \
+            at-spi2-core libatspi2.0-0t64 python3-pyatspi python3-gi \
+            gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 xdotool jq \
+            iso-codes dpkg-dev rpm cpio openssl
+
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
+
+      - name: Nax test suites
+        run: ./scripts/test-nax.sh
+
+      - name: POSIX runtime updater tests
+        run: ./tests/updater/test-naxui-update.sh
+
+      - name: Upload POSIX updater evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-updater-evidence
+          path: test-results/updater/
+          if-no-files-found: warn
+          retention-days: 14
+
+  linux-cli:
+    name: developer CLI and source checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
       NAX_BUILD_JOBS: 2
 
@@ -53,8 +110,8 @@ jobs:
             echo "checking ${file}"
             gcc -fsyntax-only -std=c11 -Iwebview "${file}"
           done
-          gcc -fsyntax-only -std=c11 $(pkg-config --cflags gtk+-3.0 atk) \
-            native/atspi.c
+          read -r -a GTK_CFLAGS <<<"$(pkg-config --cflags gtk+-3.0 atk)"
+          gcc -fsyntax-only -std=c11 "${GTK_CFLAGS[@]}" native/atspi.c
           gcc -fsyntax-only -std=c11 -DNAXUI_TEST_HOOKS \
             -DNAXUI_TEST_NO_DSO_HANDLE native/shim.c
 
@@ -71,11 +128,42 @@ jobs:
           gcc -std=c11 -Wall -Wextra -Werror -Iwebview -fsyntax-only \
             webview/bridge.c webview/shim.c
 
-      - name: Nax test suites
-        run: ./scripts/test-nax.sh
+      - name: Upload developer CLI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-cli-evidence
+          path: test-results/cli/
+          if-no-files-found: warn
+          retention-days: 14
 
-      - name: POSIX runtime updater tests
-        run: ./tests/updater/test-naxui-update.sh
+  linux-native:
+    name: native targets and examples
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      NAX_BUILD_JOBS: 2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake curl tar patch xvfb weston dbus-daemon \
+            libpng-dev libwebkit2gtk-4.1-0 \
+            libx11-dev libxcb1-dev libx11-xcb1 \
+            libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
+            libegl1 libegl-mesa0 libgles2 \
+            libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk \
+            libgtk-3-dev libatk1.0-dev libatk-bridge2.0-0t64 \
+            at-spi2-core libatspi2.0-0t64 python3-pyatspi python3-gi \
+            gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 xdotool jq \
+            iso-codes dpkg-dev rpm cpio openssl
+
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
 
       - name: Build Linux targets
         run: |
@@ -112,6 +200,55 @@ jobs:
           echo "Only window id 0 has a real GTK path; this step makes no multi-window runtime claim."
           echo "The Linux native SVG path is an explicit fail-closed backend placeholder, not a fake raster."
 
+      - name: Headless snapshot
+        run: |
+          ./headless_report > /tmp/headless-report.txt
+          cat /tmp/headless-report.txt
+          grep -q '^column' /tmp/headless-report.txt
+          grep -q '^0 @ 0,0' /tmp/headless-report.txt
+
+      - name: GPU snapshot
+        run: |
+          ./gpu_snapshot
+          file naxui-gpu.png
+          test -s naxui-gpu.png
+
+      - name: Upload native snapshot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-native-evidence
+          path: |
+            naxui-gpu.png
+          if-no-files-found: warn
+          retention-days: 14
+
+  linux-examples-a:
+    name: example builds (desktop and shell)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NAX_BUILD_JOBS: 2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake curl tar patch xvfb weston dbus-daemon \
+            libpng-dev libwebkit2gtk-4.1-0 \
+            libx11-dev libxcb1-dev libx11-xcb1 \
+            libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
+            libegl1 libegl-mesa0 libgles2 \
+            libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk \
+            libgtk-3-dev libatk1.0-dev libatk-bridge2.0-0t64 \
+            at-spi2-core libatspi2.0-0t64 python3-pyatspi python3-gi \
+            gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 xdotool jq \
+            iso-codes dpkg-dev rpm cpio openssl
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
       - name: Build desktop services example
         run: |
           mkdir -p build-linux
@@ -141,6 +278,33 @@ jobs:
           echo "CI covers the Linux desktop-shell ELF build and exact tray/deep-link/recent-documents/start-at-login blocker strings."
           echo "Linux shell services are fail-closed; this step does not launch a GTK tray, URL handler, recent store, or autostart entry."
 
+
+  linux-examples-b:
+    name: example builds (editor and transforms)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NAX_BUILD_JOBS: 2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake curl tar patch xvfb weston dbus-daemon \
+            libpng-dev libwebkit2gtk-4.1-0 \
+            libx11-dev libxcb1-dev libx11-xcb1 \
+            libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
+            libegl1 libegl-mesa0 libgles2 \
+            libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk \
+            libgtk-3-dev libatk1.0-dev libatk-bridge2.0-0t64 \
+            at-spi2-core libatspi2.0-0t64 python3-pyatspi python3-gi \
+            gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 xdotool jq \
+            iso-codes dpkg-dev rpm cpio openssl
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
       - name: Build rich-editor example and verify shared editing markers
         run: |
           ./scripts/build-native.sh examples/rich_editor/native.n \
@@ -172,18 +336,39 @@ jobs:
           echo "The Linux GTK/X11 backend returns nu_transform_supported()==0; paint transforms stay identity and hit geometry remains in the same coordinate space."
           echo "This is compile/static evidence only; there is no Linux GUI parity claim for transforms or the new motion paths."
 
-      - name: Headless snapshot
-        run: |
-          ./headless_report > /tmp/headless-report.txt
-          cat /tmp/headless-report.txt
-          grep -q '^column' /tmp/headless-report.txt
-          grep -q '^0 @ 0,0' /tmp/headless-report.txt
+  linux-runtime-a:
+    name: runtime smoke (web, emoji, wayland)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NAX_BUILD_JOBS: 2
+      # These smokes only need the one target they build, so the three support
+      # examples are skipped instead of recompiled before every step.
+      NAXUI_BUILD_SUPPORT_BINARIES: "0"
 
-      - name: GPU snapshot
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux prerequisites
         run: |
-          ./gpu_snapshot
-          file naxui-gpu.png
-          test -s naxui-gpu.png
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake curl tar patch xvfb weston dbus-daemon \
+            libpng-dev libwebkit2gtk-4.1-0 \
+            libx11-dev libxcb1-dev libx11-xcb1 \
+            libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
+            libegl1 libegl-mesa0 libgles2 \
+            libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk \
+            libgtk-3-dev libatk1.0-dev libatk-bridge2.0-0t64 \
+            at-spi2-core libatspi2.0-0t64 python3-pyatspi python3-gi \
+            gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 xdotool jq \
+            iso-codes dpkg-dev rpm cpio openssl
+
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
+
+      - name: Build native counter for runtime smokes
+        run: ./scripts/build-native.sh
 
       - name: Web HTTP + scroll smoke
         run: ./tests/smoke/web_smoke.sh
@@ -208,6 +393,52 @@ jobs:
           NAXUI_WEBVIEW_SMOKE_ARTIFACT_DIR: test-results/linux-runtime
         run: ./tests/smoke/webview_smoke.sh
 
+      - name: Wayland native + WebView smoke (Weston X11 backend)
+        env:
+          NAXUI_WAYLAND_SMOKE_ARTIFACT_DIR: test-results/linux-runtime
+        run: ./tests/smoke/wayland_smoke.sh
+
+      - name: Upload runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-runtime-evidence-a
+          path: |
+            test-results/linux-runtime/
+            test-results/linux-color-emoji/
+            naxui-native.png
+          if-no-files-found: warn
+          retention-days: 14
+
+  linux-runtime-b:
+    name: runtime smoke (ime and a11y)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NAX_BUILD_JOBS: 2
+      NAXUI_BUILD_SUPPORT_BINARIES: "0"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake curl tar patch xvfb weston dbus-daemon \
+            libpng-dev libwebkit2gtk-4.1-0 \
+            libx11-dev libxcb1-dev libx11-xcb1 \
+            libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
+            libegl1 libegl-mesa0 libgles2 \
+            libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk \
+            libgtk-3-dev libatk1.0-dev libatk-bridge2.0-0t64 \
+            at-spi2-core libatspi2.0-0t64 python3-pyatspi python3-gi \
+            gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 xdotool jq \
+            iso-codes dpkg-dev rpm cpio openssl
+
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
+
       - name: GTK IME and a11y runtime smoke
         run: ./tests/smoke/gtk_ime_a11y_smoke.sh
 
@@ -221,10 +452,43 @@ jobs:
           NAXUI_ATSPI_ARTIFACT_DIR: test-results/linux-runtime
         run: ./tests/smoke/atspi_smoke.sh
 
-      - name: Wayland native + WebView smoke (Weston X11 backend)
-        env:
-          NAXUI_WAYLAND_SMOKE_ARTIFACT_DIR: test-results/linux-runtime
-        run: ./tests/smoke/wayland_smoke.sh
+      - name: Upload runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-runtime-evidence-b
+          path: test-results/linux-runtime/
+          if-no-files-found: warn
+          retention-days: 14
+
+  linux-package:
+    name: packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NAX_BUILD_JOBS: 2
+      NAXUI_BUILD_SUPPORT_BINARIES: "0"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake curl tar patch xvfb weston dbus-daemon \
+            libpng-dev libwebkit2gtk-4.1-0 \
+            libx11-dev libxcb1-dev libx11-xcb1 \
+            libgtk-3-0t64 libcairo2 libgl1 libglx-mesa0 libgl1-mesa-dri \
+            libegl1 libegl-mesa0 libgles2 \
+            libpango-1.0-0 libpangocairo-1.0-0 fonts-noto-cjk \
+            libgtk-3-dev libatk1.0-dev libatk-bridge2.0-0t64 \
+            at-spi2-core libatspi2.0-0t64 python3-pyatspi python3-gi \
+            gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 xdotool jq \
+            iso-codes dpkg-dev rpm cpio openssl
+
+      - name: Bootstrap pinned Nax
+        run: ./scripts/bootstrap-nax.sh
 
       - name: Package native artifact
         run: |
@@ -251,25 +515,4 @@ jobs:
             dist/naxui-*.rpm
             dist/naxui-*.rpm.sha256
           if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload Linux runtime evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: linux-runtime-evidence
-          path: |
-            test-results/linux-runtime/
-            test-results/linux-color-emoji/
-            test-results/updater/
-            naxui-native.png
-          if-no-files-found: warn
-
-      - name: Upload developer CLI evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: linux-cli-evidence
-          path: test-results/cli/
-          if-no-files-found: warn
           retention-days: 14

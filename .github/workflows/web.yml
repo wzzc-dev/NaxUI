@@ -5,15 +5,25 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   browser-e2e:
+    name: browser-e2e (${{ matrix.browser }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     env:
       NAX_BUILD_JOBS: 2
+      NAXUI_WEB_BUILD_POOL: 4
 
     steps:
       - uses: actions/checkout@v4
@@ -35,24 +45,26 @@ jobs:
       - name: Bootstrap pinned Nax
         run: ./scripts/bootstrap-nax.sh
 
-      - name: Install pinned Playwright browsers
+      - name: Install pinned Playwright browser
         run: |
           npm ci
-          npx playwright install --with-deps chromium firefox webkit
+          npx playwright install --with-deps ${{ matrix.browser }}
 
       - name: Web HTTP smoke
+        if: matrix.browser == 'chromium'
         run: ./tests/smoke/web_smoke.sh
 
-      - name: Browser E2E (Chromium, Firefox, WebKit; security + session + mobile)
-        run: ./scripts/test-web-e2e.sh
+      - name: Browser E2E (security + session + mobile)
+        run: ./scripts/test-web-e2e.sh --project=${{ matrix.browser }}
 
       - name: HTTPS termination E2E (curl + Playwright Chromium)
+        if: matrix.browser == 'chromium'
         run: ./scripts/test-web-https.sh
 
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: web-browser-evidence
+          name: web-browser-evidence-${{ matrix.browser }}
           path: test-results/
           if-no-files-found: warn

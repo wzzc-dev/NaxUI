@@ -397,6 +397,199 @@ naxui_cli_build_web() {
     env "${env_args[@]}" "$NAXUI_CLI_ROOT/scripts/build-web.sh" "$source" "$output"
 }
 
+# Resolve the NaxUI checkout, NaxUI version, and nax compiler a project builds
+# against, in one place, so dev/doctor/test/agent/screenshot agree.
+naxui_cli_resolve_build_inputs() {
+    local project="$1"
+    local root dep_version
+
+    root="$(naxui_cli_resolve_dep_source "$project")" || {
+        naxui_cli_error "cannot resolve the NaxUI local dependency for $project; check [dependencies.naxui] path in package.toml"
+        return 1
+    }
+    naxui_cli_is_naxui_checkout "$root" || {
+        naxui_cli_error "$root is not a NaxUI checkout"
+        return 1
+    }
+    dep_version="$(naxui_cli_naxui_dep_version "$project")"
+    if [[ -z "$dep_version" ]]; then
+        dep_version="$(naxui_cli_naxui_version "$root")" || {
+            naxui_cli_error "cannot read the NaxUI version from $root/package.toml"
+            return 1
+        }
+    fi
+    if ! naxui_cli_resolve_nax; then
+        naxui_cli_error "nax was not found."
+        naxui_cli_error "run scripts/bootstrap-nax.sh, or set NAX_ROOT/NAX_BIN."
+        return 1
+    fi
+    [[ -x "$NAXUI_CLI_NAX_BIN" ]] || {
+        naxui_cli_error "nax is not executable: $NAXUI_CLI_NAX_BIN"
+        return 1
+    }
+    printf '%s\n%s\n%s\n%s\n' "$root" "$dep_version" "$NAXUI_CLI_NAX_BIN" "$NAXUI_CLI_NAX_ROOT"
+}
+
+# Print the native binary a project builds to, without building it.
+naxui_cli_project_binary() {
+    local project="$1"
+    local name suffix=""
+    name="$(naxui_cli_project_name "$project")"
+    [[ -n "$name" ]] || return 1
+    if [[ "$(naxui_cli_host_os)" == "Windows" ]]; then
+        suffix=".exe"
+    fi
+    printf '%s/.naxui/build/%s%s\n' "$project" "$name" "$suffix"
+}
+
+naxui_cli_project_entry() {
+    local project="$1"
+    local entry="${2:-main.n}"
+    case "$entry" in
+        /*) printf '%s\n' "$entry" ;;
+        *) printf '%s/%s\n' "$project" "$entry" ;;
+    esac
+}
+
+# True when project sources, or the NaxUI checkout the project links against,
+# are newer than the built binary. The dependency is part of the build: editing
+# core/ or native/ must invalidate the binary, or --no-build silently renders
+# with a stale engine.
+naxui_cli_project_stale() {
+    local project="$1"
+    local binary="$2"
+    [[ -f "$binary" ]] || return 0
+    if find "$project" -path "$project/.naxui" -prune -o -type f \
+        \( -name '*.n' -o -name 'package.toml' -o -name 'naxui.toml' \) \
+        -newer "$binary" -print -quit 2>/dev/null | grep -q .; then
+        return 0
+    fi
+    local root own_root
+    own_root="$(cd "$project" && pwd -P)" || return 1
+    root="$(naxui_cli_resolve_dep_source "$project" 2>/dev/null)" || return 1
+    [[ -n "$root" && "$root" != "$own_root" && -d "$root" ]] || return 1
+    if find "$root/core" "$root/native" "$root/package.toml" \
+        -type f \( -name '*.n' -o -name '*.m' -o -name 'package.toml' \) \
+        -newer "$binary" -print -quit 2>/dev/null | grep -q .; then
+        return 0
+    fi
+    return 1
+}
+
+# Compile a project's native entry into `output`. Prints nothing on success and
+# explains failures on stderr so every caller reports them its own way.
+naxui_cli_build_app() {
+    local project="$1"
+    local source="$2"
+    local output="$3"
+    local root dep_version nax_bin nax_root inputs
+
+    [[ -f "$source" ]] || {
+        naxui_cli_error "missing entry source: $source"
+        return 1
+    }
+    inputs="$(naxui_cli_resolve_build_inputs "$project")" || return 1
+    root="$(printf '%s\n' "$inputs" | sed -n 1p)"
+    dep_version="$(printf '%s\n' "$inputs" | sed -n 2p)"
+    nax_bin="$(printf '%s\n' "$inputs" | sed -n 3p)"
+    nax_root="$(printf '%s\n' "$inputs" | sed -n 4p)"
+
+    mkdir -p "$(dirname "$output")" || return 1
+    # Compiler progress goes to stderr so stdout stays reserved for the one
+    # value callers read: the built binary path.
+    naxui_cli_build_native "$project" "$source" "$output" "$root" "$dep_version" "$nax_bin" "$nax_root" 1>&2
+}
+
+# Build the project when its sources are newer than the binary and print the
+# binary path. `no_build` = 1 never builds and requires the binary to exist.
+naxui_cli_project_build() {
+    local project="$1"
+    local entry="$2"
+    local no_build="$3"
+    local source binary
+
+    source="$(naxui_cli_project_entry "$project" "$entry")"
+    binary="$(naxui_cli_project_binary "$project")" || {
+        naxui_cli_error "cannot read the package name from $project/package.toml"
+        return 1
+    }
+    [[ -f "$source" ]] || {
+        naxui_cli_error "missing entry source: $source"
+        return 1
+    }
+    if [[ "$no_build" == "1" ]]; then
+        [[ -x "$binary" ]] || {
+            naxui_cli_error "--no-build was requested but $binary does not exist"
+            return 1
+        }
+        printf '%s\n' "$binary"
+        return 0
+    fi
+    if ! naxui_cli_project_stale "$project" "$binary"; then
+        printf '%s\n' "$binary"
+        return 0
+    fi
+    if ! naxui_cli_build_app "$project" "$source" "$binary"; then
+        naxui_cli_error "build failed for $project"
+        return 1
+    fi
+    [[ -x "$binary" ]] || {
+        naxui_cli_error "build produced no executable: $binary"
+        return 1
+    }
+    printf '%s\n' "$binary"
+}
+
+naxui_cli_app_timeout() {
+    printf '%s\n' "${NAXUI_APP_TIMEOUT:-30}"
+}
+
+# Milliseconds since the epoch. perl is bundled on macOS/Linux hosts; the
+# fallback keeps second resolution so the value is always numeric.
+naxui_cli_now_ms() {
+    if command -v perl >/dev/null 2>&1; then
+        perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000' 2>/dev/null && return 0
+    fi
+    printf '%s000\n' "$(date '+%s')"
+}
+
+# Run a command with a wall-clock limit, capturing stdout and stderr to
+# `logfile`. `timeout`/`gtimeout` are preferred; otherwise a watchdog kills the
+# child. A timeout always returns 124, matching GNU timeout, so every caller has
+# one code to test.
+naxui_cli_run_timed() {
+    local seconds="$1"
+    local logfile="$2"
+    shift 2
+
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$seconds" "$@" >"$logfile" 2>&1
+        return $?
+    fi
+    if command -v gtimeout >/dev/null 2>&1; then
+        gtimeout "$seconds" "$@" >"$logfile" 2>&1
+        return $?
+    fi
+
+    local pid watchdog status=0
+    "$@" >"$logfile" 2>&1 &
+    pid=$!
+    (
+        sleep "$seconds"
+        kill -TERM "$pid" 2>/dev/null || true
+        sleep 1
+        kill -KILL "$pid" 2>/dev/null || true
+    ) &
+    watchdog=$!
+    wait "$pid" || status=$?
+    kill "$watchdog" 2>/dev/null || true
+    wait "$watchdog" 2>/dev/null || true
+    if [[ "$status" -eq 143 || "$status" -eq 137 ]]; then
+        return 124
+    fi
+    return "$status"
+}
+
 naxui_cli_kill_tree() {
     local pid="$1"
     local child
@@ -478,6 +671,8 @@ Usage:
 Commands:
   init <dir>        Create a buildable NaxUI project
   dev               Build and run a project (default: once)
+  screenshot        Render a project to a PNG without opening a window
+  agent             Stable JSON commands for agent hosts
   doctor            Check the host, toolchain, and project
   test              Discover and run tests
   version           Print the CLI version
@@ -495,6 +690,8 @@ naxui_cli_main() {
     case "$command" in
         init) naxui_cli_cmd_init "$@" ;;
         dev) naxui_cli_cmd_dev "$@" ;;
+        screenshot) naxui_cli_cmd_screenshot "$@" ;;
+        agent) naxui_cli_cmd_agent "$@" ;;
         doctor) naxui_cli_cmd_doctor "$@" ;;
         test) naxui_cli_cmd_test "$@" ;;
         version)

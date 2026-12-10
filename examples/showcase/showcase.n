@@ -1,9 +1,22 @@
 mod showcase
 
-import os
 import naxui.core as ui
-import naxui.headless as headless
 import naxui.native as native
+
+// Layout idioms this example sticks to, because both are silent traps:
+//
+// 1. `align` is align-self *and* align-items. A row that calls `.align(CENTER)`
+//    to center its own children vertically also centers *itself* inside a
+//    column parent, so a button row drifts to the middle of the page instead of
+//    starting at the left edge. Rows that must span the full width add
+//    `.stretch()` next to `.align(...)`.
+// 2. `spacer().grow(1)` only pushes siblings apart when there is free space,
+//    and a row measured to fit its content has none. The same `.stretch()` is
+//    what gives the spacer room, so "push this to the right" is always
+//    `.stretch()` + a spacer.
+//
+// `--describe` shows both traps as coordinates: a centered row reports an x
+// offset from the parent instead of the parent's own x.
 
 fn tok():ui.astryx_tokens_t {
     return ui.astryx_dark_tokens()
@@ -46,20 +59,24 @@ fn nav_item(string label, bool active):ui.node_t {
 }
 
 fn top_nav():ui.node_t {
-    return ui.row().fill().h(54).pad_xy(18, 0).radius(18).bg(tok().surface).border(tok().border_emphasized, 1).align(ui.align_t.CENTER).with_children([
-        ui.row().w(230).gap(10).align(ui.align_t.CENTER).with_children([
+    // No fixed column widths: the three groups keep their content width and a
+    // stretched spacer keeps the right group on the right edge. Fixed widths
+    // made the base widths sum past the row width, so the nav wrapped onto a
+    // second line well above the width where wrapping is actually needed.
+    return ui.row().stretch().min_h(54).pad_xy(18, 0).radius(18).bg(tok().surface).border(tok().border_emphasized, 1).wrap().gap(12).align(ui.align_t.CENTER).with_children([
+        ui.row().gap(10).align(ui.align_t.CENTER).with_children([
             brand_mark(),
             ui.text('NaxUI').font(18).bold().fg(tok().text_primary),
             pill('0.2.6', tok().overlay_pressed, tok().text_secondary, 22),
         ]),
-        ui.row().grow(1).gap(4).align(ui.align_t.CENTER).with_children([
+        ui.row().gap(4).wrap().align(ui.align_t.CENTER).with_children([
             nav_item('Overview', true),
             nav_item('Components', false),
             nav_item('Docs', false),
             nav_item('Examples', false),
         ]),
-        ui.row().w(310).gap(8).align(ui.align_t.CENTER).with_children([
-            ui.spacer(1).grow(1),
+        ui.spacer(1).grow(1),
+        ui.row().gap(8).align(ui.align_t.CENTER).with_children([
             pill('⌘ K', tok().overlay_hover, tok().text_secondary, 26),
             pill('GitHub  ↗', tok().accent, tok().on_accent, 32),
         ]),
@@ -67,16 +84,19 @@ fn top_nav():ui.node_t {
 }
 
 fn focus_field(string placeholder):ui.node_t {
-    var field = ui.input(placeholder).fill()
+    var field = ui.input(placeholder).stretch()
     field.style.padding_y = 8
-    return ui.column().fill().pad(2).radius(14).border(tok().focus_ring, 2).with_children([
+    // `input` ships its own 1px border. Keeping it here drew a second outline
+    // inside the ring with a 2px gap between them; the ring is the border.
+    field.style.border_width = 0
+    return ui.column().stretch().pad(2).radius(14).border(tok().focus_ring, 2).with_children([
         field,
     ])
 }
 
 fn preview_window():ui.node_t {
-    return ui.column().fill().pad(14).gap(10).radius(14).bg(tok().canvas).border(tok().border, 1).with_children([
-        ui.row().align(ui.align_t.CENTER).with_children([
+    return ui.column().stretch().pad(12).gap(8).radius(14).bg(tok().canvas).border(tok().border, 1).with_children([
+        ui.row().stretch().align(ui.align_t.CENTER).with_children([
             ui.row().gap(5).with_children([
                 dot(7, tok().danger),
                 dot(7, tok().warning),
@@ -92,7 +112,7 @@ fn preview_window():ui.node_t {
             ui.primary_button('Continue'),
             ui.button('Later'),
         ]),
-        ui.row().fill().align(ui.align_t.CENTER).with_children([
+        ui.row().stretch().align(ui.align_t.CENTER).with_children([
             ui.text('Setup').font(10).fg(tok().text_secondary),
             ui.spacer(1).grow(1),
             ui.text('68%').font(10).bold().fg(tok().text_primary),
@@ -102,8 +122,8 @@ fn preview_window():ui.node_t {
 }
 
 fn preview_card():ui.node_t {
-    return ui.column().w(340).pad(16).gap(12).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
-        ui.row().align(ui.align_t.CENTER).with_children([
+    return ui.column().w(340).shrink(1).min_w(260).pad(14).gap(10).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
+        ui.row().stretch().align(ui.align_t.CENTER).with_children([
             ui.text('Component preview').font(12).bold().fg(tok().text_secondary),
             ui.spacer(1).grow(1),
             pill('LIVE', tok().success_soft, tok().success, 22),
@@ -113,8 +133,10 @@ fn preview_card():ui.node_t {
 }
 
 fn hero():ui.node_t {
-    return ui.row().fill().gap(26).with_children([
-        ui.column().grow(1).gap(16).with_children([
+    // 460 keeps the left column's base width small enough that the preview card
+    // still fits beside it at 960: 460 + 26 + 340 = 826 inside 848.
+    return ui.row().stretch().gap(26).wrap().with_children([
+        ui.column().grow(1).shrink(1).gap(14).with_children([
             ui.row().gap(8).with_children([
                 pill('ASTRIX DEFAULT', tok().brand_soft, tok().brand, 24),
                 pill('VALUE SEMANTICS', tok().overlay_hover, tok().text_secondary, 24),
@@ -123,14 +145,14 @@ fn hero():ui.node_t {
             ui.text('One explicit node_t tree for native windows, the browser, WebView, and headless tests.')
                 .font(15)
                 .fg(tok().text_secondary)
-                .w(500),
-            ui.row().gap(10).align(ui.align_t.CENTER).with_children([
+                .max_w(460),
+            ui.row().stretch().gap(10).wrap().align(ui.align_t.CENTER).with_children([
                 ui.primary_button('Get started'),
                 ui.button('View components'),
                 ui.spacer(1).grow(1),
                 ui.avatar('NX', 30).bg(tok().overlay_pressed).fg(tok().text_primary),
             ]),
-            ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+            ui.row().stretch().gap(8).align(ui.align_t.CENTER).with_children([
                 dot(6, tok().success),
                 ui.text('Native · Web · WebView · Headless').font(11).fg(tok().text_disabled),
             ]),
@@ -140,8 +162,8 @@ fn hero():ui.node_t {
 }
 
 fn metric(string value, string label, ui.color_t accent):ui.node_t {
-    return ui.column().grow(1).pad(16).gap(7).radius(16).bg(tok().surface).border(tok().border, 1).with_children([
-        ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+    return ui.column().grow(1).shrink(1).min_w(80).pad(14).gap(6).radius(16).bg(tok().surface).border(tok().border, 1).with_children([
+        ui.row().stretch().gap(8).align(ui.align_t.CENTER).with_children([
             ui.text(value).font(27).bold().fg(tok().text_primary),
             dot(7, accent),
         ]),
@@ -150,7 +172,7 @@ fn metric(string value, string label, ui.color_t accent):ui.node_t {
 }
 
 fn metrics():ui.node_t {
-    return ui.row().fill().gap(14).with_children([
+    return ui.row().stretch().gap(14).with_children([
         metric('4', 'render targets', tok().brand),
         metric('1', 'node tree', tok().success),
         metric('0', 'virtual DOM', tok().warning),
@@ -158,7 +180,7 @@ fn metrics():ui.node_t {
 }
 
 fn section_header(string title, string badge, ui.color_t badge_bg, ui.color_t badge_fg):ui.node_t {
-    return ui.row().fill().align(ui.align_t.CENTER).with_children([
+    return ui.row().stretch().align(ui.align_t.CENTER).with_children([
         ui.text(title).font(16).bold().fg(tok().text_primary),
         ui.spacer(1).grow(1),
         pill(badge, badge_bg, badge_fg, 22),
@@ -166,29 +188,37 @@ fn section_header(string title, string badge, ui.color_t badge_bg, ui.color_t ba
 }
 
 fn components_card():ui.node_t {
-    return ui.column().grow(1).h(350).pad(20).gap(14).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
+    // A progress bar measures as "full available width", so this card needs an
+    // explicit base width to sit beside the token card; shrink/min_w keep it
+    // inside narrow windows instead of spilling out. 480 + 16 + 330 = 826 sits
+    // inside the 848 content width of a 960 window, so the two cards stay on
+    // one line instead of the token card dropping to a second row.
+    return ui.column().w(480).grow(1).shrink(1).min_w(280).stretch().pad(16).gap(10).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
         section_header('Default components', 'ASTRIX', tok().brand_soft, tok().brand),
-        ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+        ui.row().stretch().gap(8).wrap().align(ui.align_t.CENTER).with_children([
             ui.primary_button('Primary'),
             ui.button('Secondary'),
             ui.button('Disabled').set_disabled(true),
         ]),
-        ui.row().fill().gap(14).align(ui.align_t.CENTER).with_children([
-            focus_field('Search components…').grow(1),
+        ui.row().stretch().gap(14).align(ui.align_t.CENTER).with_children([
+            focus_field('Search components…').grow(1).shrink(1).min_w(120),
             ui.switch('Sync', true),
         ]),
-        ui.row().fill().gap(18).align(ui.align_t.CENTER).with_children([
+        ui.row().stretch().gap(18).align(ui.align_t.CENTER).with_children([
             ui.checkbox('Notifications', true),
             ui.checkbox('Auto-save', false),
         ]),
-        ui.segmented(['Design', 'Code', 'Preview'], 0).w(310),
-        ui.row().fill().align(ui.align_t.CENTER).with_children([
+        // No `.stretch()` here: a segmented control sizes each segment to its
+        // label and packs them from the left, so stretching it past their sum
+        // leaves a dead strip of track after the last segment.
+        ui.segmented(['Design', 'Code', 'Preview'], 0),
+        ui.row().stretch().align(ui.align_t.CENTER).with_children([
             ui.text('Build progress').font(10).fg(tok().text_secondary),
             ui.spacer(1).grow(1),
             ui.text('68%').font(10).bold().fg(tok().text_primary),
         ]),
         ui.progress(68).h(8),
-        ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+        ui.row().stretch().gap(8).wrap().align(ui.align_t.CENTER).with_children([
             ui.badge('Stable', ui.badge_tone_t.SUCCESS),
             ui.badge('Beta', ui.badge_tone_t.PRIMARY),
             ui.badge('Deprecated', ui.badge_tone_t.WARNING),
@@ -198,7 +228,7 @@ fn components_card():ui.node_t {
 }
 
 fn token_row(string label, ui.color_t color):ui.node_t {
-    return ui.row().fill().h(22).align(ui.align_t.CENTER).gap(10).with_children([
+    return ui.row().stretch().h(20).align(ui.align_t.CENTER).gap(10).with_children([
         ui.column().size(14, 14).radius(4).bg(color).border(tok().border_emphasized, 1),
         ui.text(label).font(11).fg(tok().text_secondary),
         ui.spacer(1).grow(1),
@@ -207,7 +237,7 @@ fn token_row(string label, ui.color_t color):ui.node_t {
 }
 
 fn token_card():ui.node_t {
-    return ui.column().w(330).h(350).pad(20).gap(10).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
+    return ui.column().w(330).shrink(1).min_w(240).stretch().pad(18).gap(8).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
         section_header('Design tokens', 'DARK', tok().overlay_hover, tok().text_secondary),
         token_row('canvas', tok().canvas),
         token_row('surface', tok().surface),
@@ -216,7 +246,7 @@ fn token_card():ui.node_t {
         token_row('success', tok().success),
         token_row('danger', tok().danger),
         ui.divider(),
-        ui.row().gap(12).align(ui.align_t.CENTER).with_children([
+        ui.row().stretch().gap(12).align(ui.align_t.CENTER).with_children([
             ui.text('Aa').font(36).bold().fg(tok().text_primary),
             ui.column().gap(2).with_children([
                 ui.text('Display 42 / Body 14').font(11).fg(tok().text_secondary),
@@ -227,7 +257,7 @@ fn token_card():ui.node_t {
 }
 
 fn code_line(string number, string code, string comment):ui.node_t {
-    return ui.row().gap(10).align(ui.align_t.CENTER).with_children([
+    return ui.row().stretch().gap(10).align(ui.align_t.CENTER).with_children([
         ui.text(number).font(10).fg(tok().text_disabled).w(14),
         ui.text(code).font(11).fg(tok().text_primary),
         ui.spacer(1).grow(1),
@@ -236,27 +266,27 @@ fn code_line(string number, string code, string comment):ui.node_t {
 }
 
 fn code_card():ui.node_t {
-    return ui.column().fill().pad(20).gap(12).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
+    return ui.column().stretch().pad(16).gap(10).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
         section_header('One tree. Four renderers.', 'NAX', tok().success_soft, tok().success),
-        ui.row().fill().gap(24).with_children([
-            ui.column().grow(1).pad(14).gap(5).radius(12).bg(tok().canvas).border(tok().border, 1).with_children([
+        ui.row().stretch().gap(24).wrap().with_children([
+            ui.column().grow(1).shrink(1).pad(12).gap(4).radius(12).bg(tok().canvas).border(tok().border, 1).with_children([
                 code_line('1', 'let view = ui.card().gap(12)', ''),
                 code_line('2', '  .with_children([', ''),
                 code_line('3', '    ui.heading("NaxUI")', ''),
                 code_line('4', '    ui.primary_button("Run")', ''),
                 code_line('5', '  ])', 'no DOM diff'),
             ]),
-            ui.column().w(300).gap(8).with_children([
-                ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+            ui.column().w(300).shrink(1).min_w(180).gap(8).with_children([
+                ui.row().stretch().gap(8).align(ui.align_t.CENTER).with_children([
                     dot(6, tok().success), ui.text('Native window').font(11).fg(tok().text_secondary),
                 ]),
-                ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+                ui.row().stretch().gap(8).align(ui.align_t.CENTER).with_children([
                     dot(6, tok().success), ui.text('Web HTML + ARIA').font(11).fg(tok().text_secondary),
                 ]),
-                ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+                ui.row().stretch().gap(8).align(ui.align_t.CENTER).with_children([
                     dot(6, tok().success), ui.text('WebView bridge').font(11).fg(tok().text_secondary),
                 ]),
-                ui.row().gap(8).align(ui.align_t.CENTER).with_children([
+                ui.row().stretch().gap(8).align(ui.align_t.CENTER).with_children([
                     dot(6, tok().success), ui.text('Headless geometry').font(11).fg(tok().text_secondary),
                 ]),
             ]),
@@ -265,11 +295,11 @@ fn code_card():ui.node_t {
 }
 
 fn view():ui.node_t {
-    return ui.column().fill().bg(tok().canvas).pad(32).gap(18).with_children([
+    return ui.column().fill().bg(tok().canvas).pad(24).gap(16).with_children([
         top_nav(),
         hero(),
         metrics(),
-        ui.row().fill().gap(16).with_children([
+        ui.row().stretch().gap(16).wrap().with_children([
             components_card(),
             token_card(),
         ]),
@@ -278,18 +308,16 @@ fn view():ui.node_t {
 }
 
 fn main() {
-    var args = os.args()
-    if args.len() > 1 && args[1] == '--snapshot' {
-        if args.len() < 3 {
-            println('usage: showcase [--snapshot <path>]')
-            return
-        }
-        var root = view()
-        println(headless.tree(root))
-        var ok = native.snapshot(root, 960, 1140, args[2])
-        if ok {
-            println('[NaxUI] wrote ' + args[2])
-        }
+    // Agent/CI entry points: `--layout-check` guards responsive geometry,
+    // `--describe` prints boxes as JSON, `--snapshot` renders a PNG. All three
+    // work over SSH with no window server.
+    if native.layout_check_main(view, 700, [420, 520, 620, 700, 800, 1000, 1280]) {
+        return
+    }
+    if native.describe_main(view, 960, 1140) {
+        return
+    }
+    if native.snapshot_main(view, 960, 1140) {
         return
     }
     native.run('NaxUI Showcase', 1000, 1140, view)

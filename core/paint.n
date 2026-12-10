@@ -74,6 +74,13 @@ fn hovered_path([string] chain, string path):bool {
 }
 
 fn paint_checkbox(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
+    // The label is painted at its natural width, so a checkbox that had to
+    // shrink inside a narrow row would draw its text over the next sibling.
+    // Clip to the node box instead; hit-testing already uses the same box.
+    var clipped = b.w > 0 && b.h > 0
+    if clipped {
+        c.push_clip(b.x, b.y, b.w, b.h)
+    }
     var s = 18
     var bx = b.x + b.padding_left
     if b.rtl { bx = b.x + b.w - b.padding_right - s }
@@ -92,6 +99,9 @@ fn paint_checkbox(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
     }
     var ty = center_text_y(n.style.font_size, b.y, b.h)
     c.text(tx, ty, n.text, n.style.font_size, n.style.bold, fg)
+    if clipped {
+        c.pop_clip()
+    }
 }
 
 fn paint_progress(node_t n, box_t b, canvas_t c, int alpha, color_t track, color_t fill) {

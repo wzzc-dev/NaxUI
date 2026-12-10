@@ -42,44 +42,68 @@ GTK_LIBS="$(pkg-config --libs gtk+-3.0 atk 2>/dev/null || true)"
 SHIM_DEFINES=()
 A11Y_OBJ=()
 LINK_GTK=""
+# The pinned Nax compiler has no incremental mode: every `nax build` recompiles
+# the whole shared core. CI runs this script several times per job (targets and
+# smoke drivers), so unchanged inputs are reused instead of rebuilt; a changed
+# NaxUI source or object still forces the dependent targets to relink.
+naxui_compile_c() {
+    local obj="$1"
+    local src="$2"
+    shift 2
+    if naxui_target_fresh "$obj" "$src"; then
+        echo "reused $(basename "$obj") (up to date)"
+        return 0
+    fi
+    echo "compiled $(basename "$obj")"
+    gcc "$@" -c "$src" -o "$obj"
+}
+
 if [[ -n "${GTK_CFLAGS}" && -n "${GTK_LIBS}" ]]; then
     read -r -a GTK_CFLAGS_ARR <<<"${GTK_CFLAGS}"
     SHIM_DEFINES=(-DNAXUI_GTK_A11Y)
-    gcc -O2 -fPIC -DNAXUI_GTK_A11Y ${GTK_CFLAGS_ARR[@]+"${GTK_CFLAGS_ARR[@]}"} \
-        -c "$ROOT/native/atspi.c" -o "$NATIVE_DIR/atspi.o"
+    naxui_compile_c "$NATIVE_DIR/atspi.o" "$ROOT/native/atspi.c" \
+        -O2 -fPIC -DNAXUI_GTK_A11Y ${GTK_CFLAGS_ARR[@]+"${GTK_CFLAGS_ARR[@]}"}
     A11Y_OBJ=("$NATIVE_DIR/atspi.o")
     LINK_GTK=" ${GTK_LIBS}"
 fi
-gcc -O2 -fPIC ${SHIM_DEFINES[@]+"${SHIM_DEFINES[@]}"} \
-    -c "$ROOT/native/shim.c" -o "$NATIVE_DIR/shim.o"
-gcc -O2 -fPIC -c "$ROOT/native/gl.c" -o "$NATIVE_DIR/gl.o"
-gcc -O2 -fPIC -c "$ROOT/native/image.c" -o "$NATIVE_DIR/image.o"
-gcc -O2 -fPIC -c "$ROOT/native/text.c" -o "$NATIVE_DIR/text.o"
-gcc -O2 -fPIC -c "$ROOT/native/platform.c" -o "$NATIVE_DIR/platform.o"
-ar rcs "$NATIVE_DIR/libnaxui_native.a" "$NATIVE_DIR/shim.o" \
-    "$NATIVE_DIR/gl.o" "$NATIVE_DIR/image.o" "$NATIVE_DIR/text.o" \
-    "$NATIVE_DIR/platform.o" \
-    ${A11Y_OBJ[@]+"${A11Y_OBJ[@]}"}
+naxui_compile_c "$NATIVE_DIR/shim.o" "$ROOT/native/shim.c" \
+    -O2 -fPIC ${SHIM_DEFINES[@]+"${SHIM_DEFINES[@]}"}
+naxui_compile_c "$NATIVE_DIR/gl.o" "$ROOT/native/gl.c" -O2 -fPIC
+naxui_compile_c "$NATIVE_DIR/image.o" "$ROOT/native/image.c" -O2 -fPIC
+naxui_compile_c "$NATIVE_DIR/text.o" "$ROOT/native/text.c" -O2 -fPIC
+naxui_compile_c "$NATIVE_DIR/platform.o" "$ROOT/native/platform.c" -O2 -fPIC
+
+NATIVE_OBJS=("$NATIVE_DIR/shim.o" "$NATIVE_DIR/gl.o" "$NATIVE_DIR/image.o" \
+    "$NATIVE_DIR/text.o" "$NATIVE_DIR/platform.o")
+NATIVE_LIB="$NATIVE_DIR/libnaxui_native.a"
+if ! naxui_target_fresh "$NATIVE_LIB" \
+    ${NATIVE_OBJS[@]+"${NATIVE_OBJS[@]}"} ${A11Y_OBJ[@]+"${A11Y_OBJ[@]}"}; then
+    ar rcs "$NATIVE_LIB" ${NATIVE_OBJS[@]+"${NATIVE_OBJS[@]}"} \
+        ${A11Y_OBJ[@]+"${A11Y_OBJ[@]}"}
+else
+    echo "reused $(basename "$NATIVE_LIB") (up to date)"
+fi
+
+LINK_FLAGS_LINUX="-lc -ldl -lm -lX11 -lxcb $LIBX11_XCB $LIBCAIRO${LINK_GTK} $NATIVE_LIB -dynamic-linker $NAX_DYNAMIC_LINKER"
+
+naxui_link_linux() {
+    local target="$1"
+    local source="$2"
+    if naxui_target_fresh "$target" "$source" "$NATIVE_LIB"; then
+        echo "reused $(basename "$target") (up to date)"
+        return 0
+    fi
+    echo "== link $(basename "$target") =="
+    NAX_ROOT="$NAX_ROOT" "$NAX_BIN" build "$source" -o "$target" \
+        --ld "$NAX_LD" --ldflags "$LINK_FLAGS_LINUX"
+}
 
 cd "$WORKDIR"
-NAX_ROOT="$NAX_ROOT" "$NAX_BIN" build "$SOURCE" -o "$OUTPUT" \
-  --ld "$NAX_LD" \
-  --ldflags "-lc -ldl -lm -lX11 -lxcb $LIBX11_XCB $LIBCAIRO${LINK_GTK} $NATIVE_DIR/libnaxui_native.a -dynamic-linker $NAX_DYNAMIC_LINKER"
+naxui_link_linux "$OUTPUT" "$SOURCE"
 
 if [[ "$BUILD_SUPPORT" == "1" ]]; then
-    echo "== link $(basename "$MULTIWINDOW_OUTPUT") =="
-    NAX_ROOT="$NAX_ROOT" "$NAX_BIN" build "$ROOT/examples/multiwindow/multiwindow.n" \
-      -o "$MULTIWINDOW_OUTPUT" \
-      --ld "$NAX_LD" \
-      --ldflags "-lc -ldl -lm -lX11 -lxcb $LIBX11_XCB $LIBCAIRO${LINK_GTK} $NATIVE_DIR/libnaxui_native.a -dynamic-linker $NAX_DYNAMIC_LINKER"
-    echo "== link $(basename "$LIFECYCLE_OUTPUT") =="
-    NAX_ROOT="$NAX_ROOT" "$NAX_BIN" build "$ROOT/examples/desktop_lifecycle/desktop_lifecycle.n" \
-      -o "$LIFECYCLE_OUTPUT" \
-      --ld "$NAX_LD" \
-      --ldflags "-lc -ldl -lm -lX11 -lxcb $LIBX11_XCB $LIBCAIRO${LINK_GTK} $NATIVE_DIR/libnaxui_native.a -dynamic-linker $NAX_DYNAMIC_LINKER"
-    echo "== link $(basename "$MARKDOWN_OUTPUT") =="
-    NAX_ROOT="$NAX_ROOT" "$NAX_BIN" build "$ROOT/examples/markdown/native.n" \
-      -o "$MARKDOWN_OUTPUT" \
-      --ld "$NAX_LD" \
-      --ldflags "-lc -ldl -lm -lX11 -lxcb $LIBX11_XCB $LIBCAIRO${LINK_GTK} $NATIVE_DIR/libnaxui_native.a -dynamic-linker $NAX_DYNAMIC_LINKER"
+    naxui_link_linux "$MULTIWINDOW_OUTPUT" "$ROOT/examples/multiwindow/multiwindow.n"
+    naxui_link_linux "$LIFECYCLE_OUTPUT" \
+        "$ROOT/examples/desktop_lifecycle/desktop_lifecycle.n"
+    naxui_link_linux "$MARKDOWN_OUTPUT" "$ROOT/examples/markdown/native.n"
 fi

@@ -9079,19 +9079,32 @@ pub fn wrap_text_weighted(string s, int font_size, int avail, bool bold):[string
     return wrap_text_fallback(s, font_size, avail, bold)
 }
 
+// Word-aware: a line ends at the last space that still fits, so text never
+// breaks mid-word unless a single word is wider than `avail` (then the break
+// falls on a cluster boundary to keep progress). Breaking on clusters alone
+// renders "… windows, th" / "e browser …", which is what the web and hook-less
+// paths used to do.
 fn wrap_text_fallback(string s, int font_size, int avail, bool bold):[string] {
     var out = vec<string>.cap_of(4)
     for line in split_lines(s) {
         var start = 0
+        var break_at = -1
         var i = 0
         for i < line.len() {
             var next = next_text_cluster(line, i)
-            if avail > 0 && i > start &&
-               text_width_weighted(line.slice(start, next), font_size, bold) > avail {
-                out.push(line.slice(start, i))
-                start = i
+            var overflows = avail > 0 && i > start &&
+                text_width_weighted(line.slice(start, next), font_size, bold) > avail
+            if overflows {
+                var cut = i
+                if break_at > start { cut = break_at }
+                out.push(line.slice(start, cut))
+                start = cut
+                break_at = -1
+                i = cut
+            } else {
+                if line.slice(i, next) == ' ' { break_at = next }
+                i = next
             }
-            i = next
         }
         out.push(line.slice(start, line.len()))
     }
@@ -9289,7 +9302,7 @@ fn indent(int depth):string {
     return out
 }
 
-fn kind_name(kind_t k):string {
+pub fn kind_name(kind_t k):string {
     return match k {
         kind_t.TEXT -> 'text'
         kind_t.BUTTON -> 'button'

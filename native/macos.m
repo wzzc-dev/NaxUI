@@ -733,9 +733,19 @@ static void nui_add_world_clip_path(CGContextRef ctx, CGPoint quad[4]) {
     CGPathRelease(path);
 }
 
+/* True when no local transform is active, so a clip rectangle is exact and the
+   transformed clip path would describe the same region. */
+static int nui_local_clip_is_identity(void) {
+    CGAffineTransform t = g_local_transform;
+    return fabs(t.a - 1.0) < 1e-6 && fabs(t.b) < 1e-6 &&
+           fabs(t.c) < 1e-6 && fabs(t.d - 1.0) < 1e-6 &&
+           fabs(t.tx) < 1e-6 && fabs(t.ty) < 1e-6;
+}
+
 static void nui_clip_for_text(CGContextRef ctx, nu_surface_t *surface, CGRect clip) {
     int i;
-    if (surface == nui_active_surface() && g_clip_depth > 0) {
+    if (surface == nui_active_surface() && g_clip_depth > 0 &&
+        !nui_local_clip_is_identity()) {
         CGContextBeginPath(ctx);
         for (i = 0; i < g_clip_depth; i++)
             nui_add_world_clip_path(ctx, g_clip_quad[i]);
@@ -748,12 +758,14 @@ static void nui_clip_for_text(CGContextRef ctx, nu_surface_t *surface, CGRect cl
 static void nui_clip_begin(CGContextRef ctx) {
     int i;
     CGContextSaveGState(ctx);
-    if (g_clip_depth > 0) {
+    if (g_clip_depth > 0 && !nui_local_clip_is_identity()) {
         CGContextBeginPath(ctx);
         for (i = 0; i < g_clip_depth; i++) {
             nui_add_world_clip_path(ctx, g_clip_quad[i]);
         }
         CGContextClip(ctx);
+    } else if (g_clip_depth > 0) {
+        CGContextClipToRect(ctx, nui_current_clip());
     } else {
         CGContextClipToRect(ctx, nui_full_clip(nui_active_surface()));
     }
@@ -1108,6 +1120,11 @@ static nu_typesetter_cache_t *nui_typesetter_for(const char *text, int length,
     return oldest;
 }
 
+static int nui_word_char(unsigned char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9');
+}
+
 const int *nu_wrap_text(const char *text, int length, int size, int bold,
                         int width, int *count) {
     *count = 0;
@@ -1166,6 +1183,24 @@ const int *nu_wrap_text(const char *text, int length, int size, int bold,
             if (selected.line) CFRelease(selected.line);
             selected = candidate;
             end++;
+        }
+        // Cluster breaks can land inside a word ("… windows, th|e"), so when
+        // both sides of the break are word characters, back off to the last
+        // space that still leaves one cluster in front of it. A break next to
+        // punctuation or a space is already a word boundary and is kept, which
+        // is why "… WebView,| and" is not shortened to "… browser,".
+        if (end < length && end > start + 1 &&
+            nui_word_char((unsigned char)text[end - 1]) &&
+            nui_word_char((unsigned char)text[end])) {
+            int back = end - 1;
+            while (back > start && text[back] != ' ') back--;
+            if (back > start && text[back] == ' ') {
+                end = back + 1;
+                if (selected.line) {
+                    CFRelease(selected.line);
+                    selected = (nu_wrap_candidate_t){0};
+                }
+            }
         }
         if (selected.line) {
             size_t bytes = (size_t)(end - start);
@@ -9351,6 +9386,14 @@ static void nui_test_pump(void) {
                            g_windows[id].window.isKeyWindow
                        ? 1
                        : 0);
+            fflush(stdout);
+        } else if (strncmp(line, "dump ", 5) == 0) {
+            const char *path = line + 5;
+            int ok = g_back.ctx ? nui_write_png(g_back.ctx, path) : 0;
+            printf("SMOKE action=dump path=%s size=%dx%d status=%d\n", path,
+                   g_back.ctx ? (int) CGBitmapContextGetWidth(g_back.ctx) : 0,
+                   g_back.ctx ? (int) CGBitmapContextGetHeight(g_back.ctx) : 0,
+                   ok);
             fflush(stdout);
         } else if (strncmp(line, "window-info ", 12) == 0) {
             int id = atoi(line + 12);

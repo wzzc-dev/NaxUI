@@ -50,9 +50,12 @@ fn todo_row(ref<state_t> state, int index, todo_t item):ui.node_t {
     if item.done {
         label_color = ui.muted()
     }
+    // A fixed-width label plus a fixed-width button overflows the row as soon
+    // as the window narrows; the label shrinks and `paint_checkbox` clips it.
     var title = ui.checkbox(item.title, item.done).fg(label_color).on_change(make_toggle(state, index))
+        .shrink(1).min_w(80)
     var remove = ui.button('Delete').fg(ui.danger_color()).border(ui.danger_color(), 1).on_click(make_remove(state, index))
-    return ui.row().pad(12).gap(12).fill().bg(ui.white()).radius(10).border(ui.line_color(), 1)
+    return ui.row().pad(12).gap(12).stretch().bg(ui.white()).radius(10).border(ui.line_color(), 1)
         .align(ui.align_t.CENTER).with_children([
             title,
             ui.spacer(1).grow(1),
@@ -68,14 +71,18 @@ fn make_view(ref<state_t> state, ref<ui.signal_t<string>> draft):fn():ui.node_t 
             list.push(todo_row(state, index, item))
             index += 1
         }
-        var body = ui.column().gap(10).with_children(list)
+        // The list column takes the parent's inner width instead of its own
+        // widest row, so long titles cannot widen the panel past the window.
+        var body = ui.column().gap(10).stretch().with_children(list)
         var total = state.items.len()
         var pending = count_pending(state)
-        return ui.column().pad(28).gap(16).fill().with_children([
+        return ui.column().pad(28).gap(16).fill().scroll().with_children([
             ui.heading('__TITLE__'),
             ui.muted_text('The list lives in an ordinary Nax struct and is rebuilt as a value tree.'),
-            ui.row().gap(10).align(ui.align_t.CENTER).with_children([
-                ui.input_value('What needs doing?', draft.get()).on_input(fn(string value) {
+            // `input` ships a 260pt measure width, so it has to be allowed to
+            // shrink next to the button or the row escapes the window edge.
+            ui.row().gap(10).align(ui.align_t.CENTER).stretch().with_children([
+                ui.input_value('What needs doing?', draft.get()).shrink(1).min_w(120).on_input(fn(string value) {
                     draft.set(value)
                 }),
                 ui.primary_button('Add').on_click(fn() {

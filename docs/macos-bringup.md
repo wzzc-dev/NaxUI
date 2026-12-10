@@ -363,7 +363,7 @@ Nax 闭包，只在选中时把 token 投递成事件码 `11`。`native.run` 收
 | 两次 `xcrun clang -fsyntax-only ... native/macos.m` | Apple clang 17；普通和 `-DNAXUI_MACOS_TEST_CONTROL` 变体 | 两份语法检查均通过，无警告/错误 | 编译检查 |
 | `./scripts/build-native-macos.sh` | Apple clang 17 + Nax Darwin linker | `native_counter`、`native_counter_smoke`、`macos_snapshot`、`macos_protocols` 均为 Mach-O 64-bit arm64，含 `macos-cocoa-metal-coregraphics` 标记；本次分别 1,839,504 / 1,900,528 / 1,603,504 / 743,920 字节 | 仅构建 |
 | `./scripts/build-portable-macos.sh` + `./build-macos/native_counter_portable` | 无窗口 | 构建成功；打印 `portable-stub` 和 no-window 消息，退出 0 | 无头运行 |
-| `./scripts/build-headless-macos.sh` + `./build-macos/headless_report` | 无窗口 | 输出 `column` 节点树和 `0 @ 0,0 178x134` 布局盒 | 无头运行 |
+| `./scripts/build-headless-macos.sh` + `./build-macos/headless_report` | 无窗口 | 输出 `column` 节点树和 `0 @ 0,0 232x150` 布局盒 | 无头运行 |
 | `./scripts/build-web.sh` + `./tests/smoke/web_smoke.sh` | HTTP/curl | 构建成功；`text/html; charset=utf-8`，滚动 `0->40->50`，scroll listener 存在 | 无头运行 |
 | `mkdir -p build-macos/protocol-run && cd build-macos/protocol-run && ../macos_protocols` | 无窗口，Metal device 可用 | IME=1、A11Y=1、Metal offscreen=1、atlas=1、color emoji=1、benchmark=1；128×128 四色 PNG、800×120 atlas/old PNG、800×160 color emoji PNG、60 帧重复文本上传字节对比 | 运行（确定性协议） |
 | `mkdir -p build-macos/snapshot-run && cd build-macos/snapshot-run && ../macos_snapshot` | 无窗口，CoreGraphics/CoreText | 写出 480×620 PNG，33,383 字节，采样 599 色 | 无头快照 |

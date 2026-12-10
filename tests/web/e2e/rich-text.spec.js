@@ -32,7 +32,8 @@ test("rich text serializes semantic spans with equivalent styles", async ({ page
   await expect(spans.nth(1)).toHaveCSS("font-weight", "700");
   await expect(spans.nth(3)).toHaveCSS("font-style", "italic");
   await expect(spans.nth(5)).toHaveCSS("font-size", "28px");
-  await expect(spans.nth(7)).toHaveCSS("color", "rgb(53, 99, 233)");
+  // color_token_t.PRIMARY resolves to the theme brand token (core/core.n).
+  await expect(spans.nth(7)).toHaveCSS("color", "rgb(61, 135, 255)");
   await expect(spans.nth(9)).toHaveCSS("color", "rgb(214, 40, 40)");
   expect(await rich.textContent()).toBe("Regular bold, italic, big, primary, red");
   await expect(rich).toHaveAttribute("aria-label", "Regular bold, italic, big, primary, red");

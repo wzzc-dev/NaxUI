@@ -5,6 +5,8 @@
 [![windows](https://github.com/wzzc-dev/NaxUI/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/wzzc-dev/NaxUI/actions/workflows/windows.yml)
 [![web](https://github.com/wzzc-dev/NaxUI/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/wzzc-dev/NaxUI/actions/workflows/web.yml)
 
+[简体中文](README.md) · [English](README.en.md)
+
 NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的声明式原生 UI 框架，同时提供 Web 与 WebView 目标。它的核心不是把某个外部 UI 工具包逐项翻译成 Nax 绑定，而是用 Nax 的值语义、类型前置语法、`struct`/`union`/`interface`/泛型和 C FFI 定义一棵可组合的节点树、两阶段布局、事件模型和绘制契约；平台 shim 负责窗口、输入法、GPU 呈现、无障碍和 WebView 载体。
 
 当前 `package.toml` 版本为 **0.2.6**。仓库包含 Nax 核心库、Linux/Windows/macOS 原生窗口后端、Web 与 WebView 载体、headless/GPU/portable 目标、可运行示例、运行时 smoke 和四个平台的 CI workflow。
@@ -28,6 +30,10 @@ NaxUI 是面向 [Nax](https://github.com/naxlang/nax) 的声明式原生 UI 框�
 
 # 3. 不开窗口，直接渲染一张 PNG（CI / SSH 可用）
 ./build-macos/showcase --snapshot docs/screenshots/readme/native-showcase.png
+
+# 4. 响应式自检：窄窗口下任何子盒越出父盒都会非零退出
+./build-macos/showcase --layout-check
+./build-macos/showcase --describe --width 620 --height 420   # 打印布局 JSON
 ```
 
 Linux 用 `./scripts/build-native.sh`，Windows 用 `.\scripts\build-native.ps1`；Web 目标、WebView 与打包见 [构建与运行](#构建与运行)。
@@ -37,6 +43,8 @@ Linux 用 `./scripts/build-native.sh`，Windows 用 `.\scripts\build-native.ps1`
 ```bash
 naxui-cli init hello-naxui
 cd hello-naxui && naxui-cli dev
+naxui-cli screenshot --out ui.png        # 不开窗口渲染一张 PNG
+naxui-cli agent validate                  # 响应式布局检查
 ```
 
 详见 [开发者 CLI](#开发者-clinaxui-cli)。
@@ -134,6 +142,28 @@ NaxUI 的设计目标是让界面代码保持 Nax 的值语义：视图函数返
 
 布局是确定性的两阶段递归：`measure` 计算自然尺寸并按 min/max 夹紧，`arrange` 累加主轴尺寸和 `gap`，再分配 `grow`/`shrink` 权重。当前实现支持 column/row、`basis`、row wrap、固定列数 grid、aspect、absolute、sibling z-index、四边 sticky、纵向/横向/双轴滚动容器、按轴嵌套 wheel/键盘滚动链、裁剪和滚动命中测试；布局约束会同步翻译为 Web 内联 CSS。Native 路径在布局前注入真实文本 advance 和 ascent/descent，Web/headless 保留确定性的文本宽度估算；baseline 只在真实 metrics 可用时启用。
 
+### 响应式布局与 resize
+
+窗口 resize 时引擎只对**已有节点树重新执行 `measure`/`arrange`**（`native/native.n` 的 `relayout_window`），不会重新求值视图函数。因此响应式只能来自布局原语，不能在 `view()` 里读窗口宽度做断点：视图函数在 resize 期间不会再次运行。
+
+可依赖的规则：
+
+- 行/列内的"撑满宽度"用 `.stretch()`，不要用 `.fill()`。`fill` 让 `measure` 直接返回整段可用宽度，行内再叠加其它定宽子节点时会把整行推出窗口；`stretch` 只把最终盒子拉满，自然宽度仍是内容尺寸。
+- 需要同排的行走 `.wrap()`；行内每一项同时给 `.shrink(1)` 和 `.min_w(...)`，窄窗口下先压缩、不够再换行。
+- 定宽卡片（`.w(340)` 这类）同时给 `.shrink(1).min_w(...)`，否则窄窗口下直接溢出窗口右缘。
+- 进度条这类自然宽度恒等于可用宽度的子节点，其容器需要一个基准宽度（`.w(520).grow(1).shrink(1).min_w(280)`），不能只靠内容自然宽度。
+- 只有根节点用 `.fill()`，它负责占满整个窗口。
+
+自检与证据：`native` 提供三个公共入口，任意应用在 `main` 里各加一行即可被 CI 和 agent 驱动，不需要打开窗口：
+
+| 入口 | 命令行 | 作用 |
+| --- | --- | --- |
+| `native.layout_check_main(view, height, [int] widths)` | `--layout-check` | 在每个宽度下离屏布局，任一子盒越出父盒即打印路径并 exit 1 |
+| `native.describe_main(view, default_w, default_h)` | `--describe [--width] [--height]` | 打印 `{"width","height","root":{kind,x,y,w,h,text,children}}` 布局 JSON |
+| `native.snapshot_main(view, default_w, default_h)` | `--snapshot <path> [--width] [--height]` | 离屏渲染 PNG，不开窗口，SSH/CI 可用 |
+
+`examples/showcase/showcase.n` 用 `layout_check_main(view, 700, [420,520,620,700,800,1000,1280])` 覆盖 7 个宽度；`.github/workflows/macos.yml` 在 CI 中执行 `--layout-check`、`--describe` 和 `--snapshot`，并断言 620×420 的 PNG 尺寸，以及在 960×1140（README 头图）下导航单行、两张卡片同排、根盒高度不超过视口。
+
 ### 典型调用层次
 
 ```text
@@ -172,7 +202,7 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 | **Web / mobile PWA** | Nax `std/http` 服务端 HTML、语义 ARIA、inline SVG | Playwright Chromium/Firefox/WebKit；WebKit 不等同真实 Safari |
 | **iOS / Android 原生** | 无 | **blocked**：pinned Nax 无移动端 target、runtime 与平台后端 |
 
-**证据说明**：Linux 验证发生在 Ubuntu 24.04 容器或主机，EGL renderer 为 `llvmpipe`，不能当作硬件 GPU 证据；Windows CI 运行在无桌面 service session；macOS 的 on-screen、截图与输入证据来自匹配的 macOS 26.3 arm64 主机，`macos.yml` 只覆盖构建、协议与 headless 检查。
+**证据说明**：Linux 验证发生在 Ubuntu 24.04 容器或主机，EGL renderer 为 `llvmpipe`，不能当作硬件 GPU 证据；Windows CI 运行在无桌面 service session；macOS 的 on-screen、截图与输入证据来自匹配的 macOS 26.3 arm64 主机，`macos.yml` 只覆盖构建、协议、showcase 离屏三入口与 headless 检查。
 
 ## 构建与运行
 
@@ -642,7 +672,7 @@ permission allow/deny/absent-deny、`print.pdf`、custom protocol、dropped
 files、截图和 clean exit；证据、复现命令和精确限制见
 [`docs/evidence/webview-ipc/macos/README.md`](docs/evidence/webview-ipc/macos/README.md)。
 `print.dialog` 是交互式路径，自动 smoke 未调用。Linux 共享 typed IPC 和
-navigation validation 已接通，但没有本轮新增的真实 GUI parity 声明；
+navigation validation 已接通，但没有新增的真实 GUI parity 声明；
 Windows WebView2 backend 已交叉编译/链接，`download.start` 在该平台返回
 `UNSUPPORTED_PLATFORM`，也没有 GUI runtime parity 声明。
 
@@ -708,9 +738,9 @@ pwsh -NoProfile -File scripts\package-windows-installer.ps1
 ## 开发者 CLI（`naxui-cli`）
 
 仓库根目录的 `bin/naxui-cli` 是新项目的开发者入口，提供 `init`、`dev`、
-`doctor`、`test`、`version` 和 `help`。CLI 不替代 Nax 编译器，也不修改
-`nax build` / `nax test` 的语义；它负责在项目根发现配置、准备 local
-dependency、调用现有平台构建脚本，并给出稳定、可断言的结果。
+`screenshot`、`agent`、`doctor`、`test`、`version` 和 `help`。CLI 不替代
+Nax 编译器，也不修改 `nax build` / `nax test` 的语义；它负责在项目根发现
+配置、准备 local dependency、调用现有平台构建脚本，并给出稳定、可断言的结果。
 
 ### 为什么叫 `naxui-cli`，以及如何放进 `PATH`
 
@@ -741,6 +771,10 @@ pwsh -NoProfile -File scripts\naxui-cli.ps1 version
 pwsh -NoProfile -File scripts\naxui-cli.ps1 init .\hello-naxui --template counter --naxui-root C:\path\to\NaxUI
 ```
 
+注意：`scripts/naxui-cli.ps1` 目前只实现 `init`、`dev`、`doctor`、`test`、`version` 和 `help`；
+`screenshot` 与 `agent` 只存在于 POSIX 入口 `bin/naxui-cli`。Windows 上的 agent 暂时无法通过
+PowerShell 驱动这两个命令，Windows CI smoke 也不对它们做任何声明。
+
 ### 命令与默认值
 
 | 命令 | 用途 | 默认行为 |
@@ -749,6 +783,8 @@ pwsh -NoProfile -File scripts\naxui-cli.ps1 init .\hello-naxui --template counte
 | `naxui-cli dev` | 构建并运行原生应用 | **只构建并运行一次（`--once`）**；`--watch` 必须显式指定 |
 | `naxui-cli doctor` | 检查宿主、编译器、NaxUI dependency、构建目录和平台依赖 | 文本逐项 PASS/WARN/FAIL；`--json` 输出稳定字段 |
 | `naxui-cli test` | 发现并运行项目测试 | 发现 `tests.n` 和 `tests/**/*.n`；在 NaxUI checkout 根默认跑现有全套平台测试 |
+| `naxui-cli screenshot [project]` | 用应用自己的离屏渲染器写一张 PNG，可与基线做像素比对 | `--out naxui-screenshot.png`；尺寸默认取应用自己的窗口尺寸 |
+| `naxui-cli agent <command>` | 面向 agent 的稳定 JSON 命令（`capabilities`/`inspect`/`describe`/`validate`/`screenshot`/`test`） | 每个命令打印一个信封；构建产物复用 `.naxui/build/` |
 | `naxui-cli version` | 打印 CLI 版本 | 输出 `naxui-cli 0.1.0` |
 | `naxui-cli help` | 打印全局帮助 | 未知子命令非零退出并列出可用命令 |
 
@@ -804,6 +840,55 @@ CLI 调用现有 `build-native.sh`、`build-native-macos.sh` 或
 先停止旧应用、完整重建、再启动新进程；SIGINT/SIGTERM 会清理子进程树。默认
 间隔 1000 ms（`--interval-ms` 或 `NAXUI_CLI_POLL_MS` 可改），不会忙等。
 
+### `screenshot`：离屏渲染与基线比对
+
+```bash
+naxui-cli screenshot hello-naxui --out ui.png --width 480 --height 620
+naxui-cli screenshot hello-naxui --json
+naxui-cli screenshot hello-naxui --out ui.png \
+  --baseline snapshots/ui.png --max-diff-pixels 40
+```
+
+`screenshot` 走应用自己的 `--snapshot` 路径（`native.snapshot_main`），因此
+渲染结果与窗口内容同源，而且不打开窗口：SSH、CI 和无显示器的主机都能用。
+它先在临时目录渲染、校验 PNG 签名后再落到 `--out`，旧文件不会被误当成新
+渲染；应用没有接 `--snapshot` 时会超时失败（`--timeout` 或
+`NAXUI_APP_TIMEOUT`，默认 30 秒），而不是挂住。
+
+`--baseline` 在 Python 3 + Pillow 可用时做逐像素统计，否则退化为 `cmp`
+字节比对，并在 `baseline.method` 里写明实际用的是 `pixels` 还是 `bytes`；
+`--max-diff-pixels` 只在像素比对下生效。退出码：`0` 成功、`1` 渲染或基线
+失败、`2` 构建失败。相对 `--out`/`--baseline` 按当前目录解析，不按项目目录。
+
+报告的尺寸始终取自 PNG 本身（IHDR），而不是请求的 `--width`/`--height`，
+因此尺寸不符会体现在产物里，而不是请求与文件之间的静默不一致。
+
+### `agent`：稳定 JSON 接口
+
+每个 `agent` 命令都打印同一个信封形状，成功与失败都只有一个 JSON 对象：
+
+```json
+{"schemaVersion":1,"ok":true,"tool":"agent describe","report":{"width":480,...},"diagnostics":[]}
+{"schemaVersion":1,"ok":false,"tool":"agent screenshot","diagnostics":[],"error":{"code":"baseline-mismatch","message":"...","hint":"..."}}
+```
+
+| 命令 | 作用 | 主要选项 |
+| --- | --- | --- |
+| `agent capabilities` | 列出命令、选项、应用契约和 `report` 字段 | — |
+| `agent inspect` | 项目、依赖、宿主和工具链事实，不构建 | `--project` |
+| `agent describe` | 构建后打印布局盒树 JSON | `--project --width --height --no-build --entry` |
+| `agent validate` | 构建后运行响应式布局检查 | `--project --no-build --entry` |
+| `agent screenshot` | 构建后离屏渲染 PNG，可带基线 | `--project --out --width --height --baseline --max-diff-pixels --no-build` |
+| `agent test` | 运行项目测试并汇总通过数 | `--project` |
+
+`--no-build` 复用 `.naxui/build/` 下已有产物；不加时按源文件时间戳决定是否
+重建。应用侧契约是 `main` 里调用前面列出的 `native.layout_check_main`、
+`native.describe_main` 和 `native.snapshot_main` 三行（三个 CLI 模板已包含）。
+
+退出码为 `0` 成功、`1` 校验失败（布局检查、基线不符、渲染失败）、`2` 构建
+或参数失败；失败信封带 `error.code`、`error.message` 和 `error.hint`，
+agent 不需要解析人类可读文本。
+
 ### `doctor`：fail-closed 检查
 
 ```bash
@@ -842,7 +927,11 @@ naxui-cli test --filter core --json
 ### 证据与平台边界
 
 新增 smoke 在临时 mktemp 工作区运行 init 三个模板、doctor、test、负例、
-native `dev --build-only`、`--snapshot` 和 `--watch`：
+native `dev --build-only`、`--snapshot`、`--watch`，以及 `screenshot` 与
+`agent`：`--quick` 覆盖 `screenshot --help`、`agent capabilities`、未知
+子命令/未知选项、缺 `package.toml` 和无 `tests.n` 的负例；`--full` 覆盖
+`agent inspect`、`agent validate`、`agent describe`、`screenshot` 写出
+PNG、`agent screenshot --baseline` 命中，以及尺寸不一致时的失败信封。
 
 ```bash
 ./tests/cli/naxui_cli_smoke.sh --quick
@@ -852,7 +941,8 @@ native `dev --build-only`、`--snapshot` 和 `--watch`：
 日志和截图证据写入 `test-results/cli/<run-id>/`，CI 上传为
 `linux-cli-evidence`、`macos-cli-evidence`、`windows-cli-evidence`。
 Linux CI 在 Xvfb 可达时运行 full smoke；macOS CI 运行 quick smoke，本分支
-开发者主机另外执行 full smoke 并验证真实 Aqua/Metal 窗口快照和 watch 重建。
+开发者主机另外执行 full smoke，并在真实 Aqua/Metal 窗口中打开应用、验证渲染与 watch
+重建（基于 `screencapture` 的窗口截图路径在本机拿不到窗口，未计入证据）。
 
 Windows 的 PowerShell smoke 在真实 `windows-latest` 主机构建 PE 并覆盖
 `init`、`doctor`、`test --list`、真实 `nax test` 和 native
@@ -877,11 +967,11 @@ macOS arm64 上的三框架 UI 性能基准、每轮原始测量、profile 和�
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/markdown/markdown.n` **14/14**；`tests/rich_editor/rich_editor.n` **16/16**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/web_layout_primitives/serializer/serializer.n` **2/2**；`tests/rtl_transform/rtl_transform.n` **13/13**；`tests/widgets/widgets.n` **26/26**；`tests/controls_wave1/controls_wave1.n` **9/9**；`tests/web_widgets/controls_wave1/controls_wave1.n` **4/4**；`tests/overlays/overlays.n` **19/19**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **9/9**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/desktop_lifecycle/desktop_lifecycle.n` **14/14**；`tests/svg/svg.n` **17/17**（共 259/259） |
-| 开发者 CLI smoke | `./tests/cli/naxui_cli_smoke.sh --quick` 或 `--full` | quick：三个模板 init/doctor/test 发现与 fail-closed 负例；full 另含真实 native 构建、三模板 PNG snapshot、失败测试和 watch 重建/清理；evidence 在 `test-results/cli/` |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | `tests/tests.n` **42/42**；`tests/rich_text/rich_text.n` **15/15**；`tests/markdown/markdown.n` **14/14**；`tests/rich_editor/rich_editor.n` **16/16**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/web_layout_primitives/serializer/serializer.n` **2/2**；`tests/rtl_transform/rtl_transform.n` **13/13**；`tests/widgets/widgets.n` **26/26**；`tests/controls_wave1/controls_wave1.n` **9/9**；`tests/web_widgets/controls_wave1/controls_wave1.n` **4/4**；`tests/overlays/overlays.n` **19/19**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **11/11**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/desktop_lifecycle/desktop_lifecycle.n` **14/14**；`tests/svg/svg.n` **17/17**（共 261/261） |
+| 开发者 CLI smoke | `./tests/cli/naxui_cli_smoke.sh --quick` 或 `--full` | quick：三个模板 init/doctor/test 发现与 fail-closed 负例，含 `screenshot --help` 与 `agent capabilities`（本轮 152 项全通过）；full：本轮 **210 项全通过**，含真实 native 构建、三模板 PNG snapshot、`screenshot` 按 PNG IHDR 的尺寸断言、`agent` 信封、失败测试和 watch 重建/清理；evidence 在 `test-results/cli/` |
 | macOS desktop services smoke | `./tests/smoke/macos_desktop_smoke.sh` | Aqua 真实 NSMenu/右键 popup、NSOpenPanel/NSSavePanel/NSAlert、Carbon hotkey 注册/注销、callback/repaint、截图与关闭 |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
-| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；本轮完整运行 **222 个用例：220 通过、2 个 Chromium-only 用例按引擎跳过**，其中 `tests/web/e2e/markdown.spec.js` **12/12**、`tests/web/e2e/overlays.spec.js` **24/24**、`tests/web/e2e/layout-primitives.spec.js` **39/39**、`tests/web/e2e/rtl-transform.spec.js` **15/15**、`tests/web/e2e/svg.spec.js` **6/6**、`tests/web/e2e/rich-text.spec.js` **6/6**、`tests/web/e2e/rich-editor.spec.js` **12/12**、`tests/web/e2e/emoji.spec.js` **9/9**；安全、会话、移动视口、Markdown semantic HTML/escaped XSS/危险 scheme fail-closed、普通/可搜索/多选表单控件、radio roving focus、RTL 主轴/start-end 逻辑边/文本方向/transform 命中/transition 终态和 reduced-motion、popover 键盘首项焦点/边缘 flip/clamp、页面/容器滚动跟随、toast queue/hover pause、overlay、z-index/四边 sticky/横向与双轴滚动、SVG、rich-text semantic spans/visual wrapping、rich-editor typed text/跨 run 选择和样式、emoji 和 tooltip hover/focus/clamp/dismissal |
+| Web 浏览器 E2E | `./scripts/test-web-e2e.sh` | Playwright Chromium/Firefox/WebKit；最近一次完整运行 **222 个用例：220 通过、2 个 Chromium-only 用例按引擎跳过**，其中 `tests/web/e2e/markdown.spec.js` **12/12**、`tests/web/e2e/overlays.spec.js` **24/24**、`tests/web/e2e/layout-primitives.spec.js` **39/39**、`tests/web/e2e/rtl-transform.spec.js` **15/15**、`tests/web/e2e/svg.spec.js` **6/6**、`tests/web/e2e/rich-text.spec.js` **6/6**、`tests/web/e2e/rich-editor.spec.js` **12/12**、`tests/web/e2e/emoji.spec.js` **9/9**；安全、会话、移动视口、Markdown semantic HTML/escaped XSS/危险 scheme fail-closed、普通/可搜索/多选表单控件、radio roving focus、RTL 主轴/start-end 逻辑边/文本方向/transform 命中/transition 终态和 reduced-motion、popover 键盘首项焦点/边缘 flip/clamp、页面/容器滚动跟随、toast queue/hover pause、overlay、z-index/四边 sticky/横向与双轴滚动、SVG、rich-text semantic spans/visual wrapping、rich-editor typed text/跨 run 选择和样式、emoji 和 tooltip hover/focus/clamp/dismissal |
 | macOS layout maturity smoke | `NAXUI_SMOKE_BIN=build-macos/layout_maturity_smoke ./tests/smoke/layout_maturity_macos_smoke.sh` | Aqua/Metal 真实窗口中的 z 重叠命中、四边 sticky、横纵 scrollbar 颜色/hover/拖动/页进、横纵 wheel 和键盘路由；生成 README 截图与 `docs/evidence/layout-maturity/` |
 | HTTPS E2E | `./scripts/test-web-https.sh` | 自签名证书 + curl + Chromium |
 | Native Linux smoke | `./tests/smoke/native_smoke.sh` | Xvfb + Mesa llvmpipe；resize/expose 非空 framebuffer |
@@ -914,12 +1004,14 @@ macOS arm64 上的三框架 UI 性能基准、每轮原始测量、profile 和�
 
 测试拆成多个 Nax 文件，是因为 pinned Nax 对单个测试闭包有 255 个 SSA 变量上限。
 
+arm64 构建还会对 native 产物运行 `scripts/check-function-size.py`：任一对 text 符号的函数体达到或超过 1,048,576 字节即失败，因为过大的函数会让 `b.cond`/`cbz` 的 ±1 MB 分支射程被静默环绕到别的函数里。该检查是 `macos.yml` 的一部分。
+
 ### CI workflow
 
 | Workflow | Runner | 覆盖内容 |
 | --- | --- | --- |
 | [`linux.yml`](.github/workflows/linux.yml) | `ubuntu-24.04` | C shim 语法检查、Nax 测试（含 SVG 17/17、rich text 15/15、markdown 13/13、rich editor 16/16、core emoji cluster 用例）、开发者 CLI full smoke（含 Xvfb 下的 init/doctor/test/build/snapshot/watch）并上传 `test-results/cli/`、POSIX updater 测试并上传 `test-results/updater/`、native/portable/GPU/Web/WebView/headless 和 desktop/desktop_shell/multiwindow/rich-editor/markdown example 构建、SVG unsupported placeholder marker、desktop ELF/blocker marker、desktop_shell 精确 fail-closed marker、multiwindow ELF/GTK fail-closed marker、rich-editor ELF 与 textbox/multiline 共享语义 marker、Markdown ELF 与 shared safe-subset/`linux-gtk3` marker、headless 与 GPU 快照、Web HTTP、Xvfb native、Linux native color emoji（Noto Color Emoji + 像素/连通域检查，并上传截图/session）、WebView、GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Weston Wayland、tar.gz 打包、deb/rpm 内容校验与安装/Xvfb smoke |
-| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试（含 SVG 17/17、rich text 15/15、markdown 13/13、rich editor 16/16、core emoji cluster 用例）、开发者 CLI quick smoke 并上传 `test-results/cli/`、POSIX updater 测试并上传 `test-results/updater/`、Objective-C 语法、macOS native/portable/headless/Web/WebView/desktop/desktop_shell/multiwindow/SVG/rich-text/rich-editor/markdown/color emoji example 构建、SVG Mach-O/`NAXSVG`/CoreGraphics `CGPath`/clip/fill/stroke 符号、desktop 与 desktop_shell Mach-O 和 NSMenu/NSOpenPanel/NSAlert/Carbon/UserNotifications/NSStatusItem/`application:openURLs:`/NSDocumentController/SMAppService/ServiceManagement marker、multiwindow Mach-O/test-control marker、rich-editor Mach-O 与 textbox/multiline/a11y marker、Markdown Mach-O 与 shared safe-subset/control-driver marker、ad-hoc tar.gz 打包测试、app/DMG 构建与挂载/URL scheme/strict codesign/fail-closed 测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal/color emoji 协议和 800×160 PNG、headless 快照、Web HTTP；不运行 Aqua SVG/rich-text/rich-editor/markdown/color-emoji/desktop-shell smoke |
+| [`macos.yml`](.github/workflows/macos.yml) | `macos-latest`（arm64） | Nax 测试（含 SVG 17/17、rich text 15/15、markdown 13/13、rich editor 16/16、core emoji cluster 用例）、开发者 CLI quick smoke 并上传 `test-results/cli/`、POSIX updater 测试并上传 `test-results/updater/`、Objective-C 语法、macOS native/portable/headless/Web/WebView/desktop/desktop_shell/multiwindow/SVG/rich-text/rich-editor/markdown/color emoji example 构建、SVG Mach-O/`NAXSVG`/CoreGraphics `CGPath`/clip/fill/stroke 符号、desktop 与 desktop_shell Mach-O 和 NSMenu/NSOpenPanel/NSAlert/Carbon/UserNotifications/NSStatusItem/`application:openURLs:`/NSDocumentController/SMAppService/ServiceManagement marker、multiwindow Mach-O/test-control marker、rich-editor Mach-O 与 textbox/multiline/a11y marker、Markdown Mach-O 与 shared safe-subset/control-driver marker、arm64 条件分支射程检查（`scripts/check-function-size.py`）、showcase 7 个宽度的 `--layout-check` 加 `--describe` 根盒断言和 620×420 `--snapshot` 的 PNG 尺寸断言、ad-hoc tar.gz 打包测试、app/DMG 构建与挂载/URL scheme/strict codesign/fail-closed 测试、WKWebView Mach-O 与 WebKit 链接、确定性 IME/a11y/Metal/color emoji 协议和 800×160 PNG、headless 快照、Web HTTP；不运行 Aqua SVG/rich-text/rich-editor/markdown/color-emoji/desktop-shell smoke |
 | [`windows.yml`](.github/workflows/windows.yml) | `windows-latest` | MSYS2 UCRT64 + Zig + Node、开发者 CLI PowerShell smoke（init/doctor/test/native PE 构建，上传 `test-results/cli/`；不声称交互式 GUI/snapshot/watch）、Nax 测试（含 SVG 17/17、rich text 15/15、markdown 13/13、rich editor 16/16、core emoji cluster 用例）、native/desktop/desktop_shell/multiwindow/rich-editor/markdown/color-emoji 构建、SVG unsupported placeholder marker、desktop PE/菜单/对话框/hotkey marker、desktop_shell `Shell_NotifyIconW` 与精确 deep-link/recent/login blocker marker、multiwindow PE/D3D11/GDI marker、rich_editor.exe PE 与共享 textbox/multiline marker、markdown.exe PE 与 shared safe-subset/`windows-win32-gdi` marker、DirectWrite/D2D color-emoji 像素 smoke 与 PE marker、signtool 自签测试、NSIS 安装器构建、静默安装/hash/版本/native smoke/卸载、无桌面快照、Web HTTP、已安装 Edge E2E（含 `web_svg.exe`、`rich_text.exe`、`rich_editor.exe`、`markdown.exe` 与 `web_color_emoji.exe` spec）、WebView2 构建与 unverified-runtime probe、PE/后端/静态 marker 校验 |
 | [`web.yml`](.github/workflows/web.yml) | `ubuntu-24.04` | Node 22、pinned Playwright、Web HTTP smoke、Chromium/Firefox/WebKit E2E（含 Markdown 12/12 semantic HTML/escaped XSS/危险 scheme fail-closed、SVG 6/6、rich-text 6/6、rich-editor 12/12、emoji 9/9、overlay 焦点/ARIA/dismissal 和 tooltip hover/focus/clamp/dismissal）、HTTPS 终止与 curl/Chromium E2E、artifact 上传 |
 
@@ -927,7 +1019,7 @@ macOS arm64 上的三框架 UI 性能基准、每轮原始测量、profile 和�
 
 **CI 不等于 GUI 运行时证据。** macOS CI 不打开 Aqua 窗口、不执行 LaunchServices URL delivery、tray 菜单选择、recent-document store 或 start-at-login toggle，也不执行 WKWebView JS 或 VoiceOver；Windows CI 不运行交互式 D3D11/UIA/NVDA、Win32 菜单/对话框/hotkey 或 `Shell_NotifyIconW` 托盘；Linux CI 不打开 GTK desktop dialog/tray，也不写 XDG autostart/recent store，且没有硬件 Wayland/GPU；Web CI 的 WebKit 是 Playwright WebKit，不是 Safari。上述运行时证据来自对应 bring-up 文档记录的真实主机。
 
-**当前状态：** 本分支基于 `origin/main` 的 `aff5ee5`（`aff5ee5b330acfca269ed7e37abbb0507e889045`）；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
+**当前状态：** 分支 HEAD 为 `5f3374b`（`5f3374b3dc50048c31e600ee54265255be90221b`），基于本地 `origin/main` 的 `40de768`（`40de768041aa150258d5dc77c5ad24533215438a`）并领先 1 个提交；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
 
 ## 无障碍与已知限制
 
@@ -961,6 +1053,7 @@ macOS arm64 上的三框架 UI 性能基准、每轮原始测量、profile 和�
 | **SVG 是受限子集，native 光栅只在 macOS arm64** | 仅支持 `svg/g/rect/circle/line/polyline/polygon/path M/L/C/Q/Z`、viewBox、translate/positive-uniform-scale、fill/stroke/stroke-width/opacity；group opacity 是逐 shape alpha 近似，不是隔离组合成。Linux/Windows native、GPU 和 portable 明确返回 unsupported 并绘制 placeholder。没有 text、rounded rect、CSS、gradients/filters/masks/clipPath/patterns、images/`use`、animation、fonts、external fetch、nested svg 或 `preserveAspectRatio` 变体，也不能声称与浏览器 SVG 视觉等价。Web 由 Playwright 三引擎验证受限子集；native Aqua 证据是 `tests/smoke/svg_macos_smoke.sh` 和 `docs/screenshots/readme/native-svg.png`。 |
 | **多窗口运行时证据只在 macOS arm64** | macOS 的 `tests/smoke/multiwindow_macos_smoke.sh` 打开两个真实 Cocoa 窗口并验证独立状态、事件路由、截图和 close-one/last-close；Windows 已实现每窗口 HWND/D3D11/GDI 且 CI 编译/static marker 通过，但当前没有交互式 Windows 运行证据；Linux 只有 id 0 GTK/X11，id > 0 明确 fail-closed；portable 全部 fail-closed。 |
 | **桌面 shell 运行时证据只在 macOS arm64** | macOS 的 `tests/smoke/desktop_shell_macos_smoke.sh` 在真实 Aqua 会话验证 `NSStatusItem`/菜单、LaunchServices cold/running URL、`NSDocumentController` recent-document round-trip、`SMAppService` login-item toggle/cleanup、隐藏窗口重开和 tray Quit。Windows 托盘实现 `Shell_NotifyIconW` 但 CI 只有编译/PE/marker 证据；Windows 的 deep-link/recent/start-at-login 和 Linux/portable 的四个服务均明确 fail-closed。 |
+| **`naxui-cli` 的 `screenshot` 与 `agent` 只有 POSIX 实现** | `bin/naxui-cli` 实现了 `screenshot`（离屏 PNG，可带像素/字节基线）和 `agent`（`capabilities`/`inspect`/`describe`/`validate`/`screenshot`/`test`，统一 JSON 信封）。`scripts/naxui-cli.ps1` 仍只有 `init`/`dev`/`doctor`/`test`/`version`/`help`；Windows 上的 agent 暂时无法通过 PowerShell 驱动这两个命令，Windows CI smoke 也不对它们做声明。 |
 
 ### 其他未完成或范围外
 

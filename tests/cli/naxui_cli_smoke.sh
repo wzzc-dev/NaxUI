@@ -254,6 +254,8 @@ assert_contains "version" "$EVIDENCE/version.log" "naxui-cli "
 run_ok help "$CLI" help
 assert_contains "help" "$EVIDENCE/help.log" "init"
 assert_contains "help" "$EVIDENCE/help.log" "doctor"
+assert_contains "help" "$EVIDENCE/help.log" "screenshot"
+assert_contains "help" "$EVIDENCE/help.log" "agent"
 run_ok init-help "$CLI" init --help
 assert_contains "init help" "$EVIDENCE/init-help.log" "--dry-run"
 run_ok dev-help "$CLI" dev --help
@@ -262,6 +264,19 @@ run_ok doctor-help "$CLI" doctor --help
 assert_contains "doctor help" "$EVIDENCE/doctor-help.log" "--json"
 run_ok test-help "$CLI" test --help
 assert_contains "test help" "$EVIDENCE/test-help.log" "--list"
+run_ok screenshot-help "$CLI" screenshot --help
+assert_contains "screenshot help" "$EVIDENCE/screenshot-help.log" "--baseline"
+assert_contains "screenshot help" "$EVIDENCE/screenshot-help.log" "--max-diff-pixels"
+assert_contains "screenshot help" "$EVIDENCE/screenshot-help.log" "native.snapshot_main"
+run_ok agent-help "$CLI" agent --help
+assert_contains "agent help" "$EVIDENCE/agent-help.log" "capabilities"
+assert_contains "agent help" "$EVIDENCE/agent-help.log" "screenshot"
+run_ok agent-capabilities "$CLI" agent capabilities
+assert_contains "agent capabilities schema" "$EVIDENCE/agent-capabilities.log" \
+    '"schemaVersion":1'
+assert_contains "agent capabilities ok" "$EVIDENCE/agent-capabilities.log" '"ok":true'
+assert_contains "agent capabilities app contract" \
+    "$EVIDENCE/agent-capabilities.log" '"--layout-check"'
 run_fail unknown-command "$CLI" no-such-command
 assert_contains "unknown command stderr" "$EVIDENCE/unknown-command.log" "unknown command"
 
@@ -330,6 +345,47 @@ for template in counter todo desktop; do
 done
 
 if [[ "$MODE" == "full" ]]; then
+    counter_project="$WORK/projects/counter"
+    run_ok agent-inspect "$CLI" agent inspect --project "$counter_project"
+    assert_contains "agent inspect ok" "$EVIDENCE/agent-inspect.log" '"ok":true'
+    assert_contains "agent inspect package name" "$EVIDENCE/agent-inspect.log" \
+        '"name":"counter"'
+    assert_contains "agent inspect dependency version" \
+        "$EVIDENCE/agent-inspect.log" '"dependencyVersion":"'
+    run_ok agent-validate "$CLI" agent validate --project "$counter_project"
+    assert_contains "agent validate layout check" "$EVIDENCE/agent-validate.log" \
+        '"layoutCheck":true'
+    run_ok agent-describe "$CLI" agent describe --project "$counter_project" \
+        --width 480 --height 620
+    assert_contains "agent describe root box" "$EVIDENCE/agent-describe.log" \
+        '"root":{"kind":"column"'
+    assert_contains "agent describe width" "$EVIDENCE/agent-describe.log" \
+        '{"width":480,"height":620'
+
+    mkdir -p "$EVIDENCE/snapshots"
+    run_ok screenshot-counter "$CLI" screenshot "$counter_project" \
+        --out "$EVIDENCE/snapshots/counter-cli.png" --width 480 --height 620
+    assert_png "screenshot counter" "$EVIDENCE/snapshots/counter-cli.png"
+    assert_contains "screenshot counter size" "$EVIDENCE/screenshot-counter.log" \
+        "480x620"
+    run_ok agent-screenshot "$CLI" agent screenshot --project "$counter_project" \
+        --out "$EVIDENCE/snapshots/counter-cli.json.png" \
+        --width 480 --height 620 \
+        --baseline "$EVIDENCE/snapshots/counter-cli.png"
+    assert_contains "agent screenshot baseline matches" \
+        "$EVIDENCE/agent-screenshot.log" '"match":true'
+    assert_contains "agent screenshot envelope ok" \
+        "$EVIDENCE/agent-screenshot.log" '"ok":true'
+    run_fail agent-screenshot-mismatch "$CLI" agent screenshot \
+        --project "$counter_project" \
+        --out "$EVIDENCE/snapshots/counter-cli-small.png" \
+        --width 360 --height 620 \
+        --baseline "$EVIDENCE/snapshots/counter-cli.png"
+    assert_contains "agent screenshot size mismatch" \
+        "$EVIDENCE/agent-screenshot-mismatch.log" '"code":"baseline-size-mismatch"'
+    assert_contains "agent screenshot failure envelope" \
+        "$EVIDENCE/agent-screenshot-mismatch.log" '"ok":false'
+
     run_ok web-build-counter "$CLI" dev --project "$WORK/projects/counter" \
         --web --build-only
     assert_executable "web-build-counter binary" \
@@ -432,6 +488,22 @@ printf 'name = "no_tests"\nversion = "0.1.0"\ntype = "bin"\n' \
 run_fail test-no-tests "$CLI" test --project "$WORK/no-tests"
 assert_contains "no tests diagnostics" "$EVIDENCE/test-no-tests.log" \
     "no test files found"
+
+run_fail agent-unknown "$CLI" agent no-such-command
+assert_contains "agent unknown command" "$EVIDENCE/agent-unknown.log" \
+    "unknown agent command"
+run_fail agent-unknown-option "$CLI" agent inspect --nope
+assert_contains "agent unknown option" "$EVIDENCE/agent-unknown-option.log" \
+    "unknown option for agent"
+run_fail screenshot-no-package "$CLI" screenshot "$WORK/no-package"
+assert_contains "screenshot missing package" "$EVIDENCE/screenshot-no-package.log" \
+    "no package.toml"
+run_fail screenshot-bad-width "$CLI" screenshot "$WORK/projects/counter" --width 12px
+assert_contains "screenshot bad width" "$EVIDENCE/screenshot-bad-width.log" \
+    "--width must be a positive integer"
+run_fail agent-bad-project "$CLI" agent inspect --project "$WORK/no-package"
+assert_contains "agent bad project" "$EVIDENCE/agent-bad-project.log" \
+    "no package.toml"
 
 run_fail doctor-unsupported-host env NAXUI_CLI_TEST_HOST_OS=Plan9 \
     NAXUI_CLI_TEST_HOST_ARCH=sparc "$CLI" doctor --project "$WORK/projects/counter"

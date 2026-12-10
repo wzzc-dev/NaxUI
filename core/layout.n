@@ -109,6 +109,18 @@ fn clamp_dim(int v, int lo, int hi):int {
     return v
 }
 
+// Text is painted into the box it finally gets, and that box is clamped by
+// min_width/max_width. Measuring the line count against the unclamped width
+// reported fewer lines than `paint` draws, so the node came out too short and
+// the siblings after it overlapped: a `max_w(460)` paragraph measured as one
+// line of 21px and painted as two lines of 42px.
+fn wrap_avail(node_t n, int avail, int pad_x):int {
+    var outer = clamp_dim(avail + pad_x, n.style.min_width, n.style.max_width)
+    var inner = outer - pad_x
+    if inner < 1 { inner = 1 }
+    return inner
+}
+
 fn aspect_on(node_t c):bool {
     return c.style.aspect_w > 0 && c.style.aspect_h > 0
 }
@@ -447,6 +459,8 @@ fn node_t.measure(self, int avail):size_t {
             var text_avail = inner_avail
             if self.style.width >= 0 {
                 text_avail = self.style.width - pad_x
+            } else {
+                text_avail = wrap_avail(self, text_avail, pad_x)
             }
             var lines = text_line_count(self.text, font, text_avail, self.style.bold)
             if cw > text_avail && text_avail > 0 {
@@ -458,6 +472,8 @@ fn node_t.measure(self, int avail):size_t {
             var text_avail = inner_avail
             if self.style.width >= 0 {
                 text_avail = self.style.width - pad_x
+            } else {
+                text_avail = wrap_avail(self, text_avail, pad_x)
             }
             var lines = wrap_rich_text(
                 self.runs,
