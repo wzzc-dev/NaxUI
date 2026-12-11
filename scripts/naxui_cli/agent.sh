@@ -167,12 +167,20 @@ naxui_cli_agent_describe() {
             "$output" \
             "call native.describe_main(view, width, height) in main so --describe never opens a window"
     fi
-    if ! naxui_cli_agent_is_json_object "$output"; then
+    # Native backends log startup diagnostics (font probes, toolkit notices)
+    # while the timed runner merges stderr into the capture, so the payload is
+    # the last line that opens an object rather than the whole capture.
+    local payload
+    payload="$(printf '%s\n' "$output" | grep -n '^{' | tail -n 1 | cut -d: -f2- || true)"
+    if [[ -z "$payload" ]]; then
+        payload="$output"
+    fi
+    if ! naxui_cli_agent_is_json_object "$payload"; then
         naxui_cli_agent_fail "agent describe" "describe-invalid" \
-            "the app printed something that is not a JSON object: $output" \
+            "the app printed something that is not a JSON object: $payload" \
             "call native.describe_main(view, width, height) in main so --describe never opens a window"
     fi
-    naxui_cli_agent_envelope "agent describe" true "$output"
+    naxui_cli_agent_envelope "agent describe" true "$payload"
 }
 
 naxui_cli_agent_validate() {

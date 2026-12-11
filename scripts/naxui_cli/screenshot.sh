@@ -288,6 +288,20 @@ naxui_cli_cmd_screenshot() {
             baseline_json="{\"path\":$(naxui_cli_agent_json_string "$baseline"),\"match\":$match,\"diffPixels\":$diff_pixels,\"totalPixels\":$diff_total,\"maxDiffPixels\":$max_diff,\"method\":\"$method\"}"
         else
             method="bytes"
+            # Without Pillow the diff helper cannot report a size mismatch, but
+            # the PNG header still can: a render at another size is a distinct
+            # failure from an inexact pixel match.
+            local base_size base_width="" base_height=""
+            if base_size="$(naxui_cli_screenshot_png_size "$baseline")"; then
+                base_width="${base_size% *}"
+                base_height="${base_size#* }"
+            fi
+            if [[ -n "$base_width" && -n "$render_width" && -n "$render_height" ]] &&
+               [[ "$base_width" != "$render_width" || "$base_height" != "$render_height" ]]; then
+                naxui_cli_screenshot_fail "baseline-size-mismatch" \
+                    "the render is ${render_width}x${render_height} but the baseline is ${base_width}x${base_height}" \
+                    "render at the baseline size, or re-record the baseline" 1
+            fi
             if cmp -s "$baseline" "$out"; then
                 diff_pixels=0
                 match=true

@@ -357,6 +357,12 @@ naxui_cli_build_native() {
         "NAXUI_MACOS_OBJ_DIR=$project/.naxui/build/obj"
         "NAXUI_LINUX_NATIVE_DIR=$project/.naxui/build/native"
         "NAXUI_BUILD_SUPPORT_BINARIES=0"
+        # The shared snapshot/protocol drivers are built from this checkout's
+        # tests/, but a CLI build runs with the *project* as its package root,
+        # so `nax build` rejects those entries ("is not part of package
+        # 'counter'") and the whole `dev --build-only` exits 1. No CLI command
+        # runs those drivers either, so the project build turns them off.
+        "NAXUI_BUILD_SHARED_BINARIES=0"
         "NAXUI_COPY_RUN_BINARIES=0"
     )
     [[ -n "$nax_bin" ]] && env_args+=("NAX_BIN=$nax_bin")
