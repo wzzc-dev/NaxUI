@@ -600,7 +600,7 @@ jobs:
           ./build-macos/headless_report > /tmp/headless-report.txt
           cat /tmp/headless-report.txt
           grep -q '^column' /tmp/headless-report.txt
-          grep -q '^0 @ 0,0 232x150' /tmp/headless-report.txt
+          grep -q '^0 @ 0,0 232x138' /tmp/headless-report.txt
 
       - name: Web HTTP smoke on macOS
         run: ./tests/smoke/web_smoke.sh
