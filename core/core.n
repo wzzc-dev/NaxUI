@@ -141,6 +141,10 @@ pub type astryx_tokens_t = struct {
     color_t danger
     color_t danger_soft
     color_t danger_text
+    color_t brand_text
+    color_t success_text
+    color_t warning_text
+    color_t neutral
     color_t track
     color_t focus_ring
     int radius_inner
@@ -252,13 +256,17 @@ pub fn astryx_dark_tokens():astryx_tokens_t {
         warning_soft: rgba(242, 192, 11, 38),
         danger: rgb(245, 57, 79),
         danger_soft: rgba(255, 152, 144, 60),
-        danger_text: rgb(255, 152, 144),
-        track: rgb(90, 94, 102),
-        focus_ring: rgb(61, 135, 255),
-        radius_inner: 8,
-        radius_element: 12,
-        radius_container: 16,
-        radius_page: 32,
+        danger_text: rgb(255, 178, 184),
+        brand_text: rgb(175, 215, 255),
+        success_text: rgb(165, 246, 144),
+        warning_text: rgb(251, 206, 3),
+        neutral: rgba(223, 226, 229, 51),
+        track: rgba(102, 106, 114, 76),
+        focus_ring: rgb(223, 226, 229),
+        radius_inner: 4,
+        radius_element: 8,
+        radius_container: 12,
+        radius_page: 28,
         radius_full: 9999,
         control_sm: 28,
         control_md: 32,
@@ -307,13 +315,17 @@ pub fn astryx_light_tokens():astryx_tokens_t {
         warning_soft: rgba(233, 175, 8, 32),
         danger: rgb(227, 25, 59),
         danger_soft: rgba(227, 25, 59, 28),
-        danger_text: rgb(190, 24, 56),
-        track: rgb(204, 211, 219),
-        focus_ring: rgb(34, 91, 255),
-        radius_inner: 8,
-        radius_element: 12,
-        radius_container: 16,
-        radius_page: 32,
+        danger_text: rgb(123, 2, 16),
+        brand_text: rgb(4, 47, 151),
+        success_text: rgb(9, 68, 31),
+        warning_text: rgb(117, 63, 7),
+        neutral: rgba(5, 54, 89, 26),
+        track: rgba(10, 19, 23, 51),
+        focus_ring: rgb(21, 17, 12),
+        radius_inner: 4,
+        radius_element: 8,
+        radius_container: 12,
+        radius_page: 28,
         radius_full: 9999,
         control_sm: 28,
         control_md: 32,
@@ -444,6 +456,33 @@ pub fn danger_color():color_t { return theme().danger }
 pub fn accent_soft():color_t { return theme().accent_soft }
 pub fn track_color():color_t { return theme().track }
 
+// Component-level tokens that theme_t does not project. Control heights, the
+// neutral fill and the semantic (soft fill + text) pairs stay on the canonical
+// Astryx token set, resolved against the active light/dark mode so a theme
+// switch keeps components readable without re-deriving values.
+fn tokens_now():astryx_tokens_t {
+    if theme().dark {
+        return astryx_dark_tokens()
+    }
+    return astryx_light_tokens()
+}
+
+pub fn control_sm():int { return tokens_now().control_sm }
+pub fn control_md():int { return tokens_now().control_md }
+pub fn control_lg():int { return tokens_now().control_lg }
+pub fn accent_color():color_t { return tokens_now().accent }
+pub fn on_accent_color():color_t { return tokens_now().on_accent }
+pub fn neutral_color():color_t { return tokens_now().neutral }
+pub fn overlay_hover_color():color_t { return tokens_now().overlay_hover }
+pub fn brand_soft():color_t { return tokens_now().brand_soft }
+pub fn success_soft():color_t { return tokens_now().success_soft }
+pub fn warning_soft():color_t { return tokens_now().warning_soft }
+pub fn danger_soft():color_t { return tokens_now().danger_soft }
+pub fn brand_text_color():color_t { return tokens_now().brand_text }
+pub fn success_text_color():color_t { return tokens_now().success_text }
+pub fn warning_text_color():color_t { return tokens_now().warning_text }
+pub fn danger_text_color():color_t { return tokens_now().danger_text }
+
 // Token selectors keep component styles semantic: backends can resolve the
 // token at draw time instead of freezing a literal color into node_t.
 pub type color_token_t = enum {
@@ -463,6 +502,8 @@ pub type color_token_t = enum {
     ACCENT_SOFT,
     TRACK,
     TRANSPARENT,
+    ACCENT,
+    ON_ACCENT,
 }
 
 pub fn token_color(color_token_t token):color_t {
@@ -483,6 +524,8 @@ pub fn token_color(color_token_t token):color_t {
         color_token_t.ACCENT_SOFT -> accent_soft()
         color_token_t.TRACK -> track_color()
         color_token_t.TRANSPARENT -> rgba(0, 0, 0, 0)
+        color_token_t.ACCENT -> accent_color()
+        color_token_t.ON_ACCENT -> on_accent_color()
     }
 }
 
@@ -1271,6 +1314,8 @@ pub fn color_token_code(color_token_t token):int {
         color_token_t.TRACK -> 13
         color_token_t.TRANSPARENT -> 14
         color_token_t.WARNING -> 15
+        color_token_t.ACCENT -> 16
+        color_token_t.ON_ACCENT -> 17
     }
 }
 
@@ -1291,6 +1336,8 @@ pub fn color_token_from_code(int code):color_token_t {
         13 -> color_token_t.TRACK
         14 -> color_token_t.TRANSPARENT
         15 -> color_token_t.WARNING
+        16 -> color_token_t.ACCENT
+        17 -> color_token_t.ON_ACCENT
         _ -> color_token_t.NONE
     }
 }
@@ -3308,38 +3355,71 @@ pub fn muted_text(string content):node_t {
     return n
 }
 
+// Astryx Button, `secondary` variant: a flat neutral fill with no border, an
+// 8px element radius and the md control height. The fill comes from the
+// neutral token rather than a border because a 1px stroke both changes the
+// box height and reads heavier than the reference at rest.
 pub fn button(string label):node_t {
     var n = new_node(kind_t.BUTTON)
     n.text = label
-    n.style.padding_x = 10
-    n.style.padding_y = 10
-    n.style.radius = 999
-    n.style.bg = rgba(0, 0, 0, 0)
-    n.style.bg_token = color_token_t.TRANSPARENT
+    n.style.padding_x = 12
+    n.style.padding_y = 8
+    n.style.height = control_md()
+    n.style.radius = radius_md()
+    n.style.bg = neutral_color()
+    n.style.bg_token = color_token_t.NONE
     n.style.fg = ink()
     n.style.fg_token = color_token_t.INK
-    n.style.border_width = 1
+    n.style.border_width = 0
     n.style.border_color = line_color()
-    n.style.border_token = color_token_t.LINE
+    n.style.border_token = color_token_t.NONE
+    n.style.font_size = font_body()
+    return n
+}
+
+// `ghost` variant: no fill at all, the same box as the secondary button, so a
+// row mixing both keeps one height and one baseline.
+pub fn ghost_button(string label):node_t {
+    var n = button(label)
+    n.style.bg = rgba(0, 0, 0, 0)
+    n.style.bg_token = color_token_t.TRANSPARENT
     return n
 }
 
 pub fn primary_button(string label):node_t {
     var n = button(label)
     n.kind = kind_t.PRIMARY_BUTTON
-    n.style.bg = ink()
-    n.style.bg_token = color_token_t.INK
-    n.style.fg = paper()
-    n.style.fg_token = color_token_t.PAPER
-    n.style.border_width = 0
+    // Astryx fills the primary button with the accent pair, not the link
+    // brand; the default theme happens to use the ink/paper values, so the
+    // tokens keep a themed accent in charge of both the fill and the label.
+    n.style.bg = accent_color()
+    n.style.bg_token = color_token_t.ACCENT
+    n.style.fg = on_accent_color()
+    n.style.fg_token = color_token_t.ON_ACCENT
     return n
 }
 
+// `destructive` variant: the reference paints it with the soft red pair
+// (`--color-background-red` under `--color-text-red`) rather than a solid
+// error fill, which is why the pill reads muted until it is hovered.
+pub fn destructive_button(string label):node_t {
+    var n = primary_button(label)
+    n.style.bg = danger_soft()
+    n.style.bg_token = color_token_t.NONE
+    n.style.fg = danger_text_color()
+    n.style.fg_token = color_token_t.NONE
+    return n
+}
+
+// Astryx TextInput box: element radius, md control height and a 12px inline
+// inset. The field keeps the recessed canvas fill so it reads as an input on
+// both a page and a card.
 pub fn input(string placeholder):node_t {
     var n = new_node(kind_t.INPUT)
     n.placeholder_text = placeholder
-    n.style.padding_x = 10
-    n.style.padding_y = 10
+    n.style.padding_x = 12
+    n.style.padding_y = 6
+    n.style.height = control_md()
     n.style.width = 260
     n.style.radius = radius_md()
     n.style.bg = paper()
@@ -3347,6 +3427,9 @@ pub fn input(string placeholder):node_t {
     n.style.border_width = 1
     n.style.border_color = line_color()
     n.style.border_token = color_token_t.LINE
+    // The reference field renders body-sized text inside the md box; leaving
+    // the 16px node default made the placeholder taller than a button label.
+    n.style.font_size = font_body()
     return n
 }
 
@@ -3362,6 +3445,9 @@ pub fn input_multiline(string placeholder, string value, int rows):node_t {
     if n.style.rows < 2 {
         n.style.rows = 2
     }
+    // A multi-line field grows with its rows, so it opts out of the md control
+    // height its single-line sibling carries.
+    n.style.height = -1
     return n
 }
 
@@ -3371,7 +3457,7 @@ pub fn checkbox(string label, bool checked):node_t {
     n.checked = checked
     n.style.padding_x = 4
     n.style.padding_y = 4
-    n.style.font_size = 15
+    n.style.font_size = font_body()
     return n
 }
 
@@ -3382,7 +3468,7 @@ pub fn radio(string label, bool selected):node_t {
     n.tab_stop = true
     n.style.padding_x = 4
     n.style.padding_y = 4
-    n.style.font_size = 15
+    n.style.font_size = font_body()
     return n
 }
 
@@ -3535,7 +3621,7 @@ pub fn switch(string label, bool on):node_t {
     n.checked = on
     n.style.padding_x = 4
     n.style.padding_y = 4
-    n.style.font_size = 15
+    n.style.font_size = font_body()
     return n
 }
 
@@ -3571,9 +3657,13 @@ pub fn select_menu([string] options, int selected_index):node_t {
     if options.len() == 0 { selected = -1 }
     n.value = selected
     n.style.width = 220
-    n.style.padding_x = 10
-    n.style.padding_y = 8
-    n.style.font_size = 15
+    // Astryx Selector reuses the text-field box exactly: md control height,
+    // 12/6 padding and the body font, so a select and an input in one column
+    // line up on both edges and on the baseline.
+    n.style.padding_x = 12
+    n.style.padding_y = 6
+    n.style.height = control_md()
+    n.style.font_size = font_body()
     n.style.radius = radius_md()
     n.style.bg = paper()
     n.style.bg_token = color_token_t.PAPER
@@ -3983,8 +4073,10 @@ pub fn progress(int percent):node_t {
     n.style.radius = 5
     n.style.bg = track_color()
     n.style.bg_token = color_token_t.TRACK
-    n.style.fg = primary_color()
-    n.style.fg_token = color_token_t.PRIMARY
+    // Astryx fills a progress bar with `--color-accent` (the ink/paper pair),
+    // not the brand blue: the bar is a value, not a link.
+    n.style.fg = accent_color()
+    n.style.fg_token = color_token_t.NONE
     return n
 }
 
@@ -4132,7 +4224,7 @@ pub fn table([table_column_t] columns, [node_t] rows):node_t {
 pub fn tab(string label, node_t content):node_t {
     var n = new_node(kind_t.TAB)
     n.text = label
-    n.style.font_size = 15
+    n.style.font_size = font_body()
     var kids = vec<node_t>.cap_of(1)
     kids.push(content)
     n.children = kids
@@ -4274,13 +4366,58 @@ pub fn node_t.status_dot(self, avatar_status_t status):node_t {
     return self
 }
 
-fn badge_color(badge_tone_t tone):color_t {
+// Astryx badges come in two families. A semantic tone (`neutral`, `info`,
+// `success`, `warning`, `error`) is a *solid* fill whose label picks the
+// contrasting side: white on blue/green/red, near-black on the bright yellow.
+// A colour tone (`blue`, `purple`, ...) is a tinted fill carrying the same-hue
+// text. `badge` is the solid family, `badge_soft` the tinted one; keeping them
+// apart is what stops a dark-mode badge from turning into a wall of black text
+// on saturated chips.
+fn contrast_text(color_t fill):color_t {
+    // 299/587/114 is the perceptual mix, so the threshold lands between the
+    // bright warning yellow and the mid-luma brand blue the way the reference
+    // does instead of flipping on a plain channel average.
+    var luma = fill.r as int * 299 + fill.g as int * 587 + fill.b as int * 114
+    if luma >= 160000 {
+        return rgb(10, 19, 23)
+    }
+    return rgb(255, 255, 255)
+}
+
+pub fn badge_fill(badge_tone_t tone):color_t {
     return match tone {
-        badge_tone_t.NEUTRAL -> track_color()
+        badge_tone_t.NEUTRAL -> neutral_color()
         badge_tone_t.PRIMARY -> primary_color()
         badge_tone_t.SUCCESS -> success_color()
         badge_tone_t.WARNING -> warning_color()
         badge_tone_t.DANGER -> danger_color()
+    }
+}
+
+pub fn badge_text_color(badge_tone_t tone):color_t {
+    if tone == badge_tone_t.NEUTRAL {
+        return ink()
+    }
+    return contrast_text(badge_fill(tone))
+}
+
+pub fn badge_soft_fill(badge_tone_t tone):color_t {
+    return match tone {
+        badge_tone_t.NEUTRAL -> neutral_color()
+        badge_tone_t.PRIMARY -> brand_soft()
+        badge_tone_t.SUCCESS -> success_soft()
+        badge_tone_t.WARNING -> warning_soft()
+        badge_tone_t.DANGER -> danger_soft()
+    }
+}
+
+pub fn badge_soft_text(badge_tone_t tone):color_t {
+    return match tone {
+        badge_tone_t.NEUTRAL -> ink()
+        badge_tone_t.PRIMARY -> brand_text_color()
+        badge_tone_t.SUCCESS -> success_text_color()
+        badge_tone_t.WARNING -> warning_text_color()
+        badge_tone_t.DANGER -> danger_text_color()
     }
 }
 
@@ -4290,11 +4427,26 @@ pub fn badge(string label, badge_tone_t tone):node_t {
     n.badge_tone = tone
     n.style.font_size = font_small()
     n.style.bold = true
-    n.style.padding_x = 8
+    // Measured on the reference pills: a 64px pill carries a 46px label, so
+    // each side insets 9. The 12 the spacing-3 token suggests made a 20px
+    // pill 6px wider than the reference, which reads as loose on a chip.
+    n.style.padding_x = 9
     n.style.padding_y = 2
     n.style.radius = 999
-    n.style.bg = badge_color(tone)
+    n.style.bg = badge_fill(tone)
+    n.style.bg_token = color_token_t.NONE
+    n.style.fg = badge_text_color(tone)
+    n.style.fg_token = color_token_t.NONE
     n.a11y_role = 'status'
+    return n
+}
+
+// The tinted family: the 20px pill stays, the loudness does not. Reach for
+// this one for category chips; `badge` keeps the semantic solid.
+pub fn badge_soft(string label, badge_tone_t tone):node_t {
+    var n = badge(label, tone)
+    n.style.bg = badge_soft_fill(tone)
+    n.style.fg = badge_soft_text(tone)
     return n
 }
 
@@ -4386,8 +4538,10 @@ pub fn segmented([string] options, int selected):node_t {
     var n = new_node(kind_t.SEGMENTED)
     n.a11y_role = 'radiogroup'
     n.style.radius = radius_md()
-    n.style.bg = track_color()
-    n.style.bg_token = color_token_t.TRACK
+    // The track is the neutral slab (Astryx --color-neutral), not the brighter
+    // gray track token: a selected chip sits on it, so it must stay quieter.
+    n.style.bg = neutral_color()
+    n.style.bg_token = color_token_t.NONE
     n.style.padding_x = 2
     n.style.padding_y = 2
     n.style.gap = 2
@@ -4403,8 +4557,12 @@ pub fn segmented([string] options, int selected):node_t {
         item.checked = i == chosen
         item.tab_stop = item.checked
         item.style.font_size = font_body()
-        item.style.padding_x = 10
-        item.style.padding_y = 5
+        item.style.padding_x = 12
+        item.style.padding_y = 4
+        // Astryx sizes the segment as `--size-element-md - 2 * --spacing-0-5`
+        // (32 - 4), an explicit height rather than a text-derived one, so the
+        // groove's 2px inset always leaves the chip 28 high in every theme.
+        item.style.height = control_md() - 4
         item.style.radius = radius_sm() + 2
         kids.push(item)
         i += 1

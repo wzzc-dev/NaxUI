@@ -391,8 +391,10 @@ fn tab_height():int {
 }
 
 fn tab_label_width(node_t n):int {
-    var w = text_width_weighted(n.text, n.style.font_size, n.style.bold) + 28
-    if w < 64 { w = 64 }
+    // Astryx pads a tab by `--spacing-3` (12) on each side, so the label box is
+    // the text plus 24 and the same 12px inset drives the selected underline.
+    var w = text_width_weighted(n.text, n.style.font_size, n.style.bold) + 24
+    if w < 48 { w = 48 }
     return w
 }
 
@@ -534,12 +536,12 @@ fn node_t.measure(self, int avail):size_t {
             ch = line_height(font) * rows + 2
         }
         kind_t.CHECKBOX -> {
-            cw = 18 + 8 + text_width_weighted(self.text, font, self.style.bold)
-            ch = max_int(18, line_height(font))
+            cw = 20 + 8 + text_width_weighted(self.text, font, self.style.bold)
+            ch = max_int(20, line_height(font))
         }
         kind_t.RADIO -> {
-            cw = 18 + 8 + text_width_weighted(self.text, font, self.style.bold)
-            ch = max_int(18, line_height(font))
+            cw = 20 + 8 + text_width_weighted(self.text, font, self.style.bold)
+            ch = max_int(20, line_height(font))
         }
         kind_t.RADIO_GROUP -> {
             var widest = 0
@@ -559,8 +561,8 @@ fn node_t.measure(self, int avail):size_t {
             ch = total_h
         }
         kind_t.SWITCH -> {
-            cw = 38 + 8 + text_width_weighted(self.text, font, self.style.bold)
-            ch = max_int(22, line_height(font))
+            cw = 40 + 8 + text_width_weighted(self.text, font, self.style.bold)
+            ch = max_int(24, line_height(font))
         }
         kind_t.SLIDER -> {
             cw = self.style.width
@@ -570,7 +572,9 @@ fn node_t.measure(self, int avail):size_t {
         kind_t.SELECT -> {
             cw = self.style.width
             if cw < 0 { cw = 220 }
-            ch = line_height(font) + 10
+            // The field box height comes from `control_md()` plus the padding
+            // the tail adds, so the content branch stays at one line.
+            ch = line_height(font)
         }
         kind_t.TREE -> {
             var metrics = tree_measure_nodes(self.children, inner_avail)
@@ -947,8 +951,11 @@ fn node_t.measure(self, int avail):size_t {
             ch = self.style.height
         }
         kind_t.BADGE -> {
-            cw = text_width_weighted(self.text, font, self.style.bold) + pad_x + 2
-            ch = max_int(20, line_height(font) + pad_y)
+            // Content box only: the tail of this function adds `pad_x`/`pad_y`,
+            // so folding padding in here too is what made the badge measure
+            // text+2*padding and drift wider than the reference pill.
+            cw = text_width_weighted(self.text, font, self.style.bold)
+            ch = max_int(16, line_height(font))
         }
         kind_t.BREADCRUMBS -> {
             var sep_w = text_width_weighted(' / ', font, false)
@@ -984,8 +991,13 @@ fn node_t.measure(self, int avail):size_t {
             ch = tallest
         }
         kind_t.SEGMENTED_ITEM -> {
-            cw = text_width_weighted(self.text, font, self.style.bold) + pad_x + 4
-            ch = max_int(30, line_height(font) + pad_y)
+            // Measured at the *bold* width because the selected chip is drawn
+            // at 600 weight: sizing the box off the regular weight left the
+            // selected label one pixel wider than the chip it sits in.
+            cw = text_width_weighted(self.text, font, true)
+            // Content height only: 20 + the item's 8px of vertical padding is
+            // the 28px Astryx segment, and the groove adds its own 2px on top.
+            ch = line_height(font)
         }
         kind_t.STEPPER -> {
             var total_w = 0

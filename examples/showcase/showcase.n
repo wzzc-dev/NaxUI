@@ -22,6 +22,20 @@ fn tok():ui.astryx_tokens_t {
     return ui.astryx_dark_tokens()
 }
 
+// Astryx's dark scheme is two recessed levels on a #1F1F22 page: a panel sits
+// *darker* than the page (`recess` over `surface` composites to #18181A), and
+// the innermost stage is the #111112 canvas behind a hairline. Painting panels
+// with `surface` over `canvas` inverts those levels, so every card then needs a
+// bright 1px border to stay visible — that border is what made the first pass
+// look noisy next to astryx.atmeta.com/components.
+fn page_bg():ui.color_t {
+    return tok().surface
+}
+
+fn panel_bg():ui.color_t {
+    return tok().recess
+}
+
 fn clear():ui.color_t {
     return ui.rgba(0, 0, 0, 0)
 }
@@ -31,9 +45,26 @@ fn dot(int size, ui.color_t color):ui.node_t {
 }
 
 fn pill(string label, ui.color_t bg, ui.color_t fg, int height):ui.node_t {
-    return ui.row().h(height).pad_xy(9, 0).radius(999).bg(bg).align(ui.align_t.CENTER).with_children([
-        ui.text(label).font(10).bold().fg(fg),
+    return ui.row().h(height).pad_xy(10, 0).radius(999).bg(bg).align(ui.align_t.CENTER).with_children([
+        ui.text(label).font(11).bold().fg(fg),
     ])
+}
+
+// The button family carries the Astryx variants itself now: `ui.button` is the
+// secondary (neutral fill, no stroke, element radius), `ui.primary_button` the
+// ink fill, `ui.ghost_button` the same box with no fill. All three share one
+// control height, so a row mixing them keeps a single baseline and this example
+// no longer needs to strip borders or fake heights locally.
+//
+// The two marketing CTAs on astryx.atmeta.com sit one step above the component
+// defaults: the lg control height with a capsule radius. Everything else in the
+// tree keeps the library's md box.
+fn cta(string label):ui.node_t {
+    return ui.primary_button(label).h(ui.control_lg()).radius(999).pad_xy(16, 0)
+}
+
+fn cta_soft(string label):ui.node_t {
+    return ui.button(label).h(ui.control_lg()).radius(999).pad_xy(16, 0)
 }
 
 fn brand_mark():ui.node_t {
@@ -47,13 +78,13 @@ fn nav_item(string label, bool active):ui.node_t {
     var bg = clear()
     if active {
         fg = tok().text_primary
-        bg = tok().overlay_hover
+        bg = tok().overlay_pressed
     }
-    var text = ui.text(label).font(12).fg(fg)
+    var text = ui.text(label).font(13).fg(fg)
     if active {
         text = text.bold()
     }
-    return ui.row().h(30).pad_xy(11, 0).radius(999).bg(bg).align(ui.align_t.CENTER).with_children([
+    return ui.row().h(32).pad_xy(12, 0).radius(999).bg(bg).align(ui.align_t.CENTER).with_children([
         text,
     ])
 }
@@ -63,13 +94,13 @@ fn top_nav():ui.node_t {
     // stretched spacer keeps the right group on the right edge. Fixed widths
     // made the base widths sum past the row width, so the nav wrapped onto a
     // second line well above the width where wrapping is actually needed.
-    return ui.row().stretch().min_h(54).pad_xy(18, 0).radius(18).bg(tok().surface).border(tok().border_emphasized, 1).wrap().gap(12).align(ui.align_t.CENTER).with_children([
+    return ui.row().stretch().min_h(52).pad_xy(16, 0).radius(16).bg(panel_bg()).wrap().gap(12).align(ui.align_t.CENTER).with_children([
         ui.row().gap(10).align(ui.align_t.CENTER).with_children([
             brand_mark(),
-            ui.text('NaxUI').font(18).bold().fg(tok().text_primary),
+            ui.text('NaxUI').font(17).bold().fg(tok().text_primary),
             pill('0.2.6', tok().overlay_pressed, tok().text_secondary, 22),
         ]),
-        ui.row().gap(4).wrap().align(ui.align_t.CENTER).with_children([
+        ui.row().gap(2).wrap().align(ui.align_t.CENTER).with_children([
             nav_item('Overview', true),
             nav_item('Components', false),
             nav_item('Docs', false),
@@ -85,17 +116,16 @@ fn top_nav():ui.node_t {
 
 fn focus_field(string placeholder):ui.node_t {
     var field = ui.input(placeholder).stretch()
-    field.style.padding_y = 8
     // `input` ships its own 1px border. Keeping it here drew a second outline
     // inside the ring with a 2px gap between them; the ring is the border.
     field.style.border_width = 0
-    return ui.column().stretch().pad(2).radius(14).border(tok().focus_ring, 2).with_children([
+    return ui.column().stretch().pad(2).radius(ui.radius_md() + 2).border(tok().focus_ring, 2).with_children([
         field,
     ])
 }
 
 fn preview_window():ui.node_t {
-    return ui.column().stretch().pad(12).gap(8).radius(14).bg(tok().canvas).border(tok().border, 1).with_children([
+    return ui.column().stretch().pad(14).gap(10).radius(12).bg(tok().canvas).border(tok().border, 1).with_children([
         ui.row().stretch().align(ui.align_t.CENTER).with_children([
             ui.row().gap(5).with_children([
                 dot(7, tok().danger),
@@ -103,30 +133,30 @@ fn preview_window():ui.node_t {
                 dot(7, tok().success),
             ]),
             ui.spacer(1).grow(1),
-            ui.text('window.nax').font(10).fg(tok().text_disabled),
+            ui.text('window.nax').font(11).fg(tok().text_disabled),
         ]),
-        ui.text('Welcome back').font(21).bold().fg(tok().text_primary),
-        ui.text('One tree, every target.').font(12).fg(tok().text_secondary),
+        ui.text('Welcome back').font(20).bold().fg(tok().text_primary),
+        ui.text('One tree, every target.').font(13).fg(tok().text_secondary),
         focus_field('you@example.com'),
         ui.row().gap(8).with_children([
             ui.primary_button('Continue'),
             ui.button('Later'),
         ]),
         ui.row().stretch().align(ui.align_t.CENTER).with_children([
-            ui.text('Setup').font(10).fg(tok().text_secondary),
+            ui.text('Setup').font(11).fg(tok().text_secondary),
             ui.spacer(1).grow(1),
-            ui.text('68%').font(10).bold().fg(tok().text_primary),
+            ui.text('68%').font(11).bold().fg(tok().text_primary),
         ]),
-        ui.progress(68).h(8),
+        ui.progress(68).h(6),
     ])
 }
 
 fn preview_card():ui.node_t {
-    return ui.column().w(340).shrink(1).min_w(260).pad(14).gap(10).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
+    return ui.column().w(340).shrink(1).min_w(260).pad(18).gap(12).radius(16).bg(panel_bg()).with_children([
         ui.row().stretch().align(ui.align_t.CENTER).with_children([
-            ui.text('Component preview').font(12).bold().fg(tok().text_secondary),
+            ui.text('Component preview').font(13).bold().fg(tok().text_secondary),
             ui.spacer(1).grow(1),
-            pill('LIVE', tok().success_soft, tok().success, 22),
+            ui.badge('LIVE', ui.badge_tone_t.SUCCESS),
         ]),
         preview_window(),
     ])
@@ -136,52 +166,31 @@ fn hero():ui.node_t {
     // 460 keeps the left column's base width small enough that the preview card
     // still fits beside it at 960: 460 + 26 + 340 = 826 inside 848.
     return ui.row().stretch().gap(26).wrap().with_children([
-        ui.column().grow(1).shrink(1).gap(14).with_children([
+        ui.column().grow(1).shrink(1).gap(16).with_children([
             ui.row().gap(8).with_children([
-                pill('ASTRIX DEFAULT', tok().brand_soft, tok().brand, 24),
-                pill('VALUE SEMANTICS', tok().overlay_hover, tok().text_secondary, 24),
+                pill('ASTRIX DEFAULT', tok().overlay_pressed, tok().text_secondary, 24),
+                pill('VALUE SEMANTICS', tok().overlay_pressed, tok().text_secondary, 24),
             ]),
-            ui.text('Native UIs,\nwritten in Nax.').font(50).bold().fg(tok().text_primary),
+            ui.text('Native UIs,\nwritten in Nax.').font(tok().type_display).bold().fg(tok().text_primary),
             ui.text('One explicit node_t tree for native windows, the browser, WebView, and headless tests.')
                 .font(15)
                 .fg(tok().text_secondary)
                 .max_w(460),
             ui.row().stretch().gap(10).wrap().align(ui.align_t.CENTER).with_children([
-                ui.primary_button('Get started'),
-                ui.button('View components'),
-                ui.spacer(1).grow(1),
-                ui.avatar('NX', 30).bg(tok().overlay_pressed).fg(tok().text_primary),
-            ]),
-            ui.row().stretch().gap(8).align(ui.align_t.CENTER).with_children([
-                dot(6, tok().success),
-                ui.text('Native · Web · WebView · Headless').font(11).fg(tok().text_disabled),
+                cta('Get started'),
+                cta_soft('View components'),
             ]),
         ]),
         preview_card(),
     ])
 }
 
-fn metric(string value, string label, ui.color_t accent):ui.node_t {
-    return ui.column().grow(1).shrink(1).min_w(80).pad(14).gap(6).radius(16).bg(tok().surface).border(tok().border, 1).with_children([
-        ui.row().stretch().gap(8).align(ui.align_t.CENTER).with_children([
-            ui.text(value).font(27).bold().fg(tok().text_primary),
-            dot(7, accent),
-        ]),
-        ui.text(label).font(11).fg(tok().text_secondary),
-    ])
-}
-
-fn metrics():ui.node_t {
-    return ui.row().stretch().gap(14).with_children([
-        metric('4', 'render targets', tok().brand),
-        metric('1', 'node tree', tok().success),
-        metric('0', 'virtual DOM', tok().warning),
-    ])
-}
-
 fn section_header(string title, string badge, ui.color_t badge_bg, ui.color_t badge_fg):ui.node_t {
+    // `.shrink(1)` on the title: at 420 the 20px title plus the badge is wider
+    // than the card, and without this the badge would be pushed past the card's
+    // right edge instead of the title taking a second line.
     return ui.row().stretch().align(ui.align_t.CENTER).with_children([
-        ui.text(title).font(16).bold().fg(tok().text_primary),
+        ui.text(title).font(tok().type_section).bold().fg(tok().text_primary).shrink(1),
         ui.spacer(1).grow(1),
         pill(badge, badge_bg, badge_fg, 22),
     ])
@@ -193,31 +202,43 @@ fn components_card():ui.node_t {
     // inside narrow windows instead of spilling out. 480 + 16 + 330 = 826 sits
     // inside the 848 content width of a 960 window, so the two cards stay on
     // one line instead of the token card dropping to a second row.
-    return ui.column().w(480).grow(1).shrink(1).min_w(280).stretch().pad(16).gap(10).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
-        section_header('Default components', 'ASTRIX', tok().brand_soft, tok().brand),
+    return ui.column().w(480).grow(1).shrink(1).min_w(280).stretch().pad(20).gap(14).radius(16).bg(panel_bg()).with_children([
+        section_header('Default components', 'ASTRIX', tok().overlay_pressed, tok().text_secondary),
         ui.row().stretch().gap(8).wrap().align(ui.align_t.CENTER).with_children([
             ui.primary_button('Primary'),
             ui.button('Secondary'),
+            ui.ghost_button('Ghost'),
             ui.button('Disabled').set_disabled(true),
         ]),
         ui.row().stretch().gap(14).align(ui.align_t.CENTER).with_children([
-            focus_field('Search components…').grow(1).shrink(1).min_w(120),
+            ui.input('Search components…').grow(1).shrink(1).min_w(120),
             ui.switch('Sync', true),
         ]),
-        ui.row().stretch().gap(18).align(ui.align_t.CENTER).with_children([
+        ui.row().stretch().gap(20).align(ui.align_t.CENTER).with_children([
             ui.checkbox('Notifications', true),
             ui.checkbox('Auto-save', false),
         ]),
         // No `.stretch()` here: a segmented control sizes each segment to its
         // label and packs them from the left, so stretching it past their sum
-        // leaves a dead strip of track after the last segment.
+        // leaves a dead strip of groove after the last segment.
+        //
+        // The groove is the neutral slab and the selected segment is the
+        // surface chip cut back down into it — the order the reference uses, so
+        // the groove is painted by the component itself and stays untouched.
         ui.segmented(['Design', 'Code', 'Preview'], 0),
         ui.row().stretch().align(ui.align_t.CENTER).with_children([
-            ui.text('Build progress').font(10).fg(tok().text_secondary),
+            ui.text('Build progress').font(12).fg(tok().text_secondary),
             ui.spacer(1).grow(1),
-            ui.text('68%').font(10).bold().fg(tok().text_primary),
+            ui.text('82%').font(12).bold().fg(tok().text_primary),
         ]),
-        ui.progress(68).h(8),
+        // The progress groove is `--color-background-gray` (a 30% grey), one
+        // step quieter than the accent fill; overriding it with a white overlay
+        // is what previously made a 6px bar read as a light stripe.
+        ui.progress(82).h(6),
+        // `ui.badge` is the solid semantic family from the reference: the
+        // label picks white on blue/green/red and near-black on the bright
+        // warning yellow. `ui.badge_soft` is the tinted family for category
+        // chips and keeps the same-hue text color instead.
         ui.row().stretch().gap(8).wrap().align(ui.align_t.CENTER).with_children([
             ui.badge('Stable', ui.badge_tone_t.SUCCESS),
             ui.badge('Beta', ui.badge_tone_t.PRIMARY),
@@ -228,20 +249,21 @@ fn components_card():ui.node_t {
 }
 
 fn token_row(string label, ui.color_t color):ui.node_t {
-    return ui.row().stretch().h(20).align(ui.align_t.CENTER).gap(10).with_children([
+    return ui.row().stretch().h(22).align(ui.align_t.CENTER).gap(10).with_children([
         ui.column().size(14, 14).radius(4).bg(color).border(tok().border_emphasized, 1),
-        ui.text(label).font(11).fg(tok().text_secondary),
+        ui.text(label).font(13).fg(tok().text_secondary),
         ui.spacer(1).grow(1),
-        ui.text(color.hex()).font(10).fg(tok().text_disabled),
+        ui.text(color.hex()).font(11).fg(tok().text_disabled),
     ])
 }
 
 fn token_card():ui.node_t {
-    return ui.column().w(330).shrink(1).min_w(240).stretch().pad(18).gap(8).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
-        section_header('Design tokens', 'DARK', tok().overlay_hover, tok().text_secondary),
+    return ui.column().w(330).shrink(1).min_w(240).stretch().pad(20).gap(10).radius(16).bg(panel_bg()).with_children([
+        section_header('Design tokens', 'DARK', tok().overlay_pressed, tok().text_secondary),
         token_row('canvas', tok().canvas),
         token_row('surface', tok().surface),
         token_row('popover', tok().popover),
+        token_row('text', tok().text_primary),
         token_row('brand', tok().brand),
         token_row('success', tok().success),
         token_row('danger', tok().danger),
@@ -249,8 +271,8 @@ fn token_card():ui.node_t {
         ui.row().stretch().gap(12).align(ui.align_t.CENTER).with_children([
             ui.text('Aa').font(36).bold().fg(tok().text_primary),
             ui.column().gap(2).with_children([
-                ui.text('Display 42 / Body 14').font(11).fg(tok().text_secondary),
-                ui.text('radius 8 · 12 · 16 · pill').font(10).fg(tok().text_disabled),
+                ui.text('Display 42 / Body 14').font(12).fg(tok().text_secondary),
+                ui.text('radius 4 · 8 · 12 · 28').font(11).fg(tok().text_disabled),
             ]),
         ]),
     ])
@@ -258,36 +280,38 @@ fn token_card():ui.node_t {
 
 fn code_line(string number, string code, string comment):ui.node_t {
     return ui.row().stretch().gap(10).align(ui.align_t.CENTER).with_children([
-        ui.text(number).font(10).fg(tok().text_disabled).w(14),
-        ui.text(code).font(11).fg(tok().text_primary),
+        ui.text(number).font(11).fg(tok().text_disabled).w(14),
+        ui.text(code).font(12).fg(tok().text_primary),
         ui.spacer(1).grow(1),
-        ui.text(comment).font(10).fg(tok().text_disabled),
+        ui.text(comment).font(11).fg(tok().text_disabled),
     ])
 }
 
 fn code_card():ui.node_t {
-    return ui.column().stretch().pad(16).gap(10).radius(20).bg(tok().surface).border(tok().border_emphasized, 1).with_children([
-        section_header('One tree. Four renderers.', 'NAX', tok().success_soft, tok().success),
+    return ui.column().stretch().pad(20).gap(14).radius(16).bg(panel_bg()).with_children([
+        section_header('One tree. Four renderers.', 'NAX', tok().overlay_pressed, tok().text_secondary),
         ui.row().stretch().gap(24).wrap().with_children([
-            ui.column().grow(1).shrink(1).pad(12).gap(4).radius(12).bg(tok().canvas).border(tok().border, 1).with_children([
+            ui.column().grow(1).shrink(1).pad(14).gap(6).radius(12).bg(tok().canvas).border(tok().border, 1).with_children([
                 code_line('1', 'let view = ui.card().gap(12)', ''),
                 code_line('2', '  .with_children([', ''),
                 code_line('3', '    ui.heading("NaxUI")', ''),
                 code_line('4', '    ui.primary_button("Run")', ''),
                 code_line('5', '  ])', 'no DOM diff'),
             ]),
-            ui.column().w(300).shrink(1).min_w(180).gap(8).with_children([
+            // 14 = the code block's own top padding: without it the first bullet
+            // sits level with the block's edge and 14px above its first code line.
+            ui.column().w(300).shrink(1).min_w(180).pad_xy(0, 14).gap(10).with_children([
                 ui.row().stretch().gap(8).align(ui.align_t.CENTER).with_children([
-                    dot(6, tok().success), ui.text('Native window').font(11).fg(tok().text_secondary),
+                    dot(6, tok().success), ui.text('Native window').font(12).fg(tok().text_secondary),
                 ]),
                 ui.row().stretch().gap(8).align(ui.align_t.CENTER).with_children([
-                    dot(6, tok().success), ui.text('Web HTML + ARIA').font(11).fg(tok().text_secondary),
+                    dot(6, tok().success), ui.text('Web HTML + ARIA').font(12).fg(tok().text_secondary),
                 ]),
                 ui.row().stretch().gap(8).align(ui.align_t.CENTER).with_children([
-                    dot(6, tok().success), ui.text('WebView bridge').font(11).fg(tok().text_secondary),
+                    dot(6, tok().success), ui.text('WebView bridge').font(12).fg(tok().text_secondary),
                 ]),
                 ui.row().stretch().gap(8).align(ui.align_t.CENTER).with_children([
-                    dot(6, tok().success), ui.text('Headless geometry').font(11).fg(tok().text_secondary),
+                    dot(6, tok().success), ui.text('Headless geometry').font(12).fg(tok().text_secondary),
                 ]),
             ]),
         ]),
@@ -295,10 +319,9 @@ fn code_card():ui.node_t {
 }
 
 fn view():ui.node_t {
-    return ui.column().fill().bg(tok().canvas).pad(24).gap(16).with_children([
+    return ui.column().fill().bg(page_bg()).pad(32).gap(18).with_children([
         top_nav(),
         hero(),
-        metrics(),
         ui.row().stretch().gap(16).wrap().with_children([
             components_card(),
             token_card(),

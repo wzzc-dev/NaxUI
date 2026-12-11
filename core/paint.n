@@ -81,14 +81,16 @@ fn paint_checkbox(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
     if clipped {
         c.push_clip(b.x, b.y, b.w, b.h)
     }
-    var s = 18
+    var s = 20
     var bx = b.x + b.padding_left
     if b.rtl { bx = b.x + b.w - b.padding_right - s }
     var by = b.y + (b.h - s) / 2
     if n.checked {
-        c.rect(bx, by, s, s, 4, scaled(primary_color(), alpha))
-        c.line(bx + 4, by + 9, bx + 7, by + 13, 2, scaled(white(), alpha))
-        c.line(bx + 7, by + 13, bx + 14, by + 5, 2, scaled(white(), alpha))
+        // Astryx fills the checked box with the accent and draws the tick in
+        // `--color-on-accent`, so the pair inverts cleanly between themes.
+        c.rect(bx, by, s, s, 4, scaled(accent_color(), alpha))
+        c.line(bx + 5, by + 10, bx + 8, by + 14, 2, scaled(on_accent_color(), alpha))
+        c.line(bx + 8, by + 14, bx + 15, by + 6, 2, scaled(on_accent_color(), alpha))
     } else {
         c.rect(bx, by, s, s, 4, scaled(card_color(), alpha))
         c.stroke(bx, by, s, s, 4, 1, scaled(line_color(), alpha))
@@ -130,15 +132,15 @@ fn fg_for_tree(node_t n, int at_ms):color_t {
 }
 
 fn paint_radio_indicator(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
-    var s = 18
+    var s = 20
     var bx = b.x + b.padding_left
     if b.rtl { bx = b.x + b.w - b.padding_right - s }
     var by = b.y + (b.h - s) / 2
     var ring = line_color()
     var fill = card_color()
     if n.checked {
-        ring = primary_color()
-        fill = primary_color()
+        ring = accent_color()
+        fill = accent_color()
     }
     if n.disabled {
         ring = line_color()
@@ -147,7 +149,7 @@ fn paint_radio_indicator(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
     c.rect(bx, by, s, s, s / 2, scaled(fill, alpha))
     c.stroke(bx, by, s, s, s / 2, 1, scaled(ring, alpha))
     if n.checked {
-        c.rect(bx + 5, by + 5, 8, 8, 4, scaled(white(), alpha))
+        c.rect(bx + 6, by + 6, 8, 8, 4, scaled(on_accent_color(), alpha))
     }
     var tx = bx + s + 8
     if b.rtl {
@@ -160,21 +162,29 @@ fn paint_radio_indicator(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
 }
 
 fn paint_switch(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
-    var track_w = 38
-    var track_h = 22
+    // Astryx switch, md size: a 40x24 track with a 4px inset and a thumb that
+    // grows from 16 to 20 when on. The thumb is the surface color, so it reads
+    // against both the quiet off track and the accent on track.
+    var track_w = 40
+    var track_h = 24
     var tx = b.x + b.padding_left
     if b.rtl { tx = b.x + b.w - b.padding_right - track_w }
     var ty = b.y + (b.h - track_h) / 2
     var track = track_color()
-    if n.checked { track = primary_color() }
+    if n.checked { track = accent_color() }
     if n.disabled { track = line_color() }
     c.rect(tx, ty, track_w, track_h, track_h / 2, scaled(track, alpha))
-    var knob_x = tx + 2
-    if n.checked { knob_x = tx + track_w - 20 }
-    c.rect(knob_x, ty + 2, 18, 18, 9, scaled(white(), alpha))
-    var label_x = tx + track_w + 10
+    var knob = 16
+    var knob_x = tx + 4
+    if n.checked {
+        knob = 20
+        knob_x = tx + track_w - 4 - knob
+    }
+    var knob_y = ty + (track_h - knob) / 2
+    c.rect(knob_x, knob_y, knob, knob, knob / 2, scaled(card_color(), alpha))
+    var label_x = tx + track_w + 8
     if b.rtl {
-        label_x = tx - 10 - text_width_weighted(n.text, n.style.font_size, n.style.bold)
+        label_x = tx - 8 - text_width_weighted(n.text, n.style.font_size, n.style.bold)
     }
     var label_y = center_text_y(n.style.font_size, b.y, b.h)
     var text_col = fg
@@ -188,7 +198,7 @@ fn paint_slider(node_t n, box_t b, canvas_t c, int alpha) {
     if w < 2 { w = 2 }
     var y = b.y + b.h / 2
     var track = track_color()
-    var fill = primary_color()
+    var fill = accent_color()
     if n.disabled {
         track = line_color()
         fill = muted()
@@ -214,7 +224,7 @@ fn paint_slider(node_t n, box_t b, canvas_t c, int alpha) {
     if knob_x < x { knob_x = x }
     if knob_x + 14 > x + w { knob_x = x + w - 14 }
     c.rect(knob_x, y - 7, 14, 14, 7, scaled(card_color(), alpha))
-    c.stroke(knob_x, y - 7, 14, 14, 7, 1, scaled(primary_color(), alpha))
+    c.stroke(knob_x, y - 7, 14, 14, 7, 1, scaled(accent_color(), alpha))
 }
 
 fn paint_select(node_t n, box_t b, canvas_t c, int alpha, color_t fg) {
@@ -332,9 +342,10 @@ fn paint_avatar(node_t n, box_t b, canvas_t c, int alpha) {
 }
 
 fn paint_badge(node_t n, box_t b, canvas_t c, int alpha) {
-    var fg = white()
-    if theme().dark || n.badge_tone == badge_tone_t.WARNING { fg = black() }
-    if n.badge_tone == badge_tone_t.NEUTRAL { fg = ink() }
+    // The style carries the label color for both badge families: the solid
+    // semantic one already resolved its contrast against the fill, and the
+    // tinted one keeps the same-hue text color.
+    var fg = n.style.fg
     var tx = b.x + (b.w - text_width_weighted(n.text, n.style.font_size, true)) / 2
     var ty = center_text_y(n.style.font_size, b.y, b.h)
     c.text(tx, ty, n.text, n.style.font_size, true, scaled(fg, alpha))
@@ -361,13 +372,14 @@ fn paint_breadcrumb_item(node_t n, box_t b, canvas_t c, int alpha) {
 }
 
 fn paint_segmented_item(node_t n, box_t b, canvas_t c, int alpha) {
+    // Astryx paints the selected chip as the surface color over a neutral
+    // track: no stroke, and the label takes the primary text color instead of
+    // the brand color, so selection reads as elevation rather than as a link.
     var fg = muted()
-    if n.disabled {
-        fg = muted()
-    } else if n.checked {
-        fg = primary_color()
+    if n.checked { fg = ink() }
+    if n.disabled { fg = muted() }
+    if n.checked {
         c.rect(b.x, b.y, b.w, b.h, n.style.radius, scaled(card_color(), alpha))
-        c.stroke(b.x, b.y, b.w, b.h, n.style.radius, 1, scaled(line_color(), alpha))
     }
     var tx = b.x + (b.w - text_width_weighted(n.text, n.style.font_size, n.checked)) / 2
     var ty = center_text_y(n.style.font_size, b.y, b.h)
@@ -529,7 +541,10 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                 b.w - inset * 2,
                 b.h - inset * 2,
                 hover_radius,
-                scaled(accent_soft(), alpha),
+                // Astryx lifts a secondary button by mixing its gray fill with
+                // a 5% tint-hover, so the hover layer is the overlay token, not
+                // the blue accent-soft the legacy widgets used.
+                scaled(overlay_hover_color(), alpha),
             )
         }
     }
@@ -752,16 +767,18 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
         kind_t.TABS -> {
         }
         kind_t.TAB -> {
-            if n.checked {
-                c.rect(x, y, b.w, b.h, 8, scaled(accent_soft(), alpha))
-            }
+            // Astryx keeps the tab background transparent (the pill only shows
+            // on hover) and marks selection with a 2px accent underline inset
+            // by the same 12px inline padding the label uses.
             var color = scaled(muted(), alpha)
-            if n.checked { color = scaled(primary_color(), alpha) }
+            if n.checked { color = scaled(ink(), alpha) }
             var tx = center_text_x(n.text, n.style.font_size, x, b.w, n.checked)
             var ty = center_text_y(n.style.font_size, y, b.h)
             c.text(tx, ty, n.text, n.style.font_size, n.checked, color)
             if n.checked {
-                c.rect(x + 8, y + b.h - 3, b.w - 16, 3, 2, scaled(primary_color(), alpha))
+                var underline = b.w - 24
+                if underline < 0 { underline = 0 }
+                c.rect(x + (b.w - underline) / 2, y + b.h - 2, underline, 2, 1, scaled(accent_color(), alpha))
             }
         }
         kind_t.TABLE -> {
@@ -1070,7 +1087,10 @@ pub fn paint_tooltip(string text, box_t trigger, canvas_t c, int w, int h, int v
 pub fn paint_focus(box_t b, canvas_t c, string path) {
     match box_at_path(b, path) {
         is box_t bb -> {
-            c.stroke(bb.x - 2, bb.y - 2, bb.w + 4, bb.h + 4, 9, 2, primary_color())
+            // The ring resolves to the accent pair (the focus_ring token holds
+            // the same ink values), so a themed accent keeps the ring legible
+            // without the link brand color leaking into focus state.
+            c.stroke(bb.x - 2, bb.y - 2, bb.w + 4, bb.h + 4, 9, 2, accent_color())
         }
         is null -> {
         }

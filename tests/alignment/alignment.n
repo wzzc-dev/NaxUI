@@ -149,14 +149,25 @@ test 'text center and end emit matching CSS and native paint offsets' {
 }
 
 test 'button geometry matches the documented native and web contract' {
+    // Defaults follow the Astryx secondary button: md control height, element
+    // radius, a 12/8 inset and no border.
+    var plain = ui.button('OK')
+    var pb = ui.layout(plain, 0, 0, 300)
+    testing.assert(pb.h == ui.control_md())
+    testing.assert(pb.w == ui.text_width_weighted('OK', ui.font_body(), false) + 24)
+    testing.assert(plain.style.radius == ui.radius_md())
+    testing.assert(plain.style.border_width == 0)
+
+    // A caller's padding still wins on the inline axis, and the explicit height
+    // keeps the box at the control height instead of growing with the label.
     var button = ui.button('OK').font(16).pad_xy(10, 6)
     var b = ui.layout(button, 0, 0, 300)
-    testing.assert(b.w == ui.text_width_weighted('OK', 16, false) + 22)
-    testing.assert(b.h == ui.line_height(16) + 14)
+    testing.assert(b.w == ui.text_width_weighted('OK', 16, false) + 20)
+    testing.assert(b.h == ui.control_md())
     var out = html.render_root(button)
     testing.assert(out.contains('padding:6px 10px;'))
     testing.assert(out.contains('line-height:1.4;'))
-    testing.assert(out.contains('border:1px solid'))
+    testing.assert(out.contains('border:0;'))
     testing.assert(out.contains('align-items:center;justify-content:center;'))
 }
 

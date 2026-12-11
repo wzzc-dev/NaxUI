@@ -74,8 +74,10 @@ test 'column layout' {
         ui.button('B'),
     ])
     var b = ui.layout(root, 0, 0, 300)
-    testing.assert(b.w == 50)
-    testing.assert(b.h == 94)
+    // The widest child is the md button box: 'B' plus a 12px inline inset on
+    // both sides, and its 32px height sets the stacked total.
+    testing.assert(b.w == 51)
+    testing.assert(b.h == 82)
     testing.assert(b.children.len() == 2)
     testing.assert(b.children[0].y == 10)
     testing.assert(b.children[1].y == 40)
@@ -678,7 +680,7 @@ test 'multiline input layout and line helpers' {
         ui.input_multiline('notes', 'a\nb', 3),
     ])
     var b = ui.layout(root, 0, 0, 360)
-    testing.assert(b.children[0].h == ui.line_height(16) * 3 + 2 + 20)
+    testing.assert(b.children[0].h == ui.line_height(14) * 3 + 2 + 12)
     testing.assert(ui.split_lines('a\nb\n').len() == 3)
     testing.assert(ui.line_index_at('a\nb\nc', 0) == 0)
     testing.assert(ui.line_index_at('a\nb\nc', 3) == 1)

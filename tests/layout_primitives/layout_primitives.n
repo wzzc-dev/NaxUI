@@ -806,11 +806,14 @@ test 'baseline alignment uses injected ascent metrics' {
         ui.button('OK').font(16).pad_xy(10, 6),
     ])
     var b = ui.layout(row, 0, 0, 300)
-    testing.assert(b.children[0].y == 11)
-    testing.assert(b.children[1].y == 3)
+    // The md button box is 32px tall, so its 16px label sits at (32-22)/2 = 5
+    // from the top and its baseline lands at 5 + ascent(16) = 17, which is the
+    // tallest baseline in the row and therefore the one everyone aligns to.
+    testing.assert(b.children[0].y == 9)
+    testing.assert(b.children[1].y == 1)
     testing.assert(b.children[2].y == 0)
     testing.assert(b.children[0].y + 8 == b.children[1].y + 16)
-    testing.assert(b.children[1].y + 16 == b.children[2].y + 19)
+    testing.assert(b.children[1].y + 16 == b.children[2].y + 17)
     var out = html.render_root(row)
     testing.assert(out.contains('align-items:baseline;'))
     ui.clear_text_metrics()
