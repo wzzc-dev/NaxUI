@@ -75,7 +75,7 @@ test("rich editor exposes textbox semantics and real typing flow", async ({ page
   await expect(bold).toHaveCSS("font-weight", "700");
   await expect(italic).toHaveCSS("font-style", "italic");
   // ui.primary_color() resolves to the theme brand token (core/core.n).
-  await expect(primary).toHaveCSS("color", "rgb(61, 135, 255)");
+  await expect(primary).toHaveCSS("color", "rgb(109, 156, 254)");
 
   await collapseToEnd(page);
   await page.keyboard.type(" typed");
@@ -134,7 +134,7 @@ test("italic, color, and size apply to real selected ranges", async ({ page }) =
   await page.getByRole("button", { name: "Primary" }).click();
   await expect(rich.locator("span", { hasText: "Hello" }).first()).toHaveCSS(
     "color",
-    "rgb(61, 135, 255)",
+    "rgb(109, 156, 254)",
   );
 
   await selectRange(page, 22, 4);

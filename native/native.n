@@ -284,11 +284,7 @@ fn surface_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c
     nu_line(x1, y1, x2, y2, c.pack(), c.a as int, width)
 }
 
-fn surface_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
-    var weight = 0
-    if bold {
-        weight = 1
-    }
+fn surface_t.text(&self, int x, int y, string s, int size, int weight, ui.color_t c) {
     nu_text(x, y, s.to_cstr(), size, weight, c.pack(), c.a as int)
 }
 
@@ -554,7 +550,7 @@ fn paint_select_popup(ui.node_t root, ui.box_t box, ui.canvas_t canvas, string p
                                 ty,
                                 'Search options',
                                 node.style.font_size,
-                                false,
+                                400,
                                 ui.muted(),
                             )
                         } else {
@@ -563,7 +559,7 @@ fn paint_select_popup(ui.node_t root, ui.box_t box, ui.canvas_t canvas, string p
                                 ty,
                                 query,
                                 node.style.font_size,
-                                false,
+                                400,
                                 ui.style_fg_at(node.style, ui.now_ms()),
                             )
                         }
@@ -600,7 +596,7 @@ fn paint_select_popup(ui.node_t root, ui.box_t box, ui.canvas_t canvas, string p
                             ty,
                             option,
                             node.style.font_size,
-                            selected,
+                            ui.weight_for_bold(selected),
                             color,
                         )
                         if node.multi {
@@ -626,7 +622,7 @@ fn paint_select_popup(ui.node_t root, ui.box_t box, ui.canvas_t canvas, string p
                             ty,
                             empty,
                             node.style.font_size,
-                            false,
+                            400,
                             ui.muted(),
                         )
                     }
@@ -717,17 +713,11 @@ fn tree_first_child_step([ui.tree_step_t] steps, int from):string {
     return ''
 }
 
-fn native_measure(string s, int size, bool bold):int {
-    var weight = 0
-    if bold {
-        weight = 1
-    }
+fn native_measure(string s, int size, int weight):int {
     return nu_measure_text(s.to_cstr(), size, weight)
 }
 
-fn native_wrap(string s, int size, int width, bool bold, bool with_text):ui.text_wrap_t {
-    var weight = 0
-    if bold { weight = 1 }
+fn native_wrap(string s, int size, int width, int weight, bool with_text):ui.text_wrap_t {
     var count = 0 as i32
     var ends = nu_wrap_text(s.to_cstr(), s.len(), size, weight, width, &count)
     if count <= 0 || !with_text {
@@ -747,11 +737,7 @@ fn native_wrap(string s, int size, int width, bool bold, bool with_text):ui.text
     return ui.text_wrap_t{count: count as int, lines: lines}
 }
 
-fn native_measure_metric(string s, int size, bool bold, int selector):int {
-    var weight = 0
-    if bold {
-        weight = 1
-    }
+fn native_measure_metric(string s, int size, int weight, int selector):int {
     return nu_measure_text_metric(s.to_cstr(), size, weight, selector)
 }
 
@@ -903,7 +889,7 @@ fn draw_state_ui(ui.node_t node, ui.box_t box, int w, int h, string focus, int a
                         )
                     } else {
                         var value = ui.node_text_at(node, focus)
-                        ui.paint_editing_rows(box, canvas, focus, value, style.font_size, style.padding_x, style.padding_y, anchor, caret, style.rows, style.bold)
+                        ui.paint_editing_rows(box, canvas, focus, value, style.font_size, style.padding_x, style.padding_y, anchor, caret, style.rows, ui.style_weight(style))
                     }
                 }
                 is null -> {
@@ -956,7 +942,7 @@ fn draw_state_ui(ui.node_t node, ui.box_t box, int w, int h, string focus, int a
                                 line_text,
                                 caret - line_start,
                                 style.font_size,
-                                style.bold,
+                                ui.style_weight(style),
                             )
                             py += row * line_h
                             if style.rows <= 1 {
@@ -1535,9 +1521,9 @@ fn caret_position([ui.hit_t] hits, ui.node_t root, ui.box_t box, string path, in
                 if row < 0 { row = 0 }
                 if row >= lines.len() { row = lines.len() - 1 }
                 var start = line_offset(value, row)
-                return start + ui.caret_for_x_weighted(lines[row], local, style.font_size, style.bold)
+                return start + ui.caret_for_x_weighted(lines[row], local, style.font_size, ui.style_weight(style))
             }
-            return ui.caret_for_x_weighted(value, local, style.font_size, style.bold)
+            return ui.caret_for_x_weighted(value, local, style.font_size, ui.style_weight(style))
         }
         is null -> {
             return value.len()
@@ -3823,7 +3809,7 @@ fn handle_window_key(ref<run_window_t> w) {
             var start = line_offset(current, line)
             var column = ui.x_for_caret_weighted(
                 lines[line], w.state.caret - start,
-                style.font_size, style.bold,
+                style.font_size, ui.style_weight(style),
             )
             var target = line
             if key == 1005 && line > 0 {
@@ -3834,7 +3820,7 @@ fn handle_window_key(ref<run_window_t> w) {
             }
             var target_start = line_offset(current, target)
             w.state.caret = target_start + ui.caret_for_x_weighted(
-                lines[target], column, style.font_size, style.bold,
+                lines[target], column, style.font_size, ui.style_weight(style),
             )
             if !shift { w.state.anchor = w.state.caret }
             w.state.dirty = true

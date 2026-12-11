@@ -8,10 +8,19 @@ type fake_canvas_t:ui.canvas_t = struct {
     int rects
     int texts
     int images
+    int lines
     int last_rect_x
     int last_rect_y
     ui.color_t last_rect_color
     string last_text
+    ui.color_t last_text_color
+    int last_text_x
+    int last_line_x1
+    int last_line_y1
+    int last_line_x2
+    int last_line_y2
+    int last_line_width
+    ui.color_t last_line_color
     string last_image_path
     int last_image_opacity
     bool image_ok
@@ -31,11 +40,20 @@ fn fake_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int width
 }
 
 fn fake_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c) {
+    self.lines += 1
+    self.last_line_x1 = x1
+    self.last_line_y1 = y1
+    self.last_line_x2 = x2
+    self.last_line_y2 = y2
+    self.last_line_width = width
+    self.last_line_color = c
 }
 
-fn fake_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+fn fake_canvas_t.text(&self, int x, int y, string s, int size, int weight, ui.color_t c) {
     self.texts += 1
     self.last_text = s
+    self.last_text_color = c
+    self.last_text_x = x
 }
 
 fn fake_canvas_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
@@ -109,6 +127,10 @@ test 'button hover and disabled state use shared theme tokens' {
         })
     testing.assert(hover.rects == 2)
     testing.assert(hover.last_rect_color.pack() == ui.overlay_hover_color().pack())
+    // The Astryx hover layer is a full-face wash: it re-paints the button rect
+    // from the same origin instead of an inset ring.
+    testing.assert(hover.last_rect_x == 0)
+    testing.assert(hover.last_rect_y == 0)
     var disabled = ui.button('Disabled').w(100).h(40).bg(ui.white()).set_disabled(true)
     var disabled_box = ui.layout(disabled, 0, 0, 200)
     var disabled_canvas_node = new fake_canvas_t()
@@ -122,7 +144,10 @@ test 'button hover and disabled state use shared theme tokens' {
             rating_preview: -1,
         })
     testing.assert(disabled_canvas_node.rects == 1)
-    testing.assert(disabled_canvas_node.last_rect_color.a == 115)
+    // A disabled button keeps its fill opaque and marks the state on the label
+    // with --color-text-disabled (Astryx has no surface alpha for it).
+    testing.assert(disabled_canvas_node.last_rect_color.a == 255)
+    testing.assert(disabled_canvas_node.last_text_color.pack() == ui.text_disabled_color().pack())
 }
 
 test 'runtime theme changes resolved helper colors' {
@@ -314,4 +339,51 @@ test 'html emits keyframes and a served image path' {
     testing.assert(out.contains('alt="NaxUI mark"'))
     testing.assert(out.contains('onerror="this.hidden=true;this.nextElementSibling.hidden=false"'))
     testing.assert(out.contains('class="nax-image-missing" hidden'))
+}
+
+test 'icons stroke the shared grid and a button reserves its slot' {
+    var plus = ui.icon('plus')
+    var plus_box = ui.layout(plus, 0, 0, 100)
+    var plus_node = new fake_canvas_t()
+    ui.canvas_t plus_canvas = plus_node
+    ui.freeze_clock(0)
+    ui.paint_root(plus, plus_box, plus_canvas, 100, 100)
+    // A 16px glyph scales the 24 unit grid down: two units of stroke become
+    // one pixel, and the glyph never paints a fill or a label.
+    testing.assert(plus_node.rects == 0)
+    testing.assert(plus_node.texts == 0)
+    testing.assert(plus_node.lines == 2)
+    testing.assert(plus_node.last_line_width == 1)
+    testing.assert(plus_node.last_line_color.pack() == ui.ink().pack())
+    // At 24px the glyph lands on the grid coordinates unchanged.
+    var big = ui.icon('minus').size(24, 24)
+    var big_box = ui.layout(big, 0, 0, 100)
+    var big_node = new fake_canvas_t()
+    ui.canvas_t big_canvas = big_node
+    ui.paint_root(big, big_box, big_canvas, 100, 100)
+    testing.assert(big_node.lines == 1)
+    testing.assert(big_node.last_line_x1 == 5)
+    testing.assert(big_node.last_line_y1 == 12)
+    testing.assert(big_node.last_line_x2 == 19)
+    testing.assert(big_node.last_line_y2 == 12)
+    testing.assert(big_node.last_line_width == 2)
+
+    var plain = ui.button('Save')
+    var plain_box = ui.layout(plain, 0, 0, 300)
+    var plain_node = new fake_canvas_t()
+    ui.canvas_t plain_canvas = plain_node
+    ui.paint_root(plain, plain_box, plain_canvas, 300, 60)
+    var with_icon = ui.button('Save').leading_icon('plus')
+    var icon_box = ui.layout(with_icon, 0, 0, 300)
+    var icon_node = new fake_canvas_t()
+    ui.canvas_t icon_canvas = icon_node
+    ui.paint_root(with_icon, icon_box, icon_canvas, 300, 60)
+    testing.assert(plain_node.lines == 0)
+    testing.assert(icon_node.lines == 2)
+    testing.assert(icon_node.texts == 1)
+    // The icon and label move as one centred group, so the label starts exactly
+    // one slot further in and the glyph color follows the label color.
+    testing.assert(icon_node.last_text_x == plain_node.last_text_x + ui.icon_slot_width())
+    testing.assert(icon_node.last_line_color.pack() == icon_node.last_text_color.pack())
+    ui.clear_clock()
 }

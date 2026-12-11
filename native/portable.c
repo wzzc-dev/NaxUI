@@ -123,8 +123,9 @@ int nu_measure_text(const char *text, int size, int bold) {
 
 int nu_measure_text_metric(const char *text, int size, int bold, int selector) {
     if (selector == 0) return nu_measure_text(text, size, bold);
-    // The portable shim has no font engine, so there are no real ascent or
-    // descent values. Baseline alignment must fail closed here.
+    // The portable shim has no font engine, so there are no real ascent,
+    // descent or cap values. Baseline and cap alignment must fail closed here
+    // and let core keep the line box.
     return -1;
 }
 

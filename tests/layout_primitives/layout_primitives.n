@@ -32,7 +32,7 @@ fn order_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int widt
 fn order_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c) {
 }
 
-fn order_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+fn order_canvas_t.text(&self, int x, int y, string s, int size, int weight, ui.color_t c) {
 }
 
 fn order_canvas_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
@@ -62,14 +62,14 @@ fn order_canvas_t.push_affine(&self, int a, int b, int c, int d, int tx, int ty)
 fn order_canvas_t.pop_affine(&self) {
 }
 
-fn fake_metrics(string s, int size, bool bold, int which):int {
+fn fake_metrics(string s, int size, int weight, int which):int {
     if which == 1 {
         return size * 4 / 5
     }
     if which == 2 {
         return size / 5
     }
-    return ui.text_width_weighted(s, size, bold)
+    return ui.text_width_weighted(s, size, weight)
 }
 
 test 'aspect derives from a known column width and clamps min/max' {
@@ -798,8 +798,8 @@ test 'keyboard scroll callbacks receive each container actual delta' {
 test 'baseline alignment uses injected ascent metrics' {
     ui.set_text_metrics(fake_metrics)
     testing.assert(ui.text_metrics_available())
-    testing.assert(ui.text_ascent('Ag', 20, false) == 16)
-    testing.assert(ui.text_descent('Ag', 20, false) == 4)
+    testing.assert(ui.text_ascent('Ag', 20, 400) == 16)
+    testing.assert(ui.text_descent('Ag', 20, 400) == 4)
     var row = ui.row().h(120).align(ui.align_t.BASELINE).with_children([
         ui.text('small').font(10),
         ui.text('BIG').font(20),

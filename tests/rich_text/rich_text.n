@@ -24,14 +24,14 @@ fn fake_rich_metrics(string s, int size, bool bold, bool italic, int selector):i
     return -1
 }
 
-fn fake_legacy_metrics(string s, int size, bool bold, int selector):int {
+fn fake_legacy_metrics(string s, int size, int weight, int selector):int {
     if selector == 1 {
         return size * 3 / 4
     }
     if selector == 2 {
         return size / 4
     }
-    return ui.text_width_weighted(s, size, bold)
+    return ui.text_width_weighted(s, size, weight)
 }
 
 type rich_canvas_t:ui.canvas_t = struct {
@@ -57,10 +57,10 @@ fn rich_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int width
 fn rich_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c) {
 }
 
-fn rich_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+fn rich_canvas_t.text(&self, int x, int y, string s, int size, int weight, ui.color_t c) {
     self.texts += 1
     self.last_text = s
-    self.last_bold = bold
+    self.last_bold = weight >= 500
     self.last_x = x
     self.last_y = y
     self.last_color = c

@@ -64,11 +64,7 @@ fn surface_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c
     nu_gpu_line(x1, y1, x2, y2, c.pack(), c.a as int, width)
 }
 
-fn surface_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
-    var weight = 0
-    if bold {
-        weight = 1
-    }
+fn surface_t.text(&self, int x, int y, string s, int size, int weight, ui.color_t c) {
     nu_gpu_text(x, y, s.to_cstr(), size, weight, c.pack(), c.a as int)
 }
 
@@ -113,11 +109,7 @@ pub fn snapshot(ui.node_t node, int w, int h, string path):bool {
     if mode == 0 {
         return false
     }
-    ui.set_text_measure(fn(string s, int size, bool bold):int {
-        var weight = 0
-        if bold {
-            weight = 1
-        }
+    ui.set_text_measure(fn(string s, int size, int weight):int {
         return nu_measure_text(s.to_cstr(), size, weight)
     })
     var box = ui.layout(node, 24, 24, w - 48)

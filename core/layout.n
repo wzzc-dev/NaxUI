@@ -329,13 +329,13 @@ pub fn table_widths(node_t n, int avail):[int] {
     for c in cols {
         var w = c.width
         if w < 0 {
-            w = text_width_weighted(c.title, 14, true) + 28
+            w = text_width_weighted(c.title, 14, 700) + 28
             var row_index = 0
             for row in n.children {
                 if row_index < n.children.len() {
                     var cells = row.children
                     if col < cells.len() {
-                        var cell_w = text_width_weighted(cells[col].text, 14, false) + 28
+                        var cell_w = text_width_weighted(cells[col].text, 14, 400) + 28
                         if cell_w > w { w = cell_w }
                     }
                 }
@@ -393,7 +393,7 @@ fn tab_height():int {
 fn tab_label_width(node_t n):int {
     // Astryx pads a tab by `--spacing-3` (12) on each side, so the label box is
     // the text plus 24 and the same 12px inset drives the selected underline.
-    var w = text_width_weighted(n.text, n.style.font_size, n.style.bold) + 24
+    var w = text_width_weighted(n.text, n.style.font_size, style_weight(n.style)) + 24
     if w < 48 { w = 48 }
     return w
 }
@@ -408,7 +408,7 @@ fn tree_row_height(node_t n):int {
 
 fn tree_row_width(node_t n):int {
     var indent = 20 + n.tree_depth * 16
-    return indent + text_width_weighted(n.text, n.style.font_size, n.style.bold) + 16
+    return indent + text_width_weighted(n.text, n.style.font_size, style_weight(n.style)) + 16
 }
 
 fn tree_measure_nodes([node_t] nodes, int avail):size_t {
@@ -457,14 +457,14 @@ fn node_t.measure(self, int avail):size_t {
 
     match self.kind {
         kind_t.TEXT -> {
-            cw = text_width_weighted(self.text, font, self.style.bold)
+            cw = text_width_weighted(self.text, font, style_weight(self.style))
             var text_avail = inner_avail
             if self.style.width >= 0 {
                 text_avail = self.style.width - pad_x
             } else {
                 text_avail = wrap_avail(self, text_avail, pad_x)
             }
-            var lines = text_line_count(self.text, font, text_avail, self.style.bold)
+            var lines = text_line_count(self.text, font, text_avail, style_weight(self.style))
             if cw > text_avail && text_avail > 0 {
                 cw = text_avail
             }
@@ -521,11 +521,19 @@ fn node_t.measure(self, int avail):size_t {
             ch = natural_h
         }
         kind_t.BUTTON -> {
-            cw = text_width_weighted(self.text, font, self.style.bold) + self.style.border_width * 2
+            cw = text_width_weighted(self.text, font, style_weight(self.style)) + self.style.border_width * 2
+            if self.icon_name.len() > 0 {
+                // The leading icon is part of the label group, so the box grows
+                // by the icon box plus the 6px spacing step.
+                cw += icon_slot_width()
+            }
             ch = line_height(font) + self.style.border_width * 2
         }
         kind_t.PRIMARY_BUTTON -> {
-            cw = text_width_weighted(self.text, font, self.style.bold) + self.style.border_width * 2
+            cw = text_width_weighted(self.text, font, style_weight(self.style)) + self.style.border_width * 2
+            if self.icon_name.len() > 0 {
+                cw += icon_slot_width()
+            }
             ch = line_height(font) + self.style.border_width * 2
         }
         kind_t.INPUT -> {
@@ -536,11 +544,11 @@ fn node_t.measure(self, int avail):size_t {
             ch = line_height(font) * rows + 2
         }
         kind_t.CHECKBOX -> {
-            cw = 20 + 8 + text_width_weighted(self.text, font, self.style.bold)
+            cw = 20 + 8 + text_width_weighted(self.text, font, style_weight(self.style))
             ch = max_int(20, line_height(font))
         }
         kind_t.RADIO -> {
-            cw = 20 + 8 + text_width_weighted(self.text, font, self.style.bold)
+            cw = 20 + 8 + text_width_weighted(self.text, font, style_weight(self.style))
             ch = max_int(20, line_height(font))
         }
         kind_t.RADIO_GROUP -> {
@@ -561,7 +569,7 @@ fn node_t.measure(self, int avail):size_t {
             ch = total_h
         }
         kind_t.SWITCH -> {
-            cw = 40 + 8 + text_width_weighted(self.text, font, self.style.bold)
+            cw = 40 + 8 + text_width_weighted(self.text, font, style_weight(self.style))
             ch = max_int(24, line_height(font))
         }
         kind_t.SLIDER -> {
@@ -672,7 +680,7 @@ fn node_t.measure(self, int avail):size_t {
             var title_h = line_height(self.style.font_size)
             var desc_h = 0
             if self.description.len() > 0 {
-                var lines = wrap_text_weighted(self.description, 13, inner_w, false)
+                var lines = wrap_text_weighted(self.description, 13, inner_w, 400)
                 desc_h = lines.len() * line_height(13) + 4
             }
             ch = pad_y + title_h + desc_h + 8 + 32
@@ -768,7 +776,7 @@ fn node_t.measure(self, int avail):size_t {
             if self.item_height > ch { ch = self.item_height }
         }
         kind_t.TABLE_CELL -> {
-            cw = text_width_weighted(self.text, self.style.font_size, self.style.bold)
+            cw = text_width_weighted(self.text, self.style.font_size, style_weight(self.style))
             ch = line_height(self.style.font_size)
         }
         kind_t.VIRTUAL_LIST -> {
@@ -943,7 +951,7 @@ fn node_t.measure(self, int avail):size_t {
             ch = header_h + body_h
         }
         kind_t.ACCORDION_HEADER -> {
-            cw = text_width_weighted(self.text, font, self.style.bold) + 36
+            cw = text_width_weighted(self.text, font, style_weight(self.style)) + 36
             ch = max_int(40, line_height(font) + 16)
         }
         kind_t.AVATAR -> {
@@ -954,11 +962,11 @@ fn node_t.measure(self, int avail):size_t {
             // Content box only: the tail of this function adds `pad_x`/`pad_y`,
             // so folding padding in here too is what made the badge measure
             // text+2*padding and drift wider than the reference pill.
-            cw = text_width_weighted(self.text, font, self.style.bold)
+            cw = text_width_weighted(self.text, font, style_weight(self.style))
             ch = max_int(16, line_height(font))
         }
         kind_t.BREADCRUMBS -> {
-            var sep_w = text_width_weighted(' / ', font, false)
+            var sep_w = text_width_weighted(' / ', font, 400)
             var total = 0
             var i = 0
             for child in self.children {
@@ -972,7 +980,7 @@ fn node_t.measure(self, int avail):size_t {
             ch = max_int(20, line_height(font) + 6)
         }
         kind_t.BREADCRUMB_ITEM -> {
-            cw = text_width_weighted(self.text, font, self.style.bold)
+            cw = text_width_weighted(self.text, font, style_weight(self.style))
             ch = max_int(20, line_height(font) + 4)
         }
         kind_t.SEGMENTED -> {
@@ -994,7 +1002,7 @@ fn node_t.measure(self, int avail):size_t {
             // Measured at the *bold* width because the selected chip is drawn
             // at 600 weight: sizing the box off the regular weight left the
             // selected label one pixel wider than the chip it sits in.
-            cw = text_width_weighted(self.text, font, true)
+            cw = text_width_weighted(self.text, font, 700)
             // Content height only: 20 + the item's 8px of vertical padding is
             // the 28px Astryx segment, and the groove adds its own 2px on top.
             ch = line_height(font)
@@ -1048,6 +1056,14 @@ fn node_t.measure(self, int avail):size_t {
                     ch = 12
                 }
             }
+        }
+        kind_t.ICON -> {
+            // The glyph box is square by default and takes its size from the
+            // style, so an icon scales without a second measurement pass.
+            cw = self.style.width
+            if cw < 0 { cw = 16 }
+            ch = self.style.height
+            if ch < 0 { ch = 16 }
         }
     }
 
@@ -1229,7 +1245,7 @@ fn node_baseline_offset(node_t c, int box_h):int {
     if sample.len() == 0 {
         sample = c.placeholder_text
     }
-    var ascent = text_ascent(sample, c.style.font_size, c.style.bold)
+    var ascent = text_ascent(sample, c.style.font_size, style_weight(c.style))
     if ascent < 0 {
         return -1
     }
@@ -2399,8 +2415,8 @@ fn node_t.arrange_compact_row(self, string path, int x, int y, int w, int h):box
         var font = self.style.font_size
         var visible = breadcrumb_visible_count(labels, cw, font)
         var start = self.children.len() - visible
-        var sep_w = text_width_weighted(' / ', font, false)
-        var ell_w = text_width_weighted('...', font, false) + sep_w
+        var sep_w = text_width_weighted(' / ', font, 400)
+        var ell_w = text_width_weighted('...', font, 400) + sep_w
         var offset = 0
         if start > 0 { offset = ell_w }
         var i = 0

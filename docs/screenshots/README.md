@@ -3,7 +3,7 @@
 > 本文档由 README 的「截图」章节下沉而来，README 只保留 4 张代表图与链接。
 > 图片与文档路径相对本文件，已加 `../../` 前缀。
 
-以下截图均来自仓库自身示例的真实构建与运行结果。`native-showcase.png` 与 `native-counter.png` 已切换到默认 Astryx dark tokens，并由 Linux x86_64 pinned toolchain 的 native `--snapshot` 入口生成；其余 Native 证据图仍来自对应平台的 Cocoa/CoreGraphics、Aqua/Linux Xvfb 或 Windows DirectWrite/D2D 路径，Web 图由 Playwright Chromium 访问真实 Nax `std/http` 服务捕获。macOS 真实窗口的 glyph-atlas 与颜色 emoji 证据另见 [`docs/macos-bringup.md`](../../docs/macos-bringup.md)；Linux 原生 color emoji 证据见 [`docs/linux-bringup.md`](../../docs/linux-bringup.md) 第 10 节；Windows 颜色 emoji 与文本路径证据见 [`docs/windows-bringup.md`](../../docs/windows-bringup.md) §16。
+以下截图均来自仓库自身示例的真实构建与运行结果。`native-showcase.png` 与 `native-counter.png` 已切换到默认 Astryx dark tokens，并由 pinned toolchain 的 native `--snapshot` 入口生成；其余 Native 证据图仍来自对应平台的 Cocoa/CoreGraphics、Aqua/Linux Xvfb 或 Windows DirectWrite/D2D 路径，Web 图由 Playwright Chromium 访问真实 Nax `std/http` 服务捕获。macOS 真实窗口的 glyph-atlas 与颜色 emoji 证据另见 [`docs/macos-bringup.md`](../../docs/macos-bringup.md)；Linux 原生 color emoji 证据见 [`docs/linux-bringup.md`](../../docs/linux-bringup.md) 第 10 节；Windows 颜色 emoji 与文本路径证据见 [`docs/windows-bringup.md`](../../docs/windows-bringup.md) §16。
 
 Showcase 截图可以按当前主题重新生成：
 

@@ -290,3 +290,130 @@ test 'disabled wave 1 controls really block focus and callbacks' {
     ui.tap(crumbs, '0.0')
     testing.assert(followed.get() == -1)
 }
+
+test 'icon grid drives glyph boxes and the leading icon slot' {
+    // One 24 unit stroke table feeds both backends, so the slot geometry is
+    // shared instead of being re-measured per renderer.
+    testing.assert(ui.icon_size() == 16)
+    testing.assert(ui.icon_gap() == 6)
+    testing.assert(ui.icon_slot_width() == 22)
+    var check = ui.icon_segments('check')
+    testing.assert(check.len() == 2)
+    testing.assert(check[0].x1 == 5)
+    testing.assert(check[0].y1 == 12)
+    testing.assert(check[0].x2 == 10)
+    testing.assert(check[0].y2 == 17)
+    testing.assert(check[1].x2 == 19)
+    testing.assert(check[1].y2 == 7)
+    // An unknown name paints nothing rather than a fallback box.
+    testing.assert(ui.icon_segments('nope').len() == 0)
+    var names = [
+        'check', 'x', 'plus', 'minus', 'chevron-down', 'chevron-up', 'chevron-left',
+        'chevron-right', 'arrow-right', 'arrow-left', 'arrow-up', 'arrow-down',
+        'search', 'menu', 'more',
+    ]
+    for name in names {
+        var segs = ui.icon_segments(name)
+        testing.assert(segs.len() > 0)
+        for s in segs {
+            // Every end point stays inside the 24 unit viewBox, which is what
+            // lets the exporter scale the same numbers to any box.
+            testing.assert(s.x1 >= 0 && s.x1 <= 24)
+            testing.assert(s.y1 >= 0 && s.y1 <= 24)
+            testing.assert(s.x2 >= 0 && s.x2 <= 24)
+            testing.assert(s.y2 >= 0 && s.y2 <= 24)
+        }
+    }
+
+    var glyph = ui.icon('check')
+    testing.assert(glyph.kind == ui.kind_t.ICON)
+    var glyph_box = ui.layout(glyph, 0, 0, 100)
+    testing.assert(glyph_box.w == 16)
+    testing.assert(glyph_box.h == 16)
+    // Decorative: no hit target, so it can never take a click or the tab stop
+    // away from the control that carries the name.
+    testing.assert(ui.hit_test(glyph, glyph_box).len() == 0)
+    var bigger_box = ui.layout(ui.icon('plus').size(24, 24), 0, 0, 100)
+    testing.assert(bigger_box.w == 24)
+    testing.assert(bigger_box.h == 24)
+    var tinted = ui.icon('check').tint(ui.color_token_t.PRIMARY)
+    testing.assert(tinted.style.fg_token == ui.color_token_t.PRIMARY)
+    testing.assert(tinted.style.fg.pack() == ui.primary_color().pack())
+}
+
+test 'a leading icon widens the button box by exactly one slot' {
+    var plain = ui.button('Save')
+    var with_icon = ui.button('Save').leading_icon('check')
+    testing.assert(with_icon.icon_name == 'check')
+    var plain_box = ui.layout(plain, 0, 0, 300)
+    var icon_box = ui.layout(with_icon, 0, 0, 300)
+    testing.assert(icon_box.w == plain_box.w + ui.icon_slot_width())
+    testing.assert(icon_box.h == plain_box.h)
+
+    var icon_only = ui.icon_button('search')
+    var icon_only_box = ui.layout(icon_only, 0, 0, 200)
+    testing.assert(icon_only_box.w == ui.control_md())
+    testing.assert(icon_only_box.h == ui.control_md())
+    // The glyph name is the only name an icon-only control can supply.
+    testing.assert(icon_only.a11y_label == 'search')
+    testing.assert(ui.icon_button('chevron-down').a11y_label == 'chevron down')
+    testing.assert(ui.primary_icon_button('x').a11y_label == 'x')
+    var icon_only_hits = ui.hit_test(icon_only, icon_only_box)
+    testing.assert(has_hit(icon_only_hits, '0'))
+    testing.assert(is_focusable(icon_only_hits, '0'))
+}
+
+test 'button group joins segments with a line token seam' {
+    var group = ui.button_group([ui.button('Day'), ui.button('Week'), ui.button('Month')])
+    testing.assert(group.kind == ui.kind_t.ROW)
+    testing.assert(group.style.gap == 0)
+    testing.assert(group.a11y_role == 'group')
+    testing.assert(group.children.len() == 5)
+    // A divider node paints horizontally, so the seam is a 1px spacer filled
+    // with the line token instead.
+    var seam = group.children[1]
+    testing.assert(seam.kind == ui.kind_t.SPACER)
+    testing.assert(seam.style.width == 1)
+    testing.assert(seam.style.height == ui.control_md() - 8)
+    testing.assert(seam.style.bg_token == ui.color_token_t.LINE)
+    testing.assert(group.children[3].kind == ui.kind_t.SPACER)
+    var segments = [group.children[0], group.children[2], group.children[4]]
+    for segment in segments {
+        // A rect carries one radius, so a segment stays square and drops its
+        // own fill; hover then covers the segment without spilling past an
+        // outer corner.
+        testing.assert(segment.style.radius == 0)
+        testing.assert(segment.style.bg_token == ui.color_token_t.TRANSPARENT)
+        testing.assert(segment.style.border_width == 0)
+    }
+    var group_box = ui.layout(group, 0, 0, 400)
+    var group_hits = ui.hit_test(group, group_box)
+    testing.assert(has_hit(group_hits, '0.0'))
+    testing.assert(has_hit(group_hits, '0.2'))
+    testing.assert(!has_hit(group_hits, '0.1'))
+}
+
+test 'split button pairs its action with a popover caret' {
+    var menu = ui.column().pad(8).with_children([ui.text('Duplicate')])
+    var split = ui.split_button('Publish', menu)
+    testing.assert(split.kind == ui.kind_t.ROW)
+    testing.assert(split.style.gap == 2)
+    testing.assert(split.a11y_role == 'group')
+    testing.assert(split.a11y_label == 'Publish menu')
+    testing.assert(split.children.len() == 2)
+    testing.assert(split.children[0].text == 'Publish')
+    testing.assert(split.children[0].kind == ui.kind_t.PRIMARY_BUTTON)
+    var caret = split.children[1]
+    // The caret half reuses the popover, so placement, dismissal and the
+    // keyboard wiring come from the existing overlay path.
+    testing.assert(caret.kind == ui.kind_t.POPOVER)
+    testing.assert(caret.children.len() == 2)
+    testing.assert(caret.children[0].icon_name == 'chevron-down')
+    testing.assert(caret.children[0].style.width == ui.control_md())
+    testing.assert(caret.children[1].kind == ui.kind_t.POPOVER_PANEL)
+    var split_box = ui.layout(split, 0, 0, 400)
+    var split_hits = ui.hit_test(split, split_box)
+    testing.assert(has_hit(split_hits, '0.0'))
+    testing.assert(is_focusable(split_hits, '0.0'))
+    testing.assert(is_focusable(split_hits, '0.1.0'))
+}

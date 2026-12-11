@@ -20,6 +20,8 @@ int nu_dw_text_metrics(const char *utf8, int size, int bold, int italic,
                        int wide, int *out_width, int *out_ascent,
                        int *out_descent);
 
+int nu_dw_cap_height(int size, int bold, int italic, int wide, int *out_cap);
+
 #ifdef __cplusplus
 }
 #endif

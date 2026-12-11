@@ -232,39 +232,43 @@ pub fn dark_theme():theme_t {
     }
 }
 
+// Neutral dark preset. Every value below is copied from the neutral theme
+// block of the Astryx stylesheet (light-dark pairs, dark side), so the dark
+// and light tokens stay inside one theme instead of borrowing from the warm
+// and the blue presets.
 pub fn astryx_dark_tokens():astryx_tokens_t {
     return astryx_tokens_t{
         dark: true,
-        canvas: rgb(17, 17, 18),
-        surface: rgb(31, 31, 34),
-        recess: rgba(17, 17, 18, 127),
-        popover: rgb(40, 41, 44),
-        text_primary: rgb(223, 226, 229),
-        text_secondary: rgb(176, 181, 187),
-        text_disabled: rgb(111, 116, 124),
-        border: rgba(242, 244, 246, 26),
-        border_emphasized: rgba(242, 244, 246, 54),
+        canvas: rgb(27, 27, 27),
+        surface: rgb(38, 38, 38),
+        recess: rgba(0, 0, 0, 127),
+        popover: rgb(38, 38, 38),
+        text_primary: rgb(255, 255, 255),
+        text_secondary: rgb(158, 158, 158),
+        text_disabled: rgb(82, 82, 82),
+        border: rgba(255, 255, 255, 26),
+        border_emphasized: rgb(82, 82, 82),
         overlay_hover: rgba(255, 255, 255, 13),
         overlay_pressed: rgba(255, 255, 255, 26),
-        accent: rgb(223, 226, 229),
-        on_accent: rgb(21, 17, 12),
-        brand: rgb(61, 135, 255),
-        brand_soft: rgba(61, 135, 255, 42),
-        success: rgb(38, 181, 96),
-        success_soft: rgba(38, 181, 96, 42),
-        warning: rgb(242, 192, 11),
-        warning_soft: rgba(242, 192, 11, 38),
-        danger: rgb(245, 57, 79),
-        danger_soft: rgba(255, 152, 144, 60),
-        danger_text: rgb(255, 178, 184),
-        brand_text: rgb(175, 215, 255),
-        success_text: rgb(165, 246, 144),
-        warning_text: rgb(251, 206, 3),
-        neutral: rgba(223, 226, 229, 51),
-        track: rgba(102, 106, 114, 76),
-        focus_ring: rgb(223, 226, 229),
-        radius_inner: 4,
-        radius_element: 8,
+        accent: rgb(241, 241, 241),
+        on_accent: rgb(17, 17, 17),
+        brand: rgb(109, 156, 254),
+        brand_soft: rgb(37, 60, 90),
+        success: rgb(100, 175, 76),
+        success_soft: rgb(43, 66, 43),
+        warning: rgb(255, 206, 47),
+        warning_soft: rgb(69, 58, 28),
+        danger: rgb(255, 112, 93),
+        danger_soft: rgb(91, 43, 40),
+        danger_text: rgb(255, 174, 167),
+        brand_text: rgb(161, 202, 255),
+        success_text: rgb(144, 202, 144),
+        warning_text: rgb(238, 196, 72),
+        neutral: rgba(255, 255, 255, 26),
+        track: rgb(82, 82, 82),
+        focus_ring: rgb(241, 241, 241),
+        radius_inner: 6,
+        radius_element: 10,
         radius_container: 12,
         radius_page: 28,
         radius_full: 9999,
@@ -291,39 +295,44 @@ pub fn astryx_dark_tokens():astryx_tokens_t {
     }
 }
 
+// Neutral light preset, the theme the reference screenshots are captured in.
+// canvas/text/border/overlay/red all come from that block; the soft tones use
+// the background-* pair so a chip is a solid tint, never an alpha of the
+// semantic color (the warm preset painted the destructive button that way and
+// it read as a washed-out pink).
 pub fn astryx_light_tokens():astryx_tokens_t {
     return astryx_tokens_t{
         dark: false,
-        canvas: rgb(248, 244, 237),
+        canvas: rgb(241, 241, 241),
         surface: rgb(255, 255, 255),
-        recess: rgba(5, 54, 89, 13),
+        recess: rgba(0, 0, 0, 15),
         popover: rgb(255, 255, 255),
-        text_primary: rgb(21, 17, 12),
-        text_secondary: rgb(68, 85, 100),
-        text_disabled: rgb(139, 145, 151),
-        border: rgba(5, 54, 89, 26),
-        border_emphasized: rgba(5, 54, 89, 54),
-        overlay_hover: rgba(5, 54, 89, 10),
-        overlay_pressed: rgba(5, 54, 89, 20),
-        accent: rgb(21, 17, 12),
-        on_accent: rgb(248, 244, 237),
-        brand: rgb(34, 91, 255),
-        brand_soft: rgba(34, 91, 255, 32),
-        success: rgb(13, 134, 38),
-        success_soft: rgba(13, 134, 38, 28),
-        warning: rgb(233, 175, 8),
-        warning_soft: rgba(233, 175, 8, 32),
-        danger: rgb(227, 25, 59),
-        danger_soft: rgba(227, 25, 59, 28),
-        danger_text: rgb(123, 2, 16),
-        brand_text: rgb(4, 47, 151),
-        success_text: rgb(9, 68, 31),
-        warning_text: rgb(117, 63, 7),
-        neutral: rgba(5, 54, 89, 26),
-        track: rgba(10, 19, 23, 51),
-        focus_ring: rgb(21, 17, 12),
-        radius_inner: 4,
-        radius_element: 8,
+        text_primary: rgb(0, 0, 0),
+        text_secondary: rgb(71, 71, 71),
+        text_disabled: rgb(145, 145, 145),
+        border: rgba(0, 0, 0, 20),
+        border_emphasized: rgb(212, 212, 212),
+        overlay_hover: rgba(0, 0, 0, 13),
+        overlay_pressed: rgba(0, 0, 0, 26),
+        accent: rgb(27, 27, 27),
+        on_accent: rgb(255, 255, 255),
+        brand: rgb(0, 116, 226),
+        brand_soft: rgb(185, 215, 255),
+        success: rgb(25, 129, 0),
+        success_soft: rgb(188, 224, 187),
+        warning: rgb(255, 206, 47),
+        warning_soft: rgb(250, 225, 158),
+        danger: rgb(201, 48, 58),
+        danger_soft: rgb(255, 196, 190),
+        danger_text: rgb(118, 0, 12),
+        brand_text: rgb(0, 57, 120),
+        success_text: rgb(0, 73, 11),
+        warning_text: rgb(75, 57, 0),
+        neutral: rgba(0, 0, 0, 15),
+        track: rgb(212, 212, 212),
+        focus_ring: rgb(27, 27, 27),
+        radius_inner: 6,
+        radius_element: 10,
         radius_container: 12,
         radius_page: 28,
         radius_full: 9999,
@@ -474,6 +483,10 @@ pub fn accent_color():color_t { return tokens_now().accent }
 pub fn on_accent_color():color_t { return tokens_now().on_accent }
 pub fn neutral_color():color_t { return tokens_now().neutral }
 pub fn overlay_hover_color():color_t { return tokens_now().overlay_hover }
+pub fn text_disabled_color():color_t { return tokens_now().text_disabled }
+pub fn overlay_pressed_color():color_t { return tokens_now().overlay_pressed }
+pub fn duration_fast_ms():int { return tokens_now().duration_fast }
+pub fn duration_medium_ms():int { return tokens_now().duration_medium }
 pub fn brand_soft():color_t { return tokens_now().brand_soft }
 pub fn success_soft():color_t { return tokens_now().success_soft }
 pub fn warning_soft():color_t { return tokens_now().warning_soft }
@@ -504,6 +517,7 @@ pub type color_token_t = enum {
     TRANSPARENT,
     ACCENT,
     ON_ACCENT,
+    TEXT_DISABLED,
 }
 
 pub fn token_color(color_token_t token):color_t {
@@ -526,6 +540,7 @@ pub fn token_color(color_token_t token):color_t {
         color_token_t.TRANSPARENT -> rgba(0, 0, 0, 0)
         color_token_t.ACCENT -> accent_color()
         color_token_t.ON_ACCENT -> on_accent_color()
+        color_token_t.TEXT_DISABLED -> text_disabled_color()
     }
 }
 
@@ -980,12 +995,12 @@ fn rich_editor_line_bounds(string plain, int at):rich_line_bounds_t {
     return rich_line_bounds_t{start: start, end: plain.len(), newline: plain.len()}
 }
 
-fn rich_editor_offset_for_x(string line, int x, int font_size, bool bold):int {
+fn rich_editor_offset_for_x(string line, int x, int font_size, int weight):int {
     var at = 0
     var best = 0
     var best_dist = 1000000000
     for at < line.len() {
-        var px = text_width_weighted(line.slice(0, at), font_size, bold)
+        var px = text_width_weighted(line.slice(0, at), font_size, weight)
         var dist = px - x
         if dist < 0 { dist = 0 - dist }
         if dist < best_dist {
@@ -994,7 +1009,7 @@ fn rich_editor_offset_for_x(string line, int x, int font_size, bool bold):int {
         }
         at = next_char(line, at)
     }
-    var end_px = text_width_weighted(line, font_size, bold)
+    var end_px = text_width_weighted(line, font_size, weight)
     var end_dist = end_px - x
     if end_dist < 0 { end_dist = 0 - end_dist }
     if end_dist < best_dist {
@@ -1075,7 +1090,7 @@ pub fn rich_editor_move(rich_editor_t editor, int direction, bool extend,
     }
     var line = plain.slice(target_start, target_end)
     var target_at = target_start + rich_editor_offset_for_x(
-        line, column_x, font_size, paragraph_bold,
+        line, column_x, font_size, weight_for_bold(paragraph_bold),
     )
     return rich_editor_set_caret(editor, target_at, extend)
 }
@@ -1316,6 +1331,7 @@ pub fn color_token_code(color_token_t token):int {
         color_token_t.WARNING -> 15
         color_token_t.ACCENT -> 16
         color_token_t.ON_ACCENT -> 17
+        color_token_t.TEXT_DISABLED -> 18
     }
 }
 
@@ -1338,6 +1354,7 @@ pub fn color_token_from_code(int code):color_token_t {
         15 -> color_token_t.WARNING
         16 -> color_token_t.ACCENT
         17 -> color_token_t.ON_ACCENT
+        18 -> color_token_t.TEXT_DISABLED
         _ -> color_token_t.NONE
     }
 }
@@ -2000,6 +2017,7 @@ pub type style_t = struct {
     int rows
     int border_width
     bool bold
+    int weight
     bool fill_width
     bool stretch
     bool wrap
@@ -2085,6 +2103,7 @@ fn base_style():style_t {
         rows: 1,
         border_width: 0,
         bold: false,
+        weight: 0,
         fill_width: false,
         stretch: false,
         wrap: false,
@@ -2203,6 +2222,7 @@ pub type kind_t = enum {
     RATING,
     RATING_STAR,
     SKELETON,
+    ICON,
 }
 
 pub type badge_tone_t = enum {
@@ -2232,6 +2252,8 @@ pub type node_t = struct {
     string placeholder_text
     string image_path
     string image_alt
+    // Glyph name for a leading icon slot; ICON nodes carry it in text instead.
+    string icon_name
     svg_doc_t svg_doc
     string key
     string a11y_role
@@ -2315,6 +2337,7 @@ fn new_node(kind_t kind):node_t {
         placeholder_text: '',
         image_path: '',
         image_alt: '',
+        icon_name: '',
         svg_doc: empty_svg_doc(),
         key: '',
         a11y_role: '',
@@ -3355,14 +3378,16 @@ pub fn muted_text(string content):node_t {
     return n
 }
 
-// Astryx Button, `secondary` variant: a flat neutral fill with no border, an
-// 8px element radius and the md control height. The fill comes from the
-// neutral token rather than a border because a 1px stroke both changes the
-// box height and reads heavier than the reference at rest.
+// Astryx Button, secondary variant: a flat neutral fill with no border, the
+// element radius from the token ladder and the md control height. The fill
+// comes from the neutral token rather than a border because a 1px stroke
+// both changes the box height and reads heavier than the reference at rest.
 pub fn button(string label):node_t {
     var n = new_node(kind_t.BUTTON)
     n.text = label
-    n.style.padding_x = 12
+    // The reference measures 10.25 per side at 2x (Primary 72.5, Secondary
+    // 91.5); 10 is the nearest whole pixel that keeps the label inset.
+    n.style.padding_x = 10
     n.style.padding_y = 8
     n.style.height = control_md()
     n.style.radius = radius_md()
@@ -3374,6 +3399,9 @@ pub fn button(string label):node_t {
     n.style.border_color = line_color()
     n.style.border_token = color_token_t.NONE
     n.style.font_size = font_body()
+    // Astryx labels buttons at the medium weight, so the box is measured and
+    // the cap is centred against 500 rather than the regular 400.
+    n.style.weight = 500
     return n
 }
 
@@ -3408,6 +3436,88 @@ pub fn destructive_button(string label):node_t {
     n.style.bg_token = color_token_t.NONE
     n.style.fg = danger_text_color()
     n.style.fg_token = color_token_t.NONE
+    return n
+}
+
+// Icon-only control. Astryx gives it a 1/1 aspect against the md control box
+// and drops the label, so the inline inset is half of what a text button
+// carries and the icon sits on the optical centre.
+pub fn icon_button(string name):node_t {
+    var n = button('')
+    n.icon_name = name
+    n.style.width = control_md()
+    n.style.height = control_md()
+    n.style.padding_x = (control_md() - 16) / 2
+    // An icon-only control has no label text, so the glyph name is the only
+    // accessible name it can supply; without it the button has none at all.
+    n.a11y_label = icon_display_name(name)
+    return n
+}
+
+pub fn primary_icon_button(string name):node_t {
+    var n = primary_button('')
+    n.icon_name = name
+    n.style.width = control_md()
+    n.style.height = control_md()
+    n.style.padding_x = (control_md() - 16) / 2
+    n.a11y_label = icon_display_name(name)
+    return n
+}
+
+// The 1px seam that joins two grouped buttons. It is a spacer carrying the
+// line token as its fill, because a divider node paints horizontally.
+fn group_seam():node_t {
+    var n = new_node(kind_t.SPACER)
+    n.style.width = 1
+    n.style.height = control_md() - 8
+    n.style.bg = line_color()
+    n.style.bg_token = color_token_t.LINE
+    return n
+}
+
+// Astryx joins adjacent buttons on their shared edge with only the outer
+// corners rounded. A canvas rect carries one radius, so the group drops the
+// per-button fill and marks every seam with a 1px line instead of clipping the
+// inner corners: segments stay square, hover covers the full segment without
+// bleeding past an outer corner.
+pub fn button_group([node_t] items):node_t {
+    var n = new_node(kind_t.ROW)
+    n.style.gap = 0
+    n.style.align = align_t.CENTER
+    var kids = vec<node_t>.cap_of(items.len() * 2)
+    var first = true
+    for item in items {
+        if !first {
+            kids.push(group_seam())
+        }
+        var child = item
+        child.style.radius = 0
+        child.style.bg = rgba(0, 0, 0, 0)
+        child.style.bg_token = color_token_t.TRANSPARENT
+        child.style.border_width = 0
+        kids.push(child)
+        first = false
+    }
+    n.children = kids
+    n.a11y_role = 'group'
+    n.a11y_label = 'Button group'
+    return n
+}
+
+// A split button is one action plus a menu: the caret half is an icon button
+// wrapped in a popover, so the menu inherits the existing popover placement,
+// dismissal and keyboard wiring. The reference draws one pill split by a hair
+// line; a rect has a single radius, so the halves keep the button radius and
+// the 2px gap reads as that seam.
+pub fn split_button(string label, node_t menu):node_t {
+    var action = primary_button(label)
+    var caret = primary_icon_button('chevron-down')
+    var n = new_node(kind_t.ROW)
+    n.style.gap = 2
+    n.style.align = align_t.CENTER
+    n.children = [action, popover(caret, menu)]
+    n.a11y_role = 'group'
+    n.a11y_label = label + ' menu'
     return n
 }
 
@@ -4145,6 +4255,140 @@ pub fn node_t.svg_warnings(self):string {
     return self.svg_doc.warnings
 }
 
+// ---------------------------------------------------------------------------
+// Icons
+// ---------------------------------------------------------------------------
+
+// A glyph is a list of line segments on the 24x24 unit square an icon font
+// uses. One table drives both backends: the native painter turns it into
+// canvas line calls, the HTML exporter into inline svg, so the shapes cannot
+// drift apart.
+pub type icon_seg_t = struct {
+    int x1
+    int y1
+    int x2
+    int y2
+}
+
+fn seg(int x1, int y1, int x2, int y2):icon_seg_t {
+    return icon_seg_t{x1: x1, y1: y1, x2: x2, y2: y2}
+}
+
+// Astryx ships a stroked icon set, so every glyph below is stroke-only line
+// work: no filled shapes and no curves, which keeps one representation valid
+// for both the canvas line API and svg line elements.
+pub fn icon_segments(string name):[icon_seg_t] {
+    if name == 'check' {
+        return [seg(5, 12, 10, 17), seg(10, 17, 19, 7)]
+    }
+    if name == 'x' {
+        return [seg(6, 6, 18, 18), seg(18, 6, 6, 18)]
+    }
+    if name == 'plus' {
+        return [seg(12, 5, 12, 19), seg(5, 12, 19, 12)]
+    }
+    if name == 'minus' {
+        return [seg(5, 12, 19, 12)]
+    }
+    if name == 'chevron-down' {
+        return [seg(6, 9, 12, 15), seg(12, 15, 18, 9)]
+    }
+    if name == 'chevron-up' {
+        return [seg(6, 15, 12, 9), seg(12, 9, 18, 15)]
+    }
+    if name == 'chevron-left' {
+        return [seg(15, 6, 9, 12), seg(9, 12, 15, 18)]
+    }
+    if name == 'chevron-right' {
+        return [seg(9, 6, 15, 12), seg(15, 12, 9, 18)]
+    }
+    if name == 'arrow-right' {
+        return [seg(5, 12, 19, 12), seg(14, 7, 19, 12), seg(19, 12, 14, 17)]
+    }
+    if name == 'arrow-left' {
+        return [seg(19, 12, 5, 12), seg(10, 7, 5, 12), seg(5, 12, 10, 17)]
+    }
+    if name == 'arrow-up' {
+        return [seg(12, 19, 12, 5), seg(7, 10, 12, 5), seg(12, 5, 17, 10)]
+    }
+    if name == 'arrow-down' {
+        return [seg(12, 5, 12, 19), seg(7, 14, 12, 19), seg(12, 19, 17, 14)]
+    }
+    if name == 'search' {
+        return [
+            seg(17, 11, 15, 15),
+            seg(15, 15, 11, 17),
+            seg(11, 17, 7, 15),
+            seg(7, 15, 5, 11),
+            seg(5, 11, 7, 7),
+            seg(7, 7, 11, 5),
+            seg(11, 5, 15, 7),
+            seg(15, 7, 17, 11),
+            seg(15, 15, 19, 19),
+        ]
+    }
+    if name == 'menu' {
+        return [seg(5, 7, 19, 7), seg(5, 12, 19, 12), seg(5, 17, 19, 17)]
+    }
+    if name == 'more' {
+        return [seg(5, 12, 6, 12), seg(11, 12, 12, 12), seg(17, 12, 18, 12)]
+    }
+    var none = vec<icon_seg_t>.cap_of(0)
+    return none
+}
+
+// Icons take their size from the box and their color from the style token, and
+// they are decorative: the accessible name belongs to the control that carries
+// them, so the a11y role is presentation.
+pub fn icon(string name):node_t {
+    var n = new_node(kind_t.ICON)
+    n.text = name
+    n.style.width = 16
+    n.style.height = 16
+    n.style.fg = ink()
+    n.style.fg_token = color_token_t.INK
+    // Two units on the 24 unit grid: a 16px icon lands on a 1px stroke and a
+    // 24px icon on 2px, which is the weight the reference art uses.
+    n.style.border_width = 2
+    return n
+}
+
+// Icons inherit the text color of their context, so the token stays on the
+// style and a theme switch repaints without rebuilding the tree.
+pub fn node_t.tint(self, color_token_t token):node_t {
+    self.style.fg_token = token
+    self.style.fg = token_color(token)
+    return self
+}
+
+// Glyph names are kebab case so they match the icon set, but an accessible
+// name is read as words, so the separator becomes a space.
+pub fn icon_display_name(string name):string {
+    return name.replace('-', ' ')
+}
+
+// The leading icon slot is measured as part of the label group (icon box plus
+// the spacing step), so layout, painting and the HTML exporter agree on where
+// the label starts.
+pub fn icon_gap():int {
+    return 6
+}
+
+// Astryx sizes an inline icon at 16px on the md control, the same optical
+// weight as a 24px icon on a 24 grid.
+pub fn icon_size():int {
+    return 16
+}
+
+pub fn icon_slot_width():int {
+    return icon_size() + icon_gap()
+}
+
+pub fn node_t.leading_icon(self, string name):node_t {
+    self.icon_name = name
+    return self
+}
+
 pub fn node_t.svg_ignored_count(self):int {
     return self.svg_doc.ignored
 }
@@ -4508,22 +4752,22 @@ pub fn breadcrumbs([breadcrumb_item_t] items):node_t {
 pub fn breadcrumb_visible_count([string] labels, int avail, int font):int {
     if labels.len() == 0 { return 0 }
     var total = 0
-    var sep_w = text_width_weighted(' / ', font, false)
+    var sep_w = text_width_weighted(' / ', font, 400)
     var i = 0
     for label in labels {
         if i > 0 { total += sep_w }
-        total += text_width_weighted(label, font, i == labels.len() - 1)
+        total += text_width_weighted(label, font, weight_for_bold(i == labels.len() - 1))
         i += 1
     }
     if total <= avail {
         return labels.len()
     }
-    var ell = text_width_weighted('...', font, false) + sep_w
+    var ell = text_width_weighted('...', font, 400) + sep_w
     var used = ell
     var count = 0
     i = labels.len() - 1
     for i >= 0 {
-        var w = text_width_weighted(labels[i], font, i == labels.len() - 1)
+        var w = text_width_weighted(labels[i], font, weight_for_bold(i == labels.len() - 1))
         if count > 0 { w += sep_w }
         if used + w > avail && count > 0 { break }
         used += w
@@ -8008,6 +8252,7 @@ fn kind_role(kind_t kind):string {
         kind_t.RATING -> 'slider'
         kind_t.RATING_STAR -> 'presentation'
         kind_t.SKELETON -> 'presentation'
+        kind_t.ICON -> 'presentation'
     }
 }
 
@@ -8567,15 +8812,36 @@ pub fn a11y_json_with_bounds_focused_popup(node_t root, box_t box,
 // Web/headless keep the deterministic estimate when none is installed.
 // ---------------------------------------------------------------------------
 
-pub type text_measure_fn_t = fn(string, int, bool):int
+// One weight scale across every renderer: 400 regular, 500 medium, 700 bold.
+// A node may set `weight` directly; the older `bold` flag still means 700, so
+// components that only know about bold keep working unchanged.
+pub fn style_weight(style_t s):int {
+    if s.weight > 0 {
+        return s.weight
+    }
+    if s.bold {
+        return 700
+    }
+    return 400
+}
+
+pub fn weight_for_bold(bool bold):int {
+    if bold {
+        return 700
+    }
+    return 400
+}
+
+pub type text_measure_fn_t = fn(string, int, int):int
 text_measure_fn_t? g_text_measure = null
 
-// Metric selector: 0 = width, 1 = ascent, 2 = descent. Scalar returns keep
-// the current Nax optimizer reliable across backend boundaries.
-pub type text_metrics_fn_t = fn(string, int, bool, int):int
+// Metric selector: 0 = width, 1 = ascent, 2 = descent, 3 = cap height,
+// 4 = cap offset below the line-box top. Scalar returns keep the current Nax
+// optimizer reliable across backend boundaries.
+pub type text_metrics_fn_t = fn(string, int, int, int):int
 text_metrics_fn_t? g_text_metrics = null
 
-pub fn set_text_measure(fn(string, int, bool):int measure) {
+pub fn set_text_measure(fn(string, int, int):int measure) {
     g_text_measure = measure as text_measure_fn_t
     g_text_wrap = null
 }
@@ -8585,7 +8851,7 @@ pub fn clear_text_measure() {
     g_text_wrap = null
 }
 
-pub fn set_text_metrics(fn(string, int, bool, int):int metrics) {
+pub fn set_text_metrics(fn(string, int, int, int):int metrics) {
     g_text_metrics = metrics as text_metrics_fn_t
 }
 
@@ -8597,33 +8863,49 @@ pub fn text_metrics_available():bool {
     return g_text_metrics is text_metrics_fn_t
 }
 
-pub fn text_ascent(string s, int font_size, bool bold):int {
+pub fn text_ascent(string s, int font_size, int weight):int {
     if g_text_metrics is null {
         return -1
     }
-    return (g_text_metrics as text_metrics_fn_t)(s, font_size, bold, 1)
+    return (g_text_metrics as text_metrics_fn_t)(s, font_size, weight, 1)
 }
 
-pub fn text_descent(string s, int font_size, bool bold):int {
+pub fn text_descent(string s, int font_size, int weight):int {
     if g_text_metrics is null {
         return -1
     }
-    return (g_text_metrics as text_metrics_fn_t)(s, font_size, bold, 2)
+    return (g_text_metrics as text_metrics_fn_t)(s, font_size, weight, 2)
+}
+
+// Cap height of the font, plus how far the cap top sits below the line-box
+// top the renderer starts from. A label centred by its line box looks 1px high
+// because the line box carries descender space; these two numbers let paint
+// centre the cap box instead, which is what the reference does.
+pub fn text_cap_height(string s, int font_size, int weight):int {
+    if g_text_metrics is null {
+        return -1
+    }
+    return (g_text_metrics as text_metrics_fn_t)(s, font_size, weight, 3)
+}
+
+pub fn text_cap_offset(string s, int font_size, int weight):int {
+    if g_text_metrics is null {
+        return -1
+    }
+    return (g_text_metrics as text_metrics_fn_t)(s, font_size, weight, 4)
 }
 
 pub fn text_width(string s, int font_size):int {
-    return text_width_weighted(s, font_size, false)
+    return text_width_weighted(s, font_size, 400)
 }
 
-pub fn text_width_weighted(string s, int font_size, bool bold):int {
+pub fn text_width_weighted(string s, int font_size, int weight):int {
     if g_text_measure is null {
         var width = estimated_text_width(s, font_size)
-        if bold {
-            width += text_weight_bonus(s, font_size)
-        }
+        width += text_weight_bonus_for(s, font_size, weight)
         return width
     }
-    return (g_text_measure as text_measure_fn_t)(s, font_size, bold)
+    return (g_text_measure as text_measure_fn_t)(s, font_size, weight)
 }
 
 // Rich text uses a separate injection point because italic advances are not
@@ -8943,6 +9225,21 @@ pub fn wrap_rich_text([text_run_t] runs, int paragraph_size, bool paragraph_bold
     return lines
 }
 
+// Deterministic fallback for heavier text when no backend metrics are
+// installed. Real backends replace this with measured advances. Medium earns
+// two thirds of the bold bonus, which keeps 500 between 400 and 700 instead of
+// snapping it to one of the two old tiers.
+fn text_weight_bonus_for(string s, int font_size, int weight):int {
+    var bonus = text_weight_bonus(s, font_size)
+    if weight >= 700 {
+        return bonus
+    }
+    if weight >= 500 {
+        return bonus * 2 / 3
+    }
+    return 0
+}
+
 // Deterministic fallback for bold text when no backend metrics are installed.
 // Real backends replace this with measured advances.
 fn text_weight_bonus(string s, int font_size):int {
@@ -9188,7 +9485,7 @@ pub fn text_cluster_count(string s):int {
 // words are split at the character boundary instead of overflowing. Emoji
 // clusters (VS16, modifiers, ZWJ sequences, flags, keycaps) are never split.
 pub fn wrap_text(string s, int font_size, int avail):[string] {
-    return wrap_text_weighted(s, font_size, avail, false)
+    return wrap_text_weighted(s, font_size, avail, 400)
 }
 
 pub type text_wrap_t = struct {
@@ -9196,16 +9493,16 @@ pub type text_wrap_t = struct {
     [string] lines
 }
 
-pub type text_wrap_fn_t = fn(string, int, int, bool, bool):text_wrap_t
+pub type text_wrap_fn_t = fn(string, int, int, int, bool):text_wrap_t
 text_wrap_fn_t? g_text_wrap = null
 
 // A backend may return a line count without allocating strings for layout.
 // Returning count=0 requests the shared grapheme-boundary path.
-pub fn set_text_wrap(fn(string, int, int, bool, bool):text_wrap_t wrap) {
+pub fn set_text_wrap(fn(string, int, int, int, bool):text_wrap_t wrap) {
     g_text_wrap = wrap as text_wrap_fn_t
 }
 
-fn text_line_count(string s, int font_size, int avail, bool bold):int {
+fn text_line_count(string s, int font_size, int avail, int weight):int {
     if s.len() == 0 {
         return 1
     }
@@ -9213,15 +9510,15 @@ fn text_line_count(string s, int font_size, int avail, bool bold):int {
         return split_lines(s).len()
     }
     if g_text_wrap is text_wrap_fn_t {
-        var wrapped = (g_text_wrap as text_wrap_fn_t)(s, font_size, avail, bold, false)
+        var wrapped = (g_text_wrap as text_wrap_fn_t)(s, font_size, avail, weight, false)
         if wrapped.count > 0 {
             return wrapped.count
         }
     }
-    return wrap_text_fallback(s, font_size, avail, bold).len()
+    return wrap_text_fallback(s, font_size, avail, weight).len()
 }
 
-pub fn wrap_text_weighted(string s, int font_size, int avail, bool bold):[string] {
+pub fn wrap_text_weighted(string s, int font_size, int avail, int weight):[string] {
     if s.len() == 0 {
         return [s]
     }
@@ -9229,12 +9526,12 @@ pub fn wrap_text_weighted(string s, int font_size, int avail, bool bold):[string
         return split_lines(s)
     }
     if g_text_wrap is text_wrap_fn_t {
-        var wrapped = (g_text_wrap as text_wrap_fn_t)(s, font_size, avail, bold, true)
+        var wrapped = (g_text_wrap as text_wrap_fn_t)(s, font_size, avail, weight, true)
         if wrapped.count > 0 {
             return wrapped.lines
         }
     }
-    return wrap_text_fallback(s, font_size, avail, bold)
+    return wrap_text_fallback(s, font_size, avail, weight)
 }
 
 // Word-aware: a line ends at the last space that still fits, so text never
@@ -9242,7 +9539,7 @@ pub fn wrap_text_weighted(string s, int font_size, int avail, bool bold):[string
 // falls on a cluster boundary to keep progress). Breaking on clusters alone
 // renders "… windows, th" / "e browser …", which is what the web and hook-less
 // paths used to do.
-fn wrap_text_fallback(string s, int font_size, int avail, bool bold):[string] {
+fn wrap_text_fallback(string s, int font_size, int avail, int weight):[string] {
     var out = vec<string>.cap_of(4)
     for line in split_lines(s) {
         var start = 0
@@ -9251,7 +9548,7 @@ fn wrap_text_fallback(string s, int font_size, int avail, bool bold):[string] {
         for i < line.len() {
             var next = next_text_cluster(line, i)
             var overflows = avail > 0 && i > start &&
-                text_width_weighted(line.slice(start, next), font_size, bold) > avail
+                text_width_weighted(line.slice(start, next), font_size, weight) > avail
             if overflows {
                 var cut = i
                 if break_at > start { cut = break_at }
@@ -9359,17 +9656,17 @@ pub fn remove_range(string s, int start, int end):string {
 // Approximate caret placement for mouse clicks. Returns a byte offset on a
 // UTF-8 boundary, which is what Native selection and input events consume.
 pub fn caret_for_x(string s, int px, int font_size):int {
-    return caret_for_x_weighted(s, px, font_size, false)
+    return caret_for_x_weighted(s, px, font_size, 400)
 }
 
-pub fn caret_for_x_weighted(string s, int px, int font_size, bool bold):int {
+pub fn caret_for_x_weighted(string s, int px, int font_size, int weight):int {
     if px <= 0 { return 0 }
     var i = 0
     for i < s.len() {
         var next = next_text_cluster(s, i)
-        var w = text_width_weighted(s.slice(0, next), font_size, bold)
+        var w = text_width_weighted(s.slice(0, next), font_size, weight)
         if px < w {
-            var prev_w = text_width_weighted(s.slice(0, i), font_size, bold)
+            var prev_w = text_width_weighted(s.slice(0, i), font_size, weight)
             if px - prev_w < w - px {
                 return i
             }
@@ -9381,14 +9678,14 @@ pub fn caret_for_x_weighted(string s, int px, int font_size, bool bold):int {
 }
 
 pub fn x_for_caret(string s, int caret, int font_size):int {
-    return x_for_caret_weighted(s, caret, font_size, false)
+    return x_for_caret_weighted(s, caret, font_size, 400)
 }
 
-pub fn x_for_caret_weighted(string s, int caret, int font_size, bool bold):int {
+pub fn x_for_caret_weighted(string s, int caret, int font_size, int weight):int {
     var at = caret
     if at < 0 { at = 0 }
     if at > s.len() { at = s.len() }
-    return text_width_weighted(s.slice(0, at), font_size, bold)
+    return text_width_weighted(s.slice(0, at), font_size, weight)
 }
 
 // Split a controlled input value on '\n'. Always returns at least one line so
@@ -9512,6 +9809,7 @@ pub fn kind_name(kind_t k):string {
         kind_t.RATING -> 'rating'
         kind_t.RATING_STAR -> 'rating-star'
         kind_t.SKELETON -> 'skeleton'
+        kind_t.ICON -> 'icon'
     }
 }
 

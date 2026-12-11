@@ -29,7 +29,7 @@ fn fake_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color
     self.lines += 1
 }
 
-fn fake_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+fn fake_canvas_t.text(&self, int x, int y, string s, int size, int weight, ui.color_t c) {
     self.last_text_x = x
     self.last_text_y = y
 }
@@ -150,11 +150,11 @@ test 'text center and end emit matching CSS and native paint offsets' {
 
 test 'button geometry matches the documented native and web contract' {
     // Defaults follow the Astryx secondary button: md control height, element
-    // radius, a 12/8 inset and no border.
+    // radius, a 10/8 inset and no border.
     var plain = ui.button('OK')
     var pb = ui.layout(plain, 0, 0, 300)
     testing.assert(pb.h == ui.control_md())
-    testing.assert(pb.w == ui.text_width_weighted('OK', ui.font_body(), false) + 24)
+    testing.assert(pb.w == ui.text_width_weighted('OK', ui.font_body(), 500) + 20)
     testing.assert(plain.style.radius == ui.radius_md())
     testing.assert(plain.style.border_width == 0)
 
@@ -162,7 +162,7 @@ test 'button geometry matches the documented native and web contract' {
     // keeps the box at the control height instead of growing with the label.
     var button = ui.button('OK').font(16).pad_xy(10, 6)
     var b = ui.layout(button, 0, 0, 300)
-    testing.assert(b.w == ui.text_width_weighted('OK', 16, false) + 20)
+    testing.assert(b.w == ui.text_width_weighted('OK', 16, 500) + 20)
     testing.assert(b.h == ui.control_md())
     var out = html.render_root(button)
     testing.assert(out.contains('padding:6px 10px;'))
@@ -188,13 +188,13 @@ test 'editing overlay uses vertical padding independently from horizontal' {
     var b = ui.layout(root, 0, 0, 320)
     var fake = new fake_canvas_t()
     ui.canvas_t canvas = fake
-    ui.paint_editing_rows(b, canvas, '0.0', 'ab\ncd', 16, 10, 22, 1, 2, 3, false)
+    ui.paint_editing_rows(b, canvas, '0.0', 'ab\ncd', 16, 10, 22, 1, 2, 3, 400)
     testing.assert(fake.last_rect_y == b.children[0].y + 22)
 }
 
 test 'fallback bold metrics stay deterministic' {
     var regular = ui.text_width('Hello', 16)
-    var bold = ui.text_width_weighted('Hello', 16, true)
+    var bold = ui.text_width_weighted('Hello', 16, 700)
     testing.assert(bold > regular)
     testing.assert(ui.text_width('Hello', 16) == regular)
 }

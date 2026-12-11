@@ -148,14 +148,21 @@ static int initialize(void) {
     return 1;
 }
 
-static IDWriteTextFormat *format_for(int size, int bold, int italic, int wide) {
+// Weight is the CSS integer scale, which reads straight across to the
+// DirectWrite one; 0 means the regular default.
+static DWRITE_FONT_WEIGHT dw_weight(int weight) {
+    if (weight < 100 || weight > 990) return DWRITE_FONT_WEIGHT_NORMAL;
+    return (DWRITE_FONT_WEIGHT) weight;
+}
+
+static IDWriteTextFormat *format_for(int size, int weight, int italic, int wide) {
     if (size < 1) size = 14;
     if (size > 256) size = 256;
-    bold = bold ? 1 : 0;
+    if (weight <= 0) weight = 400;
     italic = italic ? 1 : 0;
     wide = wide ? 1 : 0;
     for (int i = 0; i < g_format_count; i++) {
-        if (g_formats[i].size == size && g_formats[i].bold == bold &&
+        if (g_formats[i].size == size && g_formats[i].bold == weight &&
             g_formats[i].italic == italic && g_formats[i].wide == wide) {
             return g_formats[i].format;
         }
@@ -164,7 +171,7 @@ static IDWriteTextFormat *format_for(int size, int bold, int italic, int wide) {
     const wchar_t *family = wide ? L"Microsoft YaHei UI" : L"Segoe UI";
     IDWriteTextFormat *format = NULL;
     HRESULT hr = g_dwrite_factory->CreateTextFormat(
-        family, NULL, bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+        family, NULL, dw_weight(weight),
         italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
         DWRITE_FONT_STRETCH_NORMAL, (FLOAT) size, L"zh-CN", &format);
     if (FAILED(hr) || !format) return NULL;
@@ -172,7 +179,7 @@ static IDWriteTextFormat *format_for(int size, int bold, int italic, int wide) {
     format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
     g_formats[g_format_count].size = size;
-    g_formats[g_format_count].bold = bold;
+    g_formats[g_format_count].bold = weight;
     g_formats[g_format_count].italic = italic;
     g_formats[g_format_count].wide = wide;
     g_formats[g_format_count].format = format;
@@ -312,4 +319,69 @@ int nu_dw_text_metrics(const char *utf8, int size, int bold, int italic,
     if (out_descent) *out_descent = descent;
     layout->Release();
     return 1;
+}
+
+// The cap box is a property of the font, not of the string, so this resolves
+// the family the layout uses (the same one format_for asks for) and scales its
+// cap design units by the requested size. It returns 0 when DirectWrite is
+// unavailable or the family has no cap metric; callers then keep the line box.
+int nu_dw_cap_height(int size, int bold, int italic, int wide, int *out_cap) {
+    IDWriteFontCollection *collection = NULL;
+    IDWriteFontFamily *family = NULL;
+    IDWriteFont *font = NULL;
+    const wchar_t *name;
+    UINT32 family_index = 0;
+    BOOL exists = FALSE;
+    UINT32 count = 0;
+    UINT32 best = 0;
+    UINT32 best_diff = 0xffffffffu;
+    DWRITE_FONT_WEIGHT target;
+    DWRITE_FONT_METRICS metrics;
+    double cap;
+    (void) italic;
+    if (!out_cap || size <= 0 || !initialize()) return 0;
+    name = wide ? L"Microsoft YaHei UI" : L"Segoe UI";
+    if (FAILED(g_dwrite_factory->GetSystemFontCollection(&collection, FALSE)) ||
+        !collection) {
+        return 0;
+    }
+    if (FAILED(collection->FindFamilyName(name, &family_index, &exists)) || !exists) {
+        collection->Release();
+        return 0;
+    }
+    if (FAILED(collection->GetFontFamily(family_index, &family)) || !family) {
+        collection->Release();
+        return 0;
+    }
+    // Pick the face nearest the requested weight instead of assuming the
+    // family orders bold before normal.
+    target = dw_weight(bold);
+    count = family->GetFontCount();
+    for (UINT32 i = 0; i < count; i++) {
+        IDWriteFont *candidate = NULL;
+        DWRITE_FONT_WEIGHT weight;
+        UINT32 diff;
+        if (FAILED(family->GetFont(i, &candidate)) || !candidate) continue;
+        weight = candidate->GetWeight();
+        diff = weight > target ? weight - target : target - weight;
+        if (diff < best_diff) {
+            best_diff = diff;
+            best = i;
+        }
+        candidate->Release();
+    }
+    if (FAILED(family->GetFont(best, &font)) || !font) {
+        family->Release();
+        collection->Release();
+        return 0;
+    }
+    font->GetMetrics(&metrics);
+    font->Release();
+    family->Release();
+    collection->Release();
+    if (metrics.designUnitsPerEm == 0 || metrics.capHeight == 0) return 0;
+    cap = (double) metrics.capHeight * (double) size /
+          (double) metrics.designUnitsPerEm;
+    *out_cap = (int) (cap + 0.5);
+    return *out_cap > 0 ? 1 : 0;
 }

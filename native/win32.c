@@ -852,15 +852,24 @@ static char *utf8_slice_utf16(const char *text, int start_units, int end_units) 
     return out;
 }
 
-static HFONT font_for(int size, int bold, int italic, int wide) {
+// Weight is the CSS integer scale; GDI only takes the FW_* steps, so the
+// nearest one is picked and cached against the requested value.
+static int fw_weight(int weight) {
+    if (weight <= 0 || weight < 450) return FW_NORMAL;
+    if (weight < 550) return FW_MEDIUM;
+    if (weight < 650) return FW_SEMIBOLD;
+    return FW_BOLD;
+}
+
+static HFONT font_for(int size, int weight, int italic, int wide) {
     int i;
     if (size < 1) size = 14;
     if (size > 256) size = 256;
-    bold = bold ? 1 : 0;
+    if (weight <= 0) weight = 400;
     italic = italic ? 1 : 0;
     wide = wide ? 1 : 0;
     for (i = 0; i < g_font_count; i++) {
-        if (g_fonts[i].size == size && g_fonts[i].bold == bold &&
+        if (g_fonts[i].size == size && g_fonts[i].bold == weight &&
             g_fonts[i].italic == italic && g_fonts[i].wide == wide) {
             return g_fonts[i].font;
         }
@@ -869,7 +878,7 @@ static HFONT font_for(int size, int bold, int italic, int wide) {
     LOGFONTW lf;
     memset(&lf, 0, sizeof(lf));
     lf.lfHeight = -size;
-    lf.lfWeight = bold ? FW_BOLD : FW_NORMAL;
+    lf.lfWeight = fw_weight(weight);
     lf.lfItalic = italic ? TRUE : FALSE;
     lf.lfCharSet = DEFAULT_CHARSET;
     lf.lfOutPrecision = OUT_DEFAULT_PRECIS;
@@ -884,7 +893,7 @@ static HFONT font_for(int size, int bold, int italic, int wide) {
     }
     if (!font) return NULL;
     g_fonts[g_font_count].size = size;
-    g_fonts[g_font_count].bold = bold;
+    g_fonts[g_font_count].bold = weight;
     g_fonts[g_font_count].italic = italic;
     g_fonts[g_font_count].wide = wide;
     g_fonts[g_font_count].font = font;
@@ -6551,6 +6560,23 @@ int nu_measure_text_metric(const char *text, int size, int bold, int selector) {
     int dw_ascent;
     int dw_descent;
     if (selector == 0) return nu_measure_text(text, size, bold);
+    if (selector == 3 || selector == 4) {
+        const char *probe = (text && text[0]) ? text : "H";
+        int wide_flag = utf8_has_wide(probe);
+        int cap = 0;
+        if (size <= 0) return -1;
+        // DirectWrite is the primary text path, so its font metrics are the
+        // only real cap source here. Without it the caller keeps the line box
+        // rather than guessing a cap ratio.
+        if (!nu_dw_text_metrics(probe, size, bold, 0, wide_flag, NULL,
+                                &dw_ascent, &dw_descent) ||
+            !nu_dw_cap_height(size, bold, 0, wide_flag, &cap) || cap <= 0) {
+            return -1;
+        }
+        if (selector == 3) return cap;
+        if (dw_ascent < cap) return -1;
+        return dw_ascent - cap;
+    }
     if (selector != 1 && selector != 2) return -1;
     if (!text || !*text || size <= 0) return -1;
     if (nu_dw_text_metrics(text, size, bold, 0, utf8_has_wide(text), NULL,

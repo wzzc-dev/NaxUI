@@ -1,5 +1,6 @@
 mod showcase
 
+import fmt
 import naxui.core as ui
 import naxui.native as native
 
@@ -22,12 +23,12 @@ fn tok():ui.astryx_tokens_t {
     return ui.astryx_dark_tokens()
 }
 
-// Astryx's dark scheme is two recessed levels on a #1F1F22 page: a panel sits
-// *darker* than the page (`recess` over `surface` composites to #18181A), and
-// the innermost stage is the #111112 canvas behind a hairline. Painting panels
-// with `surface` over `canvas` inverts those levels, so every card then needs a
-// bright 1px border to stay visible — that border is what made the first pass
-// look noisy next to astryx.atmeta.com/components.
+// Astryx's dark scheme is two recessed levels on a #262626 page: a panel
+// composites #131313 from the half-transparent recess fill, and the innermost
+// stage is the #1b1b1b canvas behind a hairline. Painting panels with surface
+// over canvas would flip that order and leave every card lighter than the page,
+// which then needs a bright 1px frame to stay apart — that frame is what made
+// the first pass look noisy next to astryx.atmeta.com/components.
 fn page_bg():ui.color_t {
     return tok().surface
 }
@@ -208,7 +209,31 @@ fn components_card():ui.node_t {
             ui.primary_button('Primary'),
             ui.button('Secondary'),
             ui.ghost_button('Ghost'),
+            ui.destructive_button('Destructive'),
             ui.button('Disabled').set_disabled(true),
+        ]),
+        // Icons are stroked from the same 24 unit table the HTML exporter emits
+        // as svg lines, so the leading slot here and the inline svg cannot
+        // drift apart. The icon-only buttons carry their glyph name as the
+        // accessible name, which is the only name they can supply.
+        ui.row().stretch().gap(8).wrap().align(ui.align_t.CENTER).with_children([
+            ui.primary_button('Save').leading_icon('check'),
+            ui.button('Upload').leading_icon('arrow-up'),
+            ui.icon_button('search'),
+            ui.icon_button('more'),
+        ]),
+        // A group joins square segments with a 1px line seam instead of
+        // clipping inner corners: a rect carries one radius, so the outer
+        // corners cannot be rounded on their own.
+        //
+        // The split button reuses the popover for its caret half, so placement,
+        // dismissal and keyboard handling come from the overlay path.
+        ui.row().stretch().gap(12).wrap().align(ui.align_t.CENTER).with_children([
+            ui.button_group([ui.button('Day'), ui.button('Week'), ui.button('Month')]),
+            ui.split_button('Publish', ui.column().pad(8).gap(6).with_children([
+                ui.text('Draft').font(12).fg(tok().text_secondary),
+                ui.text('Preview').font(12).fg(tok().text_secondary),
+            ])),
         ]),
         ui.row().stretch().gap(14).align(ui.align_t.CENTER).with_children([
             ui.input('Search components…').grow(1).shrink(1).min_w(120),
@@ -272,7 +297,10 @@ fn token_card():ui.node_t {
             ui.text('Aa').font(36).bold().fg(tok().text_primary),
             ui.column().gap(2).with_children([
                 ui.text('Display 42 / Body 14').font(12).fg(tok().text_secondary),
-                ui.text('radius 4 · 8 · 12 · 28').font(11).fg(tok().text_disabled),
+                // Read the ladder from the theme so this caption cannot drift
+                // from the tokens again; the page radius has no accessor, so
+                // its 28 stays a literal.
+                ui.text(fmt.sprintf('radius %d · %d · %d · 28', ui.radius_sm(), ui.radius_md(), ui.radius_lg())).font(11).fg(tok().text_disabled),
             ]),
         ]),
     ])

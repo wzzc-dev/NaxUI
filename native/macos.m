@@ -55,7 +55,7 @@
 #define NU_EVENT_QUEUE 64
 #define NU_CLIP_MAX 32
 #define NU_BACKGROUND_RECT_MAX 2048
-#define NU_FONT_CACHE 64
+#define NU_FONT_CACHE 128
 #define NU_LINE_CACHE 2048
 #define NU_SHORT_LINE_CACHE 1024
 #define NU_TYPESETTER_CACHE 256
@@ -354,6 +354,15 @@ static int g_font_sizes[NU_FONT_CACHE];
 static int g_font_bolds[NU_FONT_CACHE];
 static int g_font_italics[NU_FONT_CACHE];
 static int g_font_count;
+
+// Cap box per font, keyed by size and weight. Core centres control labels on
+// the cap box, so the two numbers are asked for on every text draw; cache them
+// the same way the fonts are cached.
+#define NU_CAP_CACHE 64
+static int g_cap_keys[NU_CAP_CACHE];
+static int g_cap_heights[NU_CAP_CACHE];
+static int g_cap_offsets[NU_CAP_CACHE];
+static int g_cap_count;
 
 typedef struct {
     uint64_t hash;
@@ -836,29 +845,87 @@ static void nui_begin_raster_draw(nu_surface_t *surface) {
     surface->rasterized_background_valid = NO;
 }
 
-static CTFontRef nui_font_for(int size, int bold, int italic) {
+// Weight is the CSS integer scale: 400 regular, 500 medium, 700 bold. The
+// symbolic traits only know regular and bold, so the intermediate weights are
+// applied as a weight trait value; 700 keeps using the emphasized UI font so
+// bold text keeps the metrics it always had.
+static CGFloat nui_weight_trait(int weight) {
+    if (weight <= 400) return 0.0;
+    if (weight < 500) return 0.10;
+    if (weight < 600) return 0.23;
+    if (weight < 700) return 0.30;
+    return 0.40;
+}
+
+static CTFontRef nui_font_with_trait(CTFontRef font, CGFloat weight, int size) {
+    CGFloat value = weight;
+    CFNumberRef number;
+    CFDictionaryRef traits;
+    CFDictionaryRef attributes;
+    CTFontDescriptorRef descriptor;
+    CTFontRef weighted;
+    const void *trait_keys[1];
+    const void *trait_values[1];
+    const void *attribute_keys[1];
+    const void *attribute_values[1];
+    number = CFNumberCreate(NULL, kCFNumberCGFloatType, &value);
+    if (!number) return NULL;
+    trait_keys[0] = kCTFontWeightTrait;
+    trait_values[0] = number;
+    traits = CFDictionaryCreate(NULL, trait_keys, trait_values, 1,
+                               &kCFTypeDictionaryKeyCallBacks,
+                               &kCFTypeDictionaryValueCallBacks);
+    CFRelease(number);
+    if (!traits) return NULL;
+    attribute_keys[0] = kCTFontTraitsAttribute;
+    attribute_values[0] = traits;
+    attributes = CFDictionaryCreate(NULL, attribute_keys, attribute_values, 1,
+                                    &kCFTypeDictionaryKeyCallBacks,
+                                    &kCFTypeDictionaryValueCallBacks);
+    CFRelease(traits);
+    if (!attributes) return NULL;
+    descriptor = CTFontDescriptorCreateWithAttributes(attributes);
+    CFRelease(attributes);
+    if (!descriptor) return NULL;
+    weighted = CTFontCreateCopyWithAttributes(font, (CGFloat) size, NULL,
+                                              descriptor);
+    CFRelease(descriptor);
+    return weighted;
+}
+
+static CTFontRef nui_font_for(int size, int weight, int italic) {
     int i;
     CTFontRef font;
     CTFontRef styled;
     CTFontSymbolicTraits traits;
+    CGFloat trait;
     if (size < 1) size = 14;
     if (size > 256) size = 256;
-    bold = bold ? 1 : 0;
+    if (weight <= 0) weight = 400;
     italic = italic ? 1 : 0;
     for (i = 0; i < g_font_count; i++) {
-        if (g_font_sizes[i] == size && g_font_bolds[i] == bold &&
+        if (g_font_sizes[i] == size && g_font_bolds[i] == weight &&
             g_font_italics[i] == italic)
             return g_fonts[i];
     }
     if (g_font_count >= NU_FONT_CACHE) return NULL;
     font = CTFontCreateUIFontForLanguage(
-        bold ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem,
+        weight >= 700 ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem,
         (CGFloat) size, NULL);
     if (!font) font = CTFontCreateWithName(CFSTR("Helvetica"), (CGFloat) size,
                                            NULL);
     if (!font) return NULL;
+    trait = nui_weight_trait(weight);
+    if (trait > 0.0 && weight < 700) {
+        styled = nui_font_with_trait(font, trait, size);
+        if (styled) {
+            CFRelease(font);
+            font = styled;
+        }
+    }
     if (italic) {
-        traits = kCTFontItalicTrait | (bold ? kCTFontBoldTrait : 0);
+        traits = kCTFontItalicTrait |
+                 (weight >= 600 ? kCTFontBoldTrait : 0);
         styled = CTFontCreateCopyWithSymbolicTraits(font, (CGFloat) size, NULL,
                                                     traits, traits);
         if (styled) {
@@ -868,7 +935,7 @@ static CTFontRef nui_font_for(int size, int bold, int italic) {
     }
     g_fonts[g_font_count] = font;
     g_font_sizes[g_font_count] = size;
-    g_font_bolds[g_font_count] = bold;
+    g_font_bolds[g_font_count] = weight;
     g_font_italics[g_font_count] = italic;
     g_font_count++;
     return font;
@@ -8341,8 +8408,55 @@ int nu_measure_text(const char *text, int size, int bold) {
     return nui_measure_text_lines(text, size, bold, 0, 0);
 }
 
+// The cap box is a property of the font, not of the string: selector 3 is the
+// height of an uppercase stem and selector 4 is the distance from the line-box
+// top the renderer draws from down to the top of that stem. Both are rounded,
+// so the cap box a caller centres stays on whole pixels.
+static int nui_cap_metric(int size, int weight, int selector) {
+    int key;
+    int index;
+    CTFontRef font;
+    CGFloat ascent;
+    CGFloat cap;
+    int height;
+    int offset;
+    if (size < 1 || size > 256) return -1;
+    if (weight <= 0) weight = 400;
+    key = size * 1000 + weight;
+    for (index = 0; index < g_cap_count; index++)
+        if (g_cap_keys[index] == key)
+            return selector == 3 ? g_cap_heights[index] : g_cap_offsets[index];
+    font = nui_font_for(size, weight, 0);
+    if (!font) return -1;
+    // The renderer drops the glyphs at line-box top plus the CTLine ascent, so
+    // the offset has to be measured against that ascent and not against the
+    // font ascent: the two differ by a fraction of a pixel, and that fraction
+    // is what decides which row the ink starts in.
+    ascent = 0;
+    {
+        CTLineRef probe = nui_make_line("H", size, weight, 0, &ascent);
+        if (probe) CFRelease(probe);
+    }
+    if (ascent <= 0) ascent = CTFontGetAscent(font);
+    cap = CTFontGetCapHeight(font);
+    if (ascent <= 0 || cap <= 0) return -1;
+    height = (int) lround(cap);
+    offset = (int) lround(ascent - cap);
+    if (height < 1 || offset < 0) return -1;
+    if (g_cap_count < NU_CAP_CACHE) {
+        g_cap_keys[g_cap_count] = key;
+        g_cap_heights[g_cap_count] = height;
+        g_cap_offsets[g_cap_count] = offset;
+        g_cap_count++;
+    }
+    return selector == 3 ? height : offset;
+}
+
 int nu_measure_text_metric(const char *text, int size, int bold, int selector) {
     if (selector == 0) return nu_measure_text(text, size, bold);
+    // Answer the cap selectors before the empty-text guard below: they accept
+    // any string because the shape of the glyph does not change the font.
+    if (selector == 3 || selector == 4) return nui_cap_metric(size, bold, selector);
     if (selector != 1 && selector != 2) return -1;
     if (!text || !text[0] || size <= 0) return -1;
     return nui_measure_text_lines(text, size, bold, 0, selector);

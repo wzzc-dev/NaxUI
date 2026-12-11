@@ -21,9 +21,9 @@ test 'color hex' {
     testing.assert(c.hex() == '#3563e9')
     testing.assert(c.pack() == 0x3563e9)
     testing.assert(ui.astryx_dark_tokens().dark)
-    testing.assert(ui.astryx_dark_tokens().canvas.hex() == '#111112')
+    testing.assert(ui.astryx_dark_tokens().canvas.hex() == '#1b1b1b')
     testing.assert(ui.astryx_dark_theme().paper.pack() == ui.astryx_dark_tokens().canvas.pack())
-    testing.assert(ui.astryx_light_tokens().canvas.hex() == '#f8f4ed')
+    testing.assert(ui.astryx_light_tokens().canvas.hex() == '#f1f1f1')
 }
 
 test 'tree modifiers' {
@@ -74,9 +74,10 @@ test 'column layout' {
         ui.button('B'),
     ])
     var b = ui.layout(root, 0, 0, 300)
-    // The widest child is the md button box: 'B' plus a 12px inline inset on
-    // both sides, and its 32px height sets the stacked total.
-    testing.assert(b.w == 51)
+    // The widest child is the md button box: 'B' plus a 10px inline inset on
+    // both sides measured at the 500 label weight, and its 32px height sets
+    // the stacked total.
+    testing.assert(b.w == 47)
     testing.assert(b.h == 82)
     testing.assert(b.children.len() == 2)
     testing.assert(b.children[0].y == 10)
@@ -133,7 +134,7 @@ fn fake_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color
     self.lines += 1
 }
 
-fn fake_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+fn fake_canvas_t.text(&self, int x, int y, string s, int size, int weight, ui.color_t c) {
     self.texts += 1
     self.last_text = s
     self.last_text_x = x
@@ -532,25 +533,25 @@ test 'caret snapping uses utf8 boundaries' {
 }
 
 test 'injected text measure carries bold and drives wrapping' {
-    ui.set_text_measure(fn(string s, int size, bool bold):int {
+    ui.set_text_measure(fn(string s, int size, int weight):int {
         var width = ui.char_count(s) * size
-        if bold {
+        if weight >= 500 {
             width += size
         }
         return width
     })
     testing.assert(ui.text_width('ab', 10) == 20)
     testing.assert(ui.text_width('你好', 10) == 20)
-    testing.assert(ui.text_width_weighted('ab', 10, true) == 30)
+    testing.assert(ui.text_width_weighted('ab', 10, 700) == 30)
     var lines = ui.wrap_text('abcd', 10, 25)
     testing.assert(lines.len() == 2)
     testing.assert(lines[0] == 'ab')
     testing.assert(lines[1] == 'cd')
-    var bold_lines = ui.wrap_text_weighted('abcd', 10, 25, true)
+    var bold_lines = ui.wrap_text_weighted('abcd', 10, 25, 700)
     testing.assert(bold_lines.len() == 4)
     testing.assert(ui.caret_for_x('abcd', 15, 10) == 2)
     testing.assert(ui.x_for_caret('abcd', 2, 10) == 20)
-    testing.assert(ui.x_for_caret_weighted('abcd', 1, 10, true) == 20)
+    testing.assert(ui.x_for_caret_weighted('abcd', 1, 10, 700) == 20)
     ui.clear_text_measure()
     testing.assert(ui.text_width('ab', 10) == 11)
     testing.assert(ui.emoji_run_end('😀', 0) == 4)
@@ -567,7 +568,7 @@ test 'injected text measure carries bold and drives wrapping' {
     testing.assert(ui.text_cluster_count('Hi 😀 👨‍👩‍👧‍👦 x') == 8)
     testing.assert(ui.text_width('😀', 32) == 32)
     testing.assert(ui.text_width(family, 32) == 32)
-    ui.set_text_measure(fn(string s, int size, bool bold):int {
+    ui.set_text_measure(fn(string s, int size, int weight):int {
         return ui.text_cluster_count(s) * size
     })
     testing.assert(ui.text_width(family, 10) == 10)
@@ -706,7 +707,7 @@ test 'paint multiline editing through canvas' {
     var b = ui.layout(root, 0, 0, 320)
     var fake = new fake_canvas_t()
     ui.canvas_t canvas = fake
-    ui.paint_editing_rows(b, canvas, '0.0', 'ab\ncd', 16, 10, 10, 1, 4, 3, false)
+    ui.paint_editing_rows(b, canvas, '0.0', 'ab\ncd', 16, 10, 10, 1, 4, 3, 400)
     testing.assert(fake.rects >= 1)
     testing.assert(fake.lines == 1)
 }

@@ -292,6 +292,17 @@ static int ensure_measure_context(void) {
     return g_measure_cr != NULL;
 }
 
+// Weight is the CSS integer scale, which is also the scale Pango uses, so the
+// value goes straight through; 0 and anything under regular falls back to 400.
+static int pango_weight(int weight) {
+    if (weight < 100 || weight > 900) return PANGO_WEIGHT_NORMAL;
+    return weight;
+}
+
+static int cairo_is_bold(int weight) {
+    return weight >= 600;
+}
+
 static PangoLayout *make_layout_raw(cairo_t *cr, const char *text, int size,
                                     int bold, int italic) {
     if (!cr || !text || size <= 0) return NULL;
@@ -299,7 +310,7 @@ static PangoLayout *make_layout_raw(cairo_t *cr, const char *text, int size,
     if (!desc) return NULL;
     pango_font_description_set_family(desc, g_font_family);
     pango_font_description_set_absolute_size(desc, size * PANGO_SCALE);
-    pango_font_description_set_weight(desc, bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+    pango_font_description_set_weight(desc, pango_weight(bold));
     pango_font_description_set_style(desc, italic ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
     PangoLayout *layout = pango_cairo_create_layout(cr);
     if (!layout) {
@@ -453,7 +464,7 @@ static int ntx_measure_text_impl(const char *text, int size, int bold, int itali
     if (!ensure_measure_context()) return 0;
     cairo_select_font_face(g_measure_cr, "Noto Sans CJK SC",
                            italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
-                           bold ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
+                           cairo_is_bold(bold) ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(g_measure_cr, size);
     cairo_text_extents_t extents;
     cairo_text_extents(g_measure_cr, text, &extents);
@@ -488,10 +499,45 @@ int nu_measure_text_styled(const char *text, int size, int bold, int italic,
     return -1;
 }
 
+// The cap box is a property of the font, not of the string: selector 3 is the
+// height of an uppercase stem and selector 4 is the distance from the top of
+// the line box the renderer draws from down to the top of that stem. Pango
+// exposes no cap metric, so both come from the ink box of "H" on the same
+// layout the renderer draws from, and both are rounded to whole pixels.
+static int layout_cap_metrics(PangoLayout *layout, int *cap, int *offset) {
+    PangoRectangle ink;
+    PangoRectangle logical;
+    int scale = (int) PANGO_SCALE;
+    pango_layout_get_extents(layout, &ink, &logical);
+    if (ink.height <= 0) return 0;
+    *cap = (ink.height + scale / 2) / scale;
+    *offset = (ink.y - logical.y + scale / 2) / scale;
+    if (*offset < 0) *offset = 0;
+    if (*cap < 1) return 0;
+    return 1;
+}
+
 int nu_measure_text_metric(const char *text, int size, int bold, int selector) {
     if (selector == 0) return ntx_measure_text(text, size, bold);
-    if (selector != 1 && selector != 2) return -1;
-    if (!text || !text[0] || size <= 0) return -1;
+    if (selector != 1 && selector != 2 && selector != 3 && selector != 4) return -1;
+    if (size <= 0) return -1;
+    // The cap selectors answer before the empty-text guard: the glyph shape
+    // does not change the font, so any string resolves the same cap box.
+    if (selector == 3 || selector == 4) {
+        if (load_pango() && ensure_measure_context()) {
+            PangoLayout *probe = make_layout(g_measure_cr, "H", size, bold, 0);
+            if (probe) {
+                int cap = 0;
+                int offset = 0;
+                int ok = layout_cap_metrics(probe, &cap, &offset);
+                g_object_unref(probe);
+                if (!ok) return -1;
+                return selector == 3 ? cap : offset;
+            }
+        }
+        return -1;
+    }
+    if (!text || !text[0]) return -1;
     if (load_pango() && ensure_measure_context()) {
         PangoLayout *layout = make_layout(g_measure_cr, text, size, bold, 0);
         if (layout) {
@@ -526,7 +572,7 @@ static void ntx_draw_text_impl(cairo_t *cr, const char *text, int x, int y,
     }
     cairo_select_font_face(cr, "Noto Sans CJK SC",
                            italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
-                           bold ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
+                           cairo_is_bold(bold) ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(cr, size);
     cairo_move_to(cr, x, y + size * 0.84);
     cairo_show_text(cr, text);

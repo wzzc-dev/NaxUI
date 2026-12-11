@@ -38,7 +38,7 @@ fn overlay_canvas_t.stroke(&self, int x, int y, int w, int h, int radius, int wi
 fn overlay_canvas_t.line(&self, int x1, int y1, int x2, int y2, int width, ui.color_t c) {
 }
 
-fn overlay_canvas_t.text(&self, int x, int y, string s, int size, bool bold, ui.color_t c) {
+fn overlay_canvas_t.text(&self, int x, int y, string s, int size, int weight, ui.color_t c) {
     self.texts += 1
     self.text_log.push(s)
 }

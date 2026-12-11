@@ -76,3 +76,56 @@ test 'control state helpers clamp and disabled state stays real' {
     testing.assert(ui.rating_key_value(1, 5, 1001) == 1)
     testing.assert(ui.rating_preview_value(2, 5, 9) == 5)
 }
+
+test 'icons export the shared 24 unit grid as aria hidden svg' {
+    var check = html.page('icon', ui.column().with_children([ui.icon('check')]))
+    testing.assert(check.contains(
+        '<svg class="nax-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"',
+    ))
+    testing.assert(check.contains('width:16px;height:16px;'))
+    testing.assert(check.contains('color:var(--nax-color-ink)'))
+    testing.assert(check.contains('stroke-width:2;'))
+    testing.assert(check.contains('<line x1="5" y1="12" x2="10" y2="17"/>'))
+    testing.assert(check.contains('<line x1="10" y1="17" x2="19" y2="7"/>'))
+    // An unknown glyph is an empty canvas rather than a fallback shape, which
+    // is the same failure mode the native painter has.
+    var unknown = html.page('icon', ui.column().with_children([ui.icon('nope')]))
+    testing.assert(unknown.contains('<svg class="nax-icon"'))
+    testing.assert(!unknown.contains('<line'))
+}
+
+test 'icon buttons and leading icons share the flex gap slot' {
+    var out = html.page('buttons', ui.column().with_children([
+        ui.primary_button('Save').leading_icon('check'),
+        ui.icon_button('chevron-down'),
+    ]))
+    testing.assert(out.contains('gap:6px;'))
+    // The glyph inherits the label color through currentColor, so a disabled
+    // or themed button recolors it without a second rule.
+    testing.assert(out.contains('color:currentColor'))
+    testing.assert(out.contains('</svg>Save</button>'))
+    testing.assert(out.contains('width:32px;height:32px;'))
+    // The glyph name is the accessible name, and the empty-label fallback must
+    // not emit a second aria-label attribute on the same element.
+    testing.assert(out.contains('aria-label="chevron down"'))
+    testing.assert(!out.contains('aria-label="button"'))
+}
+
+test 'button group exposes a group role over its segments' {
+    var out = html.page('group', ui.button_group([ui.button('Day'), ui.button('Week')]))
+    testing.assert(out.contains('role="group"'))
+    testing.assert(out.contains('aria-label="Button group"'))
+    testing.assert(out.contains('role="button"'))
+}
+
+test 'theme css declares motion and disabled tokens in css units' {
+    var out = html.page('tokens', ui.button('Save'))
+    testing.assert(out.contains('--nax-duration-fast:175ms;'))
+    testing.assert(out.contains('--nax-duration-medium:410ms;'))
+    // A px duration silently invalidates the transition shorthand, so the unit
+    // is part of the contract rather than a formatting detail.
+    testing.assert(!out.contains('--nax-duration-fast:175px'))
+    testing.assert(out.contains('transition:box-shadow var(--nax-duration-fast,175ms) ease,'))
+    testing.assert(out.contains('--nax-color-text-disabled:rgb(82,82,82);'))
+    testing.assert(out.contains('--nax-color-overlay-hover:rgba(255,255,255,0.050);'))
+}
