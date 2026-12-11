@@ -236,7 +236,11 @@ test("scroll, pointer down and window blur dismiss visible tooltips", async ({
   await trigger.hover();
   await expect(tip).toBeVisible({ timeout: 3000 });
   await page.locator('[data-path="0.0.3.2"]').evaluate((el) => {
-    el.scrollTop = 96;
+    // The scroll viewport is restored to its declared offset (56) clamped by
+    // its own content, so the old hard-coded 96 sat past the range and moved
+    // nothing. Scroll the viewport the other way instead: any real movement
+    // is what dismisses the tooltip.
+    el.scrollTop = 0;
   });
   await expect(tip).toBeHidden();
 
