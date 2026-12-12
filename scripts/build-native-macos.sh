@@ -80,16 +80,18 @@ naxui_compile_cocoa "$OBJ_DIR/glyph_atlas.o" "$ROOT/native/glyph_atlas.c" \
     -O2 -Wall -Wextra
 naxui_compile_cocoa "$OBJ_DIR/platform.o" "$ROOT/native/platform.c" \
     -O2 -Wall -Wextra
+naxui_compile_cocoa "$OBJ_DIR/diagnostics.o" "$ROOT/native/diagnostics.c" \
+    -O2 -Wall -Wextra
 
-LINK_FLAGS="$OBJ_DIR/macos.o $OBJ_DIR/glyph_atlas.o $OBJ_DIR/platform.o -framework Cocoa -framework Carbon -framework CoreText -framework ImageIO -framework Metal -framework QuartzCore -framework ServiceManagement -framework UserNotifications -lobjc"
-SMOKE_LINK_FLAGS="$OBJ_DIR/macos_smoke.o $OBJ_DIR/glyph_atlas.o $OBJ_DIR/platform.o -framework Cocoa -framework Carbon -framework CoreText -framework ImageIO -framework Metal -framework QuartzCore -framework ServiceManagement -framework UserNotifications -lobjc"
-COCOA_OBJS=("$OBJ_DIR/macos.o" "$OBJ_DIR/glyph_atlas.o" "$OBJ_DIR/platform.o")
+LINK_FLAGS="$OBJ_DIR/macos.o $OBJ_DIR/glyph_atlas.o $OBJ_DIR/platform.o $OBJ_DIR/diagnostics.o -framework Cocoa -framework Carbon -framework CoreText -framework ImageIO -framework Metal -framework QuartzCore -framework ServiceManagement -framework UserNotifications -lobjc"
+SMOKE_LINK_FLAGS="$OBJ_DIR/macos_smoke.o $OBJ_DIR/glyph_atlas.o $OBJ_DIR/platform.o $OBJ_DIR/diagnostics.o -framework Cocoa -framework Carbon -framework CoreText -framework ImageIO -framework Metal -framework QuartzCore -framework ServiceManagement -framework UserNotifications -lobjc"
+COCOA_OBJS=("$OBJ_DIR/macos.o" "$OBJ_DIR/glyph_atlas.o" "$OBJ_DIR/platform.o" "$OBJ_DIR/diagnostics.o")
 SMOKE_OBJS=()
 if [[ "$BUILD_SUPPORT" == "1" ]]; then
     naxui_compile_cocoa "$OBJ_DIR/macos_smoke.o" "$ROOT/native/macos.m" \
         -fobjc-arc -fblocks -O2 -Wall -Wextra -Wno-unused-parameter \
         -DNAXUI_MACOS_TEST_CONTROL
-    SMOKE_OBJS=("$OBJ_DIR/macos_smoke.o" "$OBJ_DIR/glyph_atlas.o" "$OBJ_DIR/platform.o")
+    SMOKE_OBJS=("$OBJ_DIR/macos_smoke.o" "$OBJ_DIR/glyph_atlas.o" "$OBJ_DIR/platform.o" "$OBJ_DIR/diagnostics.o")
 fi
 
 cd "$WORKDIR"

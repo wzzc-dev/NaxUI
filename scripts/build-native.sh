@@ -74,9 +74,11 @@ naxui_compile_c "$NATIVE_DIR/gl.o" "$ROOT/native/gl.c" -O2 -fPIC
 naxui_compile_c "$NATIVE_DIR/image.o" "$ROOT/native/image.c" -O2 -fPIC
 naxui_compile_c "$NATIVE_DIR/text.o" "$ROOT/native/text.c" -O2 -fPIC
 naxui_compile_c "$NATIVE_DIR/platform.o" "$ROOT/native/platform.c" -O2 -fPIC
+naxui_compile_c "$NATIVE_DIR/diagnostics.o" "$ROOT/native/diagnostics.c" \
+    -O2 -fPIC
 
 NATIVE_OBJS=("$NATIVE_DIR/shim.o" "$NATIVE_DIR/gl.o" "$NATIVE_DIR/image.o" \
-    "$NATIVE_DIR/text.o" "$NATIVE_DIR/platform.o")
+    "$NATIVE_DIR/text.o" "$NATIVE_DIR/platform.o" "$NATIVE_DIR/diagnostics.o")
 NATIVE_LIB="$NATIVE_DIR/libnaxui_native.a"
 if ! naxui_target_fresh "$NATIVE_LIB" \
     ${NATIVE_OBJS[@]+"${NATIVE_OBJS[@]}"} ${A11Y_OBJ[@]+"${A11Y_OBJ[@]}"}; then

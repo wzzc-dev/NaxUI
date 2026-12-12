@@ -17,6 +17,7 @@
 #include <locale.h>
 
 #include "image.h"
+#include "diagnostics.h"
 #include "platform.h"
 #include "transform.h"
 
@@ -1583,9 +1584,13 @@ static gboolean gtk_delete_cb(void *widget, void *event, void *data) {
 }
 
 static int gtk_open(int w, int h, const char *title) {
-    if (!gtk_load_libs()) return 0;
+    if (!gtk_load_libs()) {
+        NAXUI_LOG_DEBUG("gtk", "GTK3 shared libraries are unavailable");
+        return 0;
+    }
     if (!g_gtk_initialized) {
         if (!gtk_init_check(NULL, NULL)) {
+            NAXUI_LOG_ERROR("gtk", "gtk_init_check failed");
             fprintf(stderr, "native: GTK3 init failed\n");
             return 0;
         }
@@ -1593,7 +1598,10 @@ static int gtk_open(int w, int h, const char *title) {
     }
     g_gtk_im = gtk_im_multicontext_new();
     g_gtk_window = gtk_window_new(0);
-    if (!g_gtk_window) return 0;
+    if (!g_gtk_window) {
+        NAXUI_LOG_ERROR("gtk", "gtk_window_new returned NULL");
+        return 0;
+    }
 #ifdef NAXUI_GTK_A11Y
     g_gtk_area = nax_gtk_area_new();
 #else
@@ -2117,12 +2125,16 @@ int nu_open(int w, int h, const char *title) {
             return 0;
         }
         if (force_gtk) {
+            NAXUI_LOG_ERROR("gtk", "GTK3 was requested but the backend is unavailable");
             fprintf(stderr, "native: GTK3 backend unavailable\n");
             return 0;
         }
     }
     g_dpy = XOpenDisplay(NULL);
-    if (!g_dpy) return 0;
+    if (!g_dpy) {
+        NAXUI_LOG_ERROR("x11", "XOpenDisplay failed");
+        return 0;
+    }
     int screen = DefaultScreen(g_dpy);
     g_win = XCreateSimpleWindow(g_dpy, RootWindow(g_dpy, screen), 0, 0, w, h, 1,
                                 BlackPixel(g_dpy, screen), WhitePixel(g_dpy, screen));
@@ -2218,6 +2230,8 @@ int nu_open(int w, int h, const char *title) {
 
 int nu_window_open(int id, int width, int height, const char *title) {
     if (id < 0 || id >= NU_MAX_WINDOWS) {
+        NAXUI_LOG_ERROR("window", "window id %d is outside [0,%d]", id,
+                        NU_MAX_WINDOWS - 1);
         fprintf(stderr,
                 "native: Linux window id %d is outside the supported [0,15] range\n",
                 id);
@@ -2228,6 +2242,8 @@ int nu_window_open(int id, int width, int height, const char *title) {
     g_windows[id].mode = NU_WINDOW_MODE_RESTORED;
     g_windows[id].borderless = 0;
     if (id != 0 && !g_use_gtk) {
+        NAXUI_LOG_ERROR("window",
+                        "window id %d requires GTK3 multi-window support", id);
         fprintf(stderr,
                 "native: Linux window id %d requires the GTK3 + GtkGLArea backend; "
                 "the X11/EGL and Cairo fallbacks remain single-window\n",
@@ -2935,13 +2951,26 @@ int nu_image(int x, int y, int w, int h, const char *path, int opacity) {
     if (g_use_gl && !g_is_snapshot) {
         return ng_image(x, y, w, h, path, opacity);
     }
-    if (!g_cr || !path || w <= 0 || h <= 0 || opacity <= 0) return 0;
+    if (!g_cr || !path || w <= 0 || h <= 0 || opacity <= 0) {
+        NAXUI_LOG_DEBUG("image", "invalid image draw request");
+        return 0;
+    }
     naxui_image_t decoded;
-    if (!naxui_image_decode(path, &decoded)) return 0;
+    if (!naxui_image_decode(path, &decoded)) {
+        NAXUI_LOG_WARN("image", "could not decode image: %s", path);
+        return 0;
+    }
     size_t count = (size_t) decoded.width * (size_t) decoded.height;
-    if (count == 0 || count > 268435456U) return 0;
+    if (count == 0 || count > 268435456U) {
+        NAXUI_LOG_WARN("image", "image dimensions exceed the draw budget: %s",
+                       path);
+        return 0;
+    }
     unsigned char *pixels = (unsigned char *) malloc(count * 4U);
-    if (!pixels) return 0;
+    if (!pixels) {
+        NAXUI_LOG_ERROR("image", "out of memory while drawing image: %s", path);
+        return 0;
+    }
     for (size_t i = 0; i < count; ++i) {
         unsigned int a = decoded.rgba[i * 4 + 3];
         pixels[i * 4 + 0] =
@@ -2956,6 +2985,8 @@ int nu_image(int x, int y, int w, int h, const char *path, int opacity) {
         pixels, CAIRO_FORMAT_ARGB32, decoded.width, decoded.height,
         decoded.width * 4);
     if (!image) {
+        NAXUI_LOG_ERROR("image", "could not create Cairo image surface: %s",
+                        path);
         free(pixels);
         return 0;
     }
