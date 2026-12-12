@@ -1,0 +1,6 @@
+[Sat Dec 12 06:20:44 2026 : 188972] speechd: Speech Dispatcher 0.12.0-rc2 starting
+[Sat Dec 12 06:20:44 2026 : 189050] speechd:    Trying to find /home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/form/rt/speech-dispatcher
+[Sat Dec 12 06:20:44 2026 : 189139] speechd:    Using directory: /home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/form/rt/speech-dispatcher for pidfile and logging
+[Sat Dec 12 06:20:44 2026 : 189146] speechd:    User module dir is /home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/form/home/.local/share/../libexec/speech-dispatcher-modules
+[Sat Dec 12 06:20:44 2026 : 189205] speechd:    Reading Speech Dispatcher configuration from /home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/form/config/speechd.conf
+[Sat Dec 12 06:20:44 2026 : 189263] speechd:     Config file include path is: /home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/form/config

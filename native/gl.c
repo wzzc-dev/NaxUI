@@ -15,6 +15,8 @@
 #include <math.h>
 
 #include "image.h"
+#include "platform.h"
+#include "transform.h"
 
 typedef void *EGLDisplay;
 typedef void *EGLSurface;
@@ -134,9 +136,72 @@ int ntx_render_text_styled(const char *text, int size, int bold, int italic,
 #define MAX_SHAPES 8192
 #define MAX_TEXTS 4096
 #define MAX_CLIPS 64
+#define MAX_CTM 64
 #define MAX_TEXT_CACHE 256
 #define MAX_IMAGES 128
 #define MAX_IMAGE_CACHE 32
+
+typedef struct {
+    const char *name;
+    int capacity;
+    unsigned long dropped;
+    int reported;
+} ng_drop_counter_t;
+
+static ng_drop_counter_t g_drop_counters[NAXUI_DROP_RESOURCE_COUNT] = {
+    {"shapes", MAX_SHAPES, 0, 0},
+    {"texts", MAX_TEXTS, 0, 0},
+    {"images", MAX_IMAGES, 0, 0},
+    {"clips", MAX_CLIPS, 0, 0},
+};
+
+unsigned long ng_drop_count(int resource) {
+    if (resource < 0 || resource >= NAXUI_DROP_RESOURCE_COUNT) return 0;
+    return g_drop_counters[resource].dropped;
+}
+
+int ng_drop_capacity(int resource) {
+    if (resource < 0 || resource >= NAXUI_DROP_RESOURCE_COUNT) return 0;
+    return g_drop_counters[resource].capacity;
+}
+
+const char *ng_drop_resource_name(int resource) {
+    if (resource < 0 || resource >= NAXUI_DROP_RESOURCE_COUNT) return NULL;
+    return g_drop_counters[resource].name;
+}
+
+void ng_drop_print(void) {
+    unsigned long total = 0;
+    for (int i = 0; i < NAXUI_DROP_RESOURCE_COUNT; ++i) {
+        total += g_drop_counters[i].dropped;
+    }
+    if (total == 0) return;
+    fprintf(stderr,
+            "native: GL dropped primitives: shapes=%lu texts=%lu images=%lu clips=%lu\n",
+            g_drop_counters[NAXUI_DROP_SHAPES].dropped,
+            g_drop_counters[NAXUI_DROP_TEXTS].dropped,
+            g_drop_counters[NAXUI_DROP_IMAGES].dropped,
+            g_drop_counters[NAXUI_DROP_CLIPS].dropped);
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((destructor))
+#endif
+static void ng_drop_on_exit(void) {
+    ng_drop_print();
+}
+
+static void ng_note_drop(int resource) {
+    if (resource < 0 || resource >= NAXUI_DROP_RESOURCE_COUNT) return;
+    ng_drop_counter_t *counter = &g_drop_counters[resource];
+    counter->dropped += 1;
+    if (!counter->reported) {
+        counter->reported = 1;
+        fprintf(stderr,
+                "native: GL capacity exceeded: resource=%s capacity=%d dropped=%lu\n",
+                counter->name, counter->capacity, counter->dropped);
+    }
+}
 
 typedef struct {
     int is_line;
@@ -145,11 +210,13 @@ typedef struct {
     int radius;
     int rgb, alpha;
     int clip_x, clip_y, clip_w, clip_h;
+    naxui_affine_t transform;
 } shape_t;
 
 typedef struct {
     int x, y, size, bold, italic, rgb, alpha;
     int clip_x, clip_y, clip_w, clip_h;
+    naxui_affine_t transform;
     char *text;
 } text_cmd_t;
 
@@ -157,6 +224,7 @@ typedef struct {
     int x, y, w, h;
     int opacity;
     int clip_x, clip_y, clip_w, clip_h;
+    naxui_affine_t transform;
     char *path;
 } image_cmd_t;
 
@@ -239,49 +307,114 @@ static PFN_glGetShaderInfoLog gl_get_shader_info_log;
 static PFN_glGetProgramInfoLog gl_get_program_info_log;
 static PFN_glGetString gl_get_string;
 
-static int g_active = 0;
-static int g_external = 0;
-static int g_desktop_gl = 0;
-static int g_gl_ready = 0;
-static int g_width = 0;
-static int g_height = 0;
-static int g_shape_count = 0;
-static int g_text_count = 0;
-static int g_image_count = 0;
-static int g_clip_count = 0;
-static int g_clear_pending = 0;
-static int g_clear_rgb = 0xffffff;
-static rect_t g_clips[MAX_CLIPS];
-static shape_t g_shapes[MAX_SHAPES];
-static text_cmd_t g_texts[MAX_TEXTS];
-static image_cmd_t g_images[MAX_IMAGES];
+#define NG_MAX_WINDOWS 16
 
-static EGLDisplay g_display = NULL;
-static EGLSurface g_surface = NULL;
-static EGLContext g_context = NULL;
+// Every GtkGLArea owns its own GL context. All mutable renderer state,
+// including the queued primitives and texture caches, therefore has to live
+// per window. The EGL/function-pointer tables above remain process-global.
+typedef struct {
+    int used;
+    int active;
+    int external;
+    int desktop_gl;
+    int gl_ready;
+    int width;
+    int height;
+    int shape_count;
+    int text_count;
+    int image_count;
+    int clip_count;
+    int clip_overflow;
+    int ctm_count;
+    int ctm_overflow;
+    int clear_pending;
+    int clear_rgb;
+    rect_t clips[MAX_CLIPS];
+    naxui_affine_t ctm[MAX_CTM];
+    shape_t shapes[MAX_SHAPES];
+    text_cmd_t texts[MAX_TEXTS];
+    image_cmd_t images[MAX_IMAGES];
 
-static GLuint g_solid_program = 0;
-static GLuint g_solid_vbo = 0;
-static GLuint g_solid_vao = 0;
-static GLint g_solid_pos = -1;
-static GLint g_solid_col = -1;
+    EGLDisplay display;
+    EGLSurface surface;
+    EGLContext context;
 
-static GLuint g_text_program = 0;
-static GLuint g_text_vbo = 0;
-static GLuint g_text_vao = 0;
-static GLint g_text_pos = -1;
-static GLint g_text_uv = -1;
-static GLint g_text_sampler = -1;
-static GLint g_text_opacity = -1;
-static text_cache_t g_text_cache[MAX_TEXT_CACHE];
-static int g_text_cache_count = 0;
-static int g_text_cache_next = 0;
-static image_cache_t g_image_cache[MAX_IMAGE_CACHE];
-static int g_image_cache_count = 0;
-static int g_image_cache_next = 0;
+    GLuint solid_program;
+    GLuint solid_vbo;
+    GLuint solid_vao;
+    GLint solid_pos;
+    GLint solid_col;
 
-static float *g_vertices = NULL;
-static int g_vertex_capacity = 0;
+    GLuint text_program;
+    GLuint text_vbo;
+    GLuint text_vao;
+    GLint text_pos;
+    GLint text_uv;
+    GLint text_sampler;
+    GLint text_opacity;
+    text_cache_t text_cache[MAX_TEXT_CACHE];
+    int text_cache_count;
+    int text_cache_next;
+    image_cache_t image_cache[MAX_IMAGE_CACHE];
+    int image_cache_count;
+    int image_cache_next;
+
+    float *vertices;
+    int vertex_capacity;
+} ng_window_t;
+
+static ng_window_t g_windows[NG_MAX_WINDOWS];
+static int g_current = 0;
+
+#define g_active (g_windows[g_current].active)
+#define g_external (g_windows[g_current].external)
+#define g_desktop_gl (g_windows[g_current].desktop_gl)
+#define g_gl_ready (g_windows[g_current].gl_ready)
+#define g_width (g_windows[g_current].width)
+#define g_height (g_windows[g_current].height)
+#define g_shape_count (g_windows[g_current].shape_count)
+#define g_text_count (g_windows[g_current].text_count)
+#define g_image_count (g_windows[g_current].image_count)
+#define g_clip_count (g_windows[g_current].clip_count)
+#define g_clip_overflow (g_windows[g_current].clip_overflow)
+#define g_ctm_count (g_windows[g_current].ctm_count)
+#define g_ctm_overflow (g_windows[g_current].ctm_overflow)
+#define g_clear_pending (g_windows[g_current].clear_pending)
+#define g_clear_rgb (g_windows[g_current].clear_rgb)
+#define g_clips (g_windows[g_current].clips)
+#define g_ctm (g_windows[g_current].ctm)
+#define g_shapes (g_windows[g_current].shapes)
+#define g_texts (g_windows[g_current].texts)
+#define g_images (g_windows[g_current].images)
+#define g_display (g_windows[g_current].display)
+#define g_surface (g_windows[g_current].surface)
+#define g_context (g_windows[g_current].context)
+#define g_solid_program (g_windows[g_current].solid_program)
+#define g_solid_vbo (g_windows[g_current].solid_vbo)
+#define g_solid_vao (g_windows[g_current].solid_vao)
+#define g_solid_pos (g_windows[g_current].solid_pos)
+#define g_solid_col (g_windows[g_current].solid_col)
+#define g_text_program (g_windows[g_current].text_program)
+#define g_text_vbo (g_windows[g_current].text_vbo)
+#define g_text_vao (g_windows[g_current].text_vao)
+#define g_text_pos (g_windows[g_current].text_pos)
+#define g_text_uv (g_windows[g_current].text_uv)
+#define g_text_sampler (g_windows[g_current].text_sampler)
+#define g_text_opacity (g_windows[g_current].text_opacity)
+#define g_text_cache (g_windows[g_current].text_cache)
+#define g_text_cache_count (g_windows[g_current].text_cache_count)
+#define g_text_cache_next (g_windows[g_current].text_cache_next)
+#define g_image_cache (g_windows[g_current].image_cache)
+#define g_image_cache_count (g_windows[g_current].image_cache_count)
+#define g_image_cache_next (g_windows[g_current].image_cache_next)
+#define g_vertices (g_windows[g_current].vertices)
+#define g_vertex_capacity (g_windows[g_current].vertex_capacity)
+
+int ng_select_window(int id) {
+    if (id < 0 || id >= NG_MAX_WINDOWS) return 0;
+    g_current = id;
+    return 1;
+}
 
 static void *load_symbol(void *lib, const char *name) {
     return lib ? dlsym(lib, name) : NULL;
@@ -394,7 +527,11 @@ static void log_shader_error(GLuint shader, const char *stage) {
 
 static GLuint compile_shader(GLenum type, const char *source, const char *stage) {
     GLuint shader = gl_create_shader(type);
-    if (!shader) return 0;
+    if (!shader) {
+        fprintf(stderr, "native: %s glCreateShader failed (0x%x)\n",
+                stage, gl_get_error ? gl_get_error() : 0);
+        return 0;
+    }
     gl_shader_source(shader, 1, &source, NULL);
     gl_compile_shader(shader);
     int ok = 0;
@@ -613,6 +750,10 @@ int ng_open(void *display, unsigned long window, int w, int h) {
     g_text_count = 0;
     g_image_count = 0;
     g_clip_count = 0;
+    g_clip_overflow = 0;
+    g_ctm_count = 1;
+    g_ctm_overflow = 0;
+    g_ctm[0] = naxui_affine_identity();
     g_clear_pending = 0;
     g_vertex_capacity = 0;
     if (!load_egl()) {
@@ -679,6 +820,10 @@ int ng_open_external(int w, int h, int desktop_gl) {
     g_text_count = 0;
     g_image_count = 0;
     g_clip_count = 0;
+    g_clip_overflow = 0;
+    g_ctm_count = 1;
+    g_ctm_overflow = 0;
+    g_ctm[0] = naxui_affine_identity();
     g_clear_pending = 0;
     g_vertex_capacity = 0;
     if (!load_gles()) {
@@ -698,6 +843,14 @@ void ng_resize(int w, int h) {
 
 static int init_external_gl(void) {
     if (g_gl_ready) return 1;
+    // GtkGLArea can emit render before its GdkGLContext is realized. A
+    // glGetString query returns NULL without a current context, so defer the
+    // frame instead of compiling shaders against no context and dropping it.
+    if (!gl_get_string || !gl_get_string(0x1F02)) return 0;
+    if (getenv("NAXUI_GL_DEBUG")) {
+        fprintf(stderr, "native: init window=%d desktop=%d active=%d\n",
+                g_current, g_desktop_gl, g_active);
+    }
     if (getenv("NAXUI_GL_DEBUG")) {
         const unsigned char *vendor = gl_get_string ? gl_get_string(0x1F00) : NULL;
         const unsigned char *renderer = gl_get_string ? gl_get_string(0x1F01) : NULL;
@@ -736,6 +889,58 @@ static rect_t current_clip(void) {
     return g_clips[g_clip_count - 1];
 }
 
+static naxui_affine_t current_transform(void) {
+    if (g_ctm_count <= 0) return naxui_affine_identity();
+    return g_ctm[g_ctm_count - 1];
+}
+
+static int affine_is_identity(naxui_affine_t m) {
+    return m.a == NAXUI_TRANSFORM_SCALE && m.b == 0 && m.c == 0 &&
+           m.d == NAXUI_TRANSFORM_SCALE && m.tx == 0 && m.ty == 0;
+}
+
+static double affine_x(naxui_affine_t m, double x, double y) {
+    return ((double) m.a * x + (double) m.c * y) /
+               (double) NAXUI_TRANSFORM_SCALE + (double) m.tx;
+}
+
+static double affine_y(naxui_affine_t m, double x, double y) {
+    return ((double) m.b * x + (double) m.d * y) /
+               (double) NAXUI_TRANSFORM_SCALE + (double) m.ty;
+}
+
+static rect_t transformed_rect_aabb(rect_t r, naxui_affine_t m) {
+    if (affine_is_identity(m)) return r;
+    double x0 = (double) r.x;
+    double y0 = (double) r.y;
+    double x1 = (double) r.x + (double) r.w;
+    double y1 = (double) r.y + (double) r.h;
+    double px[4] = {
+        affine_x(m, x0, y0), affine_x(m, x1, y0),
+        affine_x(m, x0, y1), affine_x(m, x1, y1),
+    };
+    double py[4] = {
+        affine_y(m, x0, y0), affine_y(m, x1, y0),
+        affine_y(m, x0, y1), affine_y(m, x1, y1),
+    };
+    double min_x = px[0], max_x = px[0];
+    double min_y = py[0], max_y = py[0];
+    for (int i = 1; i < 4; ++i) {
+        if (px[i] < min_x) min_x = px[i];
+        if (px[i] > max_x) max_x = px[i];
+        if (py[i] < min_y) min_y = py[i];
+        if (py[i] > max_y) max_y = py[i];
+    }
+    // glScissor is axis aligned. A rotated clip therefore uses this
+    // conservative screen-space AABB rather than its exact parallelogram.
+    int ix = (int) floor(min_x);
+    int iy = (int) floor(min_y);
+    int ex = (int) ceil(max_x);
+    int ey = (int) ceil(max_y);
+    rect_t out = {ix, iy, ex - ix, ey - iy};
+    return out;
+}
+
 static rect_t intersect_rect(rect_t a, rect_t b) {
     int x0 = a.x > b.x ? a.x : b.x;
     int y0 = a.y > b.y ? a.y : b.y;
@@ -751,14 +956,28 @@ static rect_t intersect_rect(rect_t a, rect_t b) {
     return out;
 }
 
-static void write_vertex(float *v, int *at, double x, double y, int rgb, int alpha) {
-    v[*at + 0] = (float) (2.0 * x / g_width - 1.0);
-    v[*at + 1] = (float) (1.0 - 2.0 * y / g_height);
+static void write_vertex(float *v, int *at, naxui_affine_t m,
+                         double x, double y, int rgb, int alpha) {
+    double tx = affine_x(m, x, y);
+    double ty = affine_y(m, x, y);
+    v[*at + 0] = (float) (2.0 * tx / g_width - 1.0);
+    v[*at + 1] = (float) (1.0 - 2.0 * ty / g_height);
     v[*at + 2] = ((rgb >> 16) & 255) / 255.0f;
     v[*at + 3] = ((rgb >> 8) & 255) / 255.0f;
     v[*at + 4] = (rgb & 255) / 255.0f;
     v[*at + 5] = alpha / 255.0f;
     *at += 6;
+}
+
+static void write_text_vertex(float *v, int *at, naxui_affine_t m,
+                              double x, double y, float u, float vv) {
+    double tx = affine_x(m, x, y);
+    double ty = affine_y(m, x, y);
+    v[*at + 0] = (float) (2.0 * tx / g_width - 1.0);
+    v[*at + 1] = (float) (1.0 - 2.0 * ty / g_height);
+    v[*at + 2] = u;
+    v[*at + 3] = vv;
+    *at += 4;
 }
 
 static void flush_shapes(void) {
@@ -796,12 +1015,18 @@ static void flush_shapes(void) {
             double x2 = s->x - nx, y2 = s->y - ny;
             double x3 = s->x2 + nx, y3 = s->y2 + ny;
             double x4 = s->x2 - nx, y4 = s->y2 - ny;
-            write_vertex(g_vertices, &at, x1, y1, s->rgb, s->alpha);
-            write_vertex(g_vertices, &at, x2, y2, s->rgb, s->alpha);
-            write_vertex(g_vertices, &at, x3, y3, s->rgb, s->alpha);
-            write_vertex(g_vertices, &at, x2, y2, s->rgb, s->alpha);
-            write_vertex(g_vertices, &at, x4, y4, s->rgb, s->alpha);
-            write_vertex(g_vertices, &at, x3, y3, s->rgb, s->alpha);
+            write_vertex(g_vertices, &at, s->transform,
+                         x1, y1, s->rgb, s->alpha);
+            write_vertex(g_vertices, &at, s->transform,
+                         x2, y2, s->rgb, s->alpha);
+            write_vertex(g_vertices, &at, s->transform,
+                         x3, y3, s->rgb, s->alpha);
+            write_vertex(g_vertices, &at, s->transform,
+                         x2, y2, s->rgb, s->alpha);
+            write_vertex(g_vertices, &at, s->transform,
+                         x4, y4, s->rgb, s->alpha);
+            write_vertex(g_vertices, &at, s->transform,
+                         x3, y3, s->rgb, s->alpha);
         } else {
             double x = s->x, y = s->y, w = s->w, h = s->h;
             double r = s->radius;
@@ -809,12 +1034,18 @@ static void flush_shapes(void) {
             if (r > maxr) r = maxr;
             if (r <= 0.5) {
                 double x1 = x + w, y1 = y + h;
-                write_vertex(g_vertices, &at, x, y, s->rgb, s->alpha);
-                write_vertex(g_vertices, &at, x1, y, s->rgb, s->alpha);
-                write_vertex(g_vertices, &at, x, y1, s->rgb, s->alpha);
-                write_vertex(g_vertices, &at, x1, y, s->rgb, s->alpha);
-                write_vertex(g_vertices, &at, x1, y1, s->rgb, s->alpha);
-                write_vertex(g_vertices, &at, x, y1, s->rgb, s->alpha);
+                write_vertex(g_vertices, &at, s->transform,
+                             x, y, s->rgb, s->alpha);
+                write_vertex(g_vertices, &at, s->transform,
+                             x1, y, s->rgb, s->alpha);
+                write_vertex(g_vertices, &at, s->transform,
+                             x, y1, s->rgb, s->alpha);
+                write_vertex(g_vertices, &at, s->transform,
+                             x1, y, s->rgb, s->alpha);
+                write_vertex(g_vertices, &at, s->transform,
+                             x1, y1, s->rgb, s->alpha);
+                write_vertex(g_vertices, &at, s->transform,
+                             x, y1, s->rgb, s->alpha);
             } else {
                 const int seg = 6;
                 double cx = x + w / 2.0;
@@ -839,9 +1070,12 @@ static void flush_shapes(void) {
                 }
                 for (int j = 0; j < count; ++j) {
                     int k = (j + 1) % count;
-                    write_vertex(g_vertices, &at, cx, cy, s->rgb, s->alpha);
-                    write_vertex(g_vertices, &at, pts[j][0], pts[j][1], s->rgb, s->alpha);
-                    write_vertex(g_vertices, &at, pts[k][0], pts[k][1], s->rgb, s->alpha);
+                    write_vertex(g_vertices, &at, s->transform,
+                                 cx, cy, s->rgb, s->alpha);
+                    write_vertex(g_vertices, &at, s->transform,
+                                 pts[j][0], pts[j][1], s->rgb, s->alpha);
+                    write_vertex(g_vertices, &at, s->transform,
+                                 pts[k][0], pts[k][1], s->rgb, s->alpha);
                 }
             }
         }
@@ -1007,20 +1241,14 @@ static void draw_text_overlay(void) {
         double y0 = t->y - 2;
         double x1 = x0 + cached->w;
         double y1 = y0 + cached->h;
-        float quad[] = {
-            (float) (2.0 * x0 / g_width - 1.0), (float) (1.0 - 2.0 * y0 / g_height),
-            0.0f, 0.0f,
-            (float) (2.0 * x1 / g_width - 1.0), (float) (1.0 - 2.0 * y0 / g_height),
-            1.0f, 0.0f,
-            (float) (2.0 * x0 / g_width - 1.0), (float) (1.0 - 2.0 * y1 / g_height),
-            0.0f, 1.0f,
-            (float) (2.0 * x1 / g_width - 1.0), (float) (1.0 - 2.0 * y0 / g_height),
-            1.0f, 0.0f,
-            (float) (2.0 * x1 / g_width - 1.0), (float) (1.0 - 2.0 * y1 / g_height),
-            1.0f, 1.0f,
-            (float) (2.0 * x0 / g_width - 1.0), (float) (1.0 - 2.0 * y1 / g_height),
-            0.0f, 1.0f,
-        };
+        float quad[6 * 4];
+        int qat = 0;
+        write_text_vertex(quad, &qat, t->transform, x0, y0, 0.0f, 0.0f);
+        write_text_vertex(quad, &qat, t->transform, x1, y0, 1.0f, 0.0f);
+        write_text_vertex(quad, &qat, t->transform, x0, y1, 0.0f, 1.0f);
+        write_text_vertex(quad, &qat, t->transform, x1, y0, 1.0f, 0.0f);
+        write_text_vertex(quad, &qat, t->transform, x1, y1, 1.0f, 1.0f);
+        write_text_vertex(quad, &qat, t->transform, x0, y1, 0.0f, 1.0f);
         gl_scissor(t->clip_x, g_height - (t->clip_y + t->clip_h),
                    t->clip_w, t->clip_h);
         gl_bind_texture(GL_TEXTURE_2D, cached->texture);
@@ -1054,20 +1282,14 @@ static void draw_image_overlay(void) {
         double y0 = img->y;
         double x1 = x0 + img->w;
         double y1 = y0 + img->h;
-        float quad[] = {
-            (float) (2.0 * x0 / g_width - 1.0), (float) (1.0 - 2.0 * y0 / g_height),
-            0.0f, 0.0f,
-            (float) (2.0 * x1 / g_width - 1.0), (float) (1.0 - 2.0 * y0 / g_height),
-            1.0f, 0.0f,
-            (float) (2.0 * x0 / g_width - 1.0), (float) (1.0 - 2.0 * y1 / g_height),
-            0.0f, 1.0f,
-            (float) (2.0 * x1 / g_width - 1.0), (float) (1.0 - 2.0 * y0 / g_height),
-            1.0f, 0.0f,
-            (float) (2.0 * x1 / g_width - 1.0), (float) (1.0 - 2.0 * y1 / g_height),
-            1.0f, 1.0f,
-            (float) (2.0 * x0 / g_width - 1.0), (float) (1.0 - 2.0 * y1 / g_height),
-            0.0f, 1.0f,
-        };
+        float quad[6 * 4];
+        int qat = 0;
+        write_text_vertex(quad, &qat, img->transform, x0, y0, 0.0f, 0.0f);
+        write_text_vertex(quad, &qat, img->transform, x1, y0, 1.0f, 0.0f);
+        write_text_vertex(quad, &qat, img->transform, x0, y1, 0.0f, 1.0f);
+        write_text_vertex(quad, &qat, img->transform, x1, y0, 1.0f, 0.0f);
+        write_text_vertex(quad, &qat, img->transform, x1, y1, 1.0f, 1.0f);
+        write_text_vertex(quad, &qat, img->transform, x0, y1, 0.0f, 1.0f);
         gl_uniform1f(g_text_opacity, img->opacity / 255.0f);
         gl_scissor(img->clip_x, g_height - (img->clip_y + img->clip_h),
                    img->clip_w, img->clip_h);
@@ -1093,6 +1315,10 @@ void ng_clear(int rgb) {
     g_text_count = 0;
     g_image_count = 0;
     g_clip_count = 0;
+    g_clip_overflow = 0;
+    g_ctm_count = 1;
+    g_ctm_overflow = 0;
+    g_ctm[0] = naxui_affine_identity();
     if (g_external) {
         g_clear_pending = 1;
         g_clear_rgb = rgb;
@@ -1104,9 +1330,14 @@ void ng_clear(int rgb) {
 }
 
 void ng_rect(int x, int y, int w, int h, int rgb, int alpha, int radius) {
-    if (!g_active || g_shape_count >= MAX_SHAPES) return;
+    if (!g_active) return;
+    if (g_shape_count >= MAX_SHAPES) {
+        ng_note_drop(NAXUI_DROP_SHAPES);
+        return;
+    }
     rect_t clip = current_clip();
-    if (radius <= 0) {
+    naxui_affine_t transform = current_transform();
+    if (radius <= 0 && affine_is_identity(transform)) {
         rect_t box = {x, y, w, h};
         rect_t vis = intersect_rect(clip, box);
         if (vis.w <= 0 || vis.h <= 0) return;
@@ -1126,10 +1357,15 @@ void ng_rect(int x, int y, int w, int h, int rgb, int alpha, int radius) {
     s->clip_y = clip.y;
     s->clip_w = clip.w;
     s->clip_h = clip.h;
+    s->transform = transform;
 }
 
 void ng_line(int x1, int y1, int x2, int y2, int rgb, int alpha, int width) {
-    if (!g_active || g_shape_count >= MAX_SHAPES) return;
+    if (!g_active) return;
+    if (g_shape_count >= MAX_SHAPES) {
+        ng_note_drop(NAXUI_DROP_SHAPES);
+        return;
+    }
     rect_t clip = current_clip();
     shape_t *s = &g_shapes[g_shape_count++];
     s->is_line = 1;
@@ -1143,6 +1379,7 @@ void ng_line(int x1, int y1, int x2, int y2, int rgb, int alpha, int width) {
     s->clip_y = clip.y;
     s->clip_w = clip.w;
     s->clip_h = clip.h;
+    s->transform = current_transform();
 }
 
 void ng_stroke(int x, int y, int w, int h, int rgb, int alpha, int radius, int width) {
@@ -1197,7 +1434,11 @@ void ng_stroke(int x, int y, int w, int h, int rgb, int alpha, int radius, int w
 
 int ng_text_styled(int x, int y, const char *text, int size, int bold,
                    int italic, int rgb, int alpha) {
-    if (!g_active || !text || g_text_count >= MAX_TEXTS) return 0;
+    if (!g_active || !text) return 0;
+    if (g_text_count >= MAX_TEXTS) {
+        ng_note_drop(NAXUI_DROP_TEXTS);
+        return 0;
+    }
     rect_t clip = current_clip();
     text_cmd_t *t = &g_texts[g_text_count++];
     t->x = x; t->y = y;
@@ -1210,6 +1451,7 @@ int ng_text_styled(int x, int y, const char *text, int size, int bold,
     t->clip_y = clip.y;
     t->clip_w = clip.w;
     t->clip_h = clip.h;
+    t->transform = current_transform();
     t->text = strdup(text);
     return 1;
 }
@@ -1220,8 +1462,11 @@ void ng_text(int x, int y, const char *text, int size, int bold, int rgb, int al
 
 int ng_image(int x, int y, int w, int h, const char *path, int opacity) {
     naxui_image_t decoded;
-    if (!g_active || !path || w <= 0 || h <= 0 || opacity <= 0 ||
-        g_image_count >= MAX_IMAGES) {
+    if (!g_active || !path || w <= 0 || h <= 0 || opacity <= 0) {
+        return 0;
+    }
+    if (g_image_count >= MAX_IMAGES) {
+        ng_note_drop(NAXUI_DROP_IMAGES);
         return 0;
     }
     if (!naxui_image_decode(path, &decoded)) return 0;
@@ -1236,19 +1481,72 @@ int ng_image(int x, int y, int w, int h, const char *path, int opacity) {
     img->clip_y = clip.y;
     img->clip_w = clip.w;
     img->clip_h = clip.h;
+    img->transform = current_transform();
     img->path = strdup(path);
     return img->path ? 1 : 0;
 }
 
 void ng_push_clip(int x, int y, int w, int h) {
-    if (!g_active || g_clip_count >= MAX_CLIPS) return;
+    if (!g_active) return;
+    if (g_clip_count >= MAX_CLIPS) {
+        ng_note_drop(NAXUI_DROP_CLIPS);
+        g_clip_overflow += 1;
+        return;
+    }
     rect_t parent = current_clip();
     rect_t local = {x, y, w, h};
-    g_clips[g_clip_count++] = intersect_rect(parent, local);
+    // ng_push_clip receives a local-space rect. Store the conservative
+    // screen-space AABB and intersect it with the parent clip so nested clips
+    // never grow. Rotated clips are conservative because glScissor cannot
+    // represent a rotated rectangle; this is the documented Linux GL limit.
+    rect_t screen = transformed_rect_aabb(local, current_transform());
+    g_clips[g_clip_count++] = intersect_rect(parent, screen);
 }
 
 void ng_pop_clip(void) {
-    if (g_clip_count > 0) g_clip_count -= 1;
+    if (!g_active) return;
+    if (g_clip_overflow > 0) {
+        g_clip_overflow -= 1;
+    } else if (g_clip_count > 0) {
+        g_clip_count -= 1;
+    }
+}
+
+void ng_push_transform(int center_x, int center_y, int translate_x, int translate_y,
+                       int scale_milli, int rotate_milli) {
+    if (!g_active) return;
+    if (g_ctm_count >= MAX_CTM) {
+        g_ctm_overflow += 1;
+        return;
+    }
+    naxui_affine_t local = naxui_affine_from_transform(
+        center_x, center_y, translate_x, translate_y, scale_milli, rotate_milli);
+    g_ctm[g_ctm_count] = naxui_affine_compose(current_transform(), local);
+    g_ctm_count += 1;
+}
+
+void ng_pop_transform(void) {
+    if (!g_active) return;
+    if (g_ctm_overflow > 0) {
+        g_ctm_overflow -= 1;
+    } else if (g_ctm_count > 1) {
+        g_ctm_count -= 1;
+    }
+}
+
+void ng_push_affine(int a, int b, int c, int d, int tx, int ty) {
+    if (!g_active) return;
+    if (g_ctm_count >= MAX_CTM) {
+        g_ctm_overflow += 1;
+        return;
+    }
+    naxui_affine_t local = naxui_affine_from_fixed(a, b, c, d, tx, ty);
+    g_ctm[g_ctm_count] = naxui_affine_compose(current_transform(), local);
+    g_ctm_count += 1;
+}
+
+void ng_pop_affine(void) {
+    ng_pop_transform();
 }
 
 void ng_flush_text(void) {
@@ -1286,18 +1584,8 @@ void ng_flush_text(void) {
 void ng_present(void) {
     if (!g_active) return;
     if (g_external && !init_external_gl()) {
-        for (int i = 0; i < g_text_count; ++i) {
-            free(g_texts[i].text);
-            g_texts[i].text = NULL;
-        }
-        for (int i = 0; i < g_image_count; ++i) {
-            free(g_images[i].path);
-            g_images[i].path = NULL;
-        }
-        g_shape_count = 0;
-        g_text_count = 0;
-        g_image_count = 0;
-        g_clip_count = 0;
+        // Keep the queued frame. The next GtkGLArea draw will retry once a
+        // context is current; dropping it here can leave a static window blank.
         return;
     }
     if (g_external) {
@@ -1362,3 +1650,32 @@ void ng_close(void) {
     g_gl_ready = 0;
     release_gl();
 }
+
+#ifdef NAXUI_TEST_HOOKS
+// Queue-only hooks for the capacity smoke test. They never create or make a
+// GL context current, so cap accounting can be tested without EGL/X11.
+void ng_test_begin_queue(int w, int h) {
+    g_current = 0;
+    g_width = w < 1 ? 1 : w;
+    g_height = h < 1 ? 1 : h;
+    g_external = 1;
+    g_desktop_gl = 0;
+    g_gl_ready = 0;
+    g_active = 1;
+    ng_clear(0);
+    g_clear_pending = 0;
+}
+
+void ng_test_reset_queue(void) {
+    if (!g_active) return;
+    ng_clear(0);
+    g_clear_pending = 0;
+}
+
+void ng_test_end_queue(void) {
+    ng_test_reset_queue();
+    g_active = 0;
+    g_external = 0;
+    g_gl_ready = 0;
+}
+#endif

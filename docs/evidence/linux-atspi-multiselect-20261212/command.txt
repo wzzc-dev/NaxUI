@@ -1,0 +1,11 @@
+command: bash tests/smoke/atspi_smoke.sh
+naxui: branch=main head=0fa6e7efedf12d96ab5b1895b71caac0fc8a173d
+PKG_CONFIG_PATH=/tmp/naxui-orca-rt/root/usr/lib/x86_64-linux-gnu/pkgconfig
+PKG_CONFIG_SYSROOT_DIR=/tmp/naxui-orca-rt/root
+PYTHONPATH=/tmp/naxui-pyatspi/root/usr/lib/python3/dist-packages
+NAXUI_LINUX_NATIVE_DIR=/tmp/naxui-atspi-multiselect-native.jdTvX8
+NAXUI_FORCE_REBUILD=1
+NAXUI_BUILD_SUPPORT_BINARIES=0
+NAXUI_ATSPI_ARTIFACT_DIR=/home/chuang/Code/NaxUI/docs/evidence/linux-atspi-multiselect-20261212
+nax-pin: tag=weekly.2026.50 commit=f19737caacc3a7aa270a74ae79ff0cd67fe79bce platform=linux-amd64 tarball=https://codeload.github.com/naxlang/nax/tar.gz/refs/tags/weekly.2026.50 sha256=ace4a973c21c4da4aa7fb7936f172cc9c17a7dd61217d46ba24436683aa01568 patch=none 
+nax=nax v0.7.4 - release build 2026-12-12

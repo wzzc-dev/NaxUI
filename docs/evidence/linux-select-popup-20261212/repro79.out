@@ -1,0 +1,16 @@
+dbus-daemon[4061896]: [session uid=1000 pid=4061896] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=1000 pid=4061901 comm="/tmp/naxui-verify.gW5Vho/form-app" label="unconfined")
+dbus-daemon[4061896]: [session uid=1000 pid=4061896] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[4061896]: [session uid=1000 pid=4061896] Activating service name='org.gtk.vfs.Daemon' requested by ':1.2' (uid=1000 pid=4061901 comm="/tmp/naxui-verify.gW5Vho/form-app" label="unconfined")
+dbus-daemon[4061896]: [session uid=1000 pid=4061896] Successfully activated service 'org.gtk.vfs.Daemon'
+window=0x400003
+dbus-daemon[4061916]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=1000 pid=4061901 comm="/tmp/naxui-verify.gW5Vho/form-app" label="unconfined")
+dbus-daemon[4061916]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+720x920
+focus_rc=0
+open_rc=0
+select_rc=0
+after_rc=0
+APP_SURVIVED
+app_exit=143
+A connection to the bus can't be made

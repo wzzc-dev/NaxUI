@@ -1,0 +1,5 @@
+native: GTK3 + GtkGLArea window backend (:304)
+selection-probe: phase=reverse text=你好🙂B bytes=11 chars=4 anchor=11 caret=3 active=1
+selection-probe: phase=clamped-empty caret=999 anchor=999 active=1
+selection-probe: phase=clamped-full anchor=-5 caret=999 active=1
+selection-probe: phase=inactive caret=-1 anchor=0 active=0

@@ -169,6 +169,8 @@ typedef struct {
     int shift;
     int ctrl;
     int alt;
+    int meta;
+    int repeat;
     char text[NU_EVENT_MAX_TEXT];
 } nu_event_t;
 
@@ -445,6 +447,9 @@ static int g_image_count;
 static int g_image_next;
 
 static int g_key_input_handled;
+static int g_key_tokens[NU_MAX_WINDOWS][256];
+static unsigned short g_active_key_code;
+static NSEvent *g_active_key_event;
 
 typedef enum {
     NU_PRESENT_UNKNOWN = 0,
@@ -538,10 +543,14 @@ static int g_test_reduce_motion = -1;
 #endif
 
 static void nui_event_push(const nu_event_t *event);
-static void nui_event_push_click(int window_id, int x, int y, int shift, int ctrl, int alt);
-static void nui_event_push_drag(int window_id, int x, int y, int shift, int ctrl, int alt);
+static void nui_event_push_click(int window_id, int x, int y, int shift, int ctrl,
+                                 int alt, int meta);
+static void nui_event_push_drag(int window_id, int x, int y, int shift, int ctrl,
+                                int alt, int meta);
 static void nui_event_push_drag_end(int window_id);
 static void nui_event_push_key(int window_id, int key, int shift, int ctrl, int alt);
+static void nui_event_push_key_ex(int window_id, int code, int key, int shift,
+                                  int ctrl, int alt, int meta, int repeat);
 static void nui_event_push_text(int window_id, const char *text);
 static void nui_event_push_resize(int window_id, int width, int height);
 static void nui_event_push_close(int window_id);
@@ -556,7 +565,8 @@ static void nui_pump_events(void);
 static void nui_event_push_pointer_move(int window_id, int x, int y);
 static void nui_event_push_pointer_leave(int window_id);
 static void nui_event_push_pointer_blur(int window_id);
-static void nui_handle_key_event(NSEvent *event);
+static void nui_handle_key_event(NSEvent *event, int window_id);
+static void nui_handle_key_up_event(NSEvent *event, int window_id);
 static void nui_refresh_backing_scale(NSWindow *window);
 static void nui_set_preedit(NSString *text, NSRange selected_range);
 static void nui_clear_preedit(void);
@@ -1861,7 +1871,8 @@ static void nui_event_push(const nu_event_t *event) {
     g_queue_count++;
 }
 
-static void nui_event_push_click(int window_id, int x, int y, int shift, int ctrl, int alt) {
+static void nui_event_push_click(int window_id, int x, int y, int shift, int ctrl,
+                                 int alt, int meta) {
     nu_event_t event;
     nui_event_clear(&event);
     event.code = 1;
@@ -1871,10 +1882,12 @@ static void nui_event_push_click(int window_id, int x, int y, int shift, int ctr
     event.shift = shift ? 1 : 0;
     event.ctrl = ctrl ? 1 : 0;
     event.alt = alt ? 1 : 0;
+    event.meta = meta ? 1 : 0;
     nui_event_push(&event);
 }
 
-static void nui_event_push_drag(int window_id, int x, int y, int shift, int ctrl, int alt) {
+static void nui_event_push_drag(int window_id, int x, int y, int shift, int ctrl,
+                                int alt, int meta) {
     nu_event_t event;
     nui_event_clear(&event);
     event.code = 13;
@@ -1884,6 +1897,7 @@ static void nui_event_push_drag(int window_id, int x, int y, int shift, int ctrl
     event.shift = shift ? 1 : 0;
     event.ctrl = ctrl ? 1 : 0;
     event.alt = alt ? 1 : 0;
+    event.meta = meta ? 1 : 0;
     nui_event_push(&event);
 }
 
@@ -1895,16 +1909,81 @@ static void nui_event_push_drag_end(int window_id) {
     nui_event_push(&event);
 }
 
-static void nui_event_push_key(int window_id, int key, int shift, int ctrl, int alt) {
+static void nui_event_push_key_ex(int window_id, int code, int key, int shift,
+                                  int ctrl, int alt, int meta, int repeat) {
     nu_event_t event;
     nui_event_clear(&event);
-    event.code = 3;
+    event.code = code;
     event.window_id = window_id;
     event.key = key;
     event.shift = shift ? 1 : 0;
     event.ctrl = ctrl ? 1 : 0;
     event.alt = alt ? 1 : 0;
+    event.meta = meta ? 1 : 0;
+    event.repeat = repeat ? 1 : 0;
     nui_event_push(&event);
+}
+
+static void nui_event_push_key(int window_id, int key, int shift, int ctrl, int alt) {
+    nui_event_push_key_ex(window_id, 3, key, shift, ctrl, alt, 0, 0);
+}
+
+static void nui_key_token_clear(int window_id, unsigned short code) {
+    if (window_id < 0 || window_id >= NU_MAX_WINDOWS || code >= 256) return;
+    g_key_tokens[window_id][code] = 0;
+}
+
+static void nui_key_token_store(int window_id, unsigned short code, int token) {
+    if (window_id < 0 || window_id >= NU_MAX_WINDOWS || code >= 256) return;
+    g_key_tokens[window_id][code] = token;
+}
+
+static int nui_key_token_take(int window_id, unsigned short code) {
+    int token;
+    if (window_id < 0 || window_id >= NU_MAX_WINDOWS || code >= 256) return 0;
+    token = g_key_tokens[window_id][code];
+    g_key_tokens[window_id][code] = 0;
+    return token;
+}
+
+static void nui_key_event_modifiers(NSEvent *event, int *shift, int *ctrl,
+                                    int *alt, int *meta, int *repeat) {
+    NSUInteger flags = event.modifierFlags;
+    *shift = (flags & NSEventModifierFlagShift) ? 1 : 0;
+    *ctrl = (flags & NSEventModifierFlagControl) ? 1 : 0;
+    *alt = (flags & NSEventModifierFlagOption) ? 1 : 0;
+    *meta = (flags & NSEventModifierFlagCommand) ? 1 : 0;
+    *repeat = event.isARepeat ? 1 : 0;
+}
+
+static int nui_event_push_key_down(NSEvent *event, int window_id,
+                                   unsigned short physical_code, int key) {
+    int shift;
+    int ctrl;
+    int alt;
+    int meta;
+    int repeat;
+    if (key == 0) return 0;
+    nui_key_event_modifiers(event, &shift, &ctrl, &alt, &meta, &repeat);
+    nui_key_token_store(window_id, physical_code, key);
+    nui_event_push_key_ex(window_id, 3, key, shift, ctrl, alt, meta, repeat);
+    return 1;
+}
+
+static int nui_event_push_key_up(NSEvent *event, int window_id,
+                                 unsigned short physical_code) {
+    int key;
+    int shift;
+    int ctrl;
+    int alt;
+    int meta;
+    int repeat;
+    key = nui_key_token_take(window_id, physical_code);
+    if (key == 0) return 0;
+    nui_key_event_modifiers(event, &shift, &ctrl, &alt, &meta, &repeat);
+    nui_event_push_key_ex(window_id, NU_EVENT_KEY_UP, key, shift, ctrl, alt,
+                          meta, 0);
+    return 1;
 }
 
 static void nui_event_push_text(int window_id, const char *text) {
@@ -4400,15 +4479,13 @@ static void nui_publish_frame(void) {
     nu_select_window(window_id);
     NSUInteger flags = event.modifierFlags;
     int shift = (flags & NSEventModifierFlagShift) ? 1 : 0;
-    int ctrl = ((flags & NSEventModifierFlagCommand) ||
-                (flags & NSEventModifierFlagControl))
-                   ? 1
-                   : 0;
+    int ctrl = (flags & NSEventModifierFlagControl) ? 1 : 0;
     int alt = (flags & NSEventModifierFlagOption) ? 1 : 0;
+    int meta = (flags & NSEventModifierFlagCommand) ? 1 : 0;
     [self.window makeFirstResponder:self];
     point = [self convertPoint:event.locationInWindow fromView:nil];
     nui_event_push_click(window_id, (int) floor(point.x), (int) floor(point.y),
-                         shift, ctrl, alt);
+                         shift, ctrl, alt, meta);
 }
 
 - (void)mouseMoved:(NSEvent *)event {
@@ -4440,14 +4517,12 @@ static void nui_publish_frame(void) {
     nu_select_window(window_id);
     NSUInteger flags = event.modifierFlags;
     int shift = (flags & NSEventModifierFlagShift) ? 1 : 0;
-    int ctrl = ((flags & NSEventModifierFlagCommand) ||
-                (flags & NSEventModifierFlagControl))
-                   ? 1
-                   : 0;
+    int ctrl = (flags & NSEventModifierFlagControl) ? 1 : 0;
     int alt = (flags & NSEventModifierFlagOption) ? 1 : 0;
+    int meta = (flags & NSEventModifierFlagCommand) ? 1 : 0;
     point = [self convertPoint:event.locationInWindow fromView:nil];
     nui_event_push_drag(window_id, (int) floor(point.x), (int) floor(point.y),
-                        shift, ctrl, alt);
+                        shift, ctrl, alt, meta);
 }
 
 - (void)mouseUp:(NSEvent *)event {
@@ -4463,22 +4538,22 @@ static void nui_publish_frame(void) {
 
 - (void)copy:(id)sender {
     (void) sender;
-    nui_event_push_key(nui_window_id_for_view(self), 1020, 0, 1, 0);
+    nui_event_push_key_ex(nui_window_id_for_view(self), 3, 1020, 0, 0, 0, 1, 0);
 }
 
 - (void)cut:(id)sender {
     (void) sender;
-    nui_event_push_key(nui_window_id_for_view(self), 1021, 0, 1, 0);
+    nui_event_push_key_ex(nui_window_id_for_view(self), 3, 1021, 0, 0, 0, 1, 0);
 }
 
 - (void)paste:(id)sender {
     (void) sender;
-    nui_event_push_key(nui_window_id_for_view(self), 1022, 0, 1, 0);
+    nui_event_push_key_ex(nui_window_id_for_view(self), 3, 1022, 0, 0, 0, 1, 0);
 }
 
 - (void)selectAll:(id)sender {
     (void) sender;
-    nui_event_push_key(nui_window_id_for_view(self), 1010, 0, 1, 0);
+    nui_event_push_key_ex(nui_window_id_for_view(self), 3, 1010, 0, 0, 0, 1, 0);
 }
 
 - (void)keyDown:(NSEvent *)event {
@@ -4488,11 +4563,15 @@ static void nui_publish_frame(void) {
     NSUInteger flags = event.modifierFlags;
     unsigned short code = event.keyCode;
     g_key_input_handled = 0;
+    g_active_key_event = event;
+    g_active_key_code = code;
 #ifdef NAXUI_MACOS_TEST_CONTROL
     nui_test_log_key_down(event);
 #endif
     if (flags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) {
-        nui_handle_key_event(event);
+        nui_handle_key_event(event, window_id);
+        g_active_key_event = nil;
+        g_active_key_code = 0;
         return;
     }
     // AppKit's text input context consumes Space and Return before the
@@ -4502,13 +4581,31 @@ static void nui_publish_frame(void) {
     if (g_preedit_active == 0 &&
         (code == 36 || code == 76 ||
          (code == 49 && !nui_active_context().a11yFocusEditable))) {
-        nui_handle_key_event(event);
+        nui_handle_key_event(event, window_id);
+        g_active_key_event = nil;
+        g_active_key_code = 0;
         return;
     }
     context = self.inputContext;
-    if (context && [context handleEvent:event]) return;
-    if (g_key_input_handled) return;
-    nui_handle_key_event(event);
+    if (context && [context handleEvent:event]) {
+        g_active_key_event = nil;
+        g_active_key_code = 0;
+        return;
+    }
+    if (g_key_input_handled) {
+        g_active_key_event = nil;
+        g_active_key_code = 0;
+        return;
+    }
+    nui_handle_key_event(event, window_id);
+    g_active_key_event = nil;
+    g_active_key_code = 0;
+}
+
+- (void)keyUp:(NSEvent *)event {
+    int window_id = nui_window_id_for_view(self);
+    nu_select_window(window_id);
+    nui_handle_key_up_event(event, window_id);
 }
 
 - (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
@@ -4582,11 +4679,21 @@ static void nui_publish_frame(void) {
             nui_test_emit_ime_state("cancel", nil);
 #endif
         } else {
-            nui_event_push_key(window_id, 27, 0, 0, 0);
+            if (g_active_key_event)
+                nui_event_push_key_down(g_active_key_event, window_id,
+                                        g_active_key_code, 27);
+            else
+                nui_event_push_key(window_id, 27, 0, 0, 0);
         }
         return;
     }
-    if (key >= 0) nui_event_push_key(window_id, key, shift, 0, 0);
+    if (key >= 0) {
+        if (g_active_key_event)
+            nui_event_push_key_down(g_active_key_event, window_id,
+                                    g_active_key_code, key);
+        else
+            nui_event_push_key(window_id, key, shift, 0, 0);
+    }
 }
 
 - (void)setMarkedText:(id)string selectedRange:(NSRange)selectedRange
@@ -7551,52 +7658,49 @@ static int nui_content_height(void) {
     return g_view ? (int) lround(NSHeight(g_view.bounds)) : 0;
 }
 
-static void nui_handle_key_event(NSEvent *event) {
-    int window_id = nui_focused_window_id();
+static void nui_handle_key_event(NSEvent *event, int window_id) {
     NSUInteger flags = event.modifierFlags;
-    int shift = (flags & NSEventModifierFlagShift) ? 1 : 0;
     int command = (flags & NSEventModifierFlagCommand) ? 1 : 0;
     int control = (flags & NSEventModifierFlagControl) ? 1 : 0;
-    int ctrl = (command || control) ? 1 : 0;
-    int alt = (flags & NSEventModifierFlagOption) ? 1 : 0;
     unsigned short code = event.keyCode;
     NSString *characters;
     if (window_id < 0) return;
     nu_select_window(window_id);
+    nui_key_token_clear(window_id, code);
 
     if (command || control) {
         NSString *plain = [event.charactersIgnoringModifiers lowercaseString];
         if ([plain isEqualToString:@"a"]) {
-            nui_event_push_key(window_id, 1010, shift, 1, alt);
+            nui_event_push_key_down(event, window_id, code, 1010);
             return;
         }
         if ([plain isEqualToString:@"c"]) {
-            nui_event_push_key(window_id, 1020, shift, 1, alt);
+            nui_event_push_key_down(event, window_id, code, 1020);
             return;
         }
         if ([plain isEqualToString:@"x"]) {
-            nui_event_push_key(window_id, 1021, shift, 1, alt);
+            nui_event_push_key_down(event, window_id, code, 1021);
             return;
         }
         if ([plain isEqualToString:@"v"]) {
-            nui_event_push_key(window_id, 1022, shift, 1, alt);
+            nui_event_push_key_down(event, window_id, code, 1022);
             return;
         }
     }
 
     switch (code) {
         case 51:
-            nui_event_push_key(window_id, 8, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 8);
             return;
         case 48:
-            nui_event_push_key(window_id, 9, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 9);
             return;
         case 49:
-            nui_event_push_key(window_id, 32, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 32);
             break;
         case 36:
         case 76:
-            nui_event_push_key(window_id, 13, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 13);
             return;
         case 53:
             if (g_preedit_active) {
@@ -7606,34 +7710,34 @@ static void nui_handle_key_event(NSEvent *event) {
 #endif
                 return;
             }
-            nui_event_push_key(window_id, 27, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 27);
             return;
         case 117:
-            nui_event_push_key(window_id, 1007, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 1007);
             return;
         case 123:
-            nui_event_push_key(window_id, 1001, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 1001);
             return;
         case 124:
-            nui_event_push_key(window_id, 1002, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 1002);
             return;
         case 115:
-            nui_event_push_key(window_id, 1003, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 1003);
             return;
         case 119:
-            nui_event_push_key(window_id, 1004, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 1004);
             return;
         case 126:
-            nui_event_push_key(window_id, 1005, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 1005);
             return;
         case 125:
-            nui_event_push_key(window_id, 1006, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 1006);
             return;
         case 116:
-            nui_event_push_key(window_id, 1008, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 1008);
             return;
         case 121:
-            nui_event_push_key(window_id, 1009, shift, ctrl, alt);
+            nui_event_push_key_down(event, window_id, code, 1009);
             return;
         default:
             break;
@@ -7645,6 +7749,12 @@ static void nui_handle_key_event(NSEvent *event) {
     const char *utf8 = characters.UTF8String;
     if (!utf8 || !utf8[0]) return;
     nui_event_push_text(window_id, utf8);
+}
+
+static void nui_handle_key_up_event(NSEvent *event, int window_id) {
+    if (window_id < 0) return;
+    nu_select_window(window_id);
+    nui_event_push_key_up(event, window_id, event.keyCode);
 }
 
 static void nui_window_teardown(int id) {
@@ -7699,6 +7809,7 @@ static void nui_window_teardown(int id) {
     ctx->spot_x = 0;
     ctx->spot_y = 0;
     ctx->spot_set = 0;
+    memset(g_key_tokens[id], 0, sizeof(g_key_tokens[id]));
     if (g_active_window == id) g_active_window = -1;
     if (g_active_window < 0) {
         for (i = 0; i < NU_MAX_WINDOWS; i++) {
@@ -7925,6 +8036,333 @@ int nu_window_height(int id) {
     ctx = g_windows[id];
     if (!ctx || !ctx.used || !ctx.view) return 0;
     return (int) lround(NSHeight(ctx.view.bounds));
+}
+
+static NaxUIWindowContext *nui_live_window_context(int id) {
+    NaxUIWindowContext *ctx;
+    if (id < 0 || id >= NU_MAX_WINDOWS) return NULL;
+    ctx = g_windows[id];
+    if (!ctx || !ctx.used || !ctx.window) return NULL;
+    return ctx;
+}
+
+static NSScreen *nui_primary_screen(void) {
+    NSArray<NSScreen *> *screens = [NSScreen screens];
+    if (screens.count > 0) return screens[0];
+    return [NSScreen mainScreen];
+}
+
+static int nui_window_is_fullscreen(NSWindow *window) {
+    return window && (window.styleMask & NSWindowStyleMaskFullScreen) ? 1 : 0;
+}
+
+int nu_window_set_mode(int id, int mode) {
+    NaxUIWindowContext *ctx = nui_live_window_context(id);
+    NSWindow *window;
+    if (!ctx) return 0;
+    window = ctx.window;
+    nu_select_window(id);
+    if (mode == NU_WINDOW_MODE_RESTORED) {
+        if (nui_window_is_fullscreen(window)) {
+            [window toggleFullScreen:nil];
+            return 1;
+        }
+        if (window.isMiniaturized) [window deminiaturize:nil];
+        if (window.isZoomed) [window zoom:nil];
+        return 1;
+    }
+    if (mode == NU_WINDOW_MODE_MAXIMIZED) {
+        if (nui_window_is_fullscreen(window)) {
+            fprintf(stderr,
+                    "[NaxUI] macOS cannot maximize window id=%d while it is "
+                    "fullscreen; restore it first\n",
+                    id);
+            return 0;
+        }
+        if (nui_window_borderless(id) == 1) {
+            fprintf(stderr,
+                    "[NaxUI] macOS cannot maximize borderless window id=%d\n",
+                    id);
+            return 0;
+        }
+        if (window.isMiniaturized) [window deminiaturize:nil];
+        if (!window.isZoomed) [window zoom:nil];
+        return 1;
+    }
+    if (mode == NU_WINDOW_MODE_MINIMIZED) {
+        if (nui_window_is_fullscreen(window)) {
+            fprintf(stderr,
+                    "[NaxUI] macOS cannot minimize window id=%d while it is "
+                    "fullscreen; restore it first\n",
+                    id);
+            return 0;
+        }
+        [window miniaturize:nil];
+        return 1;
+    }
+    if (mode == NU_WINDOW_MODE_FULLSCREEN) {
+        if (nui_window_is_fullscreen(window)) return 1;
+        if (nui_window_borderless(id) == 1) {
+            fprintf(stderr,
+                    "[NaxUI] macOS cannot enter fullscreen from borderless "
+                    "window id=%d; enable the standard frame first\n",
+                    id);
+            return 0;
+        }
+        if (window.isMiniaturized) [window deminiaturize:nil];
+        if (window.isZoomed) [window zoom:nil];
+        [window toggleFullScreen:nil];
+        return 1;
+    }
+    fprintf(stderr, "[NaxUI] macOS unknown window mode %d for id=%d\n", mode,
+            id);
+    return 0;
+}
+
+int nu_window_mode(int id) {
+    NaxUIWindowContext *ctx = nui_live_window_context(id);
+    NSWindow *window;
+    if (!ctx) return -1;
+    window = ctx.window;
+    if (nui_window_is_fullscreen(window)) return NU_WINDOW_MODE_FULLSCREEN;
+    if (window.isMiniaturized) return NU_WINDOW_MODE_MINIMIZED;
+    if (window.isZoomed) return NU_WINDOW_MODE_MAXIMIZED;
+    return NU_WINDOW_MODE_RESTORED;
+}
+
+int nu_window_set_position(int id, int x, int y) {
+    NaxUIWindowContext *ctx = nui_live_window_context(id);
+    NSScreen *screen;
+    NSRect frame;
+    NSRect screen_frame;
+    if (!ctx) return 0;
+    if (nui_window_is_fullscreen(ctx.window)) {
+        fprintf(stderr,
+                "[NaxUI] macOS cannot move window id=%d while it is "
+                "fullscreen\n",
+                id);
+        return 0;
+    }
+    screen = nui_primary_screen();
+    if (!screen) return 0;
+    frame = ctx.window.frame;
+    screen_frame = screen.frame;
+    [ctx.window setFrameOrigin:NSMakePoint(
+        screen_frame.origin.x + (CGFloat) x,
+        screen_frame.origin.y + screen_frame.size.height -
+            (CGFloat) y - frame.size.height)];
+    return 1;
+}
+
+int nu_window_position_known(int id) {
+    return nui_live_window_context(id) ? 1 : 0;
+}
+
+int nu_window_position_x(int id) {
+    NaxUIWindowContext *ctx = nui_live_window_context(id);
+    NSScreen *screen;
+    NSRect frame;
+    NSRect screen_frame;
+    if (!ctx) return 0;
+    screen = nui_primary_screen();
+    if (!screen) return 0;
+    frame = ctx.window.frame;
+    screen_frame = screen.frame;
+    return (int) lround(frame.origin.x - screen_frame.origin.x);
+}
+
+int nu_window_position_y(int id) {
+    NaxUIWindowContext *ctx = nui_live_window_context(id);
+    NSScreen *screen;
+    NSRect frame;
+    NSRect screen_frame;
+    if (!ctx) return 0;
+    screen = nui_primary_screen();
+    if (!screen) return 0;
+    frame = ctx.window.frame;
+    screen_frame = screen.frame;
+    return (int) lround(screen_frame.origin.y + screen_frame.size.height -
+                        (frame.origin.y + frame.size.height));
+}
+
+int nu_window_set_borderless(int id, int borderless) {
+    NaxUIWindowContext *ctx = nui_live_window_context(id);
+    NSWindow *window;
+    BOOL want;
+    NSWindowStyleMask style;
+    NSSize content_size;
+    NSRect old_frame;
+    CGFloat top;
+    NSRect new_frame;
+    if (!ctx) return 0;
+    window = ctx.window;
+    want = borderless ? YES : NO;
+    if (nui_window_is_fullscreen(window)) {
+        fprintf(stderr,
+                "[NaxUI] macOS cannot change borderless state for window id=%d "
+                "while it is fullscreen\n",
+                id);
+        return 0;
+    }
+    if ((window.styleMask & NSWindowStyleMaskTitled) == 0) {
+        if (want) return 1;
+    } else if (!want) {
+        return 1;
+    }
+    if (window.isZoomed) [window zoom:nil];
+    content_size = window.contentView.frame.size;
+    old_frame = window.frame;
+    top = old_frame.origin.y + old_frame.size.height;
+    if (want) {
+        style = NSWindowStyleMaskBorderless;
+    } else {
+        style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+    }
+    [window setStyleMask:style];
+    [window setContentSize:content_size];
+    new_frame = window.frame;
+    [window setFrame:NSMakeRect(old_frame.origin.x, top - new_frame.size.height,
+                                new_frame.size.width, new_frame.size.height)
+             display:YES];
+    return 1;
+}
+
+int nu_window_borderless(int id) {
+    NaxUIWindowContext *ctx = nui_live_window_context(id);
+    if (!ctx) return -1;
+    return (ctx.window.styleMask & NSWindowStyleMaskTitled) == 0 ? 1 : 0;
+}
+
+typedef struct {
+    int x;
+    int y;
+    int width;
+    int height;
+    int work_x;
+    int work_y;
+    int work_width;
+    int work_height;
+    int scale_milli;
+    int primary;
+} nui_monitor_snapshot_t;
+
+static NSScreen *nui_screen_at_index(int index) {
+    NSArray<NSScreen *> *screens = [NSScreen screens];
+    if (index < 0 || index >= (int) screens.count) return nil;
+    return screens[index];
+}
+
+static int nui_monitor_snapshot(int index, nui_monitor_snapshot_t *out) {
+    NSScreen *screen;
+    NSScreen *primary;
+    NSRect frame;
+    NSRect visible;
+    if (!out) return 0;
+    screen = nui_screen_at_index(index);
+    primary = nui_primary_screen();
+    if (!screen || !primary) return 0;
+    frame = screen.frame;
+    visible = screen.visibleFrame;
+    out->x = (int) lround(frame.origin.x - primary.frame.origin.x);
+    out->y = (int) lround(primary.frame.origin.y + primary.frame.size.height -
+                          (frame.origin.y + frame.size.height));
+    out->width = (int) lround(frame.size.width);
+    out->height = (int) lround(frame.size.height);
+    out->work_x = (int) lround(visible.origin.x - primary.frame.origin.x);
+    out->work_y = (int) lround(primary.frame.origin.y +
+                               primary.frame.size.height -
+                               (visible.origin.y + visible.size.height));
+    out->work_width = (int) lround(visible.size.width);
+    out->work_height = (int) lround(visible.size.height);
+    if (out->work_width <= 0 || out->work_height <= 0) {
+        out->work_x = out->x;
+        out->work_y = out->y;
+        out->work_width = out->width;
+        out->work_height = out->height;
+    }
+    out->scale_milli = (int) lround(screen.backingScaleFactor * 1000.0);
+    if (out->scale_milli <= 0) out->scale_milli = 1000;
+    out->primary = index == 0 ? 1 : 0;
+    return 1;
+}
+
+int nu_monitor_count(void) {
+    int count = (int) [NSScreen screens].count;
+    if (count < 0) return 0;
+    if (count > NU_MONITOR_MAX) count = NU_MONITOR_MAX;
+    return count;
+}
+
+int nu_monitor_primary(void) {
+    return nu_monitor_count() > 0 ? 0 : -1;
+}
+
+int nu_monitor_x(int index) {
+    nui_monitor_snapshot_t info;
+    return nui_monitor_snapshot(index, &info) ? info.x : 0;
+}
+
+int nu_monitor_y(int index) {
+    nui_monitor_snapshot_t info;
+    return nui_monitor_snapshot(index, &info) ? info.y : 0;
+}
+
+int nu_monitor_width(int index) {
+    nui_monitor_snapshot_t info;
+    return nui_monitor_snapshot(index, &info) ? info.width : 0;
+}
+
+int nu_monitor_height(int index) {
+    nui_monitor_snapshot_t info;
+    return nui_monitor_snapshot(index, &info) ? info.height : 0;
+}
+
+int nu_monitor_work_x(int index) {
+    nui_monitor_snapshot_t info;
+    return nui_monitor_snapshot(index, &info) ? info.work_x : 0;
+}
+
+int nu_monitor_work_y(int index) {
+    nui_monitor_snapshot_t info;
+    return nui_monitor_snapshot(index, &info) ? info.work_y : 0;
+}
+
+int nu_monitor_work_width(int index) {
+    nui_monitor_snapshot_t info;
+    return nui_monitor_snapshot(index, &info) ? info.work_width : 0;
+}
+
+int nu_monitor_work_height(int index) {
+    nui_monitor_snapshot_t info;
+    return nui_monitor_snapshot(index, &info) ? info.work_height : 0;
+}
+
+int nu_monitor_scale_milli(int index) {
+    nui_monitor_snapshot_t info;
+    return nui_monitor_snapshot(index, &info) ? info.scale_milli : 0;
+}
+
+int nu_window_monitor(int id) {
+    NaxUIWindowContext *ctx = nui_live_window_context(id);
+    NSScreen *screen;
+    int index;
+    if (!ctx) return -1;
+    screen = ctx.window.screen ?: nui_primary_screen();
+    if (!screen) return nu_monitor_primary();
+    for (index = 0; index < nu_monitor_count(); index++) {
+        if (nui_screen_at_index(index) == screen) return index;
+    }
+    return nu_monitor_primary();
+}
+
+int nu_window_scale_milli(int id) {
+    NaxUIWindowContext *ctx = nui_live_window_context(id);
+    CGFloat scale;
+    if (!ctx) return 0;
+    scale = ctx.window.backingScaleFactor;
+    if (scale <= 0.0) return 0;
+    return (int) lround(scale * 1000.0);
 }
 
 int nu_event_window(void) { return g_current.window_id; }
@@ -8646,6 +9084,8 @@ int nu_event_scroll_x(void) { return g_current.scroll_x; }
 int nu_event_shift(void) { return g_current.shift; }
 int nu_event_ctrl(void) { return g_current.ctrl; }
 int nu_event_alt(void) { return g_current.alt; }
+int nu_event_meta(void) { return g_current.meta; }
+int nu_event_repeat(void) { return g_current.repeat; }
 const char *nu_event_text(void) { return g_current.text; }
 
 void nu_resize(int width, int height) {
@@ -9375,7 +9815,7 @@ static void nui_test_post_exact_text(const char *text) {
     if (window_id >= 0) nui_event_push_text(window_id, text);
 }
 
-static void nui_test_post_named_key(const char *name) {
+static void nui_test_post_named_key(const char *name, int up) {
     unsigned short key_code = 0;
     NSString *characters = @"";
     NSEvent *event;
@@ -9433,7 +9873,7 @@ static void nui_test_post_named_key(const char *name) {
     } else {
         return;
     }
-    event = [NSEvent keyEventWithType:NSEventTypeKeyDown
+    event = [NSEvent keyEventWithType:up ? NSEventTypeKeyUp : NSEventTypeKeyDown
                              location:NSMakePoint(0, 0)
                         modifierFlags:modifiers
                             timestamp:[[NSProcessInfo processInfo] systemUptime]
@@ -9443,7 +9883,10 @@ static void nui_test_post_named_key(const char *name) {
           charactersIgnoringModifiers:characters
                           isARepeat:NO
                             keyCode:key_code];
-    nui_handle_key_event(event);
+    if (up)
+        nui_handle_key_up_event(event, nui_focused_window_id());
+    else
+        nui_handle_key_event(event, nui_focused_window_id());
 }
 
 static void nui_test_init(void) {
@@ -10096,7 +10539,7 @@ static void nui_test_pump(void) {
             while (*cursor && *cursor != ' ') cursor++;
             if (*cursor == ' ') name = cursor + 1;
             if (name && nu_window_focus(id)) {
-                nui_test_post_named_key(name);
+                nui_test_post_named_key(name, 0);
                 printf("SMOKE action=key-window id=%d name=%s\n", id, name);
                 fflush(stdout);
                 return;
@@ -10112,7 +10555,9 @@ static void nui_test_pump(void) {
             fflush(stdout);
             return;
         } else if (strncmp(line, "key ", 4) == 0) {
-            nui_test_post_named_key(line + 4);
+            nui_test_post_named_key(line + 4, 0);
+        } else if (strncmp(line, "key-up ", 7) == 0) {
+            nui_test_post_named_key(line + 7, 1);
             printf("SMOKE action=key name=%s\n", line + 4);
             fflush(stdout);
             return;

@@ -1,0 +1,2 @@
+monitor-probe: count=1 primary=0 window_monitor=0 window_scale_milli=1000
+monitor-probe: monitor=0 primary=1 x=0 y=0 width=1280 height=1024 work_x=0 work_y=0 work_width=1280 work_height=1024 scale_milli=1000 valid=1

@@ -1,0 +1,3 @@
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Fruit picks']
+atspi-focus: PASS

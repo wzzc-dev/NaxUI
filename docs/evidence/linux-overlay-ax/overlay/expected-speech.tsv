@@ -1,0 +1,9 @@
+startup	Screen reader on.
+open-dialog	Open dialog push button.
+show-toast	Show toast push button.
+burst-toasts	Burst 4 toasts push button.
+toggle-queue	Toggle queue push button.
+open-menu	Open menu push button.
+dialog-save	Save dialog push button.
+dialog-cancel	Cancel dialog push button.
+toast-announcement	Draft saved

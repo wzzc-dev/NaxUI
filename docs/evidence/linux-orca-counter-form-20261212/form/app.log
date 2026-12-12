@@ -1,0 +1,6 @@
+native: color-emoji state=monochrome font="" file=""
+[NaxUI] wrote ./naxui-form-widgets.png
+native: GTK3 + GtkGLArea window backend (:294)
+
+** (form-app:4077125): WARNING **: 06:20:54.522: atk-bridge: Couldn't listen on dbus server: Socket name too long
+

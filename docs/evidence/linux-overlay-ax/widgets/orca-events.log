@@ -1,0 +1,113 @@
+114:04:35:08.390962 - EVENT MANAGER: registering listener for: object:state-changed:focused
+129:04:35:08.395573 - EVENT MANAGER: registering listener for: window:activate
+287:04:35:08.424699 - SPEECH OUTPUT: 'Screen reader on.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+322:04:35:08.433305 - FOCUS MANAGER: Locus of focus is None
+360:04:35:08.440560 - AXObject: Clearing local cache. Reason: children-changed event.
+361:04:35:08.440600 - AXObject: Clearing known dead-or-alive state for 2 objects
+362:04:35:08.440621 - AXObject: Clearing 0 real apps for mutter frames
+363:04:35:08.440639 - AXObject: Clearing 0 real frames for mutter frames
+364:04:35:08.440656 - AXObject: Clearing cached object attributes for 2 objects
+379:04:35:16.933282 - FOCUS MANAGER: Locus of focus is None
+391:04:35:17.216784 - EVENT MANAGER: window:activate for [frame: 'NaxUI Widgets'] in [application: 'widgets-app'] (0, 0, NaxUI Widgets)
+392:04:35:17.216933 - EVENT MANAGER: Queueing window:activate for [frame: 'NaxUI Widgets'] in [application: 'widgets-app'] (0, 0, NaxUI Widgets)
+413:04:35:17.279362 - EVENT MANAGER: object:state-changed:focused for [panel: 'group'] in [application: 'widgets-app'] (1, 0, 0)
+414:04:35:17.279410 - FOCUS MANAGER: Locus of focus is None
+416:04:35:17.279531 - EVENT MANAGER: Queueing object:state-changed:focused for [panel: 'group'] in [application: 'widgets-app'] (1, 0, 0)
+422:04:35:17.280029 - FOCUS MANAGER: Locus of focus is None
+454:04:35:17.331373 - AXObject: Clearing local cache. Reason: children-changed event.
+455:04:35:17.331404 - AXObject: Clearing known dead-or-alive state for 4 objects
+456:04:35:17.331426 - AXObject: Clearing 0 real apps for mutter frames
+457:04:35:17.331444 - AXObject: Clearing 0 real frames for mutter frames
+458:04:35:17.331461 - AXObject: Clearing cached object attributes for 4 objects
+462:04:35:17.331669 - EVENT MANAGER: Dequeued window:activate for [frame: 'NaxUI Widgets'] in [application: 'widgets-app'] (0, 0, NaxUI Widgets)
+464:vvvvv PROCESS OBJECT EVENT window:activate (queue size: 2) vvvvv
+465:04:35:17.331800 - EVENT MANAGER: window:activate for [frame: 'NaxUI Widgets'] in [application: 'widgets-app'] (0, 0, NaxUI Widgets) is not obsoleted
+469:04:35:17.377637 - FOCUS MANAGER: Locus of focus is None
+474:04:35:17.427908 - OBJECT EVENT: window:activate for [frame: 'NaxUI Widgets'] in [application: 'widgets-app'] (0, 0, NaxUI Widgets)
+729:04:35:17.511106 - EVENT MANAGER: Processing window:activate: script for event is active
+730:04:35:17.511254 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Widgets'] Recursive: False. Reason: Checking if window can be the active window
+735:04:35:17.654675 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Widgets'] Recursive: False. Reason: Setting locus of focus.
+741:04:35:17.928922 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+744:04:35:18.090825 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+752:04:35:18.257448 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Widgets'] Recursive: False. Reason: Setting locus of focus.
+754:04:35:18.317574 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+798:04:35:19.240558 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+800:04:35:19.289118 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+830:04:35:19.678333 - SPEECH OUTPUT: 'NaxUI Widgets frame.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+839:^^^^^ PROCESS OBJECT EVENT window:activate ^^^^^
+841:04:35:19.684768 - EVENT MANAGER: Dequeued object:state-changed:focused for [panel: 'group'] in [application: 'widgets-app'] (1, 0, 0)
+843:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+844:04:35:19.684914 - EVENT MANAGER: object:state-changed:focused for [panel: 'group'] in [application: 'widgets-app'] (1, 0, 0) is not obsoleted
+845:04:35:19.685109 - OBJECT EVENT: object:state-changed:focused for [panel: 'group'] in [application: 'widgets-app'] (1, 0, 0)
+846:04:35:19.726329 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+863:04:35:19.811220 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+864:04:35:19.811369 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+866:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+891:04:35:19.844021 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Widgets'] Recursive: False. Reason: Checking if window can be the active window
+902:04:35:19.985653 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+922:04:35:20.099665 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Widgets']
+924:04:35:20.101355 - AXObject: Clearing AT-SPI cache on [panel: 'group'] Recursive: False. Reason: Setting locus of focus.
+929:04:35:20.407917 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+930:04:35:20.440258 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+931:04:35:20.586252 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+934:04:35:20.683775 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+935:04:35:20.829135 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+938:04:35:20.958548 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+942:04:35:20.990946 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+943:04:35:20.991064 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+945:04:35:21.023297 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+972:04:35:21.201376 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1001:04:35:21.203544 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1002:04:35:21.233731 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1004:04:35:21.234397 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1006:04:35:21.266102 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1009:04:35:21.299548 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1014:04:35:21.332028 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1019:04:35:22.315983 - AXObject: find_all_descendants: 44 matches found in 0.9825s
+1040:04:35:23.867510 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1096:04:35:23.932027 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1100:04:35:23.932635 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1106:04:35:23.937574 - SPEECH OUTPUT: 'Switching tabs rebuilds the same node tree with a different selected index. tabs · table · 10k virtual list The same builders produce native layout and Web HTML; only the draw/emit layer differs. The active tab is stored in a signal. Native hit-tests the strip; Web emits role=tablist/tab/tabpanel. Tabs and table use the same value-semantic tree as native and web. 10,000 rows · materialized 0-10 (11 nodes) · scroll offset 0 Virtual row 0 Virtual row 1 Virtual row 2 Virtual row 3 Virtual row 4 Virtual row 5 Virtual row 6 Virtual row 7 Virtual row 8 Scroll the virtual list to move the visible window without constructing all 10,000 rows. Virtual row 9 Virtual row 10.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1116:04:35:23.996880 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1123:04:35:38.254666 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Widgets'] Recursive: False. Reason: Checking if window can be the active window
+1125:04:35:38.307320 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1149:04:35:38.309411 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1153:04:35:38.309552 - SPEECH OUTPUT: 'tab' {'established': False}
+1195:04:35:38.317287 - EVENT MANAGER: object:state-changed:focused for [page tab: 'Overview'] in [application: 'widgets-app'] (1, 0, 0)
+1196:04:35:38.317329 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1197:04:35:38.317411 - EVENT MANAGER: Queueing object:state-changed:focused for [page tab: 'Overview'] in [application: 'widgets-app'] (1, 0, 0)
+1203:04:35:38.327486 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1208:04:35:38.343390 - EVENT MANAGER: Dequeued object:state-changed:focused for [page tab: 'Overview'] in [application: 'widgets-app'] (1, 0, 0)
+1210:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 1) vvvvv
+1211:04:35:38.343525 - EVENT MANAGER: object:state-changed:focused for [page tab: 'Overview'] in [application: 'widgets-app'] (1, 0, 0) is not obsoleted
+1212:04:35:38.343616 - OBJECT EVENT: object:state-changed:focused for [page tab: 'Overview'] in [application: 'widgets-app'] (1, 0, 0)
+1213:04:35:38.440080 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1230:04:35:38.588589 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+1231:04:35:38.588722 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1232:04:35:38.617197 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1233:04:35:38.681849 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1235:04:35:38.746582 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1237:04:35:38.746825 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Widgets'] Recursive: False. Reason: Checking if window can be the active window
+1241:04:35:38.845540 - AXObject: Clearing AT-SPI cache on [page tab: 'Overview'] Recursive: False. Reason: Setting locus of focus.
+1246:04:35:39.151588 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1247:04:35:39.184121 - FOCUS MANAGER: Locus of focus is [page tab: 'Overview']
+1248:04:35:39.329770 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1251:04:35:39.426943 - FOCUS MANAGER: Locus of focus is [page tab: 'Overview']
+1252:04:35:39.572388 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1255:04:35:39.734501 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1259:04:35:39.799490 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1260:04:35:39.799605 - FOCUS MANAGER: Locus of focus is [page tab: 'Overview']
+1272:04:35:39.880427 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1298:04:35:40.091284 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1329:04:35:40.093455 - FOCUS MANAGER: Locus of focus is [page tab: 'Overview']
+1331:04:35:40.093822 - FOCUS MANAGER: Locus of focus is [page tab: 'Overview']
+1335:04:35:40.155884 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1343:04:35:40.188333 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1344:04:35:40.252814 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1366:04:35:40.317406 - SPEECH OUTPUT: 'Overview page tab.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1376:04:35:40.413904 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1378:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+1385:04:35:40.510662 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children
+1403:04:35:40.659331 - FOCUS MANAGER: Locus of focus is [page tab: 'Overview']
+1408:04:35:40.672153 - FOCUS MANAGER: Locus of focus is [page tab: 'Overview']
+1420:04:35:40.752235 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Widgets'] has 1 children

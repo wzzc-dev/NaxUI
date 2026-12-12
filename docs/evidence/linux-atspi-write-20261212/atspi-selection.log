@@ -1,0 +1,8 @@
+atspi-selection: app='gtk_a11y_selection_probe' frame='NaxUI AT-SPI Selection Probe'
+atspi-selection: role='entry' name='文本' text='你好🙂B' chars=4 utf8-bytes=11
+atspi-selection: reverse caret=1 n_selections=1 start=1 end=4 selected='好🙂B'
+atspi-selection: clamped-empty caret=4 n_selections=0 start=0 end=0 selected=''
+atspi-selection: clamped-full caret=4 n_selections=1 start=0 end=4 selected='你好🙂B'
+atspi-selection: inactive caret=4 n_selections=0 start=0 end=0 selected=''
+atspi-selection: signals caret-moved=[4] selection-changed=2
+atspi-selection: PASS

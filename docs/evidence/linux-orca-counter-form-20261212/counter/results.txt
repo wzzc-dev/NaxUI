@@ -1,0 +1,29 @@
+PASS	focus-initial	observed
+PASS	focus-tab1	−1
+PASS	focus-tab2	+1
+PASS	focus-tab3	Reset
+PASS	a11y-reset-before	snapshot
+PASS	counter-initial-value	12
+PASS	a11y-reset-after-space	snapshot
+PASS	counter-reset-space	label 12 -> 0
+PASS	focus-checkbox	已完成
+PASS	a11y-checkbox-before	snapshot
+PASS	a11y-checkbox-after-space	snapshot
+PASS	counter-checkbox-space	checked false -> true
+PASS	focus-entry	你的名字
+PASS	a11y-entry-value	你的名字
+PASS	counter-entry-input	value=ada
+PASS	focus-multiline	备注（支持多行、Ctrl+C/X/V）
+PASS	a11y-multiline-value	备注（支持多行、Ctrl+C/X/V）
+PASS	counter-multiline-input	value=hi
+PASS	screenshot	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/counter/screenshot.png
+PASS	orca-speech-startup	Screen reader on.
+PASS	orca-speech-frame	NaxUI Native Counter frame.
+PASS	orca-speech-tab1	−1 push button.
+PASS	orca-speech-tab2	+1 push button.
+PASS	orca-speech-tab3	Reset push button.
+PASS	orca-speech-checkbox	已完成 check box not checked.
+PASS	orca-speech-entry	你的名字 entry.
+PASS	orca-speech-multiline	备注（支持多行、Ctrl+C/X/V） entry.
+PASS	speech-audio	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/counter/speech.wav
+PASS	orca-speech-log	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/counter/orca-speech.log

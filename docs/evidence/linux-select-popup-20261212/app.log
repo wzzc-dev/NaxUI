@@ -1,0 +1,3 @@
+native: color-emoji state=monochrome font="" file=""
+[NaxUI] wrote ./naxui-form-widgets.png
+native: GTK3 + GtkGLArea window backend (:79)

@@ -1,0 +1,2 @@
+a11y-json: focused_count=1 names=['备注（支持多行、Ctrl+C/X/V）']
+a11y-json: focused role='textbox' value='hi' flags=checked:False selected:False expanded:False

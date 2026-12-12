@@ -87,35 +87,63 @@ static int write_png(const char *path, XImage *image, int width, int height) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3) {
-        fprintf(stderr, "usage: %s <title|root|0xid> <out.png>\n", argv[0]);
+    int sample_mode = argc >= 3 && strcmp(argv[1], "--sample") == 0;
+    if ((!sample_mode && argc != 3) || (sample_mode && argc < 4)) {
+        fprintf(stderr,
+                "usage: %s <title|root|0xid> <out.png>\n"
+                "       %s --sample <title|root|0xid> <x,y> [<x,y> ...]\n",
+                argv[0], argv[0]);
         return 2;
     }
+    const char *target_arg = sample_mode ? argv[2] : argv[1];
     Display *dpy = XOpenDisplay(NULL);
     if (!dpy) {
         fprintf(stderr, "x11_capture: cannot open DISPLAY\n");
         return 4;
     }
     Window target = 0;
-    if (strcmp(argv[1], "root") == 0) {
+    if (strcmp(target_arg, "root") == 0) {
         target = DefaultRootWindow(dpy);
-    } else if (argv[1][0] == '0' && argv[1][1] == 'x') {
-        target = (Window) strtoul(argv[1] + 2, NULL, 16);
+    } else if (target_arg[0] == '0' && target_arg[1] == 'x') {
+        target = (Window) strtoul(target_arg + 2, NULL, 16);
     } else {
-        target = find_window(dpy, DefaultRootWindow(dpy), argv[1]);
+        target = find_window(dpy, DefaultRootWindow(dpy), target_arg);
     }
     XWindowAttributes attrs;
     if (!target || !XGetWindowAttributes(dpy, target, &attrs)) {
-        fprintf(stderr, "x11_capture: window %s not found\n", argv[1]);
+        fprintf(stderr, "x11_capture: window %s not found\n", target_arg);
         XCloseDisplay(dpy);
         return 3;
     }
     XImage *image = XGetImage(dpy, target, 0, 0, attrs.width, attrs.height,
                               AllPlanes, ZPixmap);
     if (!image) {
-        fprintf(stderr, "x11_capture: XGetImage failed for %s\n", argv[1]);
+        fprintf(stderr, "x11_capture: XGetImage failed for %s\n", target_arg);
         XCloseDisplay(dpy);
         return 5;
+    }
+    if (sample_mode) {
+        for (int i = 3; i < argc; ++i) {
+            int x = 0;
+            int y = 0;
+            if (sscanf(argv[i], "%d,%d", &x, &y) != 2 ||
+                x < 0 || y < 0 || x >= attrs.width || y >= attrs.height) {
+                fprintf(stderr,
+                        "x11_capture: sample coordinate %s is outside %dx%d\n",
+                        argv[i], attrs.width, attrs.height);
+                XDestroyImage(image);
+                XCloseDisplay(dpy);
+                return 2;
+            }
+            unsigned long pixel = XGetPixel(image, x, y);
+            unsigned int r = channel(pixel, image->red_mask);
+            unsigned int g = channel(pixel, image->green_mask);
+            unsigned int b = channel(pixel, image->blue_mask);
+            printf("x=%d y=%d rgb=#%02x%02x%02x\n", x, y, r, g, b);
+        }
+        XDestroyImage(image);
+        XCloseDisplay(dpy);
+        return 0;
     }
     unsigned char seen[1 << 15] = {0};
     int distinct = 0;

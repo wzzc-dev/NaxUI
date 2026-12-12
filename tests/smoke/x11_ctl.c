@@ -78,7 +78,7 @@ static int count_colors(Display *dpy, Window window) {
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        fprintf(stderr, "usage: %s <find|resize|geometry|colors|cycle|a11y> <title|0xid> [w h]\n",
+        fprintf(stderr, "usage: %s <find|resize|move|geometry|colors|cycle|a11y|close> <title|0xid> [w h|x y]\n",
                 argv[0]);
         return 2;
     }
@@ -98,6 +98,13 @@ int main(int argc, char **argv) {
         } else {
             XResizeWindow(dpy, window, (unsigned int) atoi(argv[3]),
                           (unsigned int) atoi(argv[4]));
+        }
+    } else if (strcmp(argv[1], "move") == 0) {
+        if (argc < 5) {
+            fprintf(stderr, "x11_ctl: move needs x and y\n");
+            status = 2;
+        } else {
+            XMoveWindow(dpy, window, atoi(argv[3]), atoi(argv[4]));
         }
     } else if (strcmp(argv[1], "geometry") == 0) {
         XWindowAttributes attrs;
@@ -127,6 +134,22 @@ int main(int argc, char **argv) {
         } else {
             printf("%.*s\n", (int) nitems, data);
             XFree(data);
+        }
+    } else if (strcmp(argv[1], "close") == 0) {
+        Atom protocols = XInternAtom(dpy, "WM_PROTOCOLS", False);
+        Atom delete_window = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
+        XEvent event;
+        memset(&event, 0, sizeof(event));
+        event.xclient.type = ClientMessage;
+        event.xclient.window = window;
+        event.xclient.message_type = protocols;
+        event.xclient.format = 32;
+        event.xclient.data.l[0] = (long) delete_window;
+        event.xclient.data.l[1] = CurrentTime;
+        if (!XSendEvent(dpy, window, False, NoEventMask, &event)) {
+            fprintf(stderr, "x11_ctl: cannot send WM_DELETE_WINDOW to 0x%lx\n",
+                    (unsigned long) window);
+            status = 5;
         }
     } else {
         fprintf(stderr, "x11_ctl: unknown command %s\n", argv[1]);

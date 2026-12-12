@@ -38,6 +38,69 @@ fn nu_window_width(int id):int
 #linkid nu_window_height
 fn nu_window_height(int id):int
 
+#linkid nu_window_set_mode
+fn nu_window_set_mode(int id, int mode):int
+
+#linkid nu_window_mode
+fn nu_window_mode(int id):int
+
+#linkid nu_window_set_position
+fn nu_window_set_position(int id, int x, int y):int
+
+#linkid nu_window_position_known
+fn nu_window_position_known(int id):int
+
+#linkid nu_window_position_x
+fn nu_window_position_x(int id):int
+
+#linkid nu_window_position_y
+fn nu_window_position_y(int id):int
+
+#linkid nu_window_set_borderless
+fn nu_window_set_borderless(int id, int borderless):int
+
+#linkid nu_window_borderless
+fn nu_window_borderless(int id):int
+
+#linkid nu_monitor_count
+fn nu_monitor_count():int
+
+#linkid nu_monitor_primary
+fn nu_monitor_primary():int
+
+#linkid nu_monitor_x
+fn nu_monitor_x(int index):int
+
+#linkid nu_monitor_y
+fn nu_monitor_y(int index):int
+
+#linkid nu_monitor_width
+fn nu_monitor_width(int index):int
+
+#linkid nu_monitor_height
+fn nu_monitor_height(int index):int
+
+#linkid nu_monitor_work_x
+fn nu_monitor_work_x(int index):int
+
+#linkid nu_monitor_work_y
+fn nu_monitor_work_y(int index):int
+
+#linkid nu_monitor_work_width
+fn nu_monitor_work_width(int index):int
+
+#linkid nu_monitor_work_height
+fn nu_monitor_work_height(int index):int
+
+#linkid nu_monitor_scale_milli
+fn nu_monitor_scale_milli(int index):int
+
+#linkid nu_window_monitor
+fn nu_window_monitor(int id):int
+
+#linkid nu_window_scale_milli
+fn nu_window_scale_milli(int id):int
+
 #linkid nu_event_window
 fn nu_event_window():int
 
@@ -162,6 +225,12 @@ fn nu_event_ctrl():int
 
 #linkid nu_event_alt
 fn nu_event_alt():int
+
+#linkid nu_event_meta
+fn nu_event_meta():int
+
+#linkid nu_event_repeat
+fn nu_event_repeat():int
 
 #linkid nu_set_a11y_json
 fn nu_set_a11y_json(libc.cstr json)
@@ -1613,10 +1682,36 @@ fn empty_window_view():ui.node_t {
     return ui.text('')
 }
 
+pub type window_mode_t = enum {
+    RESTORED,
+    MAXIMIZED,
+    MINIMIZED,
+    FULLSCREEN,
+}
+
+pub type monitor_info_t = struct {
+    bool valid = false
+    int index = -1
+    bool primary = false
+    int x = 0
+    int y = 0
+    int width = 0
+    int height = 0
+    int work_x = 0
+    int work_y = 0
+    int work_width = 0
+    int work_height = 0
+    int scale_milli = 0
+}
+
 pub type window_spec_t = struct {
     string title
     int width
     int height
+    int x = -1
+    int y = -1
+    window_mode_t mode = window_mode_t.RESTORED
+    bool borderless = false
     window_view_fn_t view = empty_window_view as window_view_fn_t
 }
 
@@ -1653,6 +1748,9 @@ type run_window_t = struct {
     ui.tooltip_session_t focus_tip
     bool focus_from_keyboard
     string last_focus
+    string key_down_target
+    int key_down_token
+    bool space_key_seen
     string visible_tooltip
     [ui.scroll_offset_t] scroll_offsets
 }
@@ -2109,6 +2207,32 @@ pub fn run_windows([window_spec_t] specs):bool {
             return false
         }
         opened.push(i)
+        var configured = true
+        if spec.x >= 0 || spec.y >= 0 {
+            if spec.x < 0 || spec.y < 0 ||
+               nu_window_set_position(i, spec.x, spec.y) == 0 {
+                configured = false
+            }
+        }
+        if configured && spec.borderless &&
+           nu_window_set_borderless(i, 1) == 0 {
+            configured = false
+        }
+        if configured && spec.mode != window_mode_t.RESTORED &&
+           nu_window_set_mode(i, spec.mode as int) == 0 {
+            configured = false
+        }
+        if !configured {
+            println(fmt.sprintf(
+                '[NaxUI] backend %s could not apply the requested position/state/borderless settings for window id=%d; request failed closed',
+                backend_name(), i,
+            ))
+            for opened_id in opened {
+                nu_window_close(opened_id)
+            }
+            nu_close()
+            return false
+        }
         i += 1
     }
     return run_open_windows(specs)
@@ -2151,6 +2275,92 @@ pub fn window_width(int id):int {
 
 pub fn window_height(int id):int {
     return nu_window_height(id)
+}
+
+pub fn set_window_mode(int id, window_mode_t mode):bool {
+    return nu_window_set_mode(id, mode as int) == 1
+}
+
+pub fn window_mode(int id):window_mode_t {
+    var mode = nu_window_mode(id)
+    if mode == 1 { return window_mode_t.MAXIMIZED }
+    if mode == 2 { return window_mode_t.MINIMIZED }
+    if mode == 3 { return window_mode_t.FULLSCREEN }
+    return window_mode_t.RESTORED
+}
+
+pub fn set_window_position(int id, int x, int y):bool {
+    return nu_window_set_position(id, x, y) == 1
+}
+
+pub fn window_position_known(int id):bool {
+    return nu_window_position_known(id) == 1
+}
+
+pub fn window_x(int id):int {
+    return nu_window_position_x(id)
+}
+
+pub fn window_y(int id):int {
+    return nu_window_position_y(id)
+}
+
+pub fn set_window_borderless(int id, bool borderless):bool {
+    var flag = 0
+    if borderless { flag = 1 }
+    return nu_window_set_borderless(id, flag) == 1
+}
+
+pub fn window_borderless(int id):bool {
+    return nu_window_borderless(id) == 1
+}
+
+pub fn monitor_count():int {
+    var count = nu_monitor_count()
+    if count < 0 { return 0 }
+    if count > 16 { return 16 }
+    return count
+}
+
+pub fn primary_monitor():int {
+    var count = monitor_count()
+    if count == 0 { return -1 }
+    var primary = nu_monitor_primary()
+    if primary < 0 || primary >= count { return 0 }
+    return primary
+}
+
+pub fn monitor_info(int index):monitor_info_t {
+    var info = monitor_info_t{}
+    if index < 0 || index >= monitor_count() { return info }
+    info.valid = true
+    info.index = index
+    info.primary = index == primary_monitor()
+    info.x = nu_monitor_x(index)
+    info.y = nu_monitor_y(index)
+    info.width = nu_monitor_width(index)
+    info.height = nu_monitor_height(index)
+    info.work_x = nu_monitor_work_x(index)
+    info.work_y = nu_monitor_work_y(index)
+    info.work_width = nu_monitor_work_width(index)
+    info.work_height = nu_monitor_work_height(index)
+    info.scale_milli = nu_monitor_scale_milli(index)
+    if info.width <= 0 || info.height <= 0 || info.scale_milli <= 0 {
+        info.valid = false
+    }
+    return info
+}
+
+pub fn window_monitor(int id):int {
+    var index = nu_window_monitor(id)
+    if index < 0 || index >= monitor_count() { return -1 }
+    return index
+}
+
+pub fn window_scale_milli(int id):int {
+    var scale = nu_window_scale_milli(id)
+    if scale <= 0 { return 0 }
+    return scale
 }
 
 pub fn quit() {
@@ -2484,9 +2694,25 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         var select_path = nu_event_text().to_string()
         if select_path.len() > 0 {
             w.state.focus = select_path
-            w.state.anchor = nu_event_key()
-            w.state.caret = nu_event_scroll() as int
+            w.state.focus_editable = focus_is_editable(w.hits, select_path)
+            var selection_value = ui.node_text_at(w.root, select_path)
+            w.state.anchor = caret_clamp(selection_value, nu_event_key())
+            w.state.caret = caret_clamp(selection_value, nu_event_scroll() as int)
             w.state.dirty = true
+            match ui.node_at_path(w.root, select_path) {
+                is ui.node_t node -> {
+                    if node.kind == ui.kind_t.RICH_EDITOR {
+                        dispatch_rich_editor(
+                            w,
+                            ui.rich_editor_set_selection(
+                                node.editor, w.state.anchor, w.state.caret,
+                            ),
+                        )
+                    }
+                }
+                is null -> {
+                }
+            }
         }
         return
     }
@@ -2715,10 +2941,37 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         return
     }
     if ev == 4 {
+        var committed = nu_event_text().to_string()
         if w.state.open_select.len() > 0 {
             match ui.node_at_path(w.root, w.state.open_select) {
                 is ui.node_t node -> {
-                    var committed = nu_event_text().to_string()
+                    if node.kind == ui.kind_t.SELECT && !node.disabled &&
+                       committed == ' ' {
+                        if node.multi {
+                            if w.state.select_cursor >= 0 {
+                                ui.dispatch(w.root, ui.multi_toggle(
+                                    w.state.open_select, w.state.select_cursor,
+                                ))
+                                rebuild_window(w)
+                            }
+                            return
+                        }
+                        if !node.search_enabled && node.options.len() > 0 {
+                            var picked = w.state.select_cursor
+                            if picked < 0 { picked = 0 }
+                            if picked >= node.options.len() {
+                                picked = node.options.len() - 1
+                            }
+                            var select_path = w.state.open_select
+                            w.state.open_select = ''
+                            w.state.select_query = ''
+                            ui.dispatch(w.root, ui.select_value(
+                                select_path, picked,
+                            ))
+                            rebuild_window(w)
+                            return
+                        }
+                    }
                     if node.kind == ui.kind_t.SELECT && node.search_enabled &&
                        !node.disabled && committed.len() > 0 &&
                        !(node.multi && committed == ' ') {
@@ -2736,9 +2989,18 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
             }
         }
         if !w.state.focus_editable {
+            // GTK/X11 report printable Space through the text/commit path,
+            // while Windows also reports WM_CHAR. Treat a lone space on a
+            // non-editable focused control as its keyboard activation key.
+            if committed == ' ' {
+                if w.state.focus.len() > 0 && !w.space_key_seen {
+                    ui.tap(w.root, w.state.focus)
+                    settle_window_event(w)
+                }
+                w.space_key_seen = false
+            }
             return
         }
-        var committed = nu_event_text().to_string()
         if committed.len() == 0 {
             return
         }
@@ -2833,6 +3095,10 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
     }
     if ev == 3 {
         handle_window_key(w)
+        return
+    }
+    if ev == 23 {
+        handle_window_key_up(w)
         return
     }
 }
@@ -3129,7 +3395,7 @@ fn handle_window_pointer_press(ref<run_window_t> w) {
                                 w.state.caret = -1
                             }
                             if hit.path != w.state.active_modal {
-                                ui.tap(w.root, hit.path)
+                                ui.tap_at(w.root, hit.path, px, py)
                             }
                             settle_window_event(w)
                         }
@@ -3152,9 +3418,75 @@ fn handle_window_pointer_press(ref<run_window_t> w) {
     return
 }
 
+fn handle_window_key_up(ref<run_window_t> w) {
+    var key = nu_event_key()
+    if key == 32 {
+        w.space_key_seen = false
+    }
+    var target = w.key_down_target
+    var matched = w.key_down_token == key && target.len() > 0
+    w.key_down_token = 0
+    w.key_down_target = ''
+    if !matched {
+        return
+    }
+    if target.len() == 0 {
+        return
+    }
+    if !ui.key_handler_present(w.root, target, false) {
+        return
+    }
+    if key == 0 {
+        return
+    }
+    ui.dispatch_focused(
+        w.root,
+        target,
+        ui.key_up(
+            target,
+            key,
+            nu_event_shift() == 1,
+            nu_event_ctrl() == 1,
+            nu_event_alt() == 1,
+            nu_event_meta() == 1,
+        ),
+    )
+    rebuild_window(w)
+}
+
 fn handle_window_key(ref<run_window_t> w) {
     w.focus_from_keyboard = true
     var key = nu_event_key()
+    if key == 32 {
+        w.space_key_seen = true
+    }
+    var focus = w.state.focus
+    var has_down = ui.key_handler_present(w.root, focus, true)
+    var has_up = ui.key_handler_present(w.root, focus, false)
+    if has_down || has_up {
+        w.key_down_target = focus
+        w.key_down_token = key
+    } else {
+        w.key_down_target = ''
+        w.key_down_token = 0
+    }
+    if has_down {
+        ui.dispatch_focused(
+            w.root,
+            w.state.focus,
+            ui.key_down(
+                w.state.focus,
+                key,
+                nu_event_shift() == 1,
+                nu_event_ctrl() == 1,
+                nu_event_alt() == 1,
+                nu_event_meta() == 1,
+                nu_event_repeat() == 1,
+            ),
+        )
+        rebuild_window(w)
+        return
+    }
     if key == 27 {
         w.pointer_tip = ui.tooltip_session_clear()
         w.focus_tip = ui.tooltip_session_clear()

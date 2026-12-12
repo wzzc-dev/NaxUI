@@ -12,6 +12,7 @@
 #include <math.h>
 
 #include "../native/image.h"
+#include "../native/platform.h"
 
 typedef void *EGLDisplay;
 typedef void *EGLSurface;
@@ -167,6 +168,68 @@ void ntx_draw_text(cairo_t *cr, const char *text, int x, int y, int size, int bo
 #define MAX_CLIPS 32
 
 typedef struct {
+    const char *name;
+    int capacity;
+    unsigned long dropped;
+    int reported;
+} nu_gpu_drop_counter_t;
+
+static nu_gpu_drop_counter_t g_gpu_drop_counters[NAXUI_DROP_RESOURCE_COUNT] = {
+    {"shapes", MAX_SHAPES, 0, 0},
+    {"texts", MAX_TEXTS, 0, 0},
+    {"images", MAX_IMAGES, 0, 0},
+    {"clips", MAX_CLIPS, 0, 0},
+};
+
+unsigned long nu_gpu_drop_count(int resource) {
+    if (resource < 0 || resource >= NAXUI_DROP_RESOURCE_COUNT) return 0;
+    return g_gpu_drop_counters[resource].dropped;
+}
+
+int nu_gpu_drop_capacity(int resource) {
+    if (resource < 0 || resource >= NAXUI_DROP_RESOURCE_COUNT) return 0;
+    return g_gpu_drop_counters[resource].capacity;
+}
+
+const char *nu_gpu_drop_resource_name(int resource) {
+    if (resource < 0 || resource >= NAXUI_DROP_RESOURCE_COUNT) return NULL;
+    return g_gpu_drop_counters[resource].name;
+}
+
+void nu_gpu_drop_print(void) {
+    unsigned long total = 0;
+    for (int i = 0; i < NAXUI_DROP_RESOURCE_COUNT; ++i) {
+        total += g_gpu_drop_counters[i].dropped;
+    }
+    if (total == 0) return;
+    fprintf(stderr,
+            "native: GPU dropped primitives: shapes=%lu texts=%lu images=%lu clips=%lu\n",
+            g_gpu_drop_counters[NAXUI_DROP_SHAPES].dropped,
+            g_gpu_drop_counters[NAXUI_DROP_TEXTS].dropped,
+            g_gpu_drop_counters[NAXUI_DROP_IMAGES].dropped,
+            g_gpu_drop_counters[NAXUI_DROP_CLIPS].dropped);
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((destructor))
+#endif
+static void nu_gpu_drop_on_exit(void) {
+    nu_gpu_drop_print();
+}
+
+static void nu_gpu_note_drop(int resource) {
+    if (resource < 0 || resource >= NAXUI_DROP_RESOURCE_COUNT) return;
+    nu_gpu_drop_counter_t *counter = &g_gpu_drop_counters[resource];
+    counter->dropped += 1;
+    if (!counter->reported) {
+        counter->reported = 1;
+        fprintf(stderr,
+                "native: GPU capacity exceeded: resource=%s capacity=%d dropped=%lu\n",
+                counter->name, counter->capacity, counter->dropped);
+    }
+}
+
+typedef struct {
     int is_line;
     int x, y, w, h;
     int x2, y2, width;
@@ -269,7 +332,9 @@ static cairo_surface_t *g_cairo_surface = NULL;
 static cairo_t *g_cr = NULL;
 static unsigned char *g_pixels = NULL;
 
+#ifndef NAXUI_TEST_NO_DSO_HANDLE
 void *__dso_handle = 0;
+#endif
 
 static void *load_symbol(void *lib, const char *name) {
     return lib ? dlsym(lib, name) : NULL;
@@ -619,7 +684,11 @@ void nu_gpu_rect(int x, int y, int w, int h, int rgb, int alpha, int radius) {
         cairo_fill(g_cr);
         return;
     }
-    if (!g_gpu || g_shape_count >= MAX_SHAPES) return;
+    if (!g_gpu) return;
+    if (g_shape_count >= MAX_SHAPES) {
+        nu_gpu_note_drop(NAXUI_DROP_SHAPES);
+        return;
+    }
     rect_t clip = current_clip();
     rect_t box = {x, y, w, h};
     rect_t vis = intersect_rect(clip, box);
@@ -650,7 +719,11 @@ void nu_gpu_line(int x1, int y1, int x2, int y2, int rgb, int alpha, int width) 
         cairo_stroke(g_cr);
         return;
     }
-    if (!g_gpu || g_shape_count >= MAX_SHAPES) return;
+    if (!g_gpu) return;
+    if (g_shape_count >= MAX_SHAPES) {
+        nu_gpu_note_drop(NAXUI_DROP_SHAPES);
+        return;
+    }
     rect_t clip = current_clip();
     shape_t *s = &g_shapes[g_shape_count++];
     s->is_line = 1;
@@ -728,7 +801,11 @@ void nu_gpu_text(int x, int y, const char *text, int size, int bold, int rgb, in
         ntx_draw_text(g_cr, text, x, y, size, bold, rgb, alpha);
         return;
     }
-    if (!g_gpu || g_text_count >= MAX_TEXTS) return;
+    if (!g_gpu) return;
+    if (g_text_count >= MAX_TEXTS) {
+        nu_gpu_note_drop(NAXUI_DROP_TEXTS);
+        return;
+    }
     rect_t clip = current_clip();
     text_cmd_t *t = &g_texts[g_text_count++];
     t->x = x; t->y = y; t->size = size; t->bold = bold; t->rgb = rgb; t->alpha = alpha;
@@ -743,7 +820,11 @@ int nu_gpu_image(int x, int y, int w, int h, const char *path, int opacity) {
     if (g_fallback) {
         return draw_cairo_image(g_cr, x, y, w, h, path, opacity) ? 1 : 0;
     }
-    if (!g_gpu || g_image_count >= MAX_IMAGES) return 0;
+    if (!g_gpu) return 0;
+    if (g_image_count >= MAX_IMAGES) {
+        nu_gpu_note_drop(NAXUI_DROP_IMAGES);
+        return 0;
+    }
     rect_t clip = current_clip();
     image_cmd_t *img = &g_images[g_image_count++];
     img->x = x;
@@ -780,7 +861,10 @@ void nu_gpu_push_clip(int x, int y, int w, int h) {
         }
         return;
     }
-    if (g_clip_count >= MAX_CLIPS) return;
+    if (g_clip_count >= MAX_CLIPS) {
+        nu_gpu_note_drop(NAXUI_DROP_CLIPS);
+        return;
+    }
     rect_t parent = current_clip();
     rect_t local = {x, y, w, h};
     g_clips[g_clip_count++] = intersect_rect(parent, local);
@@ -987,3 +1071,40 @@ int nu_gpu_end(const char *path) {
     cleanup_gpu();
     return status;
 }
+
+#ifdef NAXUI_TEST_HOOKS
+static void nu_gpu_test_free_queue(void) {
+    for (int i = 0; i < g_text_count; ++i) {
+        free(g_texts[i].text);
+        g_texts[i].text = NULL;
+    }
+    for (int i = 0; i < g_image_count; ++i) {
+        free(g_images[i].path);
+        g_images[i].path = NULL;
+    }
+    g_shape_count = 0;
+    g_text_count = 0;
+    g_image_count = 0;
+    g_clip_count = 0;
+    g_vertex_count = 0;
+}
+
+// Queue-only hooks for the capacity smoke test. They never initialize EGL/GL;
+// they select the GPU fixed-capacity queue directly.
+void nu_gpu_test_begin_queue(int w, int h) {
+    nu_gpu_test_free_queue();
+    g_width = w < 1 ? 1 : w;
+    g_height = h < 1 ? 1 : h;
+    g_gpu = 1;
+    g_fallback = 0;
+}
+
+void nu_gpu_test_reset_queue(void) {
+    nu_gpu_test_free_queue();
+}
+
+void nu_gpu_test_end_queue(void) {
+    nu_gpu_test_free_queue();
+    g_gpu = 0;
+}
+#endif

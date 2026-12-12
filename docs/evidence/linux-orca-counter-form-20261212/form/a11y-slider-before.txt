@@ -1,0 +1,2 @@
+a11y-json: focused_count=1 names=['Volume']
+a11y-json: focused role='slider' value='40' flags=checked:False selected:False expanded:False

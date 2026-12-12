@@ -1,0 +1,640 @@
+27068:[Sat Dec 12 04:35:08 2026 : 439238] speechd:    speak_queue Sending 5000 samples to audio.
+27071:[Sat Dec 12 04:35:08 2026 : 439489] speechd:    speak_queue Sent to audio.
+27111:[Sat Dec 12 04:35:08 2026 : 441847] speechd:    speak_queue Sending 3048 samples to audio.
+27113:[Sat Dec 12 04:35:08 2026 : 441885] speechd:    speak_queue Sent to audio.
+27153:[Sat Dec 12 04:35:08 2026 : 442459] speechd:    speak_queue Sending 397 samples to audio.
+27170:[Sat Dec 12 04:35:08 2026 : 442532] speechd:    speak_queue Sent to audio.
+27215:[Sat Dec 12 04:35:08 2026 : 447028] speechd:    speak_queue Sending 5000 samples to audio.
+27216:[Sat Dec 12 04:35:08 2026 : 447077] speechd:    speak_queue Sent to audio.
+27240:[Sat Dec 12 04:35:08 2026 : 447905] speechd:    speak_queue Sending 997 samples to audio.
+27257:[Sat Dec 12 04:35:08 2026 : 447982] speechd:    speak_queue Sent to audio.
+27296:[Sat Dec 12 04:35:08 2026 : 452461] speechd:    speak_queue Sending 5000 samples to audio.
+27299:[Sat Dec 12 04:35:08 2026 : 452526] speechd:    speak_queue Sent to audio.
+27325:[Sat Dec 12 04:35:08 2026 : 456661] speechd:    speak_queue Sending 5000 samples to audio.
+27328:[Sat Dec 12 04:35:08 2026 : 456714] speechd:    speak_queue Sent to audio.
+27352:[Sat Dec 12 04:35:08 2026 : 458797] speechd:    speak_queue Sending 2598 samples to audio.
+27354:[Sat Dec 12 04:35:08 2026 : 458828] speechd:    speak_queue Sent to audio.
+27387:[Sat Dec 12 04:35:08 2026 : 459608] speechd:    speak_queue Sending 859 samples to audio.
+27388:[Sat Dec 12 04:35:08 2026 : 459623] speechd:    speak_queue Sent to audio.
+27604:[Sat Dec 12 04:35:19 2026 : 694250] speechd:    speak_queue Sending 5000 samples to audio.
+27609:[Sat Dec 12 04:35:19 2026 : 694440] speechd:    speak_queue Sent to audio.
+27633:[Sat Dec 12 04:35:19 2026 : 698724] speechd:    speak_queue Sending 2430 samples to audio.
+27650:[Sat Dec 12 04:35:19 2026 : 698777] speechd:    speak_queue Sent to audio.
+27691:[Sat Dec 12 04:35:19 2026 : 699711] speechd:    speak_queue Sending 397 samples to audio.
+27708:[Sat Dec 12 04:35:19 2026 : 699768] speechd:    speak_queue Sent to audio.
+27750:[Sat Dec 12 04:35:19 2026 : 708815] speechd:    speak_queue Sending 5000 samples to audio.
+27753:[Sat Dec 12 04:35:19 2026 : 708874] speechd:    speak_queue Sent to audio.
+27796:[Sat Dec 12 04:35:19 2026 : 712741] speechd:    speak_queue Sending 2078 samples to audio.
+27799:[Sat Dec 12 04:35:19 2026 : 712802] speechd:    speak_queue Sent to audio.
+27836:[Sat Dec 12 04:35:19 2026 : 718359] speechd:    speak_queue Sending 5000 samples to audio.
+27837:[Sat Dec 12 04:35:19 2026 : 718411] speechd:    speak_queue Sent to audio.
+27862:[Sat Dec 12 04:35:19 2026 : 722056] speechd:    speak_queue Sending 5000 samples to audio.
+27866:[Sat Dec 12 04:35:19 2026 : 722138] speechd:    speak_queue Sent to audio.
+27892:[Sat Dec 12 04:35:19 2026 : 725897] speechd:    speak_queue Sending 5000 samples to audio.
+27895:[Sat Dec 12 04:35:19 2026 : 725967] speechd:    speak_queue Sent to audio.
+27920:[Sat Dec 12 04:35:19 2026 : 729767] speechd:    speak_queue Sending 5000 samples to audio.
+27924:[Sat Dec 12 04:35:19 2026 : 729836] speechd:    speak_queue Sent to audio.
+27950:[Sat Dec 12 04:35:19 2026 : 733623] speechd:    speak_queue Sending 5000 samples to audio.
+27953:[Sat Dec 12 04:35:19 2026 : 733675] speechd:    speak_queue Sent to audio.
+27977:[Sat Dec 12 04:35:19 2026 : 735820] speechd:    speak_queue Sending 2827 samples to audio.
+27979:[Sat Dec 12 04:35:19 2026 : 735847] speechd:    speak_queue Sent to audio.
+28013:[Sat Dec 12 04:35:19 2026 : 736112] speechd:    speak_queue Sending 154 samples to audio.
+28014:[Sat Dec 12 04:35:19 2026 : 736124] speechd:    speak_queue Sent to audio.
+28279:[Sat Dec 12 04:35:23 2026 : 944930] speechd:    speak_queue Sending 5000 samples to audio.
+28283:[Sat Dec 12 04:35:23 2026 : 945229] speechd:    speak_queue Sent to audio.
+28323:[Sat Dec 12 04:35:23 2026 : 946896] speechd:    speak_queue Sending 1570 samples to audio.
+28325:[Sat Dec 12 04:35:23 2026 : 946935] speechd:    speak_queue Sent to audio.
+28365:[Sat Dec 12 04:35:23 2026 : 952540] speechd:    speak_queue Sending 5000 samples to audio.
+28368:[Sat Dec 12 04:35:23 2026 : 952588] speechd:    speak_queue Sent to audio.
+28394:[Sat Dec 12 04:35:23 2026 : 955816] speechd:    speak_queue Sending 2872 samples to audio.
+28411:[Sat Dec 12 04:35:23 2026 : 955890] speechd:    speak_queue Sent to audio.
+28449:[Sat Dec 12 04:35:23 2026 : 961490] speechd:    speak_queue Sending 5000 samples to audio.
+28452:[Sat Dec 12 04:35:23 2026 : 961538] speechd:    speak_queue Sent to audio.
+28478:[Sat Dec 12 04:35:23 2026 : 963411] speechd:    speak_queue Sending 1640 samples to audio.
+28480:[Sat Dec 12 04:35:23 2026 : 963448] speechd:    speak_queue Sent to audio.
+28513:[Sat Dec 12 04:35:23 2026 : 964097] speechd:    speak_queue Sending 440 samples to audio.
+28514:[Sat Dec 12 04:35:23 2026 : 964122] speechd:    speak_queue Sent to audio.
+28647:[Sat Dec 12 04:35:23 2026 : 979400] speechd:    speak_queue Sending 5000 samples to audio.
+28651:[Sat Dec 12 04:35:23 2026 : 979618] speechd:    speak_queue Sent to audio.
+28675:[Sat Dec 12 04:35:23 2026 : 989642] speechd:    speak_queue Sending 5000 samples to audio.
+28678:[Sat Dec 12 04:35:23 2026 : 989707] speechd:    speak_queue Sent to audio.
+28720:[Sat Dec 12 04:35:23 2026 : 990865] speechd:    speak_queue Sending 451 samples to audio.
+28722:[Sat Dec 12 04:35:23 2026 : 990909] speechd:    speak_queue Sent to audio.
+28761:[Sat Dec 12 04:35:23 2026 : 991930] speechd:    speak_queue Sending 397 samples to audio.
+28762:[Sat Dec 12 04:35:23 2026 : 991946] speechd:    speak_queue Sent to audio.
+28821:[Sat Dec 12 04:35:24 2026 : 2329] speechd:    speak_queue Sending 5000 samples to audio.
+28824:[Sat Dec 12 04:35:24 2026 : 2399] speechd:    speak_queue Sent to audio.
+28865:[Sat Dec 12 04:35:24 2026 : 8643] speechd:    speak_queue Sending 2982 samples to audio.
+28869:[Sat Dec 12 04:35:24 2026 : 8719] speechd:    speak_queue Sent to audio.
+28910:[Sat Dec 12 04:35:24 2026 : 16772] speechd:    speak_queue Sending 5000 samples to audio.
+28912:[Sat Dec 12 04:35:24 2026 : 16841] speechd:    speak_queue Sent to audio.
+28939:[Sat Dec 12 04:35:24 2026 : 27150] speechd:    speak_queue Sending 5000 samples to audio.
+28941:[Sat Dec 12 04:35:24 2026 : 27258] speechd:    speak_queue Sent to audio.
+28965:[Sat Dec 12 04:35:24 2026 : 29397] speechd:    speak_queue Sending 1025 samples to audio.
+28982:[Sat Dec 12 04:35:24 2026 : 29444] speechd:    speak_queue Sent to audio.
+29039:[Sat Dec 12 04:35:24 2026 : 35913] speechd:    speak_queue Sending 3043 samples to audio.
+29041:[Sat Dec 12 04:35:24 2026 : 35974] speechd:    speak_queue Sent to audio.
+29084:[Sat Dec 12 04:35:24 2026 : 46478] speechd:    speak_queue Sending 5000 samples to audio.
+29086:[Sat Dec 12 04:35:24 2026 : 46551] speechd:    speak_queue Sent to audio.
+29127:[Sat Dec 12 04:35:24 2026 : 50193] speechd:    speak_queue Sending 1725 samples to audio.
+29129:[Sat Dec 12 04:35:24 2026 : 50246] speechd:    speak_queue Sent to audio.
+29171:[Sat Dec 12 04:35:24 2026 : 59396] speechd:    speak_queue Sending 4478 samples to audio.
+29173:[Sat Dec 12 04:35:24 2026 : 59466] speechd:    speak_queue Sent to audio.
+29197:[Sat Dec 12 04:35:24 2026 : 61678] speechd:    speak_queue Sending 1167 samples to audio.
+29212:[Sat Dec 12 04:35:24 2026 : 61733] speechd:    speak_queue Sent to audio.
+29256:[Sat Dec 12 04:35:24 2026 : 72243] speechd:    speak_queue Sending 5000 samples to audio.
+29260:[Sat Dec 12 04:35:24 2026 : 72324] speechd:    speak_queue Sent to audio.
+29284:[Sat Dec 12 04:35:24 2026 : 74096] speechd:    speak_queue Sending 755 samples to audio.
+29301:[Sat Dec 12 04:35:24 2026 : 74201] speechd:    speak_queue Sent to audio.
+29342:[Sat Dec 12 04:35:24 2026 : 82230] speechd:    speak_queue Sending 3727 samples to audio.
+29359:[Sat Dec 12 04:35:24 2026 : 82292] speechd:    speak_queue Sent to audio.
+29400:[Sat Dec 12 04:35:24 2026 : 85545] speechd:    speak_queue Sending 1323 samples to audio.
+29416:[Sat Dec 12 04:35:24 2026 : 85599] speechd:    speak_queue Sent to audio.
+29460:[Sat Dec 12 04:35:24 2026 : 96563] speechd:    speak_queue Sending 5000 samples to audio.
+29463:[Sat Dec 12 04:35:24 2026 : 96644] speechd:    speak_queue Sent to audio.
+29487:[Sat Dec 12 04:35:24 2026 : 103041] speechd:    speak_queue Sending 4746 samples to audio.
+29505:[Sat Dec 12 04:35:24 2026 : 103147] speechd:    speak_queue Sent to audio.
+29545:[Sat Dec 12 04:35:24 2026 : 113574] speechd:    speak_queue Sending 5000 samples to audio.
+29548:[Sat Dec 12 04:35:24 2026 : 113649] speechd:    speak_queue Sent to audio.
+29577:[Sat Dec 12 04:35:24 2026 : 124106] speechd:    speak_queue Sending 5000 samples to audio.
+29579:[Sat Dec 12 04:35:24 2026 : 124196] speechd:    speak_queue Sent to audio.
+29617:[Sat Dec 12 04:35:24 2026 : 127886] speechd:    speak_queue Sending 1730 samples to audio.
+29620:[Sat Dec 12 04:35:24 2026 : 127941] speechd:    speak_queue Sent to audio.
+29687:[Sat Dec 12 04:35:24 2026 : 138387] speechd:    speak_queue Sending 5000 samples to audio.
+29691:[Sat Dec 12 04:35:24 2026 : 138493] speechd:    speak_queue Sent to audio.
+29723:[Sat Dec 12 04:35:24 2026 : 147349] speechd:    speak_queue Sending 4283 samples to audio.
+29733:[Sat Dec 12 04:35:24 2026 : 147424] speechd:    speak_queue Sent to audio.
+29774:[Sat Dec 12 04:35:24 2026 : 150680] speechd:    speak_queue Sending 1370 samples to audio.
+29776:[Sat Dec 12 04:35:24 2026 : 150732] speechd:    speak_queue Sent to audio.
+29803:[Sat Dec 12 04:35:24 2026 : 160943] speechd:    speak_queue Sending 5000 samples to audio.
+29806:[Sat Dec 12 04:35:24 2026 : 161025] speechd:    speak_queue Sent to audio.
+29839:[Sat Dec 12 04:35:24 2026 : 163601] speechd:    speak_queue Sending 1172 samples to audio.
+29848:[Sat Dec 12 04:35:24 2026 : 163659] speechd:    speak_queue Sent to audio.
+29918:[Sat Dec 12 04:35:24 2026 : 174240] speechd:    speak_queue Sending 5000 samples to audio.
+29921:[Sat Dec 12 04:35:24 2026 : 174314] speechd:    speak_queue Sent to audio.
+29963:[Sat Dec 12 04:35:24 2026 : 181215] speechd:    speak_queue Sending 3334 samples to audio.
+29980:[Sat Dec 12 04:35:24 2026 : 181304] speechd:    speak_queue Sent to audio.
+30038:[Sat Dec 12 04:35:24 2026 : 188324] speechd:    speak_queue Sending 5000 samples to audio.
+30039:[Sat Dec 12 04:35:24 2026 : 188385] speechd:    speak_queue Sent to audio.
+30063:[Sat Dec 12 04:35:24 2026 : 198308] speechd:    speak_queue Sending 5000 samples to audio.
+30065:[Sat Dec 12 04:35:24 2026 : 198380] speechd:    speak_queue Sent to audio.
+30092:[Sat Dec 12 04:35:24 2026 : 200307] speechd:    speak_queue Sending 871 samples to audio.
+30109:[Sat Dec 12 04:35:24 2026 : 200394] speechd:    speak_queue Sent to audio.
+30151:[Sat Dec 12 04:35:24 2026 : 210359] speechd:    speak_queue Sending 5000 samples to audio.
+30154:[Sat Dec 12 04:35:24 2026 : 210420] speechd:    speak_queue Sent to audio.
+30180:[Sat Dec 12 04:35:24 2026 : 220106] speechd:    speak_queue Sending 5000 samples to audio.
+30183:[Sat Dec 12 04:35:24 2026 : 220193] speechd:    speak_queue Sent to audio.
+30208:[Sat Dec 12 04:35:24 2026 : 221355] speechd:    speak_queue Sending 562 samples to audio.
+30225:[Sat Dec 12 04:35:24 2026 : 221453] speechd:    speak_queue Sent to audio.
+30267:[Sat Dec 12 04:35:24 2026 : 231373] speechd:    speak_queue Sending 5000 samples to audio.
+30270:[Sat Dec 12 04:35:24 2026 : 231450] speechd:    speak_queue Sent to audio.
+30295:[Sat Dec 12 04:35:24 2026 : 232855] speechd:    speak_queue Sending 645 samples to audio.
+30310:[Sat Dec 12 04:35:24 2026 : 232904] speechd:    speak_queue Sent to audio.
+30356:[Sat Dec 12 04:35:24 2026 : 238060] speechd:    speak_queue Sending 2517 samples to audio.
+30358:[Sat Dec 12 04:35:24 2026 : 238150] speechd:    speak_queue Sent to audio.
+30382:[Sat Dec 12 04:35:24 2026 : 240547] speechd:    speak_queue Sending 1187 samples to audio.
+30399:[Sat Dec 12 04:35:24 2026 : 240623] speechd:    speak_queue Sent to audio.
+30440:[Sat Dec 12 04:35:24 2026 : 241710] speechd:    speak_queue Sending 397 samples to audio.
+30456:[Sat Dec 12 04:35:24 2026 : 241768] speechd:    speak_queue Sent to audio.
+30499:[Sat Dec 12 04:35:24 2026 : 251720] speechd:    speak_queue Sending 5000 samples to audio.
+30502:[Sat Dec 12 04:35:24 2026 : 251785] speechd:    speak_queue Sent to audio.
+30544:[Sat Dec 12 04:35:24 2026 : 256403] speechd:    speak_queue Sending 2299 samples to audio.
+30546:[Sat Dec 12 04:35:24 2026 : 256468] speechd:    speak_queue Sent to audio.
+30585:[Sat Dec 12 04:35:24 2026 : 265528] speechd:    speak_queue Sending 5000 samples to audio.
+30588:[Sat Dec 12 04:35:24 2026 : 265597] speechd:    speak_queue Sent to audio.
+30614:[Sat Dec 12 04:35:24 2026 : 273928] speechd:    speak_queue Sending 4150 samples to audio.
+30633:[Sat Dec 12 04:35:24 2026 : 274016] speechd:    speak_queue Sent to audio.
+30672:[Sat Dec 12 04:35:24 2026 : 282197] speechd:    speak_queue Sending 5000 samples to audio.
+30675:[Sat Dec 12 04:35:24 2026 : 282283] speechd:    speak_queue Sent to audio.
+30705:[Sat Dec 12 04:35:24 2026 : 291187] speechd:    speak_queue Sending 4482 samples to audio.
+30719:[Sat Dec 12 04:35:24 2026 : 291256] speechd:    speak_queue Sent to audio.
+30759:[Sat Dec 12 04:35:24 2026 : 301231] speechd:    speak_queue Sending 5000 samples to audio.
+30762:[Sat Dec 12 04:35:24 2026 : 301305] speechd:    speak_queue Sent to audio.
+30788:[Sat Dec 12 04:35:24 2026 : 307402] speechd:    speak_queue Sending 3026 samples to audio.
+30805:[Sat Dec 12 04:35:24 2026 : 307467] speechd:    speak_queue Sent to audio.
+30846:[Sat Dec 12 04:35:24 2026 : 317323] speechd:    speak_queue Sending 5000 samples to audio.
+30849:[Sat Dec 12 04:35:24 2026 : 317406] speechd:    speak_queue Sent to audio.
+30879:[Sat Dec 12 04:35:24 2026 : 322720] speechd:    speak_queue Sending 2563 samples to audio.
+30893:[Sat Dec 12 04:35:24 2026 : 322802] speechd:    speak_queue Sent to audio.
+30933:[Sat Dec 12 04:35:24 2026 : 325014] speechd:    speak_queue Sending 997 samples to audio.
+30935:[Sat Dec 12 04:35:24 2026 : 325047] speechd:    speak_queue Sent to audio.
+30963:[Sat Dec 12 04:35:24 2026 : 335020] speechd:    speak_queue Sending 5000 samples to audio.
+30967:[Sat Dec 12 04:35:24 2026 : 335122] speechd:    speak_queue Sent to audio.
+30992:[Sat Dec 12 04:35:24 2026 : 343876] speechd:    speak_queue Sending 5000 samples to audio.
+30996:[Sat Dec 12 04:35:24 2026 : 343941] speechd:    speak_queue Sent to audio.
+31019:[Sat Dec 12 04:35:24 2026 : 350974] speechd:    speak_queue Sending 5000 samples to audio.
+31021:[Sat Dec 12 04:35:24 2026 : 351023] speechd:    speak_queue Sent to audio.
+31049:[Sat Dec 12 04:35:24 2026 : 360936] speechd:    speak_queue Sending 5000 samples to audio.
+31052:[Sat Dec 12 04:35:24 2026 : 361004] speechd:    speak_queue Sent to audio.
+31078:[Sat Dec 12 04:35:24 2026 : 370825] speechd:    speak_queue Sending 5000 samples to audio.
+31081:[Sat Dec 12 04:35:24 2026 : 370897] speechd:    speak_queue Sent to audio.
+31107:[Sat Dec 12 04:35:24 2026 : 380736] speechd:    speak_queue Sending 5000 samples to audio.
+31110:[Sat Dec 12 04:35:24 2026 : 380810] speechd:    speak_queue Sent to audio.
+31136:[Sat Dec 12 04:35:24 2026 : 390363] speechd:    speak_queue Sending 4907 samples to audio.
+31153:[Sat Dec 12 04:35:24 2026 : 390421] speechd:    speak_queue Sent to audio.
+31194:[Sat Dec 12 04:35:24 2026 : 400450] speechd:    speak_queue Sending 5000 samples to audio.
+31196:[Sat Dec 12 04:35:24 2026 : 400507] speechd:    speak_queue Sent to audio.
+31223:[Sat Dec 12 04:35:24 2026 : 404309] speechd:    speak_queue Sending 1895 samples to audio.
+31240:[Sat Dec 12 04:35:24 2026 : 404374] speechd:    speak_queue Sent to audio.
+31281:[Sat Dec 12 04:35:24 2026 : 409753] speechd:    speak_queue Sending 2624 samples to audio.
+31283:[Sat Dec 12 04:35:24 2026 : 409794] speechd:    speak_queue Sent to audio.
+31339:[Sat Dec 12 04:35:24 2026 : 419959] speechd:    speak_queue Sending 5000 samples to audio.
+31341:[Sat Dec 12 04:35:24 2026 : 420016] speechd:    speak_queue Sent to audio.
+31368:[Sat Dec 12 04:35:24 2026 : 429972] speechd:    speak_queue Sending 5000 samples to audio.
+31370:[Sat Dec 12 04:35:24 2026 : 430022] speechd:    speak_queue Sent to audio.
+31399:[Sat Dec 12 04:35:24 2026 : 440180] speechd:    speak_queue Sending 5000 samples to audio.
+31402:[Sat Dec 12 04:35:24 2026 : 440245] speechd:    speak_queue Sent to audio.
+31426:[Sat Dec 12 04:35:24 2026 : 442348] speechd:    speak_queue Sending 2464 samples to audio.
+31431:[Sat Dec 12 04:35:24 2026 : 442380] speechd:    speak_queue Sent to audio.
+31484:[Sat Dec 12 04:35:24 2026 : 451911] speechd:    speak_queue Sending 4785 samples to audio.
+31501:[Sat Dec 12 04:35:24 2026 : 451981] speechd:    speak_queue Sent to audio.
+31542:[Sat Dec 12 04:35:24 2026 : 462039] speechd:    speak_queue Sending 5000 samples to audio.
+31544:[Sat Dec 12 04:35:24 2026 : 462117] speechd:    speak_queue Sent to audio.
+31571:[Sat Dec 12 04:35:24 2026 : 471979] speechd:    speak_queue Sending 5000 samples to audio.
+31573:[Sat Dec 12 04:35:24 2026 : 472032] speechd:    speak_queue Sent to audio.
+31600:[Sat Dec 12 04:35:24 2026 : 476687] speechd:    speak_queue Sending 2333 samples to audio.
+31602:[Sat Dec 12 04:35:24 2026 : 476724] speechd:    speak_queue Sent to audio.
+31629:[Sat Dec 12 04:35:24 2026 : 486562] speechd:    speak_queue Sending 5000 samples to audio.
+31632:[Sat Dec 12 04:35:24 2026 : 486621] speechd:    speak_queue Sent to audio.
+31657:[Sat Dec 12 04:35:24 2026 : 486939] speechd:    speak_queue Sending 98 samples to audio.
+31658:[Sat Dec 12 04:35:24 2026 : 486952] speechd:    speak_queue Sent to audio.
+31732:[Sat Dec 12 04:35:24 2026 : 494452] speechd:    speak_queue Sending 3582 samples to audio.
+31735:[Sat Dec 12 04:35:24 2026 : 494526] speechd:    speak_queue Sent to audio.
+31773:[Sat Dec 12 04:35:24 2026 : 495510] speechd:    speak_queue Sending 397 samples to audio.
+31775:[Sat Dec 12 04:35:24 2026 : 495540] speechd:    speak_queue Sent to audio.
+31832:[Sat Dec 12 04:35:24 2026 : 505417] speechd:    speak_queue Sending 5000 samples to audio.
+31834:[Sat Dec 12 04:35:24 2026 : 505471] speechd:    speak_queue Sent to audio.
+31861:[Sat Dec 12 04:35:24 2026 : 512281] speechd:    speak_queue Sending 3379 samples to audio.
+31877:[Sat Dec 12 04:35:24 2026 : 512350] speechd:    speak_queue Sent to audio.
+31919:[Sat Dec 12 04:35:24 2026 : 522457] speechd:    speak_queue Sending 5000 samples to audio.
+31922:[Sat Dec 12 04:35:24 2026 : 522534] speechd:    speak_queue Sent to audio.
+31948:[Sat Dec 12 04:35:24 2026 : 523904] speechd:    speak_queue Sending 601 samples to audio.
+31965:[Sat Dec 12 04:35:24 2026 : 523978] speechd:    speak_queue Sent to audio.
+32006:[Sat Dec 12 04:35:24 2026 : 530972] speechd:    speak_queue Sending 3440 samples to audio.
+32023:[Sat Dec 12 04:35:24 2026 : 531043] speechd:    speak_queue Sent to audio.
+32064:[Sat Dec 12 04:35:24 2026 : 538578] speechd:    speak_queue Sending 5000 samples to audio.
+32066:[Sat Dec 12 04:35:24 2026 : 538621] speechd:    speak_queue Sent to audio.
+32093:[Sat Dec 12 04:35:24 2026 : 542923] speechd:    speak_queue Sending 2078 samples to audio.
+32110:[Sat Dec 12 04:35:24 2026 : 542987] speechd:    speak_queue Sent to audio.
+32151:[Sat Dec 12 04:35:24 2026 : 553055] speechd:    speak_queue Sending 5000 samples to audio.
+32154:[Sat Dec 12 04:35:24 2026 : 553139] speechd:    speak_queue Sent to audio.
+32180:[Sat Dec 12 04:35:24 2026 : 563116] speechd:    speak_queue Sending 5000 samples to audio.
+32182:[Sat Dec 12 04:35:24 2026 : 563182] speechd:    speak_queue Sent to audio.
+32209:[Sat Dec 12 04:35:24 2026 : 573051] speechd:    speak_queue Sending 5000 samples to audio.
+32211:[Sat Dec 12 04:35:24 2026 : 573131] speechd:    speak_queue Sent to audio.
+32238:[Sat Dec 12 04:35:24 2026 : 574510] speechd:    speak_queue Sending 624 samples to audio.
+32240:[Sat Dec 12 04:35:24 2026 : 574541] speechd:    speak_queue Sent to audio.
+32267:[Sat Dec 12 04:35:24 2026 : 584360] speechd:    speak_queue Sending 5000 samples to audio.
+32270:[Sat Dec 12 04:35:24 2026 : 584431] speechd:    speak_queue Sent to audio.
+32295:[Sat Dec 12 04:35:24 2026 : 585383] speechd:    speak_queue Sending 460 samples to audio.
+32296:[Sat Dec 12 04:35:24 2026 : 585398] speechd:    speak_queue Sent to audio.
+32357:[Sat Dec 12 04:35:24 2026 : 595625] speechd:    speak_queue Sending 5000 samples to audio.
+32359:[Sat Dec 12 04:35:24 2026 : 595688] speechd:    speak_queue Sent to audio.
+32387:[Sat Dec 12 04:35:24 2026 : 602989] speechd:    speak_queue Sending 3705 samples to audio.
+32400:[Sat Dec 12 04:35:24 2026 : 603046] speechd:    speak_queue Sent to audio.
+32440:[Sat Dec 12 04:35:24 2026 : 604202] speechd:    speak_queue Sending 397 samples to audio.
+32442:[Sat Dec 12 04:35:24 2026 : 604235] speechd:    speak_queue Sent to audio.
+32502:[Sat Dec 12 04:35:24 2026 : 614381] speechd:    speak_queue Sending 5000 samples to audio.
+32504:[Sat Dec 12 04:35:24 2026 : 614457] speechd:    speak_queue Sent to audio.
+32528:[Sat Dec 12 04:35:24 2026 : 624301] speechd:    speak_queue Sending 5000 samples to audio.
+32531:[Sat Dec 12 04:35:24 2026 : 624381] speechd:    speak_queue Sent to audio.
+32557:[Sat Dec 12 04:35:24 2026 : 634890] speechd:    speak_queue Sending 5000 samples to audio.
+32562:[Sat Dec 12 04:35:24 2026 : 634978] speechd:    speak_queue Sent to audio.
+32586:[Sat Dec 12 04:35:24 2026 : 641825] speechd:    speak_queue Sending 5000 samples to audio.
+32588:[Sat Dec 12 04:35:24 2026 : 641874] speechd:    speak_queue Sent to audio.
+32615:[Sat Dec 12 04:35:24 2026 : 652332] speechd:    speak_queue Sending 5000 samples to audio.
+32617:[Sat Dec 12 04:35:24 2026 : 652382] speechd:    speak_queue Sent to audio.
+32644:[Sat Dec 12 04:35:24 2026 : 662593] speechd:    speak_queue Sending 5000 samples to audio.
+32646:[Sat Dec 12 04:35:24 2026 : 662639] speechd:    speak_queue Sent to audio.
+32673:[Sat Dec 12 04:35:24 2026 : 672982] speechd:    speak_queue Sending 4999 samples to audio.
+32675:[Sat Dec 12 04:35:24 2026 : 673026] speechd:    speak_queue Sent to audio.
+32702:[Sat Dec 12 04:35:24 2026 : 683390] speechd:    speak_queue Sending 5000 samples to audio.
+32704:[Sat Dec 12 04:35:24 2026 : 683444] speechd:    speak_queue Sent to audio.
+32731:[Sat Dec 12 04:35:24 2026 : 687135] speechd:    speak_queue Sending 1723 samples to audio.
+32749:[Sat Dec 12 04:35:24 2026 : 687216] speechd:    speak_queue Sent to audio.
+32789:[Sat Dec 12 04:35:24 2026 : 697191] speechd:    speak_queue Sending 5000 samples to audio.
+32791:[Sat Dec 12 04:35:24 2026 : 697232] speechd:    speak_queue Sent to audio.
+32817:[Sat Dec 12 04:35:24 2026 : 697972] speechd:    speak_queue Sending 333 samples to audio.
+32819:[Sat Dec 12 04:35:24 2026 : 698001] speechd:    speak_queue Sent to audio.
+32876:[Sat Dec 12 04:35:24 2026 : 699167] speechd:    speak_queue Sending 397 samples to audio.
+32893:[Sat Dec 12 04:35:24 2026 : 699213] speechd:    speak_queue Sent to audio.
+32934:[Sat Dec 12 04:35:24 2026 : 709003] speechd:    speak_queue Sending 5000 samples to audio.
+32936:[Sat Dec 12 04:35:24 2026 : 709057] speechd:    speak_queue Sent to audio.
+32963:[Sat Dec 12 04:35:24 2026 : 719000] speechd:    speak_queue Sending 5000 samples to audio.
+32965:[Sat Dec 12 04:35:24 2026 : 719044] speechd:    speak_queue Sent to audio.
+32993:[Sat Dec 12 04:35:24 2026 : 726801] speechd:    speak_queue Sending 5000 samples to audio.
+32996:[Sat Dec 12 04:35:24 2026 : 726867] speechd:    speak_queue Sent to audio.
+33022:[Sat Dec 12 04:35:24 2026 : 736360] speechd:    speak_queue Sending 5000 samples to audio.
+33025:[Sat Dec 12 04:35:24 2026 : 736424] speechd:    speak_queue Sent to audio.
+33049:[Sat Dec 12 04:35:24 2026 : 746108] speechd:    speak_queue Sending 5000 samples to audio.
+33052:[Sat Dec 12 04:35:24 2026 : 746174] speechd:    speak_queue Sent to audio.
+33079:[Sat Dec 12 04:35:24 2026 : 755691] speechd:    speak_queue Sending 5000 samples to audio.
+33081:[Sat Dec 12 04:35:24 2026 : 755758] speechd:    speak_queue Sent to audio.
+33109:[Sat Dec 12 04:35:24 2026 : 765269] speechd:    speak_queue Sending 5000 samples to audio.
+33112:[Sat Dec 12 04:35:24 2026 : 765329] speechd:    speak_queue Sent to audio.
+33137:[Sat Dec 12 04:35:24 2026 : 771752] speechd:    speak_queue Sending 3371 samples to audio.
+33139:[Sat Dec 12 04:35:24 2026 : 771798] speechd:    speak_queue Sent to audio.
+33167:[Sat Dec 12 04:35:24 2026 : 781415] speechd:    speak_queue Sending 5000 samples to audio.
+33170:[Sat Dec 12 04:35:24 2026 : 781475] speechd:    speak_queue Sent to audio.
+33196:[Sat Dec 12 04:35:24 2026 : 790776] speechd:    speak_queue Sending 5000 samples to audio.
+33200:[Sat Dec 12 04:35:24 2026 : 790836] speechd:    speak_queue Sent to audio.
+33224:[Sat Dec 12 04:35:24 2026 : 796723] speechd:    speak_queue Sending 5000 samples to audio.
+33227:[Sat Dec 12 04:35:24 2026 : 796781] speechd:    speak_queue Sent to audio.
+33255:[Sat Dec 12 04:35:24 2026 : 806486] speechd:    speak_queue Sending 5000 samples to audio.
+33258:[Sat Dec 12 04:35:24 2026 : 806539] speechd:    speak_queue Sent to audio.
+33282:[Sat Dec 12 04:35:24 2026 : 815904] speechd:    speak_queue Sending 5000 samples to audio.
+33285:[Sat Dec 12 04:35:24 2026 : 815968] speechd:    speak_queue Sent to audio.
+33312:[Sat Dec 12 04:35:24 2026 : 825545] speechd:    speak_queue Sending 5000 samples to audio.
+33315:[Sat Dec 12 04:35:24 2026 : 825612] speechd:    speak_queue Sent to audio.
+33340:[Sat Dec 12 04:35:24 2026 : 834962] speechd:    speak_queue Sending 5000 samples to audio.
+33342:[Sat Dec 12 04:35:24 2026 : 835012] speechd:    speak_queue Sent to audio.
+33369:[Sat Dec 12 04:35:24 2026 : 838775] speechd:    speak_queue Sending 1899 samples to audio.
+33386:[Sat Dec 12 04:35:24 2026 : 838823] speechd:    speak_queue Sent to audio.
+33427:[Sat Dec 12 04:35:24 2026 : 848487] speechd:    speak_queue Sending 5000 samples to audio.
+33430:[Sat Dec 12 04:35:24 2026 : 848555] speechd:    speak_queue Sent to audio.
+33456:[Sat Dec 12 04:35:24 2026 : 855373] speechd:    speak_queue Sending 3608 samples to audio.
+33473:[Sat Dec 12 04:35:24 2026 : 855504] speechd:    speak_queue Sent to audio.
+33513:[Sat Dec 12 04:35:24 2026 : 856615] speechd:    speak_queue Sending 397 samples to audio.
+33515:[Sat Dec 12 04:35:24 2026 : 856637] speechd:    speak_queue Sent to audio.
+33589:[Sat Dec 12 04:35:24 2026 : 864838] speechd:    speak_queue Sending 4234 samples to audio.
+33592:[Sat Dec 12 04:35:24 2026 : 864907] speechd:    speak_queue Sent to audio.
+33630:[Sat Dec 12 04:35:24 2026 : 874391] speechd:    speak_queue Sending 5000 samples to audio.
+33634:[Sat Dec 12 04:35:24 2026 : 874448] speechd:    speak_queue Sent to audio.
+33675:[Sat Dec 12 04:35:24 2026 : 877760] speechd:    speak_queue Sending 3070 samples to audio.
+33677:[Sat Dec 12 04:35:24 2026 : 877804] speechd:    speak_queue Sent to audio.
+33717:[Sat Dec 12 04:35:24 2026 : 886671] speechd:    speak_queue Sending 4586 samples to audio.
+33735:[Sat Dec 12 04:35:24 2026 : 886743] speechd:    speak_queue Sent to audio.
+33775:[Sat Dec 12 04:35:24 2026 : 892595] speechd:    speak_queue Sending 2999 samples to audio.
+33792:[Sat Dec 12 04:35:24 2026 : 892646] speechd:    speak_queue Sent to audio.
+33833:[Sat Dec 12 04:35:24 2026 : 902292] speechd:    speak_queue Sending 5000 samples to audio.
+33835:[Sat Dec 12 04:35:24 2026 : 902362] speechd:    speak_queue Sent to audio.
+33877:[Sat Dec 12 04:35:24 2026 : 906203] speechd:    speak_queue Sending 1924 samples to audio.
+33880:[Sat Dec 12 04:35:24 2026 : 906256] speechd:    speak_queue Sent to audio.
+33921:[Sat Dec 12 04:35:24 2026 : 915980] speechd:    speak_queue Sending 5000 samples to audio.
+33924:[Sat Dec 12 04:35:24 2026 : 916042] speechd:    speak_queue Sent to audio.
+33949:[Sat Dec 12 04:35:24 2026 : 922382] speechd:    speak_queue Sending 3283 samples to audio.
+33952:[Sat Dec 12 04:35:24 2026 : 922440] speechd:    speak_queue Sent to audio.
+33977:[Sat Dec 12 04:35:24 2026 : 931917] speechd:    speak_queue Sending 5000 samples to audio.
+33979:[Sat Dec 12 04:35:24 2026 : 931978] speechd:    speak_queue Sent to audio.
+34007:[Sat Dec 12 04:35:24 2026 : 941495] speechd:    speak_queue Sending 5000 samples to audio.
+34010:[Sat Dec 12 04:35:24 2026 : 941560] speechd:    speak_queue Sent to audio.
+34036:[Sat Dec 12 04:35:24 2026 : 951036] speechd:    speak_queue Sending 5000 samples to audio.
+34040:[Sat Dec 12 04:35:24 2026 : 951143] speechd:    speak_queue Sent to audio.
+34065:[Sat Dec 12 04:35:24 2026 : 959782] speechd:    speak_queue Sending 5000 samples to audio.
+34068:[Sat Dec 12 04:35:24 2026 : 959846] speechd:    speak_queue Sent to audio.
+34094:[Sat Dec 12 04:35:24 2026 : 960785] speechd:    speak_queue Sending 470 samples to audio.
+34110:[Sat Dec 12 04:35:24 2026 : 960834] speechd:    speak_queue Sent to audio.
+34152:[Sat Dec 12 04:35:24 2026 : 970564] speechd:    speak_queue Sending 5000 samples to audio.
+34154:[Sat Dec 12 04:35:24 2026 : 970613] speechd:    speak_queue Sent to audio.
+34181:[Sat Dec 12 04:35:24 2026 : 971013] speechd:    speak_queue Sending 138 samples to audio.
+34183:[Sat Dec 12 04:35:24 2026 : 971025] speechd:    speak_queue Sent to audio.
+34239:[Sat Dec 12 04:35:24 2026 : 978761] speechd:    speak_queue Sending 3969 samples to audio.
+34256:[Sat Dec 12 04:35:24 2026 : 978820] speechd:    speak_queue Sent to audio.
+34298:[Sat Dec 12 04:35:24 2026 : 987489] speechd:    speak_queue Sending 5000 samples to audio.
+34302:[Sat Dec 12 04:35:24 2026 : 987546] speechd:    speak_queue Sent to audio.
+34326:[Sat Dec 12 04:35:24 2026 : 992790] speechd:    speak_queue Sending 5000 samples to audio.
+34328:[Sat Dec 12 04:35:24 2026 : 992825] speechd:    speak_queue Sent to audio.
+34355:[Sat Dec 12 04:35:25 2026 : 1412] speechd:    speak_queue Sending 4524 samples to audio.
+34357:[Sat Dec 12 04:35:25 2026 : 1451] speechd:    speak_queue Sent to audio.
+34385:[Sat Dec 12 04:35:25 2026 : 10904] speechd:    speak_queue Sending 5000 samples to audio.
+34389:[Sat Dec 12 04:35:25 2026 : 11024] speechd:    speak_queue Sent to audio.
+34413:[Sat Dec 12 04:35:25 2026 : 20602] speechd:    speak_queue Sending 5000 samples to audio.
+34416:[Sat Dec 12 04:35:25 2026 : 20662] speechd:    speak_queue Sent to audio.
+34442:[Sat Dec 12 04:35:25 2026 : 29769] speechd:    speak_queue Sending 4732 samples to audio.
+34445:[Sat Dec 12 04:35:25 2026 : 29819] speechd:    speak_queue Sent to audio.
+34471:[Sat Dec 12 04:35:25 2026 : 39603] speechd:    speak_queue Sending 5000 samples to audio.
+34473:[Sat Dec 12 04:35:25 2026 : 39649] speechd:    speak_queue Sent to audio.
+34500:[Sat Dec 12 04:35:25 2026 : 49344] speechd:    speak_queue Sending 5000 samples to audio.
+34502:[Sat Dec 12 04:35:25 2026 : 49388] speechd:    speak_queue Sent to audio.
+34531:[Sat Dec 12 04:35:25 2026 : 58753] speechd:    speak_queue Sending 5000 samples to audio.
+34534:[Sat Dec 12 04:35:25 2026 : 58809] speechd:    speak_queue Sent to audio.
+34575:[Sat Dec 12 04:35:25 2026 : 61180] speechd:    speak_queue Sending 1167 samples to audio.
+34577:[Sat Dec 12 04:35:25 2026 : 61207] speechd:    speak_queue Sent to audio.
+34616:[Sat Dec 12 04:35:25 2026 : 67592] speechd:    speak_queue Sending 5000 samples to audio.
+34619:[Sat Dec 12 04:35:25 2026 : 67668] speechd:    speak_queue Sent to audio.
+34644:[Sat Dec 12 04:35:25 2026 : 68754] speechd:    speak_queue Sending 468 samples to audio.
+34645:[Sat Dec 12 04:35:25 2026 : 68768] speechd:    speak_queue Sent to audio.
+34732:[Sat Dec 12 04:35:25 2026 : 78532] speechd:    speak_queue Sending 5000 samples to audio.
+34734:[Sat Dec 12 04:35:25 2026 : 78578] speechd:    speak_queue Sent to audio.
+34761:[Sat Dec 12 04:35:25 2026 : 88258] speechd:    speak_queue Sending 5000 samples to audio.
+34763:[Sat Dec 12 04:35:25 2026 : 88310] speechd:    speak_queue Sent to audio.
+34792:[Sat Dec 12 04:35:25 2026 : 98045] speechd:    speak_queue Sending 5000 samples to audio.
+34795:[Sat Dec 12 04:35:25 2026 : 98120] speechd:    speak_queue Sent to audio.
+34818:[Sat Dec 12 04:35:25 2026 : 103805] speechd:    speak_queue Sending 2971 samples to audio.
+34820:[Sat Dec 12 04:35:25 2026 : 103834] speechd:    speak_queue Sent to audio.
+34880:[Sat Dec 12 04:35:25 2026 : 112668] speechd:    speak_queue Sending 4495 samples to audio.
+34882:[Sat Dec 12 04:35:25 2026 : 112722] speechd:    speak_queue Sent to audio.
+34908:[Sat Dec 12 04:35:25 2026 : 122350] speechd:    speak_queue Sending 5000 samples to audio.
+34911:[Sat Dec 12 04:35:25 2026 : 122415] speechd:    speak_queue Sent to audio.
+34937:[Sat Dec 12 04:35:25 2026 : 132173] speechd:    speak_queue Sending 5000 samples to audio.
+34940:[Sat Dec 12 04:35:25 2026 : 132228] speechd:    speak_queue Sent to audio.
+34964:[Sat Dec 12 04:35:25 2026 : 141749] speechd:    speak_queue Sending 5000 samples to audio.
+34966:[Sat Dec 12 04:35:25 2026 : 141798] speechd:    speak_queue Sent to audio.
+35011:[Sat Dec 12 04:35:25 2026 : 147972] speechd:    speak_queue Sending 3040 samples to audio.
+35014:[Sat Dec 12 04:35:25 2026 : 148017] speechd:    speak_queue Sent to audio.
+35051:[Sat Dec 12 04:35:25 2026 : 154324] speechd:    speak_queue Sending 5000 samples to audio.
+35054:[Sat Dec 12 04:35:25 2026 : 154386] speechd:    speak_queue Sent to audio.
+35081:[Sat Dec 12 04:35:25 2026 : 163964] speechd:    speak_queue Sending 5000 samples to audio.
+35084:[Sat Dec 12 04:35:25 2026 : 164020] speechd:    speak_queue Sent to audio.
+35109:[Sat Dec 12 04:35:25 2026 : 165585] speechd:    speak_queue Sending 804 samples to audio.
+35114:[Sat Dec 12 04:35:25 2026 : 165614] speechd:    speak_queue Sent to audio.
+35167:[Sat Dec 12 04:35:25 2026 : 175410] speechd:    speak_queue Sending 5000 samples to audio.
+35170:[Sat Dec 12 04:35:25 2026 : 175468] speechd:    speak_queue Sent to audio.
+35196:[Sat Dec 12 04:35:25 2026 : 182302] speechd:    speak_queue Sending 3534 samples to audio.
+35213:[Sat Dec 12 04:35:25 2026 : 182359] speechd:    speak_queue Sent to audio.
+35254:[Sat Dec 12 04:35:25 2026 : 187259] speechd:    speak_queue Sending 2425 samples to audio.
+35271:[Sat Dec 12 04:35:25 2026 : 187330] speechd:    speak_queue Sent to audio.
+35314:[Sat Dec 12 04:35:25 2026 : 195934] speechd:    speak_queue Sending 4298 samples to audio.
+35317:[Sat Dec 12 04:35:25 2026 : 195987] speechd:    speak_queue Sent to audio.
+35340:[Sat Dec 12 04:35:25 2026 : 203239] speechd:    speak_queue Sending 3795 samples to audio.
+35342:[Sat Dec 12 04:35:25 2026 : 203279] speechd:    speak_queue Sent to audio.
+35400:[Sat Dec 12 04:35:25 2026 : 213168] speechd:    speak_queue Sending 5000 samples to audio.
+35403:[Sat Dec 12 04:35:25 2026 : 213225] speechd:    speak_queue Sent to audio.
+35428:[Sat Dec 12 04:35:25 2026 : 220639] speechd:    speak_queue Sending 3842 samples to audio.
+35445:[Sat Dec 12 04:35:25 2026 : 220693] speechd:    speak_queue Sent to audio.
+35486:[Sat Dec 12 04:35:25 2026 : 230475] speechd:    speak_queue Sending 5000 samples to audio.
+35488:[Sat Dec 12 04:35:25 2026 : 230537] speechd:    speak_queue Sent to audio.
+35514:[Sat Dec 12 04:35:25 2026 : 234945] speechd:    speak_queue Sending 2585 samples to audio.
+35516:[Sat Dec 12 04:35:25 2026 : 234977] speechd:    speak_queue Sent to audio.
+35573:[Sat Dec 12 04:35:25 2026 : 242177] speechd:    speak_queue Sending 5000 samples to audio.
+35576:[Sat Dec 12 04:35:25 2026 : 242237] speechd:    speak_queue Sent to audio.
+35602:[Sat Dec 12 04:35:25 2026 : 251825] speechd:    speak_queue Sending 5000 samples to audio.
+35605:[Sat Dec 12 04:35:25 2026 : 251888] speechd:    speak_queue Sent to audio.
+35631:[Sat Dec 12 04:35:25 2026 : 253580] speechd:    speak_queue Sending 826 samples to audio.
+35648:[Sat Dec 12 04:35:25 2026 : 253638] speechd:    speak_queue Sent to audio.
+35688:[Sat Dec 12 04:35:25 2026 : 254703] speechd:    speak_queue Sending 397 samples to audio.
+35690:[Sat Dec 12 04:35:25 2026 : 254730] speechd:    speak_queue Sent to audio.
+35746:[Sat Dec 12 04:35:25 2026 : 262963] speechd:    speak_queue Sending 4146 samples to audio.
+35764:[Sat Dec 12 04:35:25 2026 : 263034] speechd:    speak_queue Sent to audio.
+35804:[Sat Dec 12 04:35:25 2026 : 273005] speechd:    speak_queue Sending 5000 samples to audio.
+35807:[Sat Dec 12 04:35:25 2026 : 273059] speechd:    speak_queue Sent to audio.
+35834:[Sat Dec 12 04:35:25 2026 : 278208] speechd:    speak_queue Sending 2563 samples to audio.
+35849:[Sat Dec 12 04:35:25 2026 : 278245] speechd:    speak_queue Sent to audio.
+35892:[Sat Dec 12 04:35:25 2026 : 280391] speechd:    speak_queue Sending 947 samples to audio.
+35894:[Sat Dec 12 04:35:25 2026 : 280405] speechd:    speak_queue Sent to audio.
+35922:[Sat Dec 12 04:35:25 2026 : 290194] speechd:    speak_queue Sending 5000 samples to audio.
+35925:[Sat Dec 12 04:35:25 2026 : 290274] speechd:    speak_queue Sent to audio.
+35950:[Sat Dec 12 04:35:25 2026 : 299465] speechd:    speak_queue Sending 4901 samples to audio.
+35967:[Sat Dec 12 04:35:25 2026 : 299517] speechd:    speak_queue Sent to audio.
+36008:[Sat Dec 12 04:35:25 2026 : 300582] speechd:    speak_queue Sending 397 samples to audio.
+36025:[Sat Dec 12 04:35:25 2026 : 300641] speechd:    speak_queue Sent to audio.
+36066:[Sat Dec 12 04:35:25 2026 : 308716] speechd:    speak_queue Sending 4080 samples to audio.
+36082:[Sat Dec 12 04:35:25 2026 : 308779] speechd:    speak_queue Sent to audio.
+36125:[Sat Dec 12 04:35:25 2026 : 317530] speechd:    speak_queue Sending 5000 samples to audio.
+36129:[Sat Dec 12 04:35:25 2026 : 317589] speechd:    speak_queue Sent to audio.
+36152:[Sat Dec 12 04:35:25 2026 : 317939] speechd:    speak_queue Sending 358 samples to audio.
+36153:[Sat Dec 12 04:35:25 2026 : 317951] speechd:    speak_queue Sent to audio.
+36214:[Sat Dec 12 04:35:25 2026 : 326737] speechd:    speak_queue Sending 5000 samples to audio.
+36216:[Sat Dec 12 04:35:25 2026 : 326804] speechd:    speak_queue Sent to audio.
+36240:[Sat Dec 12 04:35:25 2026 : 336562] speechd:    speak_queue Sending 5000 samples to audio.
+36243:[Sat Dec 12 04:35:25 2026 : 336625] speechd:    speak_queue Sent to audio.
+36269:[Sat Dec 12 04:35:25 2026 : 338194] speechd:    speak_queue Sending 716 samples to audio.
+36286:[Sat Dec 12 04:35:25 2026 : 338255] speechd:    speak_queue Sent to audio.
+36326:[Sat Dec 12 04:35:25 2026 : 339275] speechd:    speak_queue Sending 397 samples to audio.
+36328:[Sat Dec 12 04:35:25 2026 : 339301] speechd:    speak_queue Sent to audio.
+36384:[Sat Dec 12 04:35:25 2026 : 346453] speechd:    speak_queue Sending 3572 samples to audio.
+36386:[Sat Dec 12 04:35:25 2026 : 346490] speechd:    speak_queue Sent to audio.
+36442:[Sat Dec 12 04:35:25 2026 : 355699] speechd:    speak_queue Sending 4895 samples to audio.
+36444:[Sat Dec 12 04:35:25 2026 : 355735] speechd:    speak_queue Sent to audio.
+36501:[Sat Dec 12 04:35:25 2026 : 364623] speechd:    speak_queue Sending 4785 samples to audio.
+36504:[Sat Dec 12 04:35:25 2026 : 364677] speechd:    speak_queue Sent to audio.
+36530:[Sat Dec 12 04:35:25 2026 : 373910] speechd:    speak_queue Sending 5000 samples to audio.
+36532:[Sat Dec 12 04:35:25 2026 : 373953] speechd:    speak_queue Sent to audio.
+36559:[Sat Dec 12 04:35:25 2026 : 375944] speechd:    speak_queue Sending 998 samples to audio.
+36576:[Sat Dec 12 04:35:25 2026 : 376001] speechd:    speak_queue Sent to audio.
+36616:[Sat Dec 12 04:35:25 2026 : 376992] speechd:    speak_queue Sending 396 samples to audio.
+36618:[Sat Dec 12 04:35:25 2026 : 377020] speechd:    speak_queue Sent to audio.
+36675:[Sat Dec 12 04:35:25 2026 : 384671] speechd:    speak_queue Sending 3992 samples to audio.
+36692:[Sat Dec 12 04:35:25 2026 : 384737] speechd:    speak_queue Sent to audio.
+36733:[Sat Dec 12 04:35:25 2026 : 394045] speechd:    speak_queue Sending 5000 samples to audio.
+36736:[Sat Dec 12 04:35:25 2026 : 394123] speechd:    speak_queue Sent to audio.
+36761:[Sat Dec 12 04:35:25 2026 : 394920] speechd:    speak_queue Sending 380 samples to audio.
+36763:[Sat Dec 12 04:35:25 2026 : 394948] speechd:    speak_queue Sent to audio.
+36821:[Sat Dec 12 04:35:25 2026 : 403269] speechd:    speak_queue Sending 5000 samples to audio.
+36825:[Sat Dec 12 04:35:25 2026 : 403326] speechd:    speak_queue Sent to audio.
+36849:[Sat Dec 12 04:35:25 2026 : 410427] speechd:    speak_queue Sending 5000 samples to audio.
+36851:[Sat Dec 12 04:35:25 2026 : 410473] speechd:    speak_queue Sent to audio.
+36878:[Sat Dec 12 04:35:25 2026 : 412193] speechd:    speak_queue Sending 848 samples to audio.
+36895:[Sat Dec 12 04:35:25 2026 : 412254] speechd:    speak_queue Sent to audio.
+36935:[Sat Dec 12 04:35:25 2026 : 413231] speechd:    speak_queue Sending 397 samples to audio.
+36937:[Sat Dec 12 04:35:25 2026 : 413258] speechd:    speak_queue Sent to audio.
+36994:[Sat Dec 12 04:35:25 2026 : 420825] speechd:    speak_queue Sending 4013 samples to audio.
+37011:[Sat Dec 12 04:35:25 2026 : 420877] speechd:    speak_queue Sent to audio.
+37052:[Sat Dec 12 04:35:25 2026 : 430140] speechd:    speak_queue Sending 5000 samples to audio.
+37054:[Sat Dec 12 04:35:25 2026 : 430180] speechd:    speak_queue Sent to audio.
+37081:[Sat Dec 12 04:35:25 2026 : 431424] speechd:    speak_queue Sending 601 samples to audio.
+37098:[Sat Dec 12 04:35:25 2026 : 431471] speechd:    speak_queue Sent to audio.
+37138:[Sat Dec 12 04:35:25 2026 : 440731] speechd:    speak_queue Sending 5000 samples to audio.
+37141:[Sat Dec 12 04:35:25 2026 : 440790] speechd:    speak_queue Sent to audio.
+37170:[Sat Dec 12 04:35:25 2026 : 445537] speechd:    speak_queue Sending 2476 samples to audio.
+37172:[Sat Dec 12 04:35:25 2026 : 445577] speechd:    speak_queue Sent to audio.
+37197:[Sat Dec 12 04:35:25 2026 : 451706] speechd:    speak_queue Sending 3329 samples to audio.
+37214:[Sat Dec 12 04:35:25 2026 : 451755] speechd:    speak_queue Sent to audio.
+37254:[Sat Dec 12 04:35:25 2026 : 452739] speechd:    speak_queue Sending 396 samples to audio.
+37256:[Sat Dec 12 04:35:25 2026 : 452771] speechd:    speak_queue Sent to audio.
+37329:[Sat Dec 12 04:35:25 2026 : 460254] speechd:    speak_queue Sending 3947 samples to audio.
+37332:[Sat Dec 12 04:35:25 2026 : 460316] speechd:    speak_queue Sent to audio.
+37371:[Sat Dec 12 04:35:25 2026 : 469594] speechd:    speak_queue Sending 5000 samples to audio.
+37374:[Sat Dec 12 04:35:25 2026 : 469656] speechd:    speak_queue Sent to audio.
+37416:[Sat Dec 12 04:35:25 2026 : 473067] speechd:    speak_queue Sending 1770 samples to audio.
+37419:[Sat Dec 12 04:35:25 2026 : 473149] speechd:    speak_queue Sent to audio.
+37459:[Sat Dec 12 04:35:25 2026 : 482273] speechd:    speak_queue Sending 5000 samples to audio.
+37463:[Sat Dec 12 04:35:25 2026 : 482328] speechd:    speak_queue Sent to audio.
+37487:[Sat Dec 12 04:35:25 2026 : 488337] speechd:    speak_queue Sending 5000 samples to audio.
+37489:[Sat Dec 12 04:35:25 2026 : 488384] speechd:    speak_queue Sent to audio.
+37516:[Sat Dec 12 04:35:25 2026 : 490086] speechd:    speak_queue Sending 848 samples to audio.
+37533:[Sat Dec 12 04:35:25 2026 : 490172] speechd:    speak_queue Sent to audio.
+37573:[Sat Dec 12 04:35:25 2026 : 491161] speechd:    speak_queue Sending 397 samples to audio.
+37575:[Sat Dec 12 04:35:25 2026 : 491184] speechd:    speak_queue Sent to audio.
+37647:[Sat Dec 12 04:35:25 2026 : 498649] speechd:    speak_queue Sending 3881 samples to audio.
+37650:[Sat Dec 12 04:35:25 2026 : 498697] speechd:    speak_queue Sent to audio.
+37690:[Sat Dec 12 04:35:25 2026 : 507988] speechd:    speak_queue Sending 5000 samples to audio.
+37693:[Sat Dec 12 04:35:25 2026 : 508052] speechd:    speak_queue Sent to audio.
+37719:[Sat Dec 12 04:35:25 2026 : 512471] speechd:    speak_queue Sending 2343 samples to audio.
+37736:[Sat Dec 12 04:35:25 2026 : 512522] speechd:    speak_queue Sent to audio.
+37777:[Sat Dec 12 04:35:25 2026 : 522017] speechd:    speak_queue Sending 5000 samples to audio.
+37780:[Sat Dec 12 04:35:25 2026 : 522074] speechd:    speak_queue Sent to audio.
+37806:[Sat Dec 12 04:35:25 2026 : 526248] speechd:    speak_queue Sending 2190 samples to audio.
+37808:[Sat Dec 12 04:35:25 2026 : 526285] speechd:    speak_queue Sent to audio.
+37835:[Sat Dec 12 04:35:25 2026 : 532777] speechd:    speak_queue Sending 3526 samples to audio.
+37852:[Sat Dec 12 04:35:25 2026 : 532827] speechd:    speak_queue Sent to audio.
+37893:[Sat Dec 12 04:35:25 2026 : 533916] speechd:    speak_queue Sending 397 samples to audio.
+37908:[Sat Dec 12 04:35:25 2026 : 533955] speechd:    speak_queue Sent to audio.
+37951:[Sat Dec 12 04:35:25 2026 : 541576] speechd:    speak_queue Sending 4013 samples to audio.
+37968:[Sat Dec 12 04:35:25 2026 : 541624] speechd:    speak_queue Sent to audio.
+38010:[Sat Dec 12 04:35:25 2026 : 551048] speechd:    speak_queue Sending 5000 samples to audio.
+38014:[Sat Dec 12 04:35:25 2026 : 551150] speechd:    speak_queue Sent to audio.
+38038:[Sat Dec 12 04:35:25 2026 : 557346] speechd:    speak_queue Sending 3401 samples to audio.
+38055:[Sat Dec 12 04:35:25 2026 : 557404] speechd:    speak_queue Sent to audio.
+38096:[Sat Dec 12 04:35:25 2026 : 563501] speechd:    speak_queue Sending 5000 samples to audio.
+38099:[Sat Dec 12 04:35:25 2026 : 563561] speechd:    speak_queue Sent to audio.
+38125:[Sat Dec 12 04:35:25 2026 : 572280] speechd:    speak_queue Sending 5000 samples to audio.
+38127:[Sat Dec 12 04:35:25 2026 : 572331] speechd:    speak_queue Sent to audio.
+38153:[Sat Dec 12 04:35:25 2026 : 573752] speechd:    speak_queue Sending 760 samples to audio.
+38155:[Sat Dec 12 04:35:25 2026 : 573780] speechd:    speak_queue Sent to audio.
+38211:[Sat Dec 12 04:35:25 2026 : 574807] speechd:    speak_queue Sending 397 samples to audio.
+38213:[Sat Dec 12 04:35:25 2026 : 574837] speechd:    speak_queue Sent to audio.
+38270:[Sat Dec 12 04:35:25 2026 : 581487] speechd:    speak_queue Sending 3661 samples to audio.
+38287:[Sat Dec 12 04:35:25 2026 : 581556] speechd:    speak_queue Sent to audio.
+38344:[Sat Dec 12 04:35:25 2026 : 589383] speechd:    speak_queue Sending 4718 samples to audio.
+38347:[Sat Dec 12 04:35:25 2026 : 589445] speechd:    speak_queue Sent to audio.
+38387:[Sat Dec 12 04:35:25 2026 : 597589] speechd:    speak_queue Sending 5000 samples to audio.
+38390:[Sat Dec 12 04:35:25 2026 : 597653] speechd:    speak_queue Sent to audio.
+38418:[Sat Dec 12 04:35:25 2026 : 602853] speechd:    speak_queue Sending 3228 samples to audio.
+38420:[Sat Dec 12 04:35:25 2026 : 602904] speechd:    speak_queue Sent to audio.
+38444:[Sat Dec 12 04:35:25 2026 : 603193] speechd:    speak_queue Sending 129 samples to audio.
+38461:[Sat Dec 12 04:35:25 2026 : 603258] speechd:    speak_queue Sent to audio.
+38502:[Sat Dec 12 04:35:25 2026 : 604157] speechd:    speak_queue Sending 397 samples to audio.
+38519:[Sat Dec 12 04:35:25 2026 : 604208] speechd:    speak_queue Sent to audio.
+38560:[Sat Dec 12 04:35:25 2026 : 609687] speechd:    speak_queue Sending 3175 samples to audio.
+38577:[Sat Dec 12 04:35:25 2026 : 609750] speechd:    speak_queue Sent to audio.
+38618:[Sat Dec 12 04:35:25 2026 : 618066] speechd:    speak_queue Sending 5000 samples to audio.
+38622:[Sat Dec 12 04:35:25 2026 : 618168] speechd:    speak_queue Sent to audio.
+38647:[Sat Dec 12 04:35:25 2026 : 626545] speechd:    speak_queue Sending 5000 samples to audio.
+38652:[Sat Dec 12 04:35:25 2026 : 626647] speechd:    speak_queue Sent to audio.
+38676:[Sat Dec 12 04:35:25 2026 : 627446] speechd:    speak_queue Sending 430 samples to audio.
+38678:[Sat Dec 12 04:35:25 2026 : 627470] speechd:    speak_queue Sent to audio.
+38734:[Sat Dec 12 04:35:25 2026 : 633680] speechd:    speak_queue Sending 5000 samples to audio.
+38737:[Sat Dec 12 04:35:25 2026 : 633742] speechd:    speak_queue Sent to audio.
+38766:[Sat Dec 12 04:35:25 2026 : 642901] speechd:    speak_queue Sending 5000 samples to audio.
+38768:[Sat Dec 12 04:35:25 2026 : 642969] speechd:    speak_queue Sent to audio.
+38792:[Sat Dec 12 04:35:25 2026 : 652148] speechd:    speak_queue Sending 5000 samples to audio.
+38795:[Sat Dec 12 04:35:25 2026 : 652228] speechd:    speak_queue Sent to audio.
+38821:[Sat Dec 12 04:35:25 2026 : 661383] speechd:    speak_queue Sending 5000 samples to audio.
+38824:[Sat Dec 12 04:35:25 2026 : 661435] speechd:    speak_queue Sent to audio.
+38850:[Sat Dec 12 04:35:25 2026 : 670634] speechd:    speak_queue Sending 5000 samples to audio.
+38852:[Sat Dec 12 04:35:25 2026 : 670700] speechd:    speak_queue Sent to audio.
+38879:[Sat Dec 12 04:35:25 2026 : 674491] speechd:    speak_queue Sending 1952 samples to audio.
+38881:[Sat Dec 12 04:35:25 2026 : 674534] speechd:    speak_queue Sent to audio.
+38909:[Sat Dec 12 04:35:25 2026 : 683709] speechd:    speak_queue Sending 5000 samples to audio.
+38913:[Sat Dec 12 04:35:25 2026 : 683812] speechd:    speak_queue Sent to audio.
+38938:[Sat Dec 12 04:35:25 2026 : 692990] speechd:    speak_queue Sending 5000 samples to audio.
+38941:[Sat Dec 12 04:35:25 2026 : 693061] speechd:    speak_queue Sent to audio.
+38967:[Sat Dec 12 04:35:25 2026 : 702315] speechd:    speak_queue Sending 5000 samples to audio.
+38971:[Sat Dec 12 04:35:25 2026 : 702419] speechd:    speak_queue Sent to audio.
+38999:[Sat Dec 12 04:35:25 2026 : 710643] speechd:    speak_queue Sending 5000 samples to audio.
+39000:[Sat Dec 12 04:35:25 2026 : 710718] speechd:    speak_queue Sent to audio.
+39025:[Sat Dec 12 04:35:25 2026 : 719234] speechd:    speak_queue Sending 5000 samples to audio.
+39028:[Sat Dec 12 04:35:25 2026 : 719299] speechd:    speak_queue Sent to audio.
+39053:[Sat Dec 12 04:35:25 2026 : 728507] speechd:    speak_queue Sending 5000 samples to audio.
+39056:[Sat Dec 12 04:35:25 2026 : 728589] speechd:    speak_queue Sent to audio.
+39082:[Sat Dec 12 04:35:25 2026 : 737669] speechd:    speak_queue Sending 5000 samples to audio.
+39085:[Sat Dec 12 04:35:25 2026 : 737743] speechd:    speak_queue Sent to audio.
+39112:[Sat Dec 12 04:35:25 2026 : 746991] speechd:    speak_queue Sending 5000 samples to audio.
+39115:[Sat Dec 12 04:35:25 2026 : 747059] speechd:    speak_queue Sent to audio.
+39141:[Sat Dec 12 04:35:25 2026 : 754559] speechd:    speak_queue Sending 4101 samples to audio.
+39144:[Sat Dec 12 04:35:25 2026 : 754625] speechd:    speak_queue Sent to audio.
+39169:[Sat Dec 12 04:35:25 2026 : 760763] speechd:    speak_queue Sending 5000 samples to audio.
+39173:[Sat Dec 12 04:35:25 2026 : 760817] speechd:    speak_queue Sent to audio.
+39198:[Sat Dec 12 04:35:25 2026 : 769192] speechd:    speak_queue Sending 5000 samples to audio.
+39201:[Sat Dec 12 04:35:25 2026 : 769252] speechd:    speak_queue Sent to audio.
+39227:[Sat Dec 12 04:35:25 2026 : 778497] speechd:    speak_queue Sending 5000 samples to audio.
+39230:[Sat Dec 12 04:35:25 2026 : 778557] speechd:    speak_queue Sent to audio.
+39257:[Sat Dec 12 04:35:25 2026 : 787742] speechd:    speak_queue Sending 5000 samples to audio.
+39261:[Sat Dec 12 04:35:25 2026 : 787871] speechd:    speak_queue Sent to audio.
+39285:[Sat Dec 12 04:35:25 2026 : 796935] speechd:    speak_queue Sending 5000 samples to audio.
+39288:[Sat Dec 12 04:35:25 2026 : 796998] speechd:    speak_queue Sent to audio.
+39314:[Sat Dec 12 04:35:25 2026 : 801392] speechd:    speak_queue Sending 2341 samples to audio.
+39331:[Sat Dec 12 04:35:25 2026 : 801449] speechd:    speak_queue Sent to audio.
+39372:[Sat Dec 12 04:35:25 2026 : 810756] speechd:    speak_queue Sending 5000 samples to audio.
+39375:[Sat Dec 12 04:35:25 2026 : 810811] speechd:    speak_queue Sent to audio.
+39403:[Sat Dec 12 04:35:25 2026 : 820054] speechd:    speak_queue Sending 5000 samples to audio.
+39406:[Sat Dec 12 04:35:25 2026 : 820146] speechd:    speak_queue Sent to audio.
+39430:[Sat Dec 12 04:35:25 2026 : 821491] speechd:    speak_queue Sending 709 samples to audio.
+39447:[Sat Dec 12 04:35:25 2026 : 821555] speechd:    speak_queue Sent to audio.
+39487:[Sat Dec 12 04:35:25 2026 : 822477] speechd:    speak_queue Sending 397 samples to audio.
+39489:[Sat Dec 12 04:35:25 2026 : 822499] speechd:    speak_queue Sent to audio.
+39546:[Sat Dec 12 04:35:25 2026 : 830257] speechd:    speak_queue Sending 4035 samples to audio.
+39563:[Sat Dec 12 04:35:25 2026 : 830328] speechd:    speak_queue Sent to audio.
+39607:[Sat Dec 12 04:35:25 2026 : 839679] speechd:    speak_queue Sending 5000 samples to audio.
+39609:[Sat Dec 12 04:35:25 2026 : 839740] speechd:    speak_queue Sent to audio.
+39633:[Sat Dec 12 04:35:25 2026 : 842034] speechd:    speak_queue Sending 1197 samples to audio.
+39649:[Sat Dec 12 04:35:25 2026 : 842082] speechd:    speak_queue Sent to audio.
+39693:[Sat Dec 12 04:35:25 2026 : 850321] speechd:    speak_queue Sending 5000 samples to audio.
+39696:[Sat Dec 12 04:35:25 2026 : 850391] speechd:    speak_queue Sent to audio.
+39720:[Sat Dec 12 04:35:25 2026 : 854140] speechd:    speak_queue Sending 5000 samples to audio.
+39724:[Sat Dec 12 04:35:25 2026 : 854202] speechd:    speak_queue Sent to audio.
+39765:[Sat Dec 12 04:35:25 2026 : 854923] speechd:    speak_queue Sending 804 samples to audio.
+39767:[Sat Dec 12 04:35:25 2026 : 854951] speechd:    speak_queue Sent to audio.
+39804:[Sat Dec 12 04:35:25 2026 : 858917] speechd:    speak_queue Sending 5000 samples to audio.
+39808:[Sat Dec 12 04:35:25 2026 : 858973] speechd:    speak_queue Sent to audio.
+39832:[Sat Dec 12 04:35:25 2026 : 862747] speechd:    speak_queue Sending 5000 samples to audio.
+39835:[Sat Dec 12 04:35:25 2026 : 862802] speechd:    speak_queue Sent to audio.
+39865:[Sat Dec 12 04:35:25 2026 : 864431] speechd:    speak_queue Sending 1959 samples to audio.
+39866:[Sat Dec 12 04:35:25 2026 : 864466] speechd:    speak_queue Sent to audio.
+39891:[Sat Dec 12 04:35:25 2026 : 868164] speechd:    speak_queue Sending 5000 samples to audio.
+39895:[Sat Dec 12 04:35:25 2026 : 868222] speechd:    speak_queue Sent to audio.
+39919:[Sat Dec 12 04:35:25 2026 : 869934] speechd:    speak_queue Sending 2236 samples to audio.
+39921:[Sat Dec 12 04:35:25 2026 : 869954] speechd:    speak_queue Sent to audio.
+39955:[Sat Dec 12 04:35:25 2026 : 870401] speechd:    speak_queue Sending 418 samples to audio.
+39956:[Sat Dec 12 04:35:25 2026 : 870410] speechd:    speak_queue Sent to audio.
+40167:[Sat Dec 12 04:35:38 2026 : 319209] speechd:    speak_queue Sending 5000 samples to audio.
+40171:[Sat Dec 12 04:35:38 2026 : 319627] speechd:    speak_queue Sent to audio.
+40196:[Sat Dec 12 04:35:38 2026 : 323452] speechd:    speak_queue Sending 5000 samples to audio.
+40199:[Sat Dec 12 04:35:38 2026 : 323507] speechd:    speak_queue Sent to audio.
+40225:[Sat Dec 12 04:35:38 2026 : 326835] speechd:    speak_queue Sending 3998 samples to audio.
+40228:[Sat Dec 12 04:35:38 2026 : 326881] speechd:    speak_queue Sent to audio.
+40253:[Sat Dec 12 04:35:38 2026 : 327992] speechd:    speak_queue Sending 1234 samples to audio.
+40261:[Sat Dec 12 04:35:38 2026 : 328042] speechd:    speak_queue Sent to audio.
+40465:[Sat Dec 12 04:35:40 2026 : 334170] speechd:    speak_queue Sending 5000 samples to audio.
+40470:[Sat Dec 12 04:35:40 2026 : 334349] speechd:    speak_queue Sent to audio.
+40495:[Sat Dec 12 04:35:40 2026 : 343342] speechd:    speak_queue Sending 5000 samples to audio.
+40499:[Sat Dec 12 04:35:40 2026 : 343417] speechd:    speak_queue Sent to audio.
+40527:[Sat Dec 12 04:35:40 2026 : 344931] speechd:    speak_queue Sending 1510 samples to audio.
+40540:[Sat Dec 12 04:35:40 2026 : 344981] speechd:    speak_queue Sent to audio.
+40597:[Sat Dec 12 04:35:40 2026 : 345592] speechd:    speak_queue Sending 397 samples to audio.
+40599:[Sat Dec 12 04:35:40 2026 : 345621] speechd:    speak_queue Sent to audio.
+40640:[Sat Dec 12 04:35:40 2026 : 349954] speechd:    speak_queue Sending 5000 samples to audio.
+40644:[Sat Dec 12 04:35:40 2026 : 350012] speechd:    speak_queue Sent to audio.
+40668:[Sat Dec 12 04:35:40 2026 : 352372] speechd:    speak_queue Sending 2673 samples to audio.
+40685:[Sat Dec 12 04:35:40 2026 : 352434] speechd:    speak_queue Sent to audio.
+40723:[Sat Dec 12 04:35:40 2026 : 356792] speechd:    speak_queue Sending 5000 samples to audio.
+40726:[Sat Dec 12 04:35:40 2026 : 356834] speechd:    speak_queue Sent to audio.
+40752:[Sat Dec 12 04:35:40 2026 : 360990] speechd:    speak_queue Sending 5000 samples to audio.
+40756:[Sat Dec 12 04:35:40 2026 : 361052] speechd:    speak_queue Sent to audio.
+40781:[Sat Dec 12 04:35:40 2026 : 365180] speechd:    speak_queue Sending 5000 samples to audio.
+40784:[Sat Dec 12 04:35:40 2026 : 365225] speechd:    speak_queue Sent to audio.
+40809:[Sat Dec 12 04:35:40 2026 : 365435] speechd:    speak_queue Sending 168 samples to audio.
+40810:[Sat Dec 12 04:35:40 2026 : 365447] speechd:    speak_queue Sent to audio.
+40845:[Sat Dec 12 04:35:40 2026 : 365804] speechd:    speak_queue Sending 154 samples to audio.
+40846:[Sat Dec 12 04:35:40 2026 : 365816] speechd:    speak_queue Sent to audio.

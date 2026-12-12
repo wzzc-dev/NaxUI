@@ -1,0 +1,3 @@
+atspi-focus: app='counter-app' frame='NaxUI Native Counter'
+atspi-focus: focused_count=1 names=['+1']
+atspi-focus: PASS

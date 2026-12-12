@@ -1,0 +1,2 @@
+a11y-json: focused_count=1 names=['Alpha']
+a11y-json: focused role='radio' value='' flags=checked:True selected:False expanded:False

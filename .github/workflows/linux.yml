@@ -101,6 +101,13 @@ jobs:
         run: |
           bash -n tests/smoke/macos_desktop_smoke.sh
           bash -n tests/smoke/color_emoji_linux_smoke.sh
+          bash -n tests/smoke/event_linux_smoke.sh
+          bash -n tests/smoke/keyboard_linux_smoke.sh
+          bash -n tests/smoke/multiwindow_linux_smoke.sh
+          bash -n tests/smoke/monitor_linux_smoke.sh
+          bash -n tests/smoke/transform_linux_smoke.sh
+          bash -n tests/smoke/window_state_linux_smoke.sh
+          bash -n tests/smoke/gpu_capacity_smoke.sh
           for file in native/shim.c native/gl.c native/image.c native/portable.c \
                       native/platform.c native/text.c gpu/shim.c \
                       webview/shim.c tests/smoke/x11_ctl.c \
@@ -114,6 +121,17 @@ jobs:
           gcc -fsyntax-only -std=c11 "${GTK_CFLAGS[@]}" native/atspi.c
           gcc -fsyntax-only -std=c11 -DNAXUI_TEST_HOOKS \
             -DNAXUI_TEST_NO_DSO_HANDLE native/shim.c
+
+      - name: Win32 transform math smoke
+        run: |
+          mkdir -p build-linux
+          cc -std=c11 -O2 -Wall -Wextra -Werror \
+            tests/smoke/win_transform_smoke.c -lm \
+            -o build-linux/win_transform_smoke
+          ./build-linux/win_transform_smoke
+
+      - name: GL/GPU capacity diagnostics smoke
+        run: ./tests/smoke/gpu_capacity_smoke.sh
 
       - name: WebView typed bridge checks
         run: |
@@ -176,7 +194,11 @@ jobs:
           test -x build-linux/multiwindow
           file build-linux/multiwindow
           file build-linux/multiwindow | grep -F "ELF 64-bit" >/dev/null
-          strings build-linux/multiwindow | grep -F "Linux GTK multi-window is fail-closed" >/dev/null
+          if strings build-linux/multiwindow | grep -F "Linux GTK multi-window is fail-closed" >/dev/null; then
+            echo "error: stale Linux multi-window fail-closed marker remains" >&2
+            exit 1
+          fi
+          strings build-linux/multiwindow | grep -F "Linux GTK multi-window enabled for window id" >/dev/null
           strings build-linux/multiwindow | grep -F "SVG unsupported by backend" >/dev/null
           test -x build-linux/desktop_lifecycle
           file build-linux/desktop_lifecycle
@@ -193,11 +215,11 @@ jobs:
           for marker in linux-gtk3 "NaxUI Markdown" "Display-only Markdown"; do
             strings build-linux/markdown | grep -F "$marker" >/dev/null
           done
-          echo "CI covers the Linux multiwindow example build and explicit id>0 GTK/GL fail-closed diagnostic."
+          echo "CI covers the Linux multiwindow example build and the positive GTK multi-window marker; the X11/EGL and Cairo fallbacks remain single-window."
           echo "CI also builds the desktop-lifecycle example and checks its exact single-instance/relaunch/launcher-action blockers."
           echo "CI builds the shared-core Markdown display example and checks backend/shared markers; this is compile/static evidence only, not a Linux GUI or link-activation claim."
           echo "The lifecycle example is compile/static only on Linux; no GUI file association, IPC handoff, or relaunch runtime claim."
-          echo "Only window id 0 has a real GTK path; this step makes no multi-window runtime claim."
+          echo "This build step checks the positive GTK multi-window marker only; interactive runtime evidence is captured by the Xvfb smoke run."
           echo "The Linux native SVG path is an explicit fail-closed backend placeholder, not a fake raster."
 
       - name: Headless snapshot
@@ -318,7 +340,7 @@ jobs:
           echo "CI covers the Linux x86_64 rich-editor ELF build and shared value/editor/textbox/multiline markers."
           echo "This is compile/static evidence only; no independent Linux rich-editor GUI interaction claim is made."
 
-      - name: Build RTL/transform example and verify fail-closed boundary
+      - name: Build RTL/transform example and verify Linux support boundary
         run: |
           ./scripts/build-native.sh examples/rtl_transform/rtl_transform.n \
             build-linux/rtl_transform
@@ -330,11 +352,16 @@ jobs:
             strings build-linux/rtl_transform | grep -F "$marker" >/dev/null
           done
           nm build-linux/rtl_transform | grep -F "nu_transform_supported" >/dev/null
-          grep -F "Report transforms as unsupported" native/win32.c >/dev/null
-          grep -F "Keep transforms explicitly unsupported" native/shim.c >/dev/null
+          sed -n '/int nu_transform_supported(void)/,+4p' native/win32.c \
+            | grep -F "return 1" >/dev/null
+          sed -n '/int nu_transform_supported(void)/,+4p' native/shim.c \
+            | grep -F "return 1" >/dev/null
+          sed -n '/int nu_transform_supported(void)/,+4p' native/portable.c \
+            | grep -F "return 0" >/dev/null
           echo "CI covers the Linux x86_64 RTL/transform ELF build and shared direction/transform/transition markers."
-          echo "The Linux GTK/X11 backend returns nu_transform_supported()==0; paint transforms stay identity and hit geometry remains in the same coordinate space."
-          echo "This is compile/static evidence only; there is no Linux GUI parity claim for transforms or the new motion paths."
+          echo "Linux GTK3+GtkGLArea, X11/EGL and Cairo now report nu_transform_supported()==1."
+          echo "Windows Win32/DIB shares the fixed-point affine path; portable remains fail-closed."
+          echo "Pixel and transformed-hit evidence is produced by transform_linux_smoke.sh in linux-runtime-a."
 
   linux-runtime-a:
     name: runtime smoke (web, emoji, wayland)
@@ -362,7 +389,7 @@ jobs:
             libgtk-3-dev libatk1.0-dev libatk-bridge2.0-0t64 \
             at-spi2-core libatspi2.0-0t64 python3-pyatspi python3-gi \
             gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 xdotool jq \
-            iso-codes dpkg-dev rpm cpio openssl
+            openbox x11-utils iso-codes dpkg-dev rpm cpio openssl
 
       - name: Bootstrap pinned Nax
         run: ./scripts/bootstrap-nax.sh
@@ -375,6 +402,67 @@ jobs:
 
       - name: Native Xvfb smoke (resize and expose)
         run: ./tests/smoke/native_smoke.sh
+
+      - name: Build Linux multiwindow example
+        run: NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
+          examples/multiwindow/multiwindow.n build-linux/multiwindow
+
+      - name: Linux multi-window Xvfb smoke
+        env:
+          NAXUI_SMOKE_OUTDIR: test-results/linux-runtime/multiwindow
+        run: ./tests/smoke/multiwindow_linux_smoke.sh
+
+      - name: Build Linux keyboard bridge example
+        run: NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
+          examples/keyboard_probe/keyboard_probe.n build-linux/keyboard-probe
+
+      - name: Linux keyboard bridge Xvfb smoke
+        env:
+          NAXUI_SMOKE_OUTDIR: test-results/linux-runtime/keyboard
+        run: ./tests/smoke/keyboard_linux_smoke.sh
+
+      - name: Build Linux event propagation probe
+        run: NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
+          examples/event_probe/event_probe.n build-linux/event-probe
+
+      - name: Linux event propagation Xvfb smoke
+        env:
+          NAXUI_SMOKE_OUTDIR: test-results/linux-runtime/events
+        run: ./tests/smoke/event_linux_smoke.sh
+
+      - name: Build Linux window-state probe
+        run: NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
+          examples/window_state_probe/window_state_probe.n build-linux/window-state-probe
+
+      - name: Linux window-state Xvfb smoke
+        env:
+          NAXUI_SMOKE_OUTDIR: test-results/linux-runtime/window-state
+        run: ./tests/smoke/window_state_linux_smoke.sh
+
+      - name: Linux window-state Xvfb smoke (X11 backend)
+        env:
+          NAXUI_SMOKE_BACKEND: x11
+          NAXUI_SMOKE_OUTDIR: test-results/linux-runtime/window-state-x11
+        run: ./tests/smoke/window_state_linux_smoke.sh
+
+      - name: Build Linux monitor/DPI probe
+        run: NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
+          examples/monitor_probe/monitor_probe.n build-linux/monitor-probe
+
+      - name: Linux monitor/DPI Xvfb smoke
+        env:
+          NAXUI_MONITOR_PROBE: ${{ github.workspace }}/build-linux/monitor-probe
+          NAXUI_MONITOR_SMOKE_OUTDIR: test-results/linux-runtime/monitor
+        run: ./tests/smoke/monitor_linux_smoke.sh
+
+      - name: Build Linux transform probe
+        run: NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
+          examples/transform_probe/transform_probe.n build-linux/transform-probe
+
+      - name: Linux transformed paint and hit-test Xvfb smoke
+        env:
+          NAXUI_SMOKE_OUTDIR: test-results/linux-runtime/transform
+        run: ./tests/smoke/transform_linux_smoke.sh
 
       - name: Linux native color emoji smoke (Xvfb + Noto Color Emoji)
         env:

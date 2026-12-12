@@ -1,0 +1,16 @@
+PASS: gtk-1x summary count=1 primary=0 window_monitor=0 scale=1000
+PASS: gtk-1x monitor valid=1 primary=1
+PASS: gtk-1x scale_milli=1000
+PASS: gtk-1x physical=1280 x 1024 logical=1280 x 1024
+PASS: gtk-1x workarea=0,0 1280x1024
+PASS: gtk-2x summary count=1 primary=0 window_monitor=0 scale=2000
+PASS: gtk-2x monitor valid=1 primary=1
+PASS: gtk-2x scale_milli=2000
+PASS: gtk-2x physical=1280 x 1024 logical=640 x 512
+PASS: gtk-2x workarea=0,0 640x512
+PASS: x11-1x summary count=1 primary=0 window_monitor=0 scale=1000
+PASS: x11-1x monitor valid=1 primary=1
+PASS: x11-1x scale_milli=1000
+PASS: x11-1x physical=1280 x 1024 logical=1280 x 1024
+PASS: x11-1x workarea=0,0 1280x1024
+monitor-smoke: status=pass evidence=/home/chuang/Code/NaxUI/docs/evidence/linux-monitor-20261212

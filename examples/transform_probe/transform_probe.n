@@ -1,0 +1,81 @@
+mod transform_probe
+
+import fmt
+import naxui.core as ui
+import naxui.native as native
+
+fn background():ui.color_t {
+    return ui.rgb(20, 24, 32)
+}
+
+fn make_view(ref<ui.signal_t<int>> clicks):fn():ui.node_t {
+    return fn():ui.node_t {
+        return ui.column().w(600).h(480).bg(background()).with_children([
+            ui.column()
+                .absolute(30, 30)
+                .w(80)
+                .h(80)
+                .bg(ui.rgb(255, 64, 64))
+                .translate(90, 0)
+                .label('translate-rect'),
+            ui.column()
+                .absolute(300, 30)
+                .w(100)
+                .h(40)
+                .bg(ui.rgb(64, 128, 255))
+                .rotate_centered(90.0)
+                .label('rotate-rect'),
+            ui.column()
+                .absolute(30, 200)
+                .w(120)
+                .h(80)
+                .bg(ui.rgb(64, 220, 96))
+                .scale_centered(0.5)
+                .label('scale-rect'),
+            ui.column()
+                .absolute(30, 330)
+                .w(160)
+                .h(100)
+                .translate(50, 0)
+                .label('nested-parent')
+                .with_children([
+                    ui.column()
+                        .absolute(20, 10)
+                        .w(40)
+                        .h(40)
+                        .bg(ui.rgb(255, 160, 32))
+                        .scale_centered(2.0)
+                        .label('nested-child'),
+                ]),
+            ui.primary_button('Increment')
+                .named('transform-button')
+                .absolute(360, 330)
+                .w(180)
+                .h(48)
+                .translate(40, 20)
+                .bg(ui.rgb(192, 64, 224))
+                .fg(ui.white())
+                .label('transform-button')
+                .on_click(fn() {
+                    clicks.set(clicks.get() + 1)
+                    println(fmt.sprintf(
+                        '[NaxUI] transform-probe click=%d',
+                        clicks.get(),
+                    ))
+                }),
+        ])
+    }
+}
+
+fn main() {
+    var clicks = ui.signal<int>(0)
+    var view = make_view(clicks)
+    if native.snapshot_main(view, 640, 560) {
+        return
+    }
+    println('[NaxUI] transform-probe ready')
+    var ok = native.run('NaxUI Transform Probe', 640, 560, view)
+    if !ok {
+        println('[NaxUI] transform-probe backend unavailable')
+    }
+}

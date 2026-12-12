@@ -1,0 +1,495 @@
+114:06:25:48.617695 - EVENT MANAGER: registering listener for: object:state-changed:focused
+129:06:25:48.621721 - EVENT MANAGER: registering listener for: window:activate
+287:06:25:48.649137 - SPEECH OUTPUT: 'Screen reader on.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+322:06:25:48.657585 - FOCUS MANAGER: Locus of focus is None
+360:06:25:48.664816 - AXObject: Clearing local cache. Reason: children-changed event.
+361:06:25:48.664849 - AXObject: Clearing known dead-or-alive state for 2 objects
+362:06:25:48.664871 - AXObject: Clearing 0 real apps for mutter frames
+363:06:25:48.664889 - AXObject: Clearing 0 real frames for mutter frames
+364:06:25:48.664906 - AXObject: Clearing cached object attributes for 2 objects
+379:06:25:56.768739 - FOCUS MANAGER: Locus of focus is None
+417:06:25:57.036151 - AXObject: Clearing local cache. Reason: children-changed event.
+418:06:25:57.036181 - AXObject: Clearing known dead-or-alive state for 2 objects
+419:06:25:57.036203 - AXObject: Clearing 0 real apps for mutter frames
+420:06:25:57.036221 - AXObject: Clearing 0 real frames for mutter frames
+421:06:25:57.036238 - AXObject: Clearing cached object attributes for 2 objects
+426:06:25:57.036654 - EVENT MANAGER: window:activate for [frame: 'NaxUI Native Counter'] in [application: 'counter-app'] (0, 0, NaxUI Native Counter)
+427:06:25:57.036721 - EVENT MANAGER: Queueing window:activate for [frame: 'NaxUI Native Counter'] in [application: 'counter-app'] (0, 0, NaxUI Native Counter)
+448:06:25:57.078777 - EVENT MANAGER: object:state-changed:focused for [panel: 'group'] in [application: 'counter-app'] (1, 0, 0)
+449:06:25:57.078821 - FOCUS MANAGER: Locus of focus is None
+451:06:25:57.078933 - EVENT MANAGER: Queueing object:state-changed:focused for [panel: 'group'] in [application: 'counter-app'] (1, 0, 0)
+457:06:25:57.081075 - FOCUS MANAGER: Locus of focus is None
+464:06:25:57.128863 - FOCUS MANAGER: Locus of focus is None
+469:06:25:57.176781 - EVENT MANAGER: Dequeued window:activate for [frame: 'NaxUI Native Counter'] in [application: 'counter-app'] (0, 0, NaxUI Native Counter)
+471:vvvvv PROCESS OBJECT EVENT window:activate (queue size: 3) vvvvv
+472:06:25:57.176946 - EVENT MANAGER: window:activate for [frame: 'NaxUI Native Counter'] in [application: 'counter-app'] (0, 0, NaxUI Native Counter) is not obsoleted
+474:06:25:57.178029 - OBJECT EVENT: window:activate for [frame: 'NaxUI Native Counter'] in [application: 'counter-app'] (0, 0, NaxUI Native Counter)
+729:06:25:57.248642 - EVENT MANAGER: Processing window:activate: script for event is active
+730:06:25:57.248847 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+735:06:25:57.387949 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Setting locus of focus.
+741:06:25:57.660013 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Native Counter']
+744:06:25:57.821576 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Native Counter']
+752:06:25:57.987923 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Setting locus of focus.
+754:06:25:58.047031 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Native Counter']
+798:06:25:58.972184 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Native Counter']
+800:06:25:59.020839 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Native Counter']
+830:06:25:59.409988 - SPEECH OUTPUT: 'NaxUI Native Counter frame.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+839:^^^^^ PROCESS OBJECT EVENT window:activate ^^^^^
+841:06:25:59.415585 - EVENT MANAGER: Dequeued object:state-changed:focused for [panel: 'group'] in [application: 'counter-app'] (1, 0, 0)
+843:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+844:06:25:59.415712 - EVENT MANAGER: object:state-changed:focused for [panel: 'group'] in [application: 'counter-app'] (1, 0, 0) is not obsoleted
+845:06:25:59.415787 - OBJECT EVENT: object:state-changed:focused for [panel: 'group'] in [application: 'counter-app'] (1, 0, 0)
+846:06:25:59.458113 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+863:06:25:59.543653 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+864:06:25:59.543810 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Native Counter']
+866:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+892:06:25:59.576346 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+903:06:25:59.716329 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+923:06:25:59.829832 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Native Counter']
+925:06:25:59.831369 - AXObject: Clearing AT-SPI cache on [panel: 'group'] Recursive: False. Reason: Setting locus of focus.
+930:06:26:00.137831 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+931:06:26:00.170193 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+932:06:26:00.315801 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+935:06:26:00.412710 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+936:06:26:00.558030 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+939:06:26:00.686791 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+943:06:26:00.719466 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+944:06:26:00.719591 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+946:06:26:00.751623 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+973:06:26:00.929062 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1002:06:26:00.931044 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1003:06:26:00.961198 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1005:06:26:00.961792 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1007:06:26:00.993360 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1010:06:26:01.024672 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1015:06:26:01.056960 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1020:06:26:01.395105 - AXObject: find_all_descendants: 4 matches found in 0.3367s
+1024:06:26:01.427459 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1046:06:26:01.492235 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1050:06:26:01.492486 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1056:06:26:01.496413 - SPEECH OUTPUT: 'linux-gtk3 原生窗口，支持 IME、选区与鼠标光标。' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1066:06:26:01.557033 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1073:06:26:04.247207 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+1075:06:26:04.291609 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1099:06:26:04.293355 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1103:06:26:04.293478 - SPEECH OUTPUT: 'tab' {'established': False}
+1145:06:26:04.300566 - EVENT MANAGER: object:state-changed:focused for [push button: '−1'] in [application: 'counter-app'] (1, 0, 0)
+1146:06:26:04.300606 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1147:06:26:04.300690 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: '−1'] in [application: 'counter-app'] (1, 0, 0)
+1153:06:26:04.308250 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1158:06:26:04.324366 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: '−1'] in [application: 'counter-app'] (1, 0, 0)
+1160:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 1) vvvvv
+1161:06:26:04.324483 - EVENT MANAGER: object:state-changed:focused for [push button: '−1'] in [application: 'counter-app'] (1, 0, 0) is not obsoleted
+1162:06:26:04.324621 - OBJECT EVENT: object:state-changed:focused for [push button: '−1'] in [application: 'counter-app'] (1, 0, 0)
+1163:06:26:04.421592 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1180:06:26:04.570558 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+1181:06:26:04.570687 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1182:06:26:04.599261 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1183:06:26:04.664839 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1185:06:26:04.729161 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1187:06:26:04.729387 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+1190:06:26:04.826724 - AXObject: Clearing AT-SPI cache on [push button: '−1'] Recursive: False. Reason: Setting locus of focus.
+1195:06:26:05.129643 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1196:06:26:05.161771 - FOCUS MANAGER: Locus of focus is [push button: '−1']
+1197:06:26:05.307138 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1200:06:26:05.404181 - FOCUS MANAGER: Locus of focus is [push button: '−1']
+1201:06:26:05.549171 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1204:06:26:05.710546 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1208:06:26:05.776478 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1209:06:26:05.776599 - FOCUS MANAGER: Locus of focus is [push button: '−1']
+1245:06:26:05.954780 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1270:06:26:06.149606 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1305:06:26:06.151478 - FOCUS MANAGER: Locus of focus is [push button: '−1']
+1307:06:26:06.182323 - FOCUS MANAGER: Locus of focus is [push button: '−1']
+1309:06:26:06.214200 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1310:06:26:06.279458 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1317:06:26:06.377330 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1322:06:26:06.393547 - AXObject: find_all_descendants: 0 matches found in 0.0150s
+1335:06:26:06.457840 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1340:06:26:06.489890 - AXObject: find_all_descendants: 1 matches found in 0.0309s
+1353:06:26:06.553864 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1359:06:26:06.633753 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1360:06:26:06.698482 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1394:06:26:06.762985 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1402:06:26:06.767237 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1408:06:26:06.770708 - SPEECH OUTPUT: '−1 push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1418:06:26:06.859704 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1420:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+1427:06:26:06.956815 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1445:06:26:07.105342 - FOCUS MANAGER: Locus of focus is [push button: '−1']
+1450:06:26:07.117825 - FOCUS MANAGER: Locus of focus is [push button: '−1']
+1482:06:26:07.230570 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1507:06:26:07.392273 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1546:06:26:08.596156 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+1548:06:26:08.646447 - FOCUS MANAGER: Locus of focus is [push button: '−1']
+1572:06:26:08.648376 - FOCUS MANAGER: Locus of focus is [push button: '−1']
+1576:06:26:08.648571 - SPEECH OUTPUT: 'tab' {'established': False}
+1618:06:26:08.655950 - EVENT MANAGER: object:state-changed:focused for [push button: '+1'] in [application: 'counter-app'] (1, 0, 0)
+1619:06:26:08.655991 - FOCUS MANAGER: Locus of focus is [push button: '−1']
+1620:06:26:08.656085 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: '+1'] in [application: 'counter-app'] (1, 0, 0)
+1626:06:26:08.662474 - FOCUS MANAGER: Locus of focus is [push button: '−1']
+1633:06:26:08.678637 - FOCUS MANAGER: Locus of focus is [push button: '−1']
+1638:06:26:08.694921 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: '+1'] in [application: 'counter-app'] (1, 0, 0)
+1640:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+1641:06:26:08.695078 - EVENT MANAGER: object:state-changed:focused for [push button: '+1'] in [application: 'counter-app'] (1, 0, 0) is not obsoleted
+1642:06:26:08.695204 - OBJECT EVENT: object:state-changed:focused for [push button: '+1'] in [application: 'counter-app'] (1, 0, 0)
+1643:06:26:08.791804 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1660:06:26:08.941959 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+1661:06:26:08.942105 - FOCUS MANAGER: Locus of focus is [push button: '−1']
+1662:06:26:09.003574 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1663:06:26:09.068070 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1665:06:26:09.133151 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1667:06:26:09.133348 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+1670:06:26:09.231874 - AXObject: Clearing AT-SPI cache on [push button: '+1'] Recursive: False. Reason: Setting locus of focus.
+1675:06:26:09.535904 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1676:06:26:09.567982 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+1677:06:26:09.714022 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1680:06:26:09.811011 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+1681:06:26:09.956638 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1684:06:26:10.118282 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1688:06:26:10.182971 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1689:06:26:10.183154 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+1721:06:26:10.296409 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1746:06:26:10.490552 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1781:06:26:10.492437 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+1782:06:26:10.555311 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1783:06:26:10.620601 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1785:06:26:10.686030 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1788:06:26:10.687029 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+1793:06:26:10.750909 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1799:06:26:10.864569 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1800:06:26:10.929317 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1819:06:26:11.025909 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1823:06:26:11.058618 - SPEECH OUTPUT: '+1 push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1833:06:26:11.154952 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1835:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+1843:06:26:11.250866 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1861:06:26:11.402966 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+1870:06:26:11.496680 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1888:06:26:11.648855 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+1893:06:26:11.660433 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+1925:06:26:11.773826 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1950:06:26:11.936345 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+1989:06:26:12.601858 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+1991:06:26:12.654523 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+2015:06:26:12.656305 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+2019:06:26:12.656405 - SPEECH OUTPUT: 'tab' {'established': False}
+2061:06:26:12.663428 - EVENT MANAGER: object:state-changed:focused for [push button: 'Reset'] in [application: 'counter-app'] (1, 0, 0)
+2062:06:26:12.663468 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+2063:06:26:12.663547 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: 'Reset'] in [application: 'counter-app'] (1, 0, 0)
+2069:06:26:12.671022 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+2076:06:26:12.687319 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+2081:06:26:12.703497 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: 'Reset'] in [application: 'counter-app'] (1, 0, 0)
+2083:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+2084:06:26:12.703635 - EVENT MANAGER: object:state-changed:focused for [push button: 'Reset'] in [application: 'counter-app'] (1, 0, 0) is not obsoleted
+2085:06:26:12.703722 - OBJECT EVENT: object:state-changed:focused for [push button: 'Reset'] in [application: 'counter-app'] (1, 0, 0)
+2086:06:26:12.800823 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2103:06:26:12.951330 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+2104:06:26:12.951487 - FOCUS MANAGER: Locus of focus is [push button: '+1']
+2105:06:26:13.011464 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2106:06:26:13.075966 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2108:06:26:13.140838 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2110:06:26:13.141053 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+2113:06:26:13.239412 - AXObject: Clearing AT-SPI cache on [push button: 'Reset'] Recursive: False. Reason: Setting locus of focus.
+2118:06:26:13.545469 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2119:06:26:13.577844 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2120:06:26:13.723289 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2123:06:26:13.819848 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2124:06:26:13.965702 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2127:06:26:14.128197 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2131:06:26:14.192644 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2132:06:26:14.192764 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2164:06:26:14.305388 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2189:06:26:14.498782 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2224:06:26:14.500754 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2225:06:26:14.563469 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2226:06:26:14.628468 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2228:06:26:14.693424 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2231:06:26:14.694247 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2236:06:26:14.757920 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2242:06:26:14.870452 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2243:06:26:14.934805 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2262:06:26:15.031023 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2266:06:26:15.063754 - SPEECH OUTPUT: 'Reset push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+2276:06:26:15.160562 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2278:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+2286:06:26:15.257714 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2304:06:26:15.404853 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2313:06:26:15.498303 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2331:06:26:15.646761 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2336:06:26:15.660197 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2368:06:26:15.773283 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2393:06:26:15.934881 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2432:06:26:16.700389 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+2434:06:26:16.739559 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2458:06:26:16.741446 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2460:06:26:16.742848 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2464:06:26:16.742941 - SPEECH OUTPUT: 'space' {'established': False}
+2507:06:26:16.753805 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2514:06:26:16.755764 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2521:06:26:16.772030 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2538:06:26:16.884407 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2556:06:26:16.967535 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2566:06:26:17.061796 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2587:06:26:17.158652 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2594:06:26:18.137139 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+2596:06:26:18.190677 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2620:06:26:18.192396 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2624:06:26:18.192501 - SPEECH OUTPUT: 'tab' {'established': False}
+2666:06:26:18.199666 - EVENT MANAGER: object:state-changed:focused for [check box: '已完成'] in [application: 'counter-app'] (1, 0, 0)
+2667:06:26:18.199707 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2668:06:26:18.199798 - EVENT MANAGER: Queueing object:state-changed:focused for [check box: '已完成'] in [application: 'counter-app'] (1, 0, 0)
+2674:06:26:18.207256 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2681:06:26:18.223314 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2686:06:26:18.239487 - EVENT MANAGER: Dequeued object:state-changed:focused for [check box: '已完成'] in [application: 'counter-app'] (1, 0, 0)
+2688:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+2689:06:26:18.239627 - EVENT MANAGER: object:state-changed:focused for [check box: '已完成'] in [application: 'counter-app'] (1, 0, 0) is not obsoleted
+2690:06:26:18.239719 - OBJECT EVENT: object:state-changed:focused for [check box: '已完成'] in [application: 'counter-app'] (1, 0, 0)
+2691:06:26:18.336136 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2708:06:26:18.484938 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+2709:06:26:18.485051 - FOCUS MANAGER: Locus of focus is [push button: 'Reset']
+2710:06:26:18.545992 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2711:06:26:18.610292 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2713:06:26:18.674607 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2715:06:26:18.674902 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+2718:06:26:18.773055 - AXObject: Clearing AT-SPI cache on [check box: '已完成'] Recursive: False. Reason: Setting locus of focus.
+2723:06:26:19.077594 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2724:06:26:19.109895 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+2725:06:26:19.255311 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2728:06:26:19.352673 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+2729:06:26:19.497495 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2732:06:26:19.659510 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2736:06:26:19.724496 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2737:06:26:19.724605 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+2759:06:26:19.821439 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2784:06:26:19.999738 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2817:06:26:20.001715 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+2818:06:26:20.064305 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2819:06:26:20.128893 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2821:06:26:20.193366 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2824:06:26:20.257858 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2825:06:26:20.322437 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2830:06:26:20.387955 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2838:06:26:20.388765 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+2840:06:26:20.452470 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2841:06:26:20.517103 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2848:06:26:20.582021 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2859:06:26:20.679113 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2860:06:26:20.743983 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2883:06:26:20.840877 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2889:06:26:20.873867 - SPEECH OUTPUT: '已完成 check box not checked.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+2899:06:26:20.970419 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2901:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+2910:06:26:21.067625 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2928:06:26:21.218058 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+2937:06:26:21.310695 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+2955:06:26:21.461251 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+2960:06:26:21.474173 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+2982:06:26:21.570710 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3007:06:26:21.718316 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3044:06:26:22.474512 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+3046:06:26:22.521724 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3070:06:26:22.523392 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3072:06:26:22.524736 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3076:06:26:22.524830 - SPEECH OUTPUT: 'space' {'established': False}
+3119:06:26:22.533270 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3126:06:26:22.553946 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3133:06:26:22.586373 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3140:06:26:22.618264 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3151:06:26:22.731625 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3169:06:26:22.879975 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3170:06:26:22.880016 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3172:06:26:22.880162 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3194:06:26:22.974187 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3219:06:26:23.136042 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3261:06:26:23.138202 - SPEECH OUTPUT: 'checked' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3275:06:26:23.232958 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3293:06:26:23.316160 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3303:06:26:23.411643 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3324:06:26:23.508248 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3334:06:26:23.556344 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3345:06:26:23.718212 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3363:06:26:23.801722 - AXObject: Clearing local cache. Reason: children-changed event.
+3364:06:26:23.801754 - AXObject: Clearing known dead-or-alive state for 19 objects
+3365:06:26:23.801776 - AXObject: Clearing 0 real apps for mutter frames
+3366:06:26:23.801793 - AXObject: Clearing 0 real frames for mutter frames
+3367:06:26:23.801820 - AXObject: Clearing cached object attributes for 8 objects
+3373:06:26:23.878064 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+3375:06:26:23.919295 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3399:06:26:23.921175 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3403:06:26:23.921280 - SPEECH OUTPUT: 'tab' {'established': False}
+3445:06:26:23.928684 - EVENT MANAGER: object:state-changed:focused for [entry: '你的名字'] in [application: 'counter-app'] (1, 0, 0)
+3446:06:26:23.928729 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3447:06:26:23.928810 - EVENT MANAGER: Queueing object:state-changed:focused for [entry: '你的名字'] in [application: 'counter-app'] (1, 0, 0)
+3453:06:26:23.935595 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3460:06:26:23.951849 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3467:06:26:23.968158 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3472:06:26:23.984055 - EVENT MANAGER: Dequeued object:state-changed:focused for [entry: '你的名字'] in [application: 'counter-app'] (1, 0, 0)
+3474:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 3) vvvvv
+3475:06:26:23.984302 - EVENT MANAGER: object:state-changed:focused for [entry: '你的名字'] in [application: 'counter-app'] (1, 0, 0) is not obsoleted
+3476:06:26:23.984421 - OBJECT EVENT: object:state-changed:focused for [entry: '你的名字'] in [application: 'counter-app'] (1, 0, 0)
+3477:06:26:24.080796 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3494:06:26:24.231545 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+3495:06:26:24.231754 - FOCUS MANAGER: Locus of focus is [check box: '已完成']
+3496:06:26:24.291153 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3497:06:26:24.355481 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3499:06:26:24.420838 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3501:06:26:24.421180 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+3504:06:26:24.520137 - AXObject: Clearing AT-SPI cache on [entry: '你的名字'] Recursive: False. Reason: Setting locus of focus.
+3509:06:26:24.824370 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3510:06:26:24.856603 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3511:06:26:25.001816 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3514:06:26:25.099173 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3515:06:26:25.244817 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3518:06:26:25.406573 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3522:06:26:25.471417 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3523:06:26:25.471525 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3557:06:26:25.875236 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3597:06:26:26.038242 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3598:06:26:26.100791 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3599:06:26:26.166586 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3600:06:26:26.231164 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3602:06:26:26.295908 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3605:06:26:26.361720 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3606:06:26:26.426286 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3611:06:26:26.523990 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3619:06:26:26.524792 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3620:06:26:26.588571 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3622:06:26:26.653012 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3623:06:26:26.717163 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3630:06:26:26.814764 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3631:06:26:26.879458 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3652:06:26:27.107080 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3653:06:26:27.173737 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3674:06:26:27.271004 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3680:06:26:27.304134 - SPEECH OUTPUT: '你的名字 entry.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3690:06:26:27.401643 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3692:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+3701:06:26:27.498207 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3719:06:26:27.648601 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3728:06:26:27.742436 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3755:06:26:27.985177 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3773:06:26:28.135270 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3778:06:26:28.147436 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3812:06:26:28.535876 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+3857:06:26:28.895927 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+3859:06:26:28.939813 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3883:06:26:28.941585 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3885:06:26:28.943308 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3889:06:26:28.943409 - SPEECH OUTPUT: 'a' {'established': False}
+3927:06:26:28.948341 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3934:06:26:28.956238 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3941:06:26:28.972240 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3948:06:26:28.988381 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3955:06:26:28.997271 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3962:06:26:29.000488 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3969:06:26:29.018975 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+3972:06:26:29.074499 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+3978:06:26:29.191523 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4002:06:26:29.193274 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4004:06:26:29.194542 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4008:06:26:29.194634 - SPEECH OUTPUT: 'd' {'established': False}
+4046:06:26:29.200875 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+4048:06:26:29.288668 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4072:06:26:29.290365 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4074:06:26:29.291683 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4078:06:26:29.291772 - SPEECH OUTPUT: 'a' {'established': False}
+4123:06:26:29.297221 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4130:06:26:29.305181 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4137:06:26:29.321691 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4144:06:26:29.337052 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4151:06:26:29.353379 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4158:06:26:29.369637 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4165:06:26:29.385709 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4172:06:26:29.401658 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4179:06:26:29.417670 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4186:06:26:29.434779 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4193:06:26:29.450811 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4280:06:26:29.563299 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4301:06:26:29.724404 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4302:06:26:29.724464 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4340:06:26:30.174164 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4386:06:26:30.416615 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4387:06:26:30.467755 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4413:06:26:30.617553 - SPEECH OUTPUT: '你的名字 entry' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+4432:06:26:30.625787 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+4434:06:26:30.698661 - EVENT MANAGER: object:state-changed:focused for [entry: '备注（支持多行、Ctrl+C/X/V）'] in [application: 'counter-app'] (1, 0, 0)
+4435:06:26:30.698744 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4436:06:26:30.730973 - EVENT MANAGER: Queueing object:state-changed:focused for [entry: '备注（支持多行、Ctrl+C/X/V）'] in [application: 'counter-app'] (1, 0, 0)
+4441:06:26:30.845315 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4465:06:26:30.847219 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4469:06:26:30.847361 - SPEECH OUTPUT: 'tab' {'established': False}
+4519:06:26:30.854754 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4526:06:26:30.861784 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4533:06:26:30.877948 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4543:06:26:30.990575 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4561:06:26:31.073910 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4571:06:26:31.168112 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4592:06:26:31.265034 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4603:06:26:31.361955 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4621:06:26:31.511279 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4666:06:26:31.670660 - EVENT MANAGER: Dequeued object:state-changed:focused for [entry: '备注（支持多行、Ctrl+C/X/V）'] in [application: 'counter-app'] (1, 0, 0)
+4668:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 3) vvvvv
+4669:06:26:31.670797 - EVENT MANAGER: object:state-changed:focused for [entry: '备注（支持多行、Ctrl+C/X/V）'] in [application: 'counter-app'] (1, 0, 0) is not obsoleted
+4670:06:26:31.670887 - OBJECT EVENT: object:state-changed:focused for [entry: '备注（支持多行、Ctrl+C/X/V）'] in [application: 'counter-app'] (1, 0, 0)
+4671:06:26:31.766564 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4688:06:26:31.916529 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+4689:06:26:31.916662 - FOCUS MANAGER: Locus of focus is [entry: '你的名字']
+4690:06:26:31.977958 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4691:06:26:32.042495 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4693:06:26:32.107322 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4695:06:26:32.107546 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+4698:06:26:32.188317 - AXObject: Clearing AT-SPI cache on [entry: '备注（支持多行、Ctrl+C/X/V）'] Recursive: False. Reason: Setting locus of focus.
+4703:06:26:32.457976 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4704:06:26:32.490196 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+4705:06:26:32.635775 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4708:06:26:32.732348 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+4709:06:26:32.877621 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4712:06:26:33.040077 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4716:06:26:33.105624 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4717:06:26:33.105742 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+4755:06:26:33.576270 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4796:06:26:33.754723 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+4797:06:26:33.817857 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4798:06:26:33.882724 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4799:06:26:33.946680 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4801:06:26:34.012354 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4804:06:26:34.013064 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+4805:06:26:34.076452 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4810:06:26:34.141609 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4811:06:26:34.205960 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4833:06:26:34.451218 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4834:06:26:34.516934 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4853:06:26:34.615002 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4857:06:26:34.648435 - SPEECH OUTPUT: '备注（支持多行、Ctrl+C/X/V） entry.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+4867:06:26:34.745837 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+4869:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+4873:06:26:34.748490 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+4875:06:26:34.843141 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+4899:06:26:34.851019 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+4901:06:26:34.853521 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+4905:06:26:34.853655 - SPEECH OUTPUT: 'h' {'established': False}
+4943:06:26:34.861041 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Native Counter'] Recursive: False. Reason: Checking if window can be the active window
+4945:06:26:34.957449 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+4969:06:26:34.959444 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+4971:06:26:34.961258 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+4975:06:26:34.961393 - SPEECH OUTPUT: 'i' {'established': False}
+5018:06:26:34.972721 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+5025:06:26:34.989217 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+5032:06:26:35.005392 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+5039:06:26:35.021578 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+5046:06:26:35.037861 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+5053:06:26:35.053959 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+5058:06:26:35.150169 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+5076:06:26:35.298370 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+5120:06:26:35.391255 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+5141:06:26:35.552564 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+5142:06:26:35.552619 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+5180:06:26:36.005164 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+5226:06:26:36.248393 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+5227:06:26:36.313521 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+5253:06:26:36.492199 - SPEECH OUTPUT: '备注（支持多行、Ctrl+C/X/V） entry' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5275:06:26:36.588349 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+5302:06:26:36.830758 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Native Counter'] has 1 children
+5320:06:26:36.978835 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']
+5325:06:26:36.992193 - FOCUS MANAGER: Locus of focus is [entry: '备注（支持多行、Ctrl+C/X/V）']

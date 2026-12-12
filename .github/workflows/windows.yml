@@ -130,6 +130,26 @@ jobs:
         run: pwsh -NoProfile -File scripts/bootstrap-nax.ps1
       - name: Build native Windows target
         run: pwsh -NoProfile -File scripts/build-native.ps1
+      - name: Strict Win32 backend compile
+        shell: pwsh
+        run: |
+          $zig = (Get-Command zig -ErrorAction Stop).Source
+          New-Item -ItemType Directory -Force -Path build-win | Out-Null
+          & $zig cc -target x86_64-windows-gnu -c -std=c11 `
+            -Wall -Wextra -Werror native/win32.c -o build-win/win32-strict.obj
+          if ($LASTEXITCODE -ne 0) { throw 'strict native/win32.c compile failed' }
+          Write-Host 'native/win32.c strict cross-compile passed'
+      - name: Win32 transform math smoke
+        shell: pwsh
+        run: |
+          $zig = (Get-Command zig -ErrorAction Stop).Source
+          New-Item -ItemType Directory -Force -Path build-win | Out-Null
+          & $zig cc -target x86_64-windows-gnu -std=c11 -O2 `
+            -Wall -Wextra -Werror tests/smoke/win_transform_smoke.c `
+            -lm -o build-win/win_transform_smoke.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Win32 transform math smoke build failed' }
+          & .\build-win\win_transform_smoke.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Win32 transform math smoke failed' }
       - name: Native packaging signtool self-signed test
         timeout-minutes: 8
         shell: pwsh
@@ -160,6 +180,18 @@ jobs:
           retention-days: 14
       - name: Windows headless snapshot smoke
         run: pwsh -NoProfile -File tests/smoke/native_smoke.ps1
+      - name: Windows transform DIB snapshot smoke
+        run: pwsh -NoProfile -File tests/smoke/transform_windows_smoke.ps1
+      - name: Upload Windows transform evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-transform-evidence
+          path: |
+            build-win/smoke/transform
+            docs/screenshots/windows/native-transform-probe.png
+          if-no-files-found: warn
+          retention-days: 14
       - name: Windows DirectWrite/D2D color emoji pixel smoke
         run: pwsh -NoProfile -File tests/smoke/color_emoji_windows_smoke.ps1
       - name: Upload Windows color-emoji evidence

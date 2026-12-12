@@ -10,7 +10,9 @@
 // Rendering path: DirectWrite/D2D color-glyph text when available, with GDI
 // text as a fail-safe fallback, plus software alpha-blended rectangles/lines
 // into a DIB section, a full-frame BGRA texture upload, and a full-screen GPU
-// pass. No WSL or cross-compiled Linux binary is used here.
+// pass. Primitive rasterization and exact local clip tests share the same
+// fixed-point CTM as core hit testing. No WSL or cross-compiled Linux binary is
+// used here.
 
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
@@ -21,6 +23,7 @@
 #include <d3dcompiler.h>
 #include <dxgi.h>
 #include <dxgi1_2.h>
+#include <limits.h>
 #include <math.h>
 #include <oleacc.h>
 #include <oleauto.h>
@@ -33,12 +36,15 @@
 
 #include "image.h"
 #include "platform.h"
+#include "transform.h"
 #include "windows_text.h"
 
 #define NU_EVENT_MAX_TEXT 1024
 #define NU_EVENT_QUEUE 64
 #define NU_MAX_WINDOWS 16
 #define NU_CLIP_MAX 32
+#define NU_CTM_MAX 32
+#define NU_TEXT_MASK_PAD 8
 #define NU_FONT_CACHE 64
 #define NAXUI_TEST_HOOK_PREEDIT 0x4e415850
 #define NAXUI_TEST_HOOK_COMMIT 0x4e415843
@@ -104,6 +110,8 @@ typedef struct {
     int shift;
     int ctrl;
     int alt;
+    int meta;
+    int repeat;
     char text[NU_EVENT_MAX_TEXT];
 } nu_event_t;
 
@@ -147,6 +155,10 @@ typedef struct {
     int backend_fail_closed;
     int destroying;
     int mouse_tracking;
+    int borderless;
+    int fullscreen;
+    int fullscreen_restore_valid;
+    WINDOWPLACEMENT fullscreen_restore;
     wchar_t base_title[512];
     char title[512];
 } nu_win32_window_t;
@@ -253,6 +265,7 @@ static int g_queue_head;
 static int g_queue_tail;
 static int g_queue_count;
 static nu_event_t g_current;
+static int g_key_tokens[NU_MAX_WINDOWS][256];
 
 static HMENU g_desktop_menu_bar;
 static HMENU g_desktop_context_menu;
@@ -276,8 +289,21 @@ static int g_tray_icon_added;
 static int g_tray_class_registered;
 static char g_tray_blocker[512];
 
-static RECT g_clip[NU_CLIP_MAX];
+typedef struct {
+    naxui_affine_t transform;
+    double x;
+    double y;
+    double w;
+    double h;
+} nu_clip_t;
+
+static nu_clip_t g_clip[NU_CLIP_MAX];
 static int g_clip_depth;
+static int g_clip_overflow;
+static naxui_affine_t g_ctm[NU_CTM_MAX];
+static int g_ctm_depth;
+static int g_ctm_overflow;
+static nu_dib_t g_text_scratch;
 
 static nu_font_t g_fonts[NU_FONT_CACHE];
 static int g_font_count;
@@ -632,6 +658,13 @@ static nu_dib_t *active_dib(void) {
     return &g_back;
 }
 
+static int dib_ensure_at_least(nu_dib_t *dib, int width, int height) {
+    if (dib->dc && dib->width >= width && dib->height >= height) return 1;
+    if (width < 1) width = 1;
+    if (height < 1) height = 1;
+    return dib_resize(dib, width, height);
+}
+
 static RECT full_clip(const nu_dib_t *dib) {
     RECT r;
     r.left = 0;
@@ -641,10 +674,59 @@ static RECT full_clip(const nu_dib_t *dib) {
     return r;
 }
 
-static RECT current_clip(void) {
-    nu_dib_t *dib = active_dib();
-    if (g_clip_depth > 0) return g_clip[g_clip_depth - 1];
-    return full_clip(dib);
+static naxui_affine_t current_transform(void) {
+    if (g_ctm_depth <= 0) return naxui_affine_identity();
+    return g_ctm[g_ctm_depth - 1];
+}
+
+static int clips_are_identity(void) {
+    for (int i = 0; i < g_clip_depth; i++) {
+        if (!naxui_affine_is_identity(g_clip[i].transform)) return 0;
+    }
+    return 1;
+}
+
+static int clamped_coord(double value, int round_up) {
+    double rounded = round_up ? ceil(value) : floor(value);
+    if (!isfinite(rounded)) return 0;
+    if (rounded <= (double) INT_MIN) return INT_MIN;
+    if (rounded >= (double) INT_MAX) return INT_MAX;
+    return (int) rounded;
+}
+
+static RECT transformed_local_aabb(double x, double y, double w, double h,
+                                   naxui_affine_t m) {
+    double px[4];
+    double py[4];
+    double min_x;
+    double max_x;
+    double min_y;
+    double max_y;
+    RECT out;
+    if (naxui_affine_is_identity(m)) {
+        min_x = x;
+        min_y = y;
+        max_x = x + w;
+        max_y = y + h;
+    } else {
+        naxui_affine_apply_point(m, x, y, &px[0], &py[0]);
+        naxui_affine_apply_point(m, x + w, y, &px[1], &py[1]);
+        naxui_affine_apply_point(m, x, y + h, &px[2], &py[2]);
+        naxui_affine_apply_point(m, x + w, y + h, &px[3], &py[3]);
+        min_x = max_x = px[0];
+        min_y = max_y = py[0];
+        for (int i = 1; i < 4; i++) {
+            if (px[i] < min_x) min_x = px[i];
+            if (px[i] > max_x) max_x = px[i];
+            if (py[i] < min_y) min_y = py[i];
+            if (py[i] > max_y) max_y = py[i];
+        }
+    }
+    out.left = clamped_coord(min_x, 0);
+    out.top = clamped_coord(min_y, 0);
+    out.right = clamped_coord(max_x, 1);
+    out.bottom = clamped_coord(max_y, 1);
+    return out;
 }
 
 static RECT intersect_rect(RECT a, RECT b) {
@@ -658,20 +740,49 @@ static RECT intersect_rect(RECT a, RECT b) {
     return out;
 }
 
+static RECT current_clip(void) {
+    nu_dib_t *dib = active_dib();
+    RECT out = full_clip(dib);
+    for (int i = 0; i < g_clip_depth; i++) {
+        RECT next = transformed_local_aabb(
+            g_clip[i].x, g_clip[i].y, g_clip[i].w, g_clip[i].h,
+            g_clip[i].transform);
+        out = intersect_rect(out, next);
+    }
+    return out;
+}
+
 static void clip_reset(void) {
     g_clip_depth = 0;
+    g_clip_overflow = 0;
+    g_ctm_depth = 0;
+    g_ctm_overflow = 0;
+}
+
+static int point_clipped(double screen_x, double screen_y) {
+    for (int i = 0; i < g_clip_depth; i++) {
+        double local_x;
+        double local_y;
+        if (!naxui_affine_invert_point(g_clip[i].transform, screen_x,
+                                       screen_y, &local_x, &local_y)) {
+            return 1;
+        }
+        if (local_x < g_clip[i].x || local_y < g_clip[i].y ||
+            local_x >= g_clip[i].x + g_clip[i].w ||
+            local_y >= g_clip[i].y + g_clip[i].h) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void blend_pixel(int x, int y, int r, int g, int b, int a) {
     nu_dib_t *dib = active_dib();
-    RECT clip;
     if (!dib || !dib->bits) return;
     if (a <= 0) return;
     if (a > 255) a = 255;
-    clip = current_clip();
-    if (x < clip.left || y < clip.top || x >= clip.right || y >= clip.bottom)
-        return;
     if (x < 0 || y < 0 || x >= dib->width || y >= dib->height) return;
+    if (point_clipped((double) x + 0.5, (double) y + 0.5)) return;
     uint8_t *p = (uint8_t *) dib->bits +
                  (size_t) y * (size_t) dib->width * 4U +
                  (size_t) x * 4U;
@@ -744,19 +855,9 @@ static int utf8_to_utf16(const char *text, wchar_t *out, int capacity) {
     return length - 1;
 }
 
-static int utf8_char_width(unsigned char ch) {
-    if (ch < 0x80) return 1;
-    if (ch < 0xc0) return 1;
-    if (ch < 0xe0) return 2;
-    if (ch < 0xf0) return 3;
-    if (ch < 0xf8) return 4;
-    return 1;
-}
-
 static int utf8_codepoint_at(const char *text, int at, int *width) {
     const unsigned char *p = (const unsigned char *) text + at;
     unsigned char ch = *p;
-    int codepoint;
     if (ch < 0x80) {
         *width = 1;
         return (int) ch;
@@ -940,15 +1041,63 @@ static void event_push_quit(void) {
     event_push_raw(-1, &event);
 }
 
-static void event_push_key(int window_id, int key) {
+static int event_meta_down(void) {
+    return ((GetKeyState(VK_LWIN) & 0x8000) ||
+            (GetKeyState(VK_RWIN) & 0x8000))
+               ? 1
+               : 0;
+}
+
+static void event_fill_modifiers(nu_event_t *event) {
+    event->shift = (GetKeyState(VK_SHIFT) & 0x8000) ? 1 : 0;
+    event->ctrl = (GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0;
+    event->alt = (GetKeyState(VK_MENU) & 0x8000) ? 1 : 0;
+    event->meta = event_meta_down();
+}
+
+static void event_push_key_ex(int window_id, int code, int key, int repeat) {
     nu_event_t event;
     event_clear(&event);
-    event.code = 3;
+    event.code = code;
     event.key = key;
-    event.shift = (GetKeyState(VK_SHIFT) & 0x8000) ? 1 : 0;
-    event.ctrl = (GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0;
-    event.alt = (GetKeyState(VK_MENU) & 0x8000) ? 1 : 0;
+    event_fill_modifiers(&event);
+    event.repeat = repeat ? 1 : 0;
     event_push(window_id, &event);
+}
+
+static void event_push_key(int window_id, int key) {
+    event_push_key_ex(window_id, 3, key, 0);
+}
+
+static void event_key_token_clear(int window_id, int vkey) {
+    if (window_id < 0 || window_id >= NU_MAX_WINDOWS) return;
+    g_key_tokens[window_id][vkey & 0xff] = 0;
+}
+
+static void event_key_token_store(int window_id, int vkey, int token) {
+    if (window_id < 0 || window_id >= NU_MAX_WINDOWS) return;
+    g_key_tokens[window_id][vkey & 0xff] = token;
+}
+
+static int event_key_token_take(int window_id, int vkey) {
+    int token;
+    if (window_id < 0 || window_id >= NU_MAX_WINDOWS) return 0;
+    token = g_key_tokens[window_id][vkey & 0xff];
+    g_key_tokens[window_id][vkey & 0xff] = 0;
+    return token;
+}
+
+static void event_push_physical_key_down(int window_id, int vkey, int token,
+                                         int repeat) {
+    if (token == 0) return;
+    event_key_token_store(window_id, vkey, token);
+    event_push_key_ex(window_id, 3, token, repeat);
+}
+
+static void event_push_key_up(int window_id, int vkey) {
+    int token = event_key_token_take(window_id, vkey);
+    if (token == 0) return;
+    event_push_key_ex(window_id, NU_EVENT_KEY_UP, token, 0);
 }
 
 static void event_push_text_w(int window_id, const wchar_t *text) {
@@ -973,9 +1122,7 @@ static void event_push_click(int window_id, int x, int y) {
     event.code = 1;
     event.x = x;
     event.y = y;
-    event.shift = (GetKeyState(VK_SHIFT) & 0x8000) ? 1 : 0;
-    event.ctrl = (GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0;
-    event.alt = (GetKeyState(VK_MENU) & 0x8000) ? 1 : 0;
+    event_fill_modifiers(&event);
     event_push(window_id, &event);
 }
 
@@ -985,6 +1132,7 @@ static void event_push_drag(int window_id, int x, int y) {
     event.code = 13;
     event.x = x;
     event.y = y;
+    event_fill_modifiers(&event);
     event_push(window_id, &event);
 }
 
@@ -5728,6 +5876,22 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
         g_active_window = window_id;
     }
     switch (message) {
+        case WM_GETMINMAXINFO: {
+            MINMAXINFO *info = (MINMAXINFO *) lparam;
+            DWORD style = (DWORD) GetWindowLongPtrW(hwnd, GWL_STYLE);
+            RECT minimum;
+            DefWindowProcW(hwnd, WM_GETMINMAXINFO, wparam, lparam);
+            if (info) {
+                minimum.left = 0;
+                minimum.top = 0;
+                minimum.right = 240;
+                minimum.bottom = 200;
+                AdjustWindowRectEx(&minimum, style, FALSE, 0);
+                info->ptMinTrackSize.x = minimum.right - minimum.left;
+                info->ptMinTrackSize.y = minimum.bottom - minimum.top;
+            }
+            return 0;
+        }
         case WM_SIZE: {
             int width = (int) LOWORD(lparam);
             int height = (int) HIWORD(lparam);
@@ -5852,42 +6016,93 @@ static LRESULT CALLBACK naxui_wnd_proc(HWND hwnd, UINT message,
         }
         case WM_KEYDOWN: {
             int ctrl = (GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0;
+            int repeat = (lparam & 0x40000000) ? 1 : 0;
+            event_key_token_clear(window_id, (int) wparam);
             if (ctrl) {
                 if (wparam == 'A') {
-                    event_push_key(window_id, 1010);
+                    event_push_physical_key_down(window_id, (int) wparam,
+                                                 1010, repeat);
                     return 0;
                 }
                 if (wparam == 'C') {
-                    event_push_key(window_id, 1020);
+                    event_push_physical_key_down(window_id, (int) wparam,
+                                                 1020, repeat);
                     return 0;
                 }
                 if (wparam == 'X') {
-                    event_push_key(window_id, 1021);
+                    event_push_physical_key_down(window_id, (int) wparam,
+                                                 1021, repeat);
                     return 0;
                 }
                 if (wparam == 'V') {
-                    event_push_key(window_id, 1022);
+                    event_push_physical_key_down(window_id, (int) wparam,
+                                                 1022, repeat);
                     return 0;
                 }
             }
             switch (wparam) {
-                case VK_BACK: event_push_key(window_id, 8); return 0;
-                case VK_TAB: event_push_key(window_id, 9); return 0;
-                case VK_RETURN: event_push_key(window_id, 13); return 0;
-                case VK_SPACE: event_push_key(window_id, 32); return 0;
-                case VK_ESCAPE: event_push_key(window_id, 27); return 0;
-                case VK_LEFT: event_push_key(window_id, 1001); return 0;
-                case VK_RIGHT: event_push_key(window_id, 1002); return 0;
-                case VK_HOME: event_push_key(window_id, 1003); return 0;
-                case VK_END: event_push_key(window_id, 1004); return 0;
-                case VK_UP: event_push_key(window_id, 1005); return 0;
-                case VK_DOWN: event_push_key(window_id, 1006); return 0;
-                case VK_PRIOR: event_push_key(window_id, 1008); return 0;
-                case VK_NEXT: event_push_key(window_id, 1009); return 0;
-                case VK_DELETE: event_push_key(window_id, 1007); return 0;
+                case VK_BACK:
+                    event_push_physical_key_down(window_id, (int) wparam, 8,
+                                                 repeat);
+                    return 0;
+                case VK_TAB:
+                    event_push_physical_key_down(window_id, (int) wparam, 9,
+                                                 repeat);
+                    return 0;
+                case VK_RETURN:
+                    event_push_physical_key_down(window_id, (int) wparam, 13,
+                                                 repeat);
+                    return 0;
+                case VK_SPACE:
+                    event_push_physical_key_down(window_id, (int) wparam, 32,
+                                                 repeat);
+                    return 0;
+                case VK_ESCAPE:
+                    event_push_physical_key_down(window_id, (int) wparam, 27,
+                                                 repeat);
+                    return 0;
+                case VK_LEFT:
+                    event_push_physical_key_down(window_id, (int) wparam,
+                                                 1001, repeat);
+                    return 0;
+                case VK_RIGHT:
+                    event_push_physical_key_down(window_id, (int) wparam,
+                                                 1002, repeat);
+                    return 0;
+                case VK_HOME:
+                    event_push_physical_key_down(window_id, (int) wparam,
+                                                 1003, repeat);
+                    return 0;
+                case VK_END:
+                    event_push_physical_key_down(window_id, (int) wparam,
+                                                 1004, repeat);
+                    return 0;
+                case VK_UP:
+                    event_push_physical_key_down(window_id, (int) wparam,
+                                                 1005, repeat);
+                    return 0;
+                case VK_DOWN:
+                    event_push_physical_key_down(window_id, (int) wparam,
+                                                 1006, repeat);
+                    return 0;
+                case VK_PRIOR:
+                    event_push_physical_key_down(window_id, (int) wparam,
+                                                 1008, repeat);
+                    return 0;
+                case VK_NEXT:
+                    event_push_physical_key_down(window_id, (int) wparam,
+                                                 1009, repeat);
+                    return 0;
+                case VK_DELETE:
+                    event_push_physical_key_down(window_id, (int) wparam,
+                                                 1007, repeat);
+                    return 0;
                 default: return 0;
             }
         }
+        case WM_KEYUP:
+            event_push_key_up(window_id, (int) wparam);
+            return 0;
         case WM_GETOBJECT: {
             LRESULT result;
             if ((LONG) lparam == OBJID_CLIENT) {
@@ -6136,16 +6351,6 @@ static void crc_init(void) {
     crc_ready = 1;
 }
 
-static uint32_t crc32_bytes(const void *data, size_t length) {
-    const uint8_t *bytes = (const uint8_t *) data;
-    uint32_t crc = 0xffffffffU;
-    size_t i;
-    crc_init();
-    for (i = 0; i < length; i++)
-        crc = crc_table[(crc ^ bytes[i]) & 0xffU] ^ (crc >> 8U);
-    return crc ^ 0xffffffffU;
-}
-
 static uint32_t adler32_bytes(const void *data, size_t length) {
     const uint8_t *bytes = (const uint8_t *) data;
     uint32_t a = 1;
@@ -6293,6 +6498,7 @@ void nu_clear(int width, int height, int rgb) {
     int r;
     int g;
     int b;
+    clip_reset();
     if (!dib || !dib->bits) return;
     if (g_snapshot) {
         if (!dib_resize(&g_snap, width, height)) return;
@@ -6322,10 +6528,35 @@ void nu_rect(int x, int y, int width, int height, int rgb, int alpha,
     int r;
     int g;
     int b;
+    naxui_affine_t transform;
     nu_dib_t *dib = active_dib();
     if (!dib || !dib->bits || width <= 0 || height <= 0) return;
     unpack_rgb(rgb, &r, &g, &b);
     if (alpha <= 0) return;
+    transform = current_transform();
+    if (!naxui_affine_is_identity(transform)) {
+        RECT bounds = transformed_local_aabb(
+            x, y, width, height, transform);
+        bounds = intersect_rect(bounds, current_clip());
+        bounds = intersect_rect(bounds, full_clip(dib));
+        for (int row = bounds.top; row < bounds.bottom; row++) {
+            for (int col = bounds.left; col < bounds.right; col++) {
+                double local_x;
+                double local_y;
+                if (!naxui_affine_invert_point(transform,
+                                               (double) col + 0.5,
+                                               (double) row + 0.5,
+                                               &local_x, &local_y)) {
+                    continue;
+                }
+                if (inside_round_rect(local_x, local_y, x, y, width, height,
+                                      radius)) {
+                    blend_pixel(col, row, r, g, b, alpha);
+                }
+            }
+        }
+        return;
+    }
     if (radius <= 0) {
         for (int row = y; row < y + height; row++) {
             for (int col = x; col < x + width; col++)
@@ -6353,6 +6584,7 @@ void nu_stroke(int x, int y, int width, int height, int rgb, int alpha,
     int inner_w;
     int inner_h;
     int inner_radius;
+    naxui_affine_t transform;
     nu_dib_t *dib = active_dib();
     if (!dib || !dib->bits || width <= 0 || height <= 0) return;
     if (line_width < 1) line_width = 1;
@@ -6364,6 +6596,34 @@ void nu_stroke(int x, int y, int width, int height, int rgb, int alpha,
     inner_h = height - line_width * 2;
     inner_radius = radius - line_width;
     if (inner_radius < 0) inner_radius = 0;
+    transform = current_transform();
+    if (!naxui_affine_is_identity(transform)) {
+        RECT bounds = transformed_local_aabb(
+            x, y, width, height, transform);
+        bounds = intersect_rect(bounds, current_clip());
+        bounds = intersect_rect(bounds, full_clip(dib));
+        for (int row = bounds.top; row < bounds.bottom; row++) {
+            for (int col = bounds.left; col < bounds.right; col++) {
+                double px;
+                double py;
+                if (!naxui_affine_invert_point(transform,
+                                               (double) col + 0.5,
+                                               (double) row + 0.5,
+                                               &px, &py)) {
+                    continue;
+                }
+                if (!inside_round_rect(px, py, x, y, width, height, radius))
+                    continue;
+                if (inner_w > 0 && inner_h > 0 &&
+                    inside_round_rect(px, py, inner_x, inner_y, inner_w,
+                                      inner_h, inner_radius)) {
+                    continue;
+                }
+                blend_pixel(col, row, r, g, b, alpha);
+            }
+        }
+        return;
+    }
     for (int row = y; row < y + height; row++) {
         for (int col = x; col < x + width; col++) {
             double px = col + 0.5;
@@ -6413,6 +6673,7 @@ void nu_line(int x1, int y1, int x2, int y2, int rgb, int alpha,
     int min_y;
     int max_x;
     int max_y;
+    naxui_affine_t transform;
     nu_dib_t *dib = active_dib();
     if (!dib || !dib->bits) return;
     if (line_width < 1) line_width = 1;
@@ -6423,6 +6684,30 @@ void nu_line(int x1, int y1, int x2, int y2, int rgb, int alpha,
     min_y = (int) floor((y1 < y2 ? y1 : y2) - radius);
     max_x = (int) ceil((x1 > x2 ? x1 : x2) + radius);
     max_y = (int) ceil((y1 > y2 ? y1 : y2) + radius);
+    transform = current_transform();
+    if (!naxui_affine_is_identity(transform)) {
+        RECT bounds = transformed_local_aabb(
+            (double) min_x, (double) min_y, (double) (max_x - min_x),
+            (double) (max_y - min_y), transform);
+        bounds = intersect_rect(bounds, current_clip());
+        bounds = intersect_rect(bounds, full_clip(dib));
+        for (int row = bounds.top; row < bounds.bottom; row++) {
+            for (int col = bounds.left; col < bounds.right; col++) {
+                double px;
+                double py;
+                if (!naxui_affine_invert_point(transform,
+                                               (double) col + 0.5,
+                                               (double) row + 0.5,
+                                               &px, &py)) {
+                    continue;
+                }
+                if (distance_to_segment(px, py, x1, y1, x2, y2) <= radius) {
+                    blend_pixel(col, row, r, g, b, alpha);
+                }
+            }
+        }
+        return;
+    }
     for (int row = min_y; row <= max_y; row++) {
         for (int col = min_x; col <= max_x; col++) {
             if (distance_to_segment(col + 0.5, row + 0.5, x1, y1, x2, y2) <=
@@ -6432,6 +6717,9 @@ void nu_line(int x1, int y1, int x2, int y2, int rgb, int alpha,
         }
     }
 }
+
+static int nui_draw_text_transformed(int x, int y, const char *text, int size,
+                                     int bold, int italic, int rgb, int alpha);
 
 static int nui_draw_text(int x, int y, const char *text, int size, int bold,
                          int italic, int rgb, int alpha) {
@@ -6447,6 +6735,11 @@ static int nui_draw_text(int x, int y, const char *text, int size, int bold,
     nu_dib_t *dib = active_dib();
     if (!dib || !dib->dc || !text || !*text) return 0;
     if (alpha <= 0) return 1;
+    if (!naxui_affine_is_identity(current_transform()) ||
+        !clips_are_identity()) {
+        return nui_draw_text_transformed(x, y, text, size, bold, italic,
+                                         rgb, alpha);
+    }
     clip = current_clip();
     if (nu_dw_draw_text(dib->dc, dib->width, dib->height, x, y, text,
                         size, bold, italic, utf8_has_wide(text), rgb, alpha,
@@ -6489,10 +6782,50 @@ int nu_image(int x, int y, int width, int height, const char *path,
              int opacity) {
     nu_dib_t *dib = active_dib();
     naxui_image_t decoded;
+    naxui_affine_t transform;
+    RECT bounds;
     if (!dib || !dib->bits || width <= 0 || height <= 0 || opacity <= 0) {
         return 0;
     }
     if (!naxui_image_decode(path, &decoded)) return 0;
+    transform = current_transform();
+    if (!naxui_affine_is_identity(transform)) {
+        bounds = transformed_local_aabb(x, y, width, height, transform);
+        bounds = intersect_rect(bounds, current_clip());
+        bounds = intersect_rect(bounds, full_clip(dib));
+        for (int row = bounds.top; row < bounds.bottom; row++) {
+            for (int col = bounds.left; col < bounds.right; col++) {
+                double local_x;
+                double local_y;
+                int sx;
+                int sy;
+                const unsigned char *pixel;
+                int alpha;
+                if (!naxui_affine_invert_point(transform,
+                                               (double) col + 0.5,
+                                               (double) row + 0.5,
+                                               &local_x, &local_y)) {
+                    continue;
+                }
+                if (local_x < x || local_y < y ||
+                    local_x >= x + width || local_y >= y + height) {
+                    continue;
+                }
+                sx = (int) floor(((local_x - x) * decoded.width) / width);
+                sy = (int) floor(((local_y - y) * decoded.height) / height);
+                if (sx < 0) sx = 0;
+                if (sx >= decoded.width) sx = decoded.width - 1;
+                if (sy < 0) sy = 0;
+                if (sy >= decoded.height) sy = decoded.height - 1;
+                pixel = decoded.rgba +
+                        ((size_t) sy * (size_t) decoded.width +
+                         (size_t) sx) * 4U;
+                alpha = (int) pixel[3] * opacity / 255;
+                blend_pixel(col, row, pixel[0], pixel[1], pixel[2], alpha);
+            }
+        }
+        return 1;
+    }
     for (int row = 0; row < height; ++row) {
         int sy = row * decoded.height / height;
         if (sy < 0) sy = 0;
@@ -6641,52 +6974,282 @@ int nu_measure_text_styled(const char *text, int size, int bold, int italic,
     return (int) metrics.tmDescent;
 }
 
+static int mask_has_alpha(const nu_dib_t *dib, int width, int height) {
+    if (!dib || !dib->bits) return 0;
+    for (int y = 0; y < height; y++) {
+        const uint8_t *row = (const uint8_t *) dib->bits +
+                             (size_t) y * (size_t) dib->width * 4U;
+        for (int x = 0; x < width; x++) {
+            if (row[x * 4 + 3] != 0) return 1;
+        }
+    }
+    return 0;
+}
+
+static void mask_sample(const nu_dib_t *dib, int sample_w, int sample_h,
+                        double u, double v, int rgb, int premultiplied,
+                        int *out_r, int *out_g, int *out_b, int *out_a) {
+    double sx;
+    double sy;
+    double fx;
+    double fy;
+    double sum_r = 0.0;
+    double sum_g = 0.0;
+    double sum_b = 0.0;
+    double sum_a = 0.0;
+    double sum_c = 0.0;
+    int x0;
+    int y0;
+    sx = u - 0.5;
+    sy = v - 0.5;
+    x0 = (int) floor(sx);
+    y0 = (int) floor(sy);
+    fx = sx - (double) x0;
+    fy = sy - (double) y0;
+    for (int dy = 0; dy < 2; dy++) {
+        for (int dx = 0; dx < 2; dx++) {
+            int px;
+            int py;
+            double weight;
+            const uint8_t *pixel;
+            weight = (dx ? fx : 1.0 - fx) * (dy ? fy : 1.0 - fy);
+            px = x0 + dx;
+            py = y0 + dy;
+            if (px < 0) px = 0;
+            if (px >= sample_w) px = sample_w - 1;
+            if (py < 0) py = 0;
+            if (py >= sample_h) py = sample_h - 1;
+            pixel = (const uint8_t *) dib->bits +
+                    (size_t) py * (size_t) dib->width * 4U +
+                    (size_t) px * 4U;
+            if (premultiplied) {
+                sum_r += (double) pixel[2] * weight;
+                sum_g += (double) pixel[1] * weight;
+                sum_b += (double) pixel[0] * weight;
+                sum_a += (double) pixel[3] * weight;
+            } else {
+                int luma = ((int) pixel[2] * 299 + (int) pixel[1] * 587 +
+                            (int) pixel[0] * 114) / 1000;
+                int coverage = 255 - luma;
+                if (coverage < 0) coverage = 0;
+                if (coverage > 255) coverage = 255;
+                sum_c += (double) coverage * weight;
+            }
+        }
+    }
+    if (premultiplied) {
+        int alpha = (int) (sum_a + 0.5);
+        if (alpha <= 0) {
+            *out_r = 0;
+            *out_g = 0;
+            *out_b = 0;
+            *out_a = 0;
+            return;
+        }
+        if (alpha > 255) alpha = 255;
+        *out_r = (int) (sum_r * 255.0 / (double) alpha + 0.5);
+        *out_g = (int) (sum_g * 255.0 / (double) alpha + 0.5);
+        *out_b = (int) (sum_b * 255.0 / (double) alpha + 0.5);
+        if (*out_r > 255) *out_r = 255;
+        if (*out_g > 255) *out_g = 255;
+        if (*out_b > 255) *out_b = 255;
+        if (*out_r < 0) *out_r = 0;
+        if (*out_g < 0) *out_g = 0;
+        if (*out_b < 0) *out_b = 0;
+        *out_a = alpha;
+        return;
+    }
+    *out_r = (rgb >> 16) & 0xff;
+    *out_g = (rgb >> 8) & 0xff;
+    *out_b = rgb & 0xff;
+    *out_a = (int) (sum_c + 0.5);
+    if (*out_a > 255) *out_a = 255;
+    if (*out_a < 0) *out_a = 0;
+}
+
+static int draw_gdi_text_mask(const char *text, int size, int bold,
+                              int italic, int wide) {
+    wchar_t wide_text[8192];
+    int length;
+    HDC dc;
+    HFONT font;
+    int saved;
+    if (!g_text_scratch.dc) return 0;
+    length = utf8_to_utf16(text, wide_text, 8192);
+    if (length <= 0) return 0;
+    font = font_for(size, bold, italic, wide);
+    if (!font) return 0;
+    dc = g_text_scratch.dc;
+    saved = SaveDC(dc);
+    SelectObject(dc, font);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(0, 0, 0));
+    TextOutW(dc, NU_TEXT_MASK_PAD, NU_TEXT_MASK_PAD, wide_text, length);
+    RestoreDC(dc, saved);
+    return 1;
+}
+
+static int nui_draw_text_transformed(int x, int y, const char *text, int size,
+                                     int bold, int italic, int rgb, int alpha) {
+    nu_dib_t *dib = active_dib();
+    naxui_affine_t transform;
+    RECT bounds;
+    int wide;
+    int text_w;
+    int ascent = -1;
+    int descent = -1;
+    int mask_w;
+    int mask_h;
+    int premultiplied;
+    if (!dib || !dib->bits || !text || !*text || size <= 0) return 0;
+    wide = utf8_has_wide(text);
+    text_w = nu_measure_text_styled(text, size, bold, italic, 0);
+    if (text_w <= 0) return 0;
+    if (!nu_dw_text_metrics(text, size, bold, italic, wide, NULL,
+                            &ascent, &descent)) {
+        HDC dc = metrics_dc();
+        HFONT font = dc ? font_for(size, bold, italic, wide) : NULL;
+        if (dc && font) {
+            TEXTMETRICW metrics;
+            int saved = SaveDC(dc);
+            SelectObject(dc, font);
+            if (GetTextMetricsW(dc, &metrics)) {
+                ascent = (int) metrics.tmAscent;
+                descent = (int) metrics.tmDescent;
+            }
+            RestoreDC(dc, saved);
+        }
+    }
+    if (ascent < 0) ascent = size;
+    if (descent < 0) descent = size / 3;
+    mask_w = text_w + NU_TEXT_MASK_PAD * 2;
+    mask_h = ascent + descent + NU_TEXT_MASK_PAD * 2;
+    if (mask_w < 1) mask_w = 1;
+    if (mask_h < 1) mask_h = 1;
+    if (mask_w > 16384 || mask_h > 1024) {
+        fprintf(stderr,
+                "native: transformed text mask exceeds %dx%d (requested %dx%d)\n",
+                16384, 1024, mask_w, mask_h);
+        return 0;
+    }
+    if (!dib_ensure_at_least(&g_text_scratch, mask_w, mask_h)) return 0;
+    for (int row = 0; row < mask_h; row++) {
+        memset((uint8_t *) g_text_scratch.bits +
+                   (size_t) row * (size_t) g_text_scratch.width * 4U,
+               0, (size_t) mask_w * 4U);
+    }
+    premultiplied = nu_dw_draw_text(
+        g_text_scratch.dc, g_text_scratch.width, g_text_scratch.height,
+        NU_TEXT_MASK_PAD, NU_TEXT_MASK_PAD, text, size, bold, italic, wide,
+        rgb, 255, 0, 0, mask_w, mask_h);
+    if (premultiplied && !mask_has_alpha(&g_text_scratch, mask_w, mask_h)) {
+        premultiplied = 0;
+    }
+    if (!premultiplied) {
+        for (int row = 0; row < mask_h; row++) {
+            memset((uint8_t *) g_text_scratch.bits +
+                       (size_t) row * (size_t) g_text_scratch.width * 4U,
+                   255, (size_t) mask_w * 4U);
+        }
+        if (!draw_gdi_text_mask(text, size, bold, italic, wide)) return 0;
+    }
+    transform = current_transform();
+    bounds = transformed_local_aabb(
+        (double) x - NU_TEXT_MASK_PAD, (double) y - NU_TEXT_MASK_PAD,
+        (double) mask_w, (double) mask_h, transform);
+    bounds = intersect_rect(bounds, current_clip());
+    bounds = intersect_rect(bounds, full_clip(dib));
+    for (int row = bounds.top; row < bounds.bottom; row++) {
+        for (int col = bounds.left; col < bounds.right; col++) {
+            double local_x;
+            double local_y;
+            double u;
+            double v;
+            int r = 0;
+            int g = 0;
+            int b = 0;
+            int a = 0;
+            if (!naxui_affine_invert_point(transform, (double) col + 0.5,
+                                           (double) row + 0.5, &local_x,
+                                           &local_y)) {
+                continue;
+            }
+            u = local_x - ((double) x - NU_TEXT_MASK_PAD);
+            v = local_y - ((double) y - NU_TEXT_MASK_PAD);
+            if (u < 0.0 || v < 0.0 || u >= (double) mask_w ||
+                v >= (double) mask_h) {
+                continue;
+            }
+            mask_sample(&g_text_scratch, mask_w, mask_h, u, v, rgb,
+                        premultiplied,
+                        &r, &g, &b, &a);
+            a = a * alpha / 255;
+            if (a > 0) blend_pixel(col, row, r, g, b, a);
+        }
+    }
+    return 1;
+}
+
 void nu_push_clip(int x, int y, int width, int height) {
-    RECT next;
-    if (g_clip_depth >= NU_CLIP_MAX) return;
-    next = current_clip();
-    RECT add;
-    add.left = x;
-    add.top = y;
-    add.right = x + width;
-    add.bottom = y + height;
-    next = intersect_rect(next, add);
-    g_clip[g_clip_depth] = next;
+    if (g_clip_depth >= NU_CLIP_MAX) {
+        g_clip_overflow++;
+        return;
+    }
+    g_clip[g_clip_depth].transform = current_transform();
+    g_clip[g_clip_depth].x = x;
+    g_clip[g_clip_depth].y = y;
+    g_clip[g_clip_depth].w = width;
+    g_clip[g_clip_depth].h = height;
     g_clip_depth++;
 }
 
 void nu_pop_clip(void) {
-    if (g_clip_depth > 0) g_clip_depth--;
+    if (g_clip_overflow > 0) {
+        g_clip_overflow--;
+    } else if (g_clip_depth > 0) {
+        g_clip_depth--;
+    }
 }
 
-// The Win32 DIB presenter currently paints axis-aligned primitives only.
-// Report transforms as unsupported so Nax hit testing stays in the same
-// identity coordinate space as the visible frame.
 void nu_push_transform(int center_x, int center_y, int translate_x, int translate_y,
                        int scale_milli, int rotate_milli) {
-    (void) center_x;
-    (void) center_y;
-    (void) translate_x;
-    (void) translate_y;
-    (void) scale_milli;
-    (void) rotate_milli;
+    naxui_affine_t local;
+    if (g_ctm_depth >= NU_CTM_MAX) {
+        g_ctm_overflow++;
+        return;
+    }
+    local = naxui_affine_from_transform(
+        center_x, center_y, translate_x, translate_y, scale_milli,
+        rotate_milli);
+    g_ctm[g_ctm_depth] = naxui_affine_compose(current_transform(), local);
+    g_ctm_depth++;
 }
 
-void nu_pop_transform(void) {}
+void nu_pop_transform(void) {
+    if (g_ctm_overflow > 0) {
+        g_ctm_overflow--;
+    } else if (g_ctm_depth > 0) {
+        g_ctm_depth--;
+    }
+}
 
 void nu_push_affine(int a, int b, int c, int d, int tx, int ty) {
-    (void) a;
-    (void) b;
-    (void) c;
-    (void) d;
-    (void) tx;
-    (void) ty;
+    naxui_affine_t local;
+    if (g_ctm_depth >= NU_CTM_MAX) {
+        g_ctm_overflow++;
+        return;
+    }
+    local = naxui_affine_from_fixed(a, b, c, d, tx, ty);
+    g_ctm[g_ctm_depth] = naxui_affine_compose(current_transform(), local);
+    g_ctm_depth++;
 }
 
-void nu_pop_affine(void) {}
+void nu_pop_affine(void) {
+    nu_pop_transform();
+}
 
 int nu_transform_supported(void) {
-    return 0;
+    return 1;
 }
 
 void nu_present(void) {
@@ -6792,6 +7355,403 @@ int nu_window_height(int id) {
     return g_windows[id].height;
 }
 
+static DWORD nui_win32_frame_style(nu_win32_window_t *window) {
+    DWORD style = WS_CLIPCHILDREN | WS_VISIBLE;
+    if (window && window->borderless) {
+        style |= WS_POPUP;
+    } else {
+        style |= WS_OVERLAPPEDWINDOW;
+    }
+    return style;
+}
+
+static int nui_win32_apply_frame(nu_win32_window_t *window) {
+    HWND hwnd;
+    DWORD style;
+    RECT client;
+    RECT outer;
+    if (!window || !window->used || !window->hwnd) return 0;
+    hwnd = window->hwnd;
+    style = nui_win32_frame_style(window);
+    if (!GetClientRect(hwnd, &client)) {
+        client.left = 0;
+        client.top = 0;
+        client.right = window->width;
+        client.bottom = window->height;
+    }
+    outer.left = 0;
+    outer.top = 0;
+    outer.right = client.right - client.left;
+    outer.bottom = client.bottom - client.top;
+    AdjustWindowRectEx(&outer, style, FALSE, 0);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, (LONG_PTR) style);
+    return SetWindowPos(hwnd, NULL, 0, 0, outer.right - outer.left,
+                        outer.bottom - outer.top,
+                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE |
+                            SWP_FRAMECHANGED)
+               ? 1
+               : 0;
+}
+
+static int nui_win32_leave_fullscreen(nu_win32_window_t *window) {
+    HWND hwnd;
+    if (!window || !window->used || !window->hwnd) return 0;
+    if (!window->fullscreen) return 1;
+    hwnd = window->hwnd;
+    window->fullscreen = 0;
+    SetWindowLongPtrW(hwnd, GWL_STYLE,
+                      (LONG_PTR) nui_win32_frame_style(window));
+    if (window->fullscreen_restore_valid) {
+        SetWindowPlacement(hwnd, &window->fullscreen_restore);
+        window->fullscreen_restore_valid = 0;
+    }
+    SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                     SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    return 1;
+}
+
+static int nui_win32_enter_fullscreen(nu_win32_window_t *window) {
+    HWND hwnd;
+    HMONITOR monitor;
+    MONITORINFO info;
+    WINDOWPLACEMENT placement;
+    if (!window || !window->used || !window->hwnd) return 0;
+    if (window->fullscreen) return 1;
+    if (window->borderless) {
+        fprintf(stderr,
+                "native: Windows cannot enter fullscreen from borderless "
+                "window id=%d; enable the standard frame first\n",
+                window->id);
+        return 0;
+    }
+    hwnd = window->hwnd;
+    memset(&placement, 0, sizeof(placement));
+    placement.length = sizeof(placement);
+    if (GetWindowPlacement(hwnd, &placement)) {
+        window->fullscreen_restore = placement;
+        window->fullscreen_restore_valid = 1;
+    } else {
+        window->fullscreen_restore_valid = 0;
+    }
+    SetWindowLongPtrW(hwnd, GWL_STYLE,
+                      (LONG_PTR) (WS_POPUP | WS_CLIPCHILDREN | WS_VISIBLE));
+    window->fullscreen = 1;
+    monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    memset(&info, 0, sizeof(info));
+    info.cbSize = sizeof(info);
+    if (monitor && GetMonitorInfoW(monitor, &info)) {
+        if (!SetWindowPos(hwnd, HWND_TOP, info.rcMonitor.left,
+                          info.rcMonitor.top,
+                          info.rcMonitor.right - info.rcMonitor.left,
+                          info.rcMonitor.bottom - info.rcMonitor.top,
+                          SWP_FRAMECHANGED | SWP_SHOWWINDOW |
+                              SWP_NOACTIVATE)) {
+            nui_win32_leave_fullscreen(window);
+            return 0;
+        }
+    } else {
+        ShowWindow(hwnd, SW_MAXIMIZE);
+    }
+    return 1;
+}
+
+int nu_window_set_mode(int id, int mode) {
+    nu_win32_window_t *window;
+    if (id < 0 || id >= NU_MAX_WINDOWS) return 0;
+    window = &g_windows[id];
+    if (!window->used || !window->hwnd) return 0;
+    if (mode == NU_WINDOW_MODE_RESTORED) {
+        nui_win32_leave_fullscreen(window);
+        ShowWindow(window->hwnd, SW_RESTORE);
+        return 1;
+    }
+    if (mode == NU_WINDOW_MODE_MAXIMIZED) {
+        nui_win32_leave_fullscreen(window);
+        if (window->borderless) {
+            fprintf(stderr,
+                    "native: Windows cannot maximize borderless window id=%d\n",
+                    id);
+            return 0;
+        }
+        ShowWindow(window->hwnd, SW_MAXIMIZE);
+        return 1;
+    }
+    if (mode == NU_WINDOW_MODE_MINIMIZED) {
+        nui_win32_leave_fullscreen(window);
+        ShowWindow(window->hwnd, SW_MINIMIZE);
+        return 1;
+    }
+    if (mode == NU_WINDOW_MODE_FULLSCREEN) {
+        return nui_win32_enter_fullscreen(window);
+    }
+    fprintf(stderr, "native: Windows unknown window mode %d for id=%d\n", mode,
+            id);
+    return 0;
+}
+
+int nu_window_mode(int id) {
+    nu_win32_window_t *window;
+    if (id < 0 || id >= NU_MAX_WINDOWS) return -1;
+    window = &g_windows[id];
+    if (!window->used || !window->hwnd) return -1;
+    if (window->fullscreen) return NU_WINDOW_MODE_FULLSCREEN;
+    if (IsIconic(window->hwnd)) return NU_WINDOW_MODE_MINIMIZED;
+    if (IsZoomed(window->hwnd)) return NU_WINDOW_MODE_MAXIMIZED;
+    return NU_WINDOW_MODE_RESTORED;
+}
+
+int nu_window_set_position(int id, int x, int y) {
+    nu_win32_window_t *window;
+    if (id < 0 || id >= NU_MAX_WINDOWS) return 0;
+    window = &g_windows[id];
+    if (!window->used || !window->hwnd) return 0;
+    if (window->fullscreen) {
+        fprintf(stderr,
+                "native: Windows cannot move window id=%d while it is "
+                "fullscreen\n",
+                id);
+        return 0;
+    }
+    return SetWindowPos(window->hwnd, NULL, x, y, 0, 0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+               ? 1
+               : 0;
+}
+
+int nu_window_position_known(int id) {
+    if (id < 0 || id >= NU_MAX_WINDOWS) return 0;
+    return g_windows[id].used && g_windows[id].hwnd ? 1 : 0;
+}
+
+int nu_window_position_x(int id) {
+    RECT rect;
+    if (id < 0 || id >= NU_MAX_WINDOWS || !g_windows[id].used ||
+        !g_windows[id].hwnd) {
+        return 0;
+    }
+    if (!GetWindowRect(g_windows[id].hwnd, &rect)) return 0;
+    return rect.left;
+}
+
+int nu_window_position_y(int id) {
+    RECT rect;
+    if (id < 0 || id >= NU_MAX_WINDOWS || !g_windows[id].used ||
+        !g_windows[id].hwnd) {
+        return 0;
+    }
+    if (!GetWindowRect(g_windows[id].hwnd, &rect)) return 0;
+    return rect.top;
+}
+
+int nu_window_set_borderless(int id, int borderless) {
+    nu_win32_window_t *window;
+    int previous;
+    if (id < 0 || id >= NU_MAX_WINDOWS) return 0;
+    window = &g_windows[id];
+    if (!window->used || !window->hwnd) return 0;
+    if (window->fullscreen) {
+        fprintf(stderr,
+                "native: Windows cannot change borderless state for window "
+                "id=%d while it is fullscreen\n",
+                id);
+        return 0;
+    }
+    previous = window->borderless;
+    borderless = borderless ? 1 : 0;
+    if (previous == borderless) return 1;
+    if (IsZoomed(window->hwnd) || IsIconic(window->hwnd)) {
+        ShowWindow(window->hwnd, SW_RESTORE);
+    }
+    window->borderless = borderless;
+    if (!nui_win32_apply_frame(window)) {
+        window->borderless = previous;
+        nui_win32_apply_frame(window);
+        return 0;
+    }
+    return 1;
+}
+
+int nu_window_borderless(int id) {
+    if (id < 0 || id >= NU_MAX_WINDOWS) return -1;
+    if (!g_windows[id].used || !g_windows[id].hwnd) return -1;
+    return g_windows[id].borderless ? 1 : 0;
+}
+
+typedef HRESULT (WINAPI *PFN_GetDpiForMonitor)(HMONITOR, int, UINT *, UINT *);
+typedef UINT (WINAPI *PFN_GetDpiForWindow)(HWND);
+
+typedef struct {
+    HMONITOR handle;
+    RECT rect;
+    RECT work;
+    int primary;
+    UINT dpi;
+} nui_monitor_t;
+
+static nui_monitor_t g_monitors[NU_MONITOR_MAX];
+static int g_monitor_count;
+static PFN_GetDpiForMonitor g_get_dpi_for_monitor;
+static PFN_GetDpiForWindow g_get_dpi_for_window;
+static int g_dpi_api_loaded;
+
+static void nui_load_dpi_api(void) {
+    HMODULE shcore;
+    HMODULE user32;
+    if (g_dpi_api_loaded) return;
+    g_dpi_api_loaded = 1;
+    shcore = LoadLibraryW(L"Shcore.dll");
+    if (shcore) {
+        g_get_dpi_for_monitor = (PFN_GetDpiForMonitor) (void *) GetProcAddress(
+            shcore, "GetDpiForMonitor");
+    }
+    user32 = GetModuleHandleW(L"user32.dll");
+    if (user32) {
+        g_get_dpi_for_window = (PFN_GetDpiForWindow) (void *) GetProcAddress(
+            user32, "GetDpiForWindow");
+    }
+}
+
+static BOOL CALLBACK nui_monitor_enum_cb(HMONITOR handle, HDC dc,
+                                         LPRECT rect, LPARAM data) {
+    MONITORINFO info;
+    nui_monitor_t *monitor;
+    (void) dc;
+    (void) rect;
+    (void) data;
+    if (!handle || g_monitor_count >= NU_MONITOR_MAX) return FALSE;
+    memset(&info, 0, sizeof(info));
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(handle, &info)) return TRUE;
+    monitor = &g_monitors[g_monitor_count];
+    memset(monitor, 0, sizeof(*monitor));
+    monitor->handle = handle;
+    monitor->rect = info.rcMonitor;
+    monitor->work = info.rcWork;
+    monitor->primary = (info.dwFlags & MONITORINFOF_PRIMARY) ? 1 : 0;
+    monitor->dpi = 96;
+    if (g_get_dpi_for_monitor) {
+        UINT dpi_x = 96;
+        UINT dpi_y = 96;
+        if (SUCCEEDED(g_get_dpi_for_monitor(handle, 0 /* MDT_EFFECTIVE_DPI */,
+                                            &dpi_x, &dpi_y)) &&
+            dpi_x > 0) {
+            monitor->dpi = dpi_x;
+        }
+    }
+    g_monitor_count++;
+    return TRUE;
+}
+
+static int nui_refresh_monitors(void) {
+    nui_load_dpi_api();
+    g_monitor_count = 0;
+    EnumDisplayMonitors(NULL, NULL, nui_monitor_enum_cb, 0);
+    return g_monitor_count;
+}
+
+static int nui_monitor_scale_milli_at(int index) {
+    int dpi;
+    if (index < 0 || index >= g_monitor_count) return 0;
+    dpi = (int) g_monitors[index].dpi;
+    if (dpi <= 0) dpi = 96;
+    return MulDiv(dpi, 1000, 96);
+}
+
+int nu_monitor_count(void) {
+    return nui_refresh_monitors();
+}
+
+int nu_monitor_primary(void) {
+    int index;
+    if (nui_refresh_monitors() <= 0) return -1;
+    for (index = 0; index < g_monitor_count; index++) {
+        if (g_monitors[index].primary) return index;
+    }
+    return 0;
+}
+
+int nu_monitor_x(int index) {
+    nui_refresh_monitors();
+    if (index < 0 || index >= g_monitor_count) return 0;
+    return g_monitors[index].rect.left;
+}
+
+int nu_monitor_y(int index) {
+    nui_refresh_monitors();
+    if (index < 0 || index >= g_monitor_count) return 0;
+    return g_monitors[index].rect.top;
+}
+
+int nu_monitor_width(int index) {
+    nui_refresh_monitors();
+    if (index < 0 || index >= g_monitor_count) return 0;
+    return g_monitors[index].rect.right - g_monitors[index].rect.left;
+}
+
+int nu_monitor_height(int index) {
+    nui_refresh_monitors();
+    if (index < 0 || index >= g_monitor_count) return 0;
+    return g_monitors[index].rect.bottom - g_monitors[index].rect.top;
+}
+
+int nu_monitor_work_x(int index) {
+    nui_refresh_monitors();
+    if (index < 0 || index >= g_monitor_count) return 0;
+    return g_monitors[index].work.left;
+}
+
+int nu_monitor_work_y(int index) {
+    nui_refresh_monitors();
+    if (index < 0 || index >= g_monitor_count) return 0;
+    return g_monitors[index].work.top;
+}
+
+int nu_monitor_work_width(int index) {
+    nui_refresh_monitors();
+    if (index < 0 || index >= g_monitor_count) return 0;
+    return g_monitors[index].work.right - g_monitors[index].work.left;
+}
+
+int nu_monitor_work_height(int index) {
+    nui_refresh_monitors();
+    if (index < 0 || index >= g_monitor_count) return 0;
+    return g_monitors[index].work.bottom - g_monitors[index].work.top;
+}
+
+int nu_monitor_scale_milli(int index) {
+    nui_refresh_monitors();
+    return nui_monitor_scale_milli_at(index);
+}
+
+int nu_window_monitor(int id) {
+    HMONITOR handle;
+    int index;
+    if (id < 0 || id >= NU_MAX_WINDOWS || !g_windows[id].used ||
+        !g_windows[id].hwnd) {
+        return -1;
+    }
+    nui_refresh_monitors();
+    handle = MonitorFromWindow(g_windows[id].hwnd, MONITOR_DEFAULTTONEAREST);
+    for (index = 0; index < g_monitor_count; index++) {
+        if (g_monitors[index].handle == handle) return index;
+    }
+    return nu_monitor_primary();
+}
+
+int nu_window_scale_milli(int id) {
+    if (id < 0 || id >= NU_MAX_WINDOWS || !g_windows[id].used ||
+        !g_windows[id].hwnd) {
+        return 0;
+    }
+    nui_load_dpi_api();
+    if (g_get_dpi_for_window) {
+        UINT dpi = g_get_dpi_for_window(g_windows[id].hwnd);
+        if (dpi > 0) return MulDiv((int) dpi, 1000, 96);
+    }
+    return nu_monitor_scale_milli(nu_window_monitor(id));
+}
+
 int nu_event_x(void) { return g_current.x; }
 int nu_event_y(void) { return g_current.y; }
 int nu_event_width(void) { return g_current.width; }
@@ -6802,6 +7762,8 @@ int nu_event_scroll_x(void) { return g_current.scroll_x; }
 int nu_event_shift(void) { return g_current.shift; }
 int nu_event_ctrl(void) { return g_current.ctrl; }
 int nu_event_alt(void) { return g_current.alt; }
+int nu_event_meta(void) { return g_current.meta; }
+int nu_event_repeat(void) { return g_current.repeat; }
 const char *nu_event_text(void) { return g_current.text; }
 
 void nu_resize(int width, int height) {
@@ -6967,7 +7929,12 @@ int nu_window_close(int id) {
     window->used = 0;
     window->title[0] = 0;
     window->base_title[0] = 0;
+    window->borderless = 0;
+    window->fullscreen = 0;
+    window->fullscreen_restore_valid = 0;
+    memset(&window->fullscreen_restore, 0, sizeof(window->fullscreen_restore));
     window->destroying = 0;
+    memset(g_key_tokens[id], 0, sizeof(g_key_tokens[id]));
     if (g_focus_window == id) g_focus_window = -1;
     if (g_active_window == id) {
         g_active_window = -1;
@@ -7002,6 +7969,7 @@ void nu_close(void) {
     nu_dw_shutdown();
     dib_free(&g_back);
     dib_free(&g_snap);
+    dib_free(&g_text_scratch);
     g_snapshot = 0;
     clip_reset();
     g_queue_head = 0;

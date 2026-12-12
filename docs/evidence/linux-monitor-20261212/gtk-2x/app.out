@@ -1,0 +1,6 @@
+monitor-probe: count=1 primary=0 window_monitor=0 window_scale_milli=2000
+monitor-probe: monitor=0 primary=1 x=0 y=0 width=640 height=512 work_x=0 work_y=0 work_width=640 work_height=512 scale_milli=2000 valid=1
+monitor-probe: count=1 primary=0 window_monitor=0 window_scale_milli=2000
+monitor-probe: monitor=0 primary=1 x=0 y=0 width=640 height=512 work_x=0 work_y=0 work_width=640 work_height=512 scale_milli=2000 valid=1
+monitor-probe: count=1 primary=0 window_monitor=0 window_scale_milli=2000
+monitor-probe: monitor=0 primary=1 x=0 y=0 width=640 height=512 work_x=0 work_y=0 work_width=640 work_height=512 scale_milli=2000 valid=1

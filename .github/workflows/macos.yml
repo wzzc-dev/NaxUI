@@ -48,6 +48,8 @@ jobs:
         run: |
           ./scripts/test-nax-macos.sh \
             tests/tests.n \
+            tests/keyboard/keyboard.n \
+            tests/events/events.n \
             tests/markdown/markdown.n \
             tests/alignment/alignment.n \
             tests/web_layout_primitives/serializer/serializer.n \

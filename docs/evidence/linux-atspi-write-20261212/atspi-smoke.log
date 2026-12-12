@@ -1,0 +1,55 @@
+compiled atspi.o
+compiled shim.o
+compiled gl.o
+compiled image.o
+compiled text.o
+compiled platform.o
+== link native_a11y_guest ==
+/usr/bin/ld: warning: acosw.S.o: missing .note.GNU-stack section implies executable stack
+/usr/bin/ld: NOTE: This behaviour is deprecated and will be removed in a future version of the linker
+dbus-daemon[4043869]: [session uid=1000 pid=4043869] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=1000 pid=4043874 comm="dbus-send --session --print-reply --dest=org.a11y." label="unconfined")
+dbus-daemon[4043869]: [session uid=1000 pid=4043869] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[4043869]: [session uid=1000 pid=4043869] Activating service name='org.gtk.vfs.Daemon' requested by ':1.3' (uid=1000 pid=4043883 comm="/tmp/naxui-atspi-smoke.O3gMkD/native_a11y_guest" label="unconfined")
+dbus-daemon[4043869]: [session uid=1000 pid=4043869] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-daemon[4043882]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=1000 pid=4043883 comm="/tmp/naxui-atspi-smoke.O3gMkD/native_a11y_guest" label="unconfined")
+dbus-daemon[4043882]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+atspi: app='native_a11y_guest' frame='NaxUI A11y Runtime Probe'
+atspi-tree: frame name='NaxUI A11y Runtime Probe'
+atspi-tree:   panel name='NaxUI Linux a11y' text='NaxUI Linux a11y' value=0.0
+atspi-tree:     status bar name='你好 41' text='你好 41' value=0.0
+atspi-tree:     entry name='名字' text='你好 42' actions=['click'] value=0.0
+atspi-tree:     push button name='提交' text='提交' actions=['click'] value=0.0
+atspi: textbox role='entry' name='名字' value='你好 42'
+atspi: button role='push button' name='提交' actions=['click']
+atspi: invoke name='提交' returned=True
+atspi: action-result before='你好 41' after='你好 42'
+atspi: PASS
+atspi: PASS
+atspi: textbox role='entry' name='名字' value='你好 42'
+atspi: action-result before='你好 41' after='你好 42'
+capture=480x620 distinct=808 bytes=6831 path=/tmp/naxui-atspi-write-check2/atspi-native.png
+atspi-smoke tree=/tmp/naxui-atspi-write-check2/atspi-tree.log screenshot=/tmp/naxui-atspi-write-check2/atspi-native.png
+atspi-write: role='entry' name='名字' text='你好 42' chars=5
+atspi-write: setCaretOffset caret=2
+atspi-write: setSelection caret=3 n_selections=1 start=1 end=3 selected='好 '
+atspi-write: reverse caret=1 n_selections=1 start=1 end=3 selected='好 '
+atspi-write: clamped caret=5 n_selections=0
+atspi-write: PASS
+atspi-write: PASS
+atspi-smoke write=/tmp/naxui-atspi-write-check2/atspi-text-write.log
+atspi-selection: app='gtk_a11y_selection_probe' frame='NaxUI AT-SPI Selection Probe'
+atspi-selection: role='entry' name='文本' text='你好🙂B' chars=4 utf8-bytes=11
+atspi-selection: reverse caret=1 n_selections=1 start=1 end=4 selected='好🙂B'
+atspi-selection: clamped-empty caret=4 n_selections=0 start=0 end=0 selected=''
+atspi-selection: clamped-full caret=4 n_selections=1 start=0 end=4 selected='你好🙂B'
+atspi-selection: inactive caret=4 n_selections=0 start=0 end=0 selected=''
+atspi-selection: signals caret-moved=[4] selection-changed=2
+atspi-selection: PASS
+atspi-selection: PASS
+selection-probe: phase=reverse text=你好🙂B bytes=11 chars=4 anchor=11 caret=3 active=1
+selection-probe: phase=clamped-empty caret=999 anchor=999 active=1
+selection-probe: phase=clamped-full anchor=-5 caret=999 active=1
+selection-probe: phase=inactive caret=-1 anchor=0 active=0
+atspi-selection-smoke native=/tmp/naxui-atspi-write-check2/atspi-selection-native.log query=/tmp/naxui-atspi-write-check2/atspi-selection.log
+A connection to the bus can't be made

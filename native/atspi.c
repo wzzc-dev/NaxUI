@@ -24,6 +24,7 @@ typedef struct {
     gboolean expanded;
     gboolean selected;
     gboolean focused;
+    gboolean live_region;
     gboolean range_value;
     gint minimum;
     gint maximum;
@@ -35,6 +36,23 @@ typedef struct {
     gint h;
     GPtrArray *children;
 } NaxA11yNode;
+
+typedef struct {
+    gint byte_start;
+    gint byte_end;
+} NaxTextRange;
+
+#define NAX_TEXT_MAX_SELECTIONS 16
+
+typedef struct {
+    char *path;
+    gint byte_anchor;
+    gint byte_caret;
+    gboolean active;
+    gboolean valid;
+    gint selection_count;
+    NaxTextRange selections[NAX_TEXT_MAX_SELECTIONS];
+} NaxTextSelection;
 
 typedef struct _NaxAccessible NaxAccessible;
 typedef struct _NaxAccessibleClass NaxAccessibleClass;
@@ -52,6 +70,7 @@ struct _NaxAccessible {
     gboolean expanded;
     gboolean selected;
     gboolean focused;
+    gboolean live_region;
     gboolean range_value;
     gint minimum;
     gint maximum;
@@ -95,6 +114,10 @@ static void nax_accessible_text_init(AtkTextIface *iface);
 static void nax_accessible_value_init(AtkValueIface *iface);
 static void nax_accessible_component_init(AtkComponentIface *iface);
 static gint nax_accessible_action_count(AtkAction *action);
+static NaxAccessible *nax_accessible_find_by_path(NaxAccessible *self,
+                                                  const char *path);
+static void nax_text_emit_caret_moved(NaxAccessible *self, gint offset);
+static void nax_text_emit_selection_changed(NaxAccessible *self);
 
 G_DEFINE_TYPE_WITH_CODE(NaxAccessible, nax_accessible, GTK_TYPE_WIDGET_ACCESSIBLE,
     G_IMPLEMENT_INTERFACE(ATK_TYPE_ACTION, nax_accessible_action_init)
@@ -108,10 +131,16 @@ static void nax_gl_area_class_init(NaxGLAreaClass *klass);
 G_DEFINE_TYPE(NaxGLArea, nax_gl_area, GTK_TYPE_GL_AREA)
 
 extern void nax_gtk_a11y_activate(gint x, gint y);
+extern void nax_gtk_a11y_set_selection(const char *path, gint byte_anchor,
+                                       gint byte_caret);
+void nax_gtk_set_a11y_selection(const char *path, int byte_anchor,
+                                int byte_caret, int active);
 
 static GtkWidget *g_nax_widget = NULL;
 static char *g_nax_pending_json = NULL;
 static AtkObject *(*g_nax_default_get_parent)(AtkObject *object) = NULL;
+static NaxTextSelection g_nax_selection;
+static GHashTable *g_nax_live_regions = NULL;
 
 static char *node_strdup(const char *value) {
     return value ? g_strdup(value) : g_strdup("");
@@ -312,6 +341,8 @@ static NaxA11yNode *parse_node(const char **cursor) {
             ok = parse_bool(cursor, &node->selected);
         } else if (g_strcmp0(key, "focused") == 0) {
             ok = parse_bool(cursor, &node->focused);
+        } else if (g_strcmp0(key, "liveRegion") == 0) {
+            ok = parse_bool(cursor, &node->live_region);
         } else if (g_strcmp0(key, "rangeValue") == 0) {
             ok = parse_bool(cursor, &node->range_value);
         } else if (g_strcmp0(key, "min") == 0) {
@@ -368,7 +399,30 @@ static AtkRole role_for_name(const char *role) {
     if (g_strcmp0(role, "separator") == 0) return ATK_ROLE_SEPARATOR;
     if (g_strcmp0(role, "presentation") == 0) return ATK_ROLE_FILLER;
     if (g_strcmp0(role, "heading") == 0) return ATK_ROLE_HEADING;
+    if (g_strcmp0(role, "dialog") == 0) return ATK_ROLE_DIALOG;
+    if (g_strcmp0(role, "alert") == 0) return ATK_ROLE_ALERT;
+    if (g_strcmp0(role, "tablist") == 0) return ATK_ROLE_PAGE_TAB_LIST;
+    if (g_strcmp0(role, "tab") == 0) return ATK_ROLE_PAGE_TAB;
+    if (g_strcmp0(role, "table") == 0) return ATK_ROLE_TABLE;
+    if (g_strcmp0(role, "row") == 0) return ATK_ROLE_TABLE_ROW;
+    if (g_strcmp0(role, "cell") == 0) return ATK_ROLE_TABLE_CELL;
+    if (g_strcmp0(role, "list") == 0) return ATK_ROLE_LIST;
+    if (g_strcmp0(role, "listitem") == 0) return ATK_ROLE_LIST_ITEM;
+    if (g_strcmp0(role, "img") == 0) return ATK_ROLE_IMAGE;
+    if (g_strcmp0(role, "navigation") == 0) return ATK_ROLE_LANDMARK;
+    if (g_strcmp0(role, "link") == 0) return ATK_ROLE_LINK;
+    if (g_strcmp0(role, "spinbutton") == 0) return ATK_ROLE_SPIN_BUTTON;
+    if (g_strcmp0(role, "menu") == 0) return ATK_ROLE_MENU;
+    if (g_strcmp0(role, "menuitem") == 0) return ATK_ROLE_MENU_ITEM;
+    if (g_strcmp0(role, "tooltip") == 0) return ATK_ROLE_TOOL_TIP;
     return ATK_ROLE_UNKNOWN;
+}
+
+static AtkRole role_for_node(const char *role, gboolean live_region) {
+    if (g_strcmp0(role, "status") == 0) {
+        return live_region ? ATK_ROLE_NOTIFICATION : ATK_ROLE_STATUSBAR;
+    }
+    return role_for_name(role);
 }
 
 static AtkObject *nax_accessible_child_by_path(NaxAccessible *self,
@@ -417,12 +471,32 @@ static void nax_accessible_notify_text(NaxAccessible *self,
     g_value_unset(&values.new_value);
 }
 
+// Screen readers do not reliably announce a combo box's new text value from
+// the generic accessible-value property event: Orca inspects the numeric
+// AtkValue, which is 0.0 for string-valued combo boxes, and ignores the
+// change. Emit the standard ATK notification for discrete combo box value
+// changes so the selected label (and multi-select count) is spoken once.
+static void nax_accessible_announce_value(NaxAccessible *self,
+                                           const char *previous,
+                                           const char *next) {
+    if (!next || !next[0]) return;
+    if (g_strcmp0(self->role, "combobox") != 0) return;
+    if (!previous || !previous[0] || g_strcmp0(previous, next) == 0) return;
+    g_signal_emit_by_name(ATK_OBJECT(self), "notification", next,
+                          ATK_LIVE_POLITE);
+}
+
 static void nax_accessible_apply(NaxAccessible *self, const NaxA11yNode *src) {
     gboolean name_changed = g_strcmp0(self->label, src->label) != 0 ||
                             g_strcmp0(self->hint, src->hint) != 0;
     gboolean text_changed = g_strcmp0(self->value, src->value) != 0 ||
                             g_strcmp0(self->label, src->label) != 0;
-    gboolean role_changed = g_strcmp0(self->role, src->role) != 0;
+    gboolean value_changed = g_strcmp0(self->value, src->value) != 0;
+    gchar *previous_value = g_strdup(self->value ? self->value : "");
+    AtkRole new_role = role_for_node(src->role, src->live_region);
+    AtkRole previous_role = role_for_node(self->role, self->live_region);
+    gboolean role_changed = new_role != previous_role;
+    gboolean live_changed = self->live_region != src->live_region;
     gboolean checked_changed = self->checked != src->checked;
     gboolean selected_changed = self->selected != src->selected;
     gboolean expanded_changed = self->expanded != src->expanded;
@@ -443,6 +517,7 @@ static void nax_accessible_apply(NaxAccessible *self, const NaxA11yNode *src) {
     self->expanded = src->expanded;
     self->selected = src->selected;
     self->focused = src->focused;
+    self->live_region = src->live_region;
     self->range_value = src->range_value;
     self->minimum = src->minimum;
     self->maximum = src->maximum;
@@ -460,9 +535,18 @@ static void nax_accessible_apply(NaxAccessible *self, const NaxA11yNode *src) {
         nax_accessible_notify_text(self, "accessible-name");
     }
     if (text_changed) nax_accessible_notify_text(self, "accessible-value");
+    if (value_changed) {
+        nax_accessible_announce_value(self, previous_value, self->value);
+    }
+    g_free(previous_value);
     if (role_changed) {
-        atk_object_set_role(object, role_for_name(self->role));
+        atk_object_set_role(object, new_role);
         nax_accessible_notify_text(self, "accessible-role");
+    }
+    if (live_changed) {
+        const char *live = g_strcmp0(self->role, "alert") == 0
+            ? "assertive" : "polite";
+        g_signal_emit_by_name(object, "attribute-changed", "container-live", live);
     }
     if (checked_changed) {
         atk_object_notify_state_change(object, ATK_STATE_CHECKED, self->checked);
@@ -521,6 +605,7 @@ static void nax_accessible_init(NaxAccessible *self) {
     self->hint = g_strdup("");
     self->value = g_strdup("");
     self->enabled = TRUE;
+    self->live_region = FALSE;
     self->children = NULL;
     self->accessible_parent = NULL;
     atk_object_set_role(ATK_OBJECT(self), ATK_ROLE_PANEL);
@@ -610,6 +695,67 @@ static AtkStateSet *nax_accessible_ref_state_set(AtkObject *object) {
     return states;
 }
 
+static AtkAttributeSet *nax_accessible_get_attributes(AtkObject *object) {
+    NaxAccessible *self = NAX_ACCESSIBLE(object);
+    if (!self->live_region) return NULL;
+    AtkAttributeSet *attributes = NULL;
+    AtkAttribute *live = g_new0(AtkAttribute, 1);
+    live->name = g_strdup("container-live");
+    live->value = g_strdup(g_strcmp0(self->role, "alert") == 0
+        ? "assertive" : "polite");
+    attributes = g_slist_prepend(attributes, live);
+    return attributes;
+}
+
+static const char *nax_accessible_live_text(NaxAccessible *self) {
+    if (self->label && self->label[0]) return self->label;
+    if (self->value && self->value[0]) return self->value;
+    return "";
+}
+
+static void nax_accessible_collect_live(AtkObject *object, GHashTable *live) {
+    if (!NAX_IS_ACCESSIBLE(object)) return;
+    NaxAccessible *self = NAX_ACCESSIBLE(object);
+    if (self->live_region && self->path && self->path[0]) {
+        g_hash_table_insert(live, g_strdup(self->path),
+                            g_strdup(nax_accessible_live_text(self)));
+    }
+    for (GList *item = self->children; item; item = item->next) {
+        nax_accessible_collect_live(ATK_OBJECT(item->data), live);
+    }
+}
+
+static void nax_accessible_announce_new_live(AtkObject *root) {
+    GHashTable *current = g_hash_table_new_full(g_str_hash, g_str_equal,
+                                                g_free, g_free);
+    nax_accessible_collect_live(root, current);
+    if (!g_nax_live_regions) {
+        g_nax_live_regions = g_hash_table_new_full(g_str_hash, g_str_equal,
+                                                   g_free, g_free);
+    }
+    GHashTableIter iter;
+    gpointer path;
+    gpointer text;
+    g_hash_table_iter_init(&iter, current);
+    while (g_hash_table_iter_next(&iter, &path, &text)) {
+        const char *previous = g_hash_table_lookup(g_nax_live_regions, path);
+        if (previous && g_strcmp0(previous, text) == 0) continue;
+        const char *announcement = text;
+        if (!announcement || !announcement[0]) continue;
+        NaxAccessible *self = nax_accessible_find_by_path(
+            NAX_ACCESSIBLE(root), path);
+        if (!self) continue;
+        gint politeness = g_strcmp0(self->role, "alert") == 0
+            ? ATK_LIVE_ASSERTIVE : ATK_LIVE_POLITE;
+        fprintf(stderr, "native: notification path=%s text=%s\n",
+                self->path, announcement);
+        g_signal_emit_by_name(ATK_OBJECT(self), "notification",
+                              announcement, politeness);
+    }
+    g_hash_table_destroy(g_nax_live_regions);
+    g_nax_live_regions = current;
+}
+
 static void nax_accessible_class_init(NaxAccessibleClass *klass) {
     GObjectClass *object_class = G_OBJECT_CLASS(klass);
     AtkObjectClass *atk_class = ATK_OBJECT_CLASS(klass);
@@ -619,6 +765,7 @@ static void nax_accessible_class_init(NaxAccessibleClass *klass) {
     atk_class->ref_child = nax_accessible_ref_child;
     atk_class->get_index_in_parent = nax_accessible_get_index_in_parent;
     atk_class->ref_state_set = nax_accessible_ref_state_set;
+    atk_class->get_attributes = nax_accessible_get_attributes;
     g_nax_default_get_parent = atk_class->get_parent;
     atk_class->get_parent = nax_accessible_get_parent;
 }
@@ -626,6 +773,153 @@ static void nax_accessible_class_init(NaxAccessibleClass *klass) {
 static const char *nax_accessible_text(NaxAccessible *self) {
     if (self->value && self->value[0]) return self->value;
     return self->label ? self->label : "";
+}
+
+// Nax caret offsets are UTF-8 byte offsets. ATK/AT-SPI addresses text in
+// Unicode character offsets, so every getter must translate across the
+// boundary. Offsets inside a multi-byte sequence round down to the preceding
+// character boundary, and out-of-range values are clamped to the text.
+static gint nax_text_byte_to_character_offset(const char *value, gint byte_offset) {
+    if (!value || byte_offset <= 0) return 0;
+    gsize length = strlen(value);
+    gsize offset = (gsize) byte_offset;
+    if (offset >= length) return (gint) g_utf8_strlen(value, -1);
+    while (offset > 0 && (value[offset] & 0xc0) == 0x80) {
+        offset -= 1;
+    }
+    return (gint) g_utf8_pointer_to_offset(value, value + offset);
+}
+
+static gint nax_text_character_count(const char *value) {
+    return (gint) g_utf8_strlen(value ? value : "", -1);
+}
+
+static gint nax_text_character_to_byte_offset(const char *value,
+                                              gint character_offset) {
+    if (!value || character_offset <= 0) return 0;
+    gint count = nax_text_character_count(value);
+    if (character_offset > count) character_offset = count;
+    const char *at = g_utf8_offset_to_pointer(value, character_offset);
+    return (gint) (at - value);
+}
+
+// ATK writes character offsets, but Nax stores byte offsets. Clamp to the
+// value length and snap an invalid byte offset down to a UTF-8 boundary so a
+// selection can never split a multi-byte sequence.
+static gint nax_text_clamp_byte_offset(const char *value, gint byte_offset) {
+    if (!value) value = "";
+    gint length = (gint) strlen(value);
+    if (byte_offset < 0) byte_offset = 0;
+    if (byte_offset > length) byte_offset = length;
+    while (byte_offset > 0 &&
+           (((unsigned char) value[byte_offset]) & 0xc0) == 0x80) {
+        byte_offset -= 1;
+    }
+    return byte_offset;
+}
+
+static void nax_text_ranges_clear(void) {
+    g_nax_selection.selection_count = 0;
+}
+
+static void nax_text_ranges_remove_at(gint index) {
+    if (index < 0 || index >= g_nax_selection.selection_count) return;
+    for (gint i = index; i + 1 < g_nax_selection.selection_count; ++i) {
+        g_nax_selection.selections[i] = g_nax_selection.selections[i + 1];
+    }
+    g_nax_selection.selection_count -= 1;
+}
+
+// Add a byte range, merging any overlap into one range. Adjacent but
+// non-overlapping ranges stay separate, matching the way multi-selection
+// clients can select two neighbouring words. Returns FALSE when the fixed
+// capacity is exhausted without a merge.
+static gboolean nax_text_ranges_add_or_merge(gint start, gint end) {
+    if (start >= end) return FALSE;
+    gint i = 0;
+    while (i < g_nax_selection.selection_count) {
+        NaxTextRange range = g_nax_selection.selections[i];
+        if (!(end <= range.byte_start || start >= range.byte_end)) {
+            if (range.byte_start < start) start = range.byte_start;
+            if (range.byte_end > end) end = range.byte_end;
+            nax_text_ranges_remove_at(i);
+            i = 0;
+            continue;
+        }
+        i += 1;
+    }
+    if (g_nax_selection.selection_count >= NAX_TEXT_MAX_SELECTIONS) {
+        return FALSE;
+    }
+    g_nax_selection.selections[g_nax_selection.selection_count].byte_start =
+        start;
+    g_nax_selection.selections[g_nax_selection.selection_count].byte_end = end;
+    g_nax_selection.selection_count += 1;
+    return TRUE;
+}
+
+static gboolean nax_text_ranges_match(gint start, gint end) {
+    for (gint i = 0; i < g_nax_selection.selection_count; ++i) {
+        if (g_nax_selection.selections[i].byte_start == start &&
+            g_nax_selection.selections[i].byte_end == end) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static void nax_text_ranges_reset_single(gint byte_anchor, gint byte_caret,
+                                         const char *value) {
+    nax_text_ranges_clear();
+    if (byte_caret < 0 || byte_anchor == byte_caret) return;
+    gint start = nax_text_clamp_byte_offset(value, byte_anchor);
+    gint end = nax_text_clamp_byte_offset(value, byte_caret);
+    if (start > end) {
+        gint swap = start;
+        start = end;
+        end = swap;
+    }
+    (void) nax_text_ranges_add_or_merge(start, end);
+}
+
+static gboolean nax_text_selection_target(NaxAccessible *self) {
+    return g_nax_selection.valid && g_nax_selection.active &&
+           g_strcmp0(g_nax_selection.path, self->path) == 0;
+}
+
+static NaxAccessible *nax_accessible_find_by_path(NaxAccessible *self,
+                                                  const char *path) {
+    if (!self || !path) return NULL;
+    if (g_strcmp0(self->path, path) == 0) return self;
+    for (GList *item = self->children; item; item = item->next) {
+        NaxAccessible *found = nax_accessible_find_by_path(
+            NAX_ACCESSIBLE(item->data), path);
+        if (found) return found;
+    }
+    return NULL;
+}
+
+static gboolean nax_text_selection_range(NaxAccessible *self, gint index,
+                                         gint *start, gint *end) {
+    if (!nax_text_selection_target(self) || index < 0 ||
+        index >= g_nax_selection.selection_count) {
+        if (start) *start = 0;
+        if (end) *end = 0;
+        return FALSE;
+    }
+    const char *value = nax_accessible_text(self);
+    NaxTextRange range = g_nax_selection.selections[index];
+    gint range_start = nax_text_byte_to_character_offset(value,
+                                                         range.byte_start);
+    gint range_end = nax_text_byte_to_character_offset(value, range.byte_end);
+    if (range_start > range_end) {
+        gint swap = range_start;
+        range_start = range_end;
+        range_end = swap;
+    }
+    if (start) *start = range_start;
+    if (end) *end = range_end;
+    return range_start != range_end;
 }
 
 static const gchar *nax_accessible_action_get_name(AtkAction *action, gint index) {
@@ -689,23 +983,164 @@ static gint nax_accessible_get_character_count(AtkText *text) {
 
 static gint nax_accessible_text_get_caret_offset(AtkText *text) {
     NaxAccessible *self = NAX_ACCESSIBLE(text);
-    return (gint) g_utf8_strlen(nax_accessible_text(self), -1);
+    const char *value = nax_accessible_text(self);
+    if (nax_text_selection_target(self) && g_nax_selection.byte_caret >= 0) {
+        return nax_text_byte_to_character_offset(
+            value, g_nax_selection.byte_caret);
+    }
+    return nax_text_character_count(value);
+}
+
+static gboolean nax_text_prepare_target(NaxAccessible *self) {
+    if (!self->path || !self->path[0]) return FALSE;
+    if (g_strcmp0(g_nax_selection.path, self->path) != 0) {
+        g_free(g_nax_selection.path);
+        g_nax_selection.path = g_strdup(self->path);
+        nax_text_ranges_clear();
+    }
+    g_nax_selection.active = TRUE;
+    g_nax_selection.valid = TRUE;
+    return TRUE;
+}
+
+static gboolean nax_accessible_text_set_caret_offset(AtkText *text, gint offset) {
+    NaxAccessible *self = NAX_ACCESSIBLE(text);
+    if (!nax_text_prepare_target(self)) return FALSE;
+    const char *value = nax_accessible_text(self);
+    gint count = nax_text_character_count(value);
+    if (offset < 0) offset = 0;
+    if (offset > count) offset = count;
+    gint byte_offset = nax_text_character_to_byte_offset(value, offset);
+    nax_text_ranges_clear();
+    g_nax_selection.byte_anchor = byte_offset;
+    g_nax_selection.byte_caret = byte_offset;
+    nax_gtk_a11y_set_selection(self->path, byte_offset, byte_offset);
+    nax_text_emit_caret_moved(self, offset);
+    nax_text_emit_selection_changed(self);
+    return TRUE;
+}
+
+static gboolean nax_accessible_text_set_selection(AtkText *text,
+                                                  gint selection_num,
+                                                  gint start_offset,
+                                                  gint end_offset) {
+    NaxAccessible *self = NAX_ACCESSIBLE(text);
+    if (!nax_text_prepare_target(self) || selection_num < 0) return FALSE;
+    const char *value = nax_accessible_text(self);
+    gint count = nax_text_character_count(value);
+    if (start_offset < 0) start_offset = 0;
+    if (end_offset < 0) end_offset = 0;
+    if (start_offset > count) start_offset = count;
+    if (end_offset > count) end_offset = count;
+    gint byte_start = nax_text_character_to_byte_offset(value, start_offset);
+    gint byte_end = nax_text_character_to_byte_offset(value, end_offset);
+    gint range_start = byte_start < byte_end ? byte_start : byte_end;
+    gint range_end = byte_start < byte_end ? byte_end : byte_start;
+
+    if (g_nax_selection.selection_count == 0) {
+        if (selection_num != 0) return FALSE;
+    } else if (selection_num >= g_nax_selection.selection_count) {
+        return FALSE;
+    } else {
+        nax_text_ranges_remove_at(selection_num);
+    }
+    if (range_start != range_end) {
+        if (!nax_text_ranges_add_or_merge(range_start, range_end)) {
+            return FALSE;
+        }
+    }
+    g_nax_selection.byte_anchor = byte_start;
+    g_nax_selection.byte_caret = byte_end;
+    nax_gtk_a11y_set_selection(self->path, byte_start, byte_end);
+    nax_text_emit_caret_moved(
+        self, nax_text_byte_to_character_offset(value, byte_end));
+    nax_text_emit_selection_changed(self);
+    return TRUE;
+}
+
+static gboolean nax_accessible_text_add_selection(AtkText *text,
+                                                 gint start_offset,
+                                                 gint end_offset) {
+    NaxAccessible *self = NAX_ACCESSIBLE(text);
+    if (!nax_text_prepare_target(self)) return FALSE;
+    const char *value = nax_accessible_text(self);
+    gint count = nax_text_character_count(value);
+    if (start_offset < 0) start_offset = 0;
+    if (end_offset < 0) end_offset = 0;
+    if (start_offset > count) start_offset = count;
+    if (end_offset > count) end_offset = count;
+    gint byte_start = nax_text_character_to_byte_offset(value, start_offset);
+    gint byte_end = nax_text_character_to_byte_offset(value, end_offset);
+    gint range_start = byte_start < byte_end ? byte_start : byte_end;
+    gint range_end = byte_start < byte_end ? byte_end : byte_start;
+    if (range_start == range_end ||
+        !nax_text_ranges_add_or_merge(range_start, range_end)) {
+        return FALSE;
+    }
+    g_nax_selection.byte_anchor = byte_start;
+    g_nax_selection.byte_caret = byte_end;
+    nax_gtk_a11y_set_selection(self->path, byte_start, byte_end);
+    nax_text_emit_caret_moved(
+        self, nax_text_byte_to_character_offset(value, byte_end));
+    nax_text_emit_selection_changed(self);
+    return TRUE;
+}
+
+static gboolean nax_accessible_text_remove_selection(AtkText *text,
+                                                     gint selection_num) {
+    NaxAccessible *self = NAX_ACCESSIBLE(text);
+    if (!nax_text_selection_target(self) || selection_num < 0 ||
+        selection_num >= g_nax_selection.selection_count) {
+        return FALSE;
+    }
+    const char *value = nax_accessible_text(self);
+    gint old_caret = g_nax_selection.byte_caret >= 0
+        ? nax_text_byte_to_character_offset(value, g_nax_selection.byte_caret)
+        : nax_text_character_count(value);
+    nax_text_ranges_remove_at(selection_num);
+    if (g_nax_selection.selection_count == 0) {
+        gint end_byte = (gint) strlen(value);
+        g_nax_selection.byte_anchor = end_byte;
+        g_nax_selection.byte_caret = end_byte;
+        nax_gtk_a11y_set_selection(self->path, end_byte, end_byte);
+    } else {
+        NaxTextRange first = g_nax_selection.selections[0];
+        nax_gtk_a11y_set_selection(self->path, first.byte_start, first.byte_end);
+    }
+    if (g_nax_selection.byte_caret >= 0) {
+        gint caret = nax_text_byte_to_character_offset(
+            value, g_nax_selection.byte_caret);
+        if (caret != old_caret) nax_text_emit_caret_moved(self, caret);
+    }
+    nax_text_emit_selection_changed(self);
+    return TRUE;
 }
 
 static gint nax_accessible_text_get_n_selections(AtkText *text) {
-    (void) text;
-    return 0;
+    NaxAccessible *self = NAX_ACCESSIBLE(text);
+    if (!nax_text_selection_target(self)) return 0;
+    return g_nax_selection.selection_count;
 }
 
 static gchar *nax_accessible_text_get_selection(AtkText *text,
                                                 gint selection_num,
                                                 gint *start,
                                                 gint *end) {
-    (void) text;
-    (void) selection_num;
-    if (start) *start = 0;
-    if (end) *end = 0;
-    return NULL;
+    NaxAccessible *self = NAX_ACCESSIBLE(text);
+    gint selected_start = 0;
+    gint selected_end = 0;
+    if (!nax_text_selection_range(self, selection_num, &selected_start,
+                                  &selected_end)) {
+        if (start) *start = 0;
+        if (end) *end = 0;
+        return NULL;
+    }
+    if (start) *start = selected_start;
+    if (end) *end = selected_end;
+    const char *value = nax_accessible_text(self);
+    const char *begin = g_utf8_offset_to_pointer(value, selected_start);
+    const char *finish = g_utf8_offset_to_pointer(value, selected_end);
+    return g_strndup(begin, (gsize) (finish - begin));
 }
 
 static void nax_accessible_text_init(AtkTextIface *iface) {
@@ -713,8 +1148,12 @@ static void nax_accessible_text_init(AtkTextIface *iface) {
     iface->get_character_at_offset = nax_accessible_get_character_at_offset;
     iface->get_character_count = nax_accessible_get_character_count;
     iface->get_caret_offset = nax_accessible_text_get_caret_offset;
+    iface->set_caret_offset = nax_accessible_text_set_caret_offset;
     iface->get_n_selections = nax_accessible_text_get_n_selections;
     iface->get_selection = nax_accessible_text_get_selection;
+    iface->add_selection = nax_accessible_text_add_selection;
+    iface->remove_selection = nax_accessible_text_remove_selection;
+    iface->set_selection = nax_accessible_text_set_selection;
 }
 
 static void nax_accessible_get_value(AtkValue *value,
@@ -819,6 +1258,90 @@ static NaxAccessible *nax_root_accessible(void) {
     return NAX_ACCESSIBLE(object);
 }
 
+static void nax_text_emit_caret_moved(NaxAccessible *self, gint offset) {
+    g_signal_emit_by_name(ATK_OBJECT(self), "text-caret-moved", offset);
+}
+
+static void nax_text_emit_selection_changed(NaxAccessible *self) {
+    g_signal_emit_by_name(ATK_OBJECT(self), "text-selection-changed");
+}
+
+// Selection state is keyed by the same semantic path Nax publishes in its
+// accessibility JSON. Keeping the path (rather than a raw object pointer) lets
+// the getters stay correct while the tree is rebuilt, and lets the setter
+// resolve the AtkText object that should emit caret/selection signals.
+void nax_gtk_set_a11y_selection(const char *path, int byte_anchor,
+                                int byte_caret, int active) {
+    const char *next_path = path ? path : "";
+    gboolean next_active = active ? TRUE : FALSE;
+    gboolean was_valid = g_nax_selection.valid;
+    gboolean old_active = was_valid && g_nax_selection.active;
+    gboolean path_changed = !was_valid ||
+                            g_strcmp0(g_nax_selection.path, next_path) != 0;
+    NaxAccessible *root = nax_root_accessible();
+    NaxAccessible *old_target = (root && g_nax_selection.path)
+        ? nax_accessible_find_by_path(root, g_nax_selection.path)
+        : NULL;
+    NaxAccessible *new_target = root
+        ? nax_accessible_find_by_path(root, next_path)
+        : NULL;
+    gint next_anchor = byte_anchor;
+    gint next_caret = next_active ? byte_caret : -1;
+    gboolean preserve_ranges = FALSE;
+    if (new_target) {
+        const char *value = nax_accessible_text(new_target);
+        next_anchor = nax_text_clamp_byte_offset(value, byte_anchor);
+        if (next_caret >= 0) {
+            next_caret = nax_text_clamp_byte_offset(value, byte_caret);
+        }
+        if (next_active && next_caret >= 0) {
+            gint range_start = next_anchor < next_caret ? next_anchor
+                                                        : next_caret;
+            gint range_end = next_anchor < next_caret ? next_caret
+                                                      : next_anchor;
+            preserve_ranges = !path_changed && range_start < range_end &&
+                              nax_text_ranges_match(range_start, range_end);
+        }
+    }
+    gboolean anchor_changed = !was_valid ||
+                              g_nax_selection.byte_anchor != next_anchor;
+    gboolean caret_changed = !was_valid ||
+                             g_nax_selection.byte_caret != next_caret;
+    gboolean active_changed = !was_valid || old_active != next_active;
+    gboolean changed = path_changed || anchor_changed || caret_changed ||
+                       active_changed;
+
+    if (old_target && old_active && path_changed) {
+        nax_text_emit_selection_changed(old_target);
+    }
+
+    g_free(g_nax_selection.path);
+    g_nax_selection.path = g_strdup(next_path);
+    g_nax_selection.byte_anchor = next_anchor;
+    g_nax_selection.byte_caret = next_caret;
+    g_nax_selection.active = next_active;
+    g_nax_selection.valid = TRUE;
+    if (!new_target) {
+        if (path_changed || !next_active) nax_text_ranges_clear();
+    } else if (!next_active || next_caret < 0 ||
+               next_anchor == next_caret) {
+        nax_text_ranges_clear();
+    } else if (!preserve_ranges) {
+        nax_text_ranges_reset_single(
+            next_anchor, next_caret, nax_accessible_text(new_target));
+    }
+
+    if (!new_target || !changed) return;
+    if (next_active && next_caret >= 0 &&
+        (path_changed || caret_changed || active_changed)) {
+        nax_text_emit_caret_moved(
+            new_target,
+            nax_text_byte_to_character_offset(
+                nax_accessible_text(new_target), next_caret));
+    }
+    nax_text_emit_selection_changed(new_target);
+}
+
 void nax_gtk_set_a11y_json(const char *json) {
     if (!json) return;
     g_free(g_nax_pending_json);
@@ -832,6 +1355,7 @@ void nax_gtk_set_a11y_json(const char *json) {
         return;
     }
     nax_accessible_apply(root, node);
+    nax_accessible_announce_new_live(ATK_OBJECT(root));
     nax_node_free(node);
 }
 

@@ -1,0 +1,3 @@
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus: focused_count=1 names=['Toggle queue']
+atspi-focus: PASS

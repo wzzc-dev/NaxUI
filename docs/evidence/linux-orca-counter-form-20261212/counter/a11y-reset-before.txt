@@ -1,0 +1,2 @@
+a11y-json: focused_count=1 names=['Reset']
+a11y-json: focused role='button' value='' flags=checked:False selected:False expanded:False

@@ -50,6 +50,31 @@ int nu_select_window(int id) { (void) id; return 0; }
 const char *nu_window_title(int id) { (void) id; return ""; }
 int nu_window_width(int id) { (void) id; return 0; }
 int nu_window_height(int id) { (void) id; return 0; }
+int nu_window_set_mode(int id, int mode) { (void) id; (void) mode; return 0; }
+int nu_window_mode(int id) { (void) id; return -1; }
+int nu_window_set_position(int id, int x, int y) {
+    (void) id; (void) x; (void) y; return 0;
+}
+int nu_window_position_known(int id) { (void) id; return 0; }
+int nu_window_position_x(int id) { (void) id; return 0; }
+int nu_window_position_y(int id) { (void) id; return 0; }
+int nu_window_set_borderless(int id, int borderless) {
+    (void) id; (void) borderless; return 0;
+}
+int nu_window_borderless(int id) { (void) id; return -1; }
+int nu_monitor_count(void) { return 0; }
+int nu_monitor_primary(void) { return -1; }
+int nu_monitor_x(int index) { (void) index; return 0; }
+int nu_monitor_y(int index) { (void) index; return 0; }
+int nu_monitor_width(int index) { (void) index; return 0; }
+int nu_monitor_height(int index) { (void) index; return 0; }
+int nu_monitor_work_x(int index) { (void) index; return 0; }
+int nu_monitor_work_y(int index) { (void) index; return 0; }
+int nu_monitor_work_width(int index) { (void) index; return 0; }
+int nu_monitor_work_height(int index) { (void) index; return 0; }
+int nu_monitor_scale_milli(int index) { (void) index; return 0; }
+int nu_window_monitor(int id) { (void) id; return -1; }
+int nu_window_scale_milli(int id) { (void) id; return 0; }
 int nu_event_window(void) { return -1; }
 void nu_quit(void) {}
 
@@ -165,6 +190,8 @@ int nu_event_scroll_x(void) { return 0; }
 int nu_event_shift(void) { return 0; }
 int nu_event_ctrl(void) { return 0; }
 int nu_event_alt(void) { return 0; }
+int nu_event_meta(void) { return 0; }
+int nu_event_repeat(void) { return 0; }
 void nu_resize(int w, int h) { (void) w; (void) h; }
 
 void nu_set_a11y_json(const char *json) { (void) json; }

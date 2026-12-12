@@ -1,0 +1,45 @@
+== tests/tests.n ==
+Test [1/43] signal stores and notifies ... OK
+Test [2/43] color hex ... OK
+Test [3/43] tree modifiers ... OK
+Test [4/43] dispatch click by path ... OK
+Test [5/43] input and change events ... OK
+Test [6/43] column layout ... OK
+Test [7/43] fill and hit testing ... OK
+Test [8/43] paint through canvas interface ... OK
+Test [9/43] html escapes and wires events ... OK
+Test [10/43] html input and checkbox ... OK
+Test [11/43] tap toggles checkbox and fires buttons ... OK
+Test [12/43] text wrapping ... OK
+Test [13/43] flex grow shares free height ... OK
+Test [14/43] flex shrink respects min width ... OK
+Test [15/43] flex grow respects max width ... OK
+Test [16/43] stretch fills the cross axis ... OK
+Test [17/43] controlled input and text helpers ... OK
+Test [18/43] html checkbox change is on the input ... OK
+Test [19/43] html emits disabled controls, native checkbox semantics, and favicon ... OK
+Test [20/43] html live input restores focus ... OK
+Test [21/43] box lookup for focus ... OK
+Test [22/43] html emits flex constraints ... OK
+Test [23/43] basis sets column main size ... OK
+Test [24/43] basis sets row main size ... OK
+Test [25/43] row text children keep intrinsic height ... OK
+Test [26/43] row wrap starts a second line ... OK
+Test [27/43] grid places cells by column and row ... OK
+Test [28/43] scroll offset shifts column children ... OK
+Test [29/43] scroll hit testing clips outside children ... OK
+Test [30/43] scroll event reaches the container ... OK
+Test [31/43] window viewport scroll shifts the root and clips painting and hit testing ... OK
+Test [32/43] utf8 editing helpers stay on boundaries ... OK
+Test [33/43] caret snapping uses utf8 boundaries ... OK
+Test [34/43] injected text measure carries bold and drives wrapping ... OK
+Test [35/43] accessibility tree exposes roles and hints ... OK
+Test [36/43] open select popup exposes an accessible menu ... OK
+Test [37/43] html emits advanced layout css ... OK
+Test [38/43] html exposes aria role and description ... OK
+Test [39/43] html restores selection on live input ... OK
+Test [40/43] style lookup and int parsing ... OK
+Test [41/43] multiline input layout and line helpers ... OK
+Test [42/43] multiline input renders textarea in html ... OK
+Test [43/43] paint multiline editing through canvas ... OK
+All 43 tests passed.

@@ -1,0 +1,1431 @@
+114:06:20:46.042925 - EVENT MANAGER: registering listener for: object:state-changed:focused
+129:06:20:46.046652 - EVENT MANAGER: registering listener for: window:activate
+287:06:20:46.073212 - SPEECH OUTPUT: 'Screen reader on.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+322:06:20:46.080362 - FOCUS MANAGER: Locus of focus is None
+360:06:20:46.087293 - AXObject: Clearing local cache. Reason: children-changed event.
+361:06:20:46.087322 - AXObject: Clearing known dead-or-alive state for 2 objects
+362:06:20:46.087342 - AXObject: Clearing 0 real apps for mutter frames
+363:06:20:46.087359 - AXObject: Clearing 0 real frames for mutter frames
+364:06:20:46.087375 - AXObject: Clearing cached object attributes for 2 objects
+379:06:20:54.551141 - FOCUS MANAGER: Locus of focus is None
+391:06:20:54.794828 - EVENT MANAGER: window:activate for [frame: 'NaxUI Form Widgets'] in [application: 'form-app'] (0, 0, NaxUI Form Widgets)
+392:06:20:54.794974 - EVENT MANAGER: Queueing window:activate for [frame: 'NaxUI Form Widgets'] in [application: 'form-app'] (0, 0, NaxUI Form Widgets)
+413:06:20:54.875636 - EVENT MANAGER: object:state-changed:focused for [panel: 'group'] in [application: 'form-app'] (1, 0, 0)
+414:06:20:54.875728 - FOCUS MANAGER: Locus of focus is None
+415:06:20:54.891900 - EVENT MANAGER: Queueing object:state-changed:focused for [panel: 'group'] in [application: 'form-app'] (1, 0, 0)
+421:06:20:54.908299 - FOCUS MANAGER: Locus of focus is None
+453:06:20:55.024541 - AXObject: Clearing local cache. Reason: children-changed event.
+454:06:20:55.024573 - AXObject: Clearing known dead-or-alive state for 4 objects
+455:06:20:55.024595 - AXObject: Clearing 0 real apps for mutter frames
+456:06:20:55.024613 - AXObject: Clearing 0 real frames for mutter frames
+457:06:20:55.024632 - AXObject: Clearing cached object attributes for 4 objects
+461:06:20:55.025019 - EVENT MANAGER: Dequeued window:activate for [frame: 'NaxUI Form Widgets'] in [application: 'form-app'] (0, 0, NaxUI Form Widgets)
+463:vvvvv PROCESS OBJECT EVENT window:activate (queue size: 2) vvvvv
+464:06:20:55.025186 - EVENT MANAGER: window:activate for [frame: 'NaxUI Form Widgets'] in [application: 'form-app'] (0, 0, NaxUI Form Widgets) is not obsoleted
+468:06:20:55.070219 - FOCUS MANAGER: Locus of focus is None
+473:06:20:55.119618 - OBJECT EVENT: window:activate for [frame: 'NaxUI Form Widgets'] in [application: 'form-app'] (0, 0, NaxUI Form Widgets)
+728:06:20:55.202366 - EVENT MANAGER: Processing window:activate: script for event is active
+729:06:20:55.202522 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+734:06:20:55.347054 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Setting locus of focus.
+740:06:20:55.620658 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Form Widgets']
+743:06:20:55.781843 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Form Widgets']
+751:06:20:55.950456 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Setting locus of focus.
+753:06:20:56.010655 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Form Widgets']
+797:06:20:56.931854 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Form Widgets']
+799:06:20:56.980150 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Form Widgets']
+829:06:20:57.368872 - SPEECH OUTPUT: 'NaxUI Form Widgets frame.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+838:^^^^^ PROCESS OBJECT EVENT window:activate ^^^^^
+840:06:20:57.374779 - EVENT MANAGER: Dequeued object:state-changed:focused for [panel: 'group'] in [application: 'form-app'] (1, 0, 0)
+842:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+843:06:20:57.374932 - EVENT MANAGER: object:state-changed:focused for [panel: 'group'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+844:06:20:57.375010 - OBJECT EVENT: object:state-changed:focused for [panel: 'group'] in [application: 'form-app'] (1, 0, 0)
+845:06:20:57.417169 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+862:06:20:57.502731 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+863:06:20:57.502924 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Form Widgets']
+865:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+890:06:20:57.535471 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+901:06:20:57.677504 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+921:06:20:57.791122 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Form Widgets']
+923:06:20:57.792587 - AXObject: Clearing AT-SPI cache on [panel: 'group'] Recursive: False. Reason: Setting locus of focus.
+928:06:20:58.098612 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+929:06:20:58.130912 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+930:06:20:58.275635 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+933:06:20:58.373216 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+934:06:20:58.517799 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+937:06:20:58.645545 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+941:06:20:58.677540 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+942:06:20:58.677647 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+944:06:20:58.709704 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+971:06:20:58.886638 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1000:06:20:58.889032 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1001:06:20:58.918589 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1003:06:20:58.919264 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1005:06:20:58.950648 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1008:06:20:58.982705 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1013:06:20:59.014886 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1018:06:20:59.434434 - AXObject: find_all_descendants: 3 matches found in 0.4174s
+1024:06:20:59.531441 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1050:06:20:59.596160 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1054:06:20:59.596422 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1060:06:20:59.599883 - SPEECH OUTPUT: 'Native radio, switch, slider, select, and tree share one immediate-mode value tree with the Web backend. state radio=0 switch=off slider=40 select=Apple search=Apple multi=0,2 tree=1 open=open Click rows, search the select, toggle multiple fruits, and use radio/tree arrow keys.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1070:06:20:59.660694 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1077:06:21:03.083037 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+1079:06:21:03.141381 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1103:06:21:03.143189 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1107:06:21:03.143317 - SPEECH OUTPUT: 'tab' {'established': False}
+1149:06:21:03.150294 - EVENT MANAGER: object:state-changed:focused for [radio button: 'Alpha'] in [application: 'form-app'] (1, 0, 0)
+1150:06:21:03.150331 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1151:06:21:03.150410 - EVENT MANAGER: Queueing object:state-changed:focused for [radio button: 'Alpha'] in [application: 'form-app'] (1, 0, 0)
+1157:06:21:03.157312 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1162:06:21:03.173685 - EVENT MANAGER: Dequeued object:state-changed:focused for [radio button: 'Alpha'] in [application: 'form-app'] (1, 0, 0)
+1164:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 1) vvvvv
+1165:06:21:03.173882 - EVENT MANAGER: object:state-changed:focused for [radio button: 'Alpha'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+1166:06:21:03.174069 - OBJECT EVENT: object:state-changed:focused for [radio button: 'Alpha'] in [application: 'form-app'] (1, 0, 0)
+1167:06:21:03.269961 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1184:06:21:03.417637 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+1185:06:21:03.417759 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1186:06:21:03.446451 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1187:06:21:03.511168 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1189:06:21:03.575839 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1191:06:21:03.576049 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+1194:06:21:03.674503 - AXObject: Clearing AT-SPI cache on [radio button: 'Alpha'] Recursive: False. Reason: Setting locus of focus.
+1199:06:21:03.981078 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1200:06:21:04.013514 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+1201:06:21:04.159541 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1204:06:21:04.256446 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+1205:06:21:04.401713 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1208:06:21:04.562808 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1212:06:21:04.627315 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1213:06:21:04.627427 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+1237:06:21:04.756656 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1266:06:21:04.949685 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1301:06:21:04.951577 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+1303:06:21:04.982944 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+1305:06:21:05.013971 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1306:06:21:05.080010 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1313:06:21:05.178832 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1318:06:21:05.196021 - AXObject: find_all_descendants: 0 matches found in 0.0160s
+1336:06:21:05.278121 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1344:06:21:05.342694 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1345:06:21:05.408265 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1383:06:21:05.474647 - SPEECH OUTPUT: 'Plan panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1389:06:21:05.479025 - SPEECH OUTPUT: 'Plan.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1395:06:21:05.483338 - SPEECH OUTPUT: 'Alpha.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1401:06:21:05.486448 - SPEECH OUTPUT: 'selected radio button' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1411:06:21:05.587462 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1413:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+1420:06:21:05.684673 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1438:06:21:05.834794 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+1443:06:21:05.847204 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+1465:06:21:05.943187 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1494:06:21:06.104207 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1533:06:21:07.542075 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+1535:06:21:07.602242 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+1559:06:21:07.604049 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+1563:06:21:07.604170 - SPEECH OUTPUT: 'tab' {'established': False}
+1605:06:21:07.613270 - EVENT MANAGER: object:state-changed:focused for [toggle button: 'Notifications'] in [application: 'form-app'] (1, 0, 0)
+1606:06:21:07.613325 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+1607:06:21:07.613451 - EVENT MANAGER: Queueing object:state-changed:focused for [toggle button: 'Notifications'] in [application: 'form-app'] (1, 0, 0)
+1613:06:21:07.618445 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+1620:06:21:07.634847 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+1625:06:21:07.650810 - EVENT MANAGER: Dequeued object:state-changed:focused for [toggle button: 'Notifications'] in [application: 'form-app'] (1, 0, 0)
+1627:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+1628:06:21:07.650941 - EVENT MANAGER: object:state-changed:focused for [toggle button: 'Notifications'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+1629:06:21:07.651030 - OBJECT EVENT: object:state-changed:focused for [toggle button: 'Notifications'] in [application: 'form-app'] (1, 0, 0)
+1630:06:21:07.748552 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1647:06:21:07.897843 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+1648:06:21:07.897962 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+1649:06:21:07.959150 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1650:06:21:08.023941 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1652:06:21:08.088174 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1654:06:21:08.088379 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+1657:06:21:08.186701 - AXObject: Clearing AT-SPI cache on [toggle button: 'Notifications'] Recursive: False. Reason: Setting locus of focus.
+1662:06:21:08.491582 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1663:06:21:08.621427 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1664:06:21:08.654856 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+1665:06:21:08.800163 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1668:06:21:08.896843 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+1669:06:21:09.042233 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1672:06:21:09.203504 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1676:06:21:09.267985 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1677:06:21:09.268108 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+1689:06:21:09.348876 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1715:06:21:09.542487 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1746:06:21:09.544489 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+1747:06:21:09.607236 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1748:06:21:09.671865 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1750:06:21:09.736390 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1753:06:21:09.800967 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1754:06:21:09.865321 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1759:06:21:09.962973 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1767:06:21:09.963893 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+1769:06:21:10.027824 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1770:06:21:10.091993 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1776:06:21:10.189181 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1785:06:21:10.301982 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1786:06:21:10.366340 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1809:06:21:10.462916 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1815:06:21:10.495674 - SPEECH OUTPUT: 'Notifications toggle button not pressed.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1825:06:21:10.592485 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1827:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+1835:06:21:10.689674 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1853:06:21:10.838937 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+1862:06:21:10.933174 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1880:06:21:11.083785 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+1885:06:21:11.096618 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+1897:06:21:11.176746 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1923:06:21:11.338560 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+1958:06:21:12.283117 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+1960:06:21:12.322963 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+1984:06:21:12.324770 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+1988:06:21:12.324861 - SPEECH OUTPUT: 'tab' {'established': False}
+2030:06:21:12.331384 - EVENT MANAGER: object:state-changed:focused for [slider: 'Volume'] in [application: 'form-app'] (1, 0, 0)
+2031:06:21:12.331423 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+2032:06:21:12.331499 - EVENT MANAGER: Queueing object:state-changed:focused for [slider: 'Volume'] in [application: 'form-app'] (1, 0, 0)
+2038:06:21:12.339400 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+2045:06:21:12.355632 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+2050:06:21:12.371882 - EVENT MANAGER: Dequeued object:state-changed:focused for [slider: 'Volume'] in [application: 'form-app'] (1, 0, 0)
+2052:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+2053:06:21:12.372008 - EVENT MANAGER: object:state-changed:focused for [slider: 'Volume'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+2054:06:21:12.372102 - OBJECT EVENT: object:state-changed:focused for [slider: 'Volume'] in [application: 'form-app'] (1, 0, 0)
+2055:06:21:12.467906 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2072:06:21:12.616937 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+2073:06:21:12.617053 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+2074:06:21:12.678419 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2075:06:21:12.743464 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2077:06:21:12.807634 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2079:06:21:12.807799 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+2082:06:21:12.905200 - AXObject: Clearing AT-SPI cache on [slider: 'Volume'] Recursive: False. Reason: Setting locus of focus.
+2087:06:21:13.210435 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2088:06:21:13.242847 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2089:06:21:13.388046 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2092:06:21:13.484848 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2093:06:21:13.630705 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2096:06:21:13.792614 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2100:06:21:13.857706 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2101:06:21:13.857816 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2113:06:21:13.937747 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2141:06:21:14.145820 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2172:06:21:14.147664 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2173:06:21:14.210348 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2174:06:21:14.274271 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2176:06:21:14.338264 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2179:06:21:14.339103 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2183:06:21:14.402825 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2194:06:21:14.499279 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2195:06:21:14.563606 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2216:06:21:14.659783 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2220:06:21:14.692309 - SPEECH OUTPUT: 'Volume slider 40.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+2230:06:21:14.788325 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2232:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+2240:06:21:14.884590 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2258:06:21:15.033052 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2267:06:21:15.126842 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2285:06:21:15.277757 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2290:06:21:15.289051 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2302:06:21:15.369382 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2330:06:21:15.547944 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2365:06:21:16.479931 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+2367:06:21:16.535924 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2391:06:21:16.537986 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2395:06:21:16.538120 - SPEECH OUTPUT: 'tab' {'established': False}
+2437:06:21:16.548157 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0)
+2438:06:21:16.548200 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2439:06:21:16.548286 - EVENT MANAGER: Queueing object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0)
+2445:06:21:16.552224 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2452:06:21:16.568430 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2457:06:21:16.584530 - EVENT MANAGER: Dequeued object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0)
+2459:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+2460:06:21:16.584664 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+2461:06:21:16.584768 - OBJECT EVENT: object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0)
+2462:06:21:16.681905 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2479:06:21:16.830404 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+2480:06:21:16.830525 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+2481:06:21:16.891354 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2482:06:21:16.955652 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2484:06:21:17.019974 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2486:06:21:17.020301 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+2489:06:21:17.118310 - AXObject: Clearing AT-SPI cache on [combo box: 'Fruit'] Recursive: False. Reason: Setting locus of focus.
+2494:06:21:17.423030 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2495:06:21:17.455837 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2496:06:21:17.600388 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2499:06:21:17.696742 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2500:06:21:17.841337 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2503:06:21:18.002223 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2507:06:21:18.066677 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2508:06:21:18.066786 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2520:06:21:18.147157 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2547:06:21:18.373331 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2578:06:21:18.375228 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2579:06:21:18.437804 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2580:06:21:18.501984 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2582:06:21:18.566471 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2585:06:21:18.567232 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2589:06:21:18.632125 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2598:06:21:18.761626 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2599:06:21:18.825878 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2621:06:21:18.923225 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2625:06:21:18.956616 - SPEECH OUTPUT: 'Fruit combo box.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+2631:06:21:18.960062 - SPEECH OUTPUT: 'Apple.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+2641:06:21:19.053867 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2643:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+2651:06:21:19.150357 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2669:06:21:19.298799 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2678:06:21:19.392221 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2696:06:21:19.542254 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2701:06:21:19.555247 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2713:06:21:19.635994 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2740:06:21:19.829837 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2775:06:21:20.746706 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+2777:06:21:20.798858 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2801:06:21:20.800813 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2805:06:21:20.800925 - SPEECH OUTPUT: 'tab' {'established': False}
+2847:06:21:20.808157 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0)
+2848:06:21:20.808199 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2849:06:21:20.808339 - EVENT MANAGER: Queueing object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0)
+2855:06:21:20.815267 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2862:06:21:20.831660 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2867:06:21:20.846939 - EVENT MANAGER: Dequeued object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0)
+2869:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+2870:06:21:20.847065 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+2871:06:21:20.847175 - OBJECT EVENT: object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0)
+2872:06:21:20.943980 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2889:06:21:21.092718 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+2890:06:21:21.092830 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+2891:06:21:21.154216 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2892:06:21:21.218470 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2894:06:21:21.282981 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2896:06:21:21.283202 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+2899:06:21:21.381748 - AXObject: Clearing AT-SPI cache on [combo box: 'Search fruit'] Recursive: False. Reason: Setting locus of focus.
+2904:06:21:21.689622 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2905:06:21:21.722013 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+2906:06:21:21.868118 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2909:06:21:21.965322 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+2910:06:21:22.111491 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2913:06:21:22.274067 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2917:06:21:22.338657 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2918:06:21:22.338763 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+2930:06:21:22.418749 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2957:06:21:22.643856 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2988:06:21:22.645780 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+2989:06:21:22.708369 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2990:06:21:22.772742 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2992:06:21:22.837566 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+2995:06:21:22.838343 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+2999:06:21:22.902693 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3008:06:21:23.031407 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3009:06:21:23.096788 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3031:06:21:23.192915 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3035:06:21:23.225493 - SPEECH OUTPUT: 'Search fruit combo box.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3041:06:21:23.229288 - SPEECH OUTPUT: 'Apple.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3051:06:21:23.322398 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3053:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+3061:06:21:23.418660 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3079:06:21:23.567420 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+3088:06:21:23.661348 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3106:06:21:23.811608 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+3111:06:21:23.823017 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+3123:06:21:23.903679 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3150:06:21:24.097733 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3185:06:21:25.008202 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+3187:06:21:25.065889 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+3211:06:21:25.067810 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+3215:06:21:25.067906 - SPEECH OUTPUT: 'tab' {'established': False}
+3257:06:21:25.074733 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+3258:06:21:25.074782 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+3259:06:21:25.074871 - EVENT MANAGER: Queueing object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+3265:06:21:25.082034 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+3272:06:21:25.098380 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+3277:06:21:25.114544 - EVENT MANAGER: Dequeued object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+3279:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+3280:06:21:25.114672 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+3281:06:21:25.114773 - OBJECT EVENT: object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+3282:06:21:25.212400 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3299:06:21:25.359793 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+3300:06:21:25.359906 - FOCUS MANAGER: Locus of focus is [combo box: 'Search fruit']
+3301:06:21:25.421272 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3302:06:21:25.485891 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3304:06:21:25.550248 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3306:06:21:25.550474 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+3309:06:21:25.649012 - AXObject: Clearing AT-SPI cache on [combo box: 'Fruit picks'] Recursive: False. Reason: Setting locus of focus.
+3314:06:21:25.954489 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3315:06:21:25.987209 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3316:06:21:26.134375 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3319:06:21:26.229962 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3320:06:21:26.376149 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3323:06:21:26.537997 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3327:06:21:26.602238 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3328:06:21:26.602343 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3340:06:21:26.682652 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3367:06:21:26.908032 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3398:06:21:26.909983 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3399:06:21:26.972355 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3400:06:21:27.036831 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3402:06:21:27.101372 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3405:06:21:27.102185 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3409:06:21:27.165708 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3418:06:21:27.294596 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3419:06:21:27.359299 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3441:06:21:27.456121 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3445:06:21:27.488786 - SPEECH OUTPUT: 'Fruit picks combo box.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3451:06:21:27.492224 - SPEECH OUTPUT: '2 selected.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3461:06:21:27.585347 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3463:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+3471:06:21:27.682525 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3489:06:21:27.830913 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3498:06:21:27.924437 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3516:06:21:28.075500 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3521:06:21:28.086241 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3533:06:21:28.166910 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3560:06:21:28.361039 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3595:06:21:29.274072 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+3597:06:21:29.332888 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3621:06:21:29.334882 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3625:06:21:29.334983 - SPEECH OUTPUT: 'tab' {'established': False}
+3667:06:21:29.343919 - EVENT MANAGER: object:state-changed:focused for [tree item: 'Root'] in [application: 'form-app'] (1, 0, 0)
+3668:06:21:29.343981 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3669:06:21:29.344145 - EVENT MANAGER: Queueing object:state-changed:focused for [tree item: 'Root'] in [application: 'form-app'] (1, 0, 0)
+3675:06:21:29.349258 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3682:06:21:29.365699 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3687:06:21:29.382038 - EVENT MANAGER: Dequeued object:state-changed:focused for [tree item: 'Root'] in [application: 'form-app'] (1, 0, 0)
+3689:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+3690:06:21:29.382305 - EVENT MANAGER: object:state-changed:focused for [tree item: 'Root'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+3691:06:21:29.382466 - OBJECT EVENT: object:state-changed:focused for [tree item: 'Root'] in [application: 'form-app'] (1, 0, 0)
+3692:06:21:29.479533 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3709:06:21:29.630590 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+3710:06:21:29.630791 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit picks']
+3711:06:21:29.689979 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3712:06:21:29.755490 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3714:06:21:29.819755 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3716:06:21:29.820069 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+3720:06:21:29.918931 - AXObject: Clearing AT-SPI cache on [tree item: 'Root'] Recursive: False. Reason: Setting locus of focus.
+3725:06:21:30.225219 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3726:06:21:30.257551 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+3727:06:21:30.404411 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3730:06:21:30.501228 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+3731:06:21:30.646244 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3734:06:21:30.806831 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3738:06:21:30.871574 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3739:06:21:30.871692 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+3760:06:21:31.001797 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3818:06:21:31.117345 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+3819:06:21:31.180032 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3820:06:21:31.244379 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3822:06:21:31.308808 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3825:06:21:31.373113 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3826:06:21:31.437357 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3830:06:21:31.470042 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+3832:06:21:31.534650 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3833:06:21:31.599286 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3839:06:21:31.697451 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3856:06:21:31.762464 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3880:06:21:31.860024 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3886:06:21:31.893206 - SPEECH OUTPUT: 'Files tree' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3892:06:21:31.897483 - SPEECH OUTPUT: 'Root.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3898:06:21:31.901296 - SPEECH OUTPUT: 'expanded.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3908:06:21:32.006170 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3911:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+3919:06:21:32.103529 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3937:06:21:32.252898 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+3946:06:21:32.345720 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+3964:06:21:32.495276 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+3969:06:21:32.507982 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+3988:06:21:32.604892 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4050:06:21:33.691239 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+4052:06:21:33.748979 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+4076:06:21:33.750958 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+4080:06:21:33.751068 - SPEECH OUTPUT: 'tab' {'established': False}
+4122:06:21:33.758486 - EVENT MANAGER: object:state-changed:focused for [tree item: 'Leaf A'] in [application: 'form-app'] (1, 0, 0)
+4123:06:21:33.758528 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+4124:06:21:33.758612 - EVENT MANAGER: Queueing object:state-changed:focused for [tree item: 'Leaf A'] in [application: 'form-app'] (1, 0, 0)
+4130:06:21:33.765315 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+4137:06:21:33.781548 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+4142:06:21:33.797673 - EVENT MANAGER: Dequeued object:state-changed:focused for [tree item: 'Leaf A'] in [application: 'form-app'] (1, 0, 0)
+4144:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+4145:06:21:33.797851 - EVENT MANAGER: object:state-changed:focused for [tree item: 'Leaf A'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+4146:06:21:33.797992 - OBJECT EVENT: object:state-changed:focused for [tree item: 'Leaf A'] in [application: 'form-app'] (1, 0, 0)
+4147:06:21:33.943198 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4164:06:21:34.092325 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+4165:06:21:34.092475 - FOCUS MANAGER: Locus of focus is [tree item: 'Root']
+4166:06:21:34.153295 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4167:06:21:34.249832 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4169:06:21:34.346144 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4171:06:21:34.346349 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+4174:06:21:34.444448 - AXObject: Clearing AT-SPI cache on [tree item: 'Leaf A'] Recursive: False. Reason: Setting locus of focus.
+4179:06:21:34.782465 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4180:06:21:34.814807 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4181:06:21:34.992733 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4184:06:21:35.089927 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4185:06:21:35.267938 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4188:06:21:35.462369 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4192:06:21:35.559410 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4193:06:21:35.559546 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4225:06:21:35.817787 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4284:06:21:35.932792 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4286:06:21:35.963996 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4288:06:21:36.027986 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4289:06:21:36.125108 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4321:06:21:36.222384 - SPEECH OUTPUT: 'Leaf A.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+4327:06:21:36.226156 - SPEECH OUTPUT: 'collapsed.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+4337:06:21:36.367340 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4339:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+4347:06:21:36.464317 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4365:06:21:36.612084 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4374:06:21:36.754170 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4392:06:21:36.904412 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4397:06:21:36.916853 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4427:06:21:37.078821 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4490:06:21:38.052610 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+4492:06:21:38.094554 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4516:06:21:38.096597 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4520:06:21:38.096700 - SPEECH OUTPUT: 'tab' {'established': False}
+4562:06:21:38.103790 - EVENT MANAGER: object:state-changed:focused for [tree item: 'Leaf B'] in [application: 'form-app'] (1, 0, 0)
+4563:06:21:38.103845 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4564:06:21:38.103927 - EVENT MANAGER: Queueing object:state-changed:focused for [tree item: 'Leaf B'] in [application: 'form-app'] (1, 0, 0)
+4570:06:21:38.110707 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4577:06:21:38.126784 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4582:06:21:38.142928 - EVENT MANAGER: Dequeued object:state-changed:focused for [tree item: 'Leaf B'] in [application: 'form-app'] (1, 0, 0)
+4584:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+4585:06:21:38.143034 - EVENT MANAGER: object:state-changed:focused for [tree item: 'Leaf B'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+4586:06:21:38.143148 - OBJECT EVENT: object:state-changed:focused for [tree item: 'Leaf B'] in [application: 'form-app'] (1, 0, 0)
+4587:06:21:38.288281 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4604:06:21:38.438782 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+4605:06:21:38.438946 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+4606:06:21:38.532213 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4607:06:21:38.629460 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4609:06:21:38.726409 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4611:06:21:38.726616 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+4614:06:21:38.824863 - AXObject: Clearing AT-SPI cache on [tree item: 'Leaf B'] Recursive: False. Reason: Setting locus of focus.
+4619:06:21:39.161422 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4620:06:21:39.193547 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+4621:06:21:39.370918 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4624:06:21:39.467921 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+4625:06:21:39.646251 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4628:06:21:39.840254 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4632:06:21:39.937299 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4633:06:21:39.937435 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+4663:06:21:40.098981 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4722:06:21:40.214309 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+4723:06:21:40.309442 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4724:06:21:40.406252 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4726:06:21:40.502648 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4729:06:21:40.503453 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+4756:06:21:40.648363 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4760:06:21:40.681309 - SPEECH OUTPUT: 'Leaf B.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+4766:06:21:40.685033 - SPEECH OUTPUT: 'collapsed.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+4776:06:21:40.826338 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4778:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+4786:06:21:40.971174 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4804:06:21:41.120213 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+4813:06:21:41.262509 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4831:06:21:41.411890 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+4836:06:21:41.424961 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+4866:06:21:41.587494 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+4929:06:21:42.564746 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+4931:06:21:42.621134 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+4955:06:21:42.622900 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+4959:06:21:42.623026 - SPEECH OUTPUT: 'tab' {'established': False}
+5001:06:21:42.630679 - EVENT MANAGER: object:state-changed:focused for [radio button: 'Alpha'] in [application: 'form-app'] (1, 0, 0)
+5002:06:21:42.630718 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+5003:06:21:42.630797 - EVENT MANAGER: Queueing object:state-changed:focused for [radio button: 'Alpha'] in [application: 'form-app'] (1, 0, 0)
+5009:06:21:42.637499 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+5016:06:21:42.653593 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+5021:06:21:42.669845 - EVENT MANAGER: Dequeued object:state-changed:focused for [radio button: 'Alpha'] in [application: 'form-app'] (1, 0, 0)
+5023:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+5024:06:21:42.669967 - EVENT MANAGER: object:state-changed:focused for [radio button: 'Alpha'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+5025:06:21:42.670055 - OBJECT EVENT: object:state-changed:focused for [radio button: 'Alpha'] in [application: 'form-app'] (1, 0, 0)
+5026:06:21:42.767347 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5043:06:21:42.916228 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+5044:06:21:42.916343 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf B']
+5045:06:21:43.009472 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5046:06:21:43.074677 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5048:06:21:43.139577 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5050:06:21:43.139793 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+5053:06:21:43.254537 - AXObject: Clearing AT-SPI cache on [radio button: 'Alpha'] Recursive: False. Reason: Setting locus of focus.
+5058:06:21:43.560447 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5059:06:21:43.592811 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5060:06:21:43.738418 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5063:06:21:43.835772 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5064:06:21:43.981445 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5067:06:21:44.142709 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5071:06:21:44.207176 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5072:06:21:44.207316 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5094:06:21:44.304197 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5123:06:21:44.499192 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5158:06:21:44.501021 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5159:06:21:44.563774 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5160:06:21:44.628610 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5162:06:21:44.693496 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5165:06:21:44.758331 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5166:06:21:44.855619 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5170:06:21:44.920895 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5172:06:21:45.017154 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5173:06:21:45.081809 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5180:06:21:45.178775 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5185:06:21:45.194703 - AXObject: find_all_descendants: 0 matches found in 0.0147s
+5203:06:21:45.275326 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5211:06:21:45.388493 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5244:06:21:45.484931 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5250:06:21:45.517614 - SPEECH OUTPUT: 'Plan panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5256:06:21:45.521496 - SPEECH OUTPUT: 'Plan.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5262:06:21:45.524797 - SPEECH OUTPUT: 'Alpha.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5265:06:21:45.527074 - AXObject: Clearing local cache.
+5266:06:21:45.527165 - AXObject: Clearing known dead-or-alive state for 22 objects
+5267:06:21:45.527191 - AXObject: Clearing 0 real apps for mutter frames
+5268:06:21:45.527269 - AXObject: Clearing 0 real frames for mutter frames
+5269:06:21:45.527290 - AXObject: Clearing cached object attributes for 11 objects
+5273:06:21:45.528345 - SPEECH OUTPUT: 'selected radio button' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5283:06:21:45.629481 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5285:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+5295:06:21:45.775224 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5313:06:21:45.924989 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5322:06:21:46.017723 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5340:06:21:46.167081 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5345:06:21:46.179663 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5367:06:21:46.276413 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5396:06:21:46.437668 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5435:06:21:47.418837 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+5437:06:21:47.511565 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5497:06:21:47.517836 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5504:06:21:47.527782 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5511:06:21:47.543821 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5518:06:21:47.560057 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5525:06:21:47.576251 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5531:06:21:47.592457 - EVENT MANAGER: object:state-changed:focused for [radio button: 'Bravo'] in [application: 'form-app'] (1, 0, 0)
+5532:06:21:47.592488 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5533:06:21:47.592555 - EVENT MANAGER: Queueing object:state-changed:focused for [radio button: 'Bravo'] in [application: 'form-app'] (1, 0, 0)
+5539:06:21:47.608824 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5546:06:21:47.624844 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5563:06:21:47.738620 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5581:06:21:47.824404 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5591:06:21:47.916718 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5612:06:21:48.013775 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5622:06:21:48.111369 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5640:06:21:48.259995 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5641:06:21:48.260031 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5650:06:21:48.355398 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5668:06:21:48.504675 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5669:06:21:48.566577 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5673:06:21:48.566867 - EVENT MANAGER: Dequeued object:state-changed:focused for [radio button: 'Bravo'] in [application: 'form-app'] (1, 0, 0)
+5675:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+5676:06:21:48.566991 - EVENT MANAGER: object:state-changed:focused for [radio button: 'Bravo'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+5677:06:21:48.567070 - OBJECT EVENT: object:state-changed:focused for [radio button: 'Bravo'] in [application: 'form-app'] (1, 0, 0)
+5678:06:21:48.663305 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5695:06:21:48.811324 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+5696:06:21:48.811438 - FOCUS MANAGER: Locus of focus is [radio button: 'Alpha']
+5697:06:21:48.873810 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5698:06:21:48.938118 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5700:06:21:49.002413 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5702:06:21:49.002668 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+5705:06:21:49.101279 - AXObject: Clearing AT-SPI cache on [radio button: 'Bravo'] Recursive: False. Reason: Setting locus of focus.
+5710:06:21:49.407064 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5711:06:21:49.439436 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+5712:06:21:49.585165 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5715:06:21:49.682224 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+5716:06:21:49.827902 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5719:06:21:49.989274 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5723:06:21:50.053763 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5724:06:21:50.053879 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+5746:06:21:50.150044 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5775:06:21:50.343210 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5810:06:21:50.345175 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+5811:06:21:50.407907 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5812:06:21:50.472609 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5814:06:21:50.537417 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5817:06:21:50.538192 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+5827:06:21:50.634223 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5835:06:21:50.730864 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5836:06:21:50.795396 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5864:06:21:50.892327 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5868:06:21:50.924218 - SPEECH OUTPUT: 'Plan.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5874:06:21:50.927737 - SPEECH OUTPUT: 'Bravo.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5880:06:21:50.931283 - SPEECH OUTPUT: 'selected radio button' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5890:06:21:51.020797 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5892:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+5900:06:21:51.118342 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5918:06:21:51.267396 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+5927:06:21:51.361156 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+5945:06:21:51.513209 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+5950:06:21:51.524037 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+5972:06:21:51.620667 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6001:06:21:51.782492 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6040:06:21:52.814551 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+6042:06:21:52.899728 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6102:06:21:52.906066 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6109:06:21:52.915912 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6116:06:21:52.931921 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6123:06:21:52.948012 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6130:06:21:52.964319 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6136:06:21:52.980252 - EVENT MANAGER: object:state-changed:focused for [radio button: 'Charlie'] in [application: 'form-app'] (1, 0, 0)
+6137:06:21:52.980290 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6138:06:21:52.980367 - EVENT MANAGER: Queueing object:state-changed:focused for [radio button: 'Charlie'] in [application: 'form-app'] (1, 0, 0)
+6144:06:21:52.996349 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6151:06:21:53.012490 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6168:06:21:53.125177 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6186:06:21:53.210705 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6196:06:21:53.304054 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6217:06:21:53.402239 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6227:06:21:53.498832 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6245:06:21:53.646852 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6246:06:21:53.646898 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6255:06:21:53.741044 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6273:06:21:53.889596 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6274:06:21:53.951811 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6278:06:21:53.952134 - EVENT MANAGER: Dequeued object:state-changed:focused for [radio button: 'Charlie'] in [application: 'form-app'] (1, 0, 0)
+6280:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+6281:06:21:53.952261 - EVENT MANAGER: object:state-changed:focused for [radio button: 'Charlie'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+6282:06:21:53.952339 - OBJECT EVENT: object:state-changed:focused for [radio button: 'Charlie'] in [application: 'form-app'] (1, 0, 0)
+6283:06:21:54.048888 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6300:06:21:54.197125 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+6301:06:21:54.197251 - FOCUS MANAGER: Locus of focus is [radio button: 'Bravo']
+6302:06:21:54.258305 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6303:06:21:54.322603 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6305:06:21:54.386862 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6307:06:21:54.387069 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+6310:06:21:54.485176 - AXObject: Clearing AT-SPI cache on [radio button: 'Charlie'] Recursive: False. Reason: Setting locus of focus.
+6315:06:21:54.790698 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6316:06:21:54.822945 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6317:06:21:54.968908 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6320:06:21:55.065977 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6321:06:21:55.211695 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6324:06:21:55.372890 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6328:06:21:55.437410 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6329:06:21:55.437518 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6351:06:21:55.534784 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6380:06:21:55.728081 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6415:06:21:55.730544 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6416:06:21:55.792272 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6417:06:21:55.857709 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6419:06:21:55.921956 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6422:06:21:55.922725 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6432:06:21:56.018574 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6440:06:21:56.116597 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6441:06:21:56.181384 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6469:06:21:56.277992 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6473:06:21:56.310624 - SPEECH OUTPUT: 'Plan.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+6479:06:21:56.314279 - SPEECH OUTPUT: 'Charlie.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+6485:06:21:56.317408 - SPEECH OUTPUT: 'selected radio button' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+6495:06:21:56.406857 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6497:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+6505:06:21:56.504450 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6523:06:21:56.652655 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6532:06:21:56.746506 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6550:06:21:56.894070 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6555:06:21:56.906874 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6577:06:21:57.002699 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6606:06:21:57.163448 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6645:06:21:58.192355 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+6647:06:21:58.246929 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6671:06:21:58.248641 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6675:06:21:58.248744 - SPEECH OUTPUT: 'tab' {'established': False}
+6717:06:21:58.255803 - EVENT MANAGER: object:state-changed:focused for [toggle button: 'Notifications'] in [application: 'form-app'] (1, 0, 0)
+6718:06:21:58.255841 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6719:06:21:58.255919 - EVENT MANAGER: Queueing object:state-changed:focused for [toggle button: 'Notifications'] in [application: 'form-app'] (1, 0, 0)
+6725:06:21:58.263254 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6732:06:21:58.279483 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6737:06:21:58.295686 - EVENT MANAGER: Dequeued object:state-changed:focused for [toggle button: 'Notifications'] in [application: 'form-app'] (1, 0, 0)
+6739:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+6740:06:21:58.295817 - EVENT MANAGER: object:state-changed:focused for [toggle button: 'Notifications'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+6741:06:21:58.295906 - OBJECT EVENT: object:state-changed:focused for [toggle button: 'Notifications'] in [application: 'form-app'] (1, 0, 0)
+6742:06:21:58.392487 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6759:06:21:58.540581 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+6760:06:21:58.540696 - FOCUS MANAGER: Locus of focus is [radio button: 'Charlie']
+6761:06:21:58.602868 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6762:06:21:58.667498 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6764:06:21:58.732300 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6766:06:21:58.732605 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+6769:06:21:58.847194 - AXObject: Clearing AT-SPI cache on [toggle button: 'Notifications'] Recursive: False. Reason: Setting locus of focus.
+6774:06:21:59.153939 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6775:06:21:59.186082 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+6776:06:21:59.331562 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6779:06:21:59.428699 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+6780:06:21:59.574290 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6783:06:21:59.736325 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6787:06:21:59.800997 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6788:06:21:59.801231 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+6800:06:21:59.882724 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6826:06:22:00.077578 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6857:06:22:00.079601 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+6858:06:22:00.142332 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6859:06:22:00.206982 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6861:06:22:00.271203 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6864:06:22:00.335884 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6865:06:22:00.400080 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6870:06:22:00.496855 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6878:06:22:00.497691 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+6880:06:22:00.561140 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6881:06:22:00.625845 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6887:06:22:00.722898 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6896:06:22:00.835681 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6897:06:22:00.900189 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6920:06:22:00.997357 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6926:06:22:01.030449 - SPEECH OUTPUT: 'Notifications toggle button not pressed.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+6936:06:22:01.127895 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6938:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+6946:06:22:01.224989 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6964:06:22:01.372385 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+6973:06:22:01.465218 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+6991:06:22:01.615141 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+6996:06:22:01.627919 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7008:06:22:01.708788 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7034:06:22:01.870801 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7069:06:22:02.874576 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+7071:06:22:02.958810 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7095:06:22:02.960542 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7097:06:22:02.962037 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7101:06:22:02.962160 - SPEECH OUTPUT: 'space' {'established': False}
+7144:06:22:02.968769 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7151:06:22:02.974941 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7158:06:22:02.991328 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7165:06:22:03.007511 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7182:06:22:03.120807 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7200:06:22:03.204944 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7210:06:22:03.299533 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7231:06:22:03.397038 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7241:06:22:03.493951 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7259:06:22:03.642383 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7260:06:22:03.642419 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7262:06:22:03.642658 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7274:06:22:03.720623 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7300:06:22:03.898936 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7341:06:22:03.901516 - SPEECH OUTPUT: 'pressed' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+7352:06:22:04.324433 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+7354:06:22:04.383274 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7378:06:22:04.384955 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7382:06:22:04.385071 - SPEECH OUTPUT: 'tab' {'established': False}
+7425:06:22:04.392716 - EVENT MANAGER: object:state-changed:focused for [slider: 'Volume'] in [application: 'form-app'] (1, 0, 0)
+7426:06:22:04.392760 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7427:06:22:04.392839 - EVENT MANAGER: Queueing object:state-changed:focused for [slider: 'Volume'] in [application: 'form-app'] (1, 0, 0)
+7433:06:22:04.399480 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7440:06:22:04.415650 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7445:06:22:04.431761 - EVENT MANAGER: Dequeued object:state-changed:focused for [slider: 'Volume'] in [application: 'form-app'] (1, 0, 0)
+7447:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+7448:06:22:04.431884 - EVENT MANAGER: object:state-changed:focused for [slider: 'Volume'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+7449:06:22:04.431968 - OBJECT EVENT: object:state-changed:focused for [slider: 'Volume'] in [application: 'form-app'] (1, 0, 0)
+7450:06:22:04.528081 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7467:06:22:04.676743 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+7468:06:22:04.676855 - FOCUS MANAGER: Locus of focus is [toggle button: 'Notifications']
+7469:06:22:04.738142 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7470:06:22:04.802490 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7472:06:22:04.866857 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7474:06:22:04.867059 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+7477:06:22:04.981148 - AXObject: Clearing AT-SPI cache on [slider: 'Volume'] Recursive: False. Reason: Setting locus of focus.
+7482:06:22:05.286817 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7483:06:22:05.319049 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7484:06:22:05.464597 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7487:06:22:05.560942 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7488:06:22:05.706427 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7491:06:22:05.868902 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7495:06:22:05.933590 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7496:06:22:05.933697 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7508:06:22:06.014427 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7536:06:22:06.225055 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7567:06:22:06.227252 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7568:06:22:06.289785 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7569:06:22:06.354573 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7571:06:22:06.419122 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7574:06:22:06.420055 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7578:06:22:06.483995 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7589:06:22:06.581608 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7590:06:22:06.646542 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7611:06:22:06.744081 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7615:06:22:06.776937 - SPEECH OUTPUT: 'Volume slider 40.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+7625:06:22:06.874065 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7627:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+7635:06:22:06.971304 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7653:06:22:07.120790 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7662:06:22:07.214807 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7680:06:22:07.364845 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7685:06:22:07.377465 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7697:06:22:07.457647 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7725:06:22:07.635922 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7760:06:22:08.638667 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+7762:06:22:08.721563 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7822:06:22:08.727416 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7829:06:22:08.737820 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7836:06:22:08.754053 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7843:06:22:08.770293 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7860:06:22:08.883499 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7878:06:22:08.969058 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7888:06:22:09.061164 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7909:06:22:09.158839 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7919:06:22:09.255848 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7940:06:22:09.418816 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7941:06:22:09.418864 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+7953:06:22:09.499556 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+7981:06:22:09.693988 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8022:06:22:09.726588 - SPEECH OUTPUT: '45' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+8037:06:22:10.078216 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+8039:06:22:10.126695 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+8063:06:22:10.128474 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+8067:06:22:10.128576 - SPEECH OUTPUT: 'tab' {'established': False}
+8109:06:22:10.135851 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0)
+8110:06:22:10.135891 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+8111:06:22:10.135966 - EVENT MANAGER: Queueing object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0)
+8117:06:22:10.143841 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+8124:06:22:10.159976 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+8130:06:22:10.177112 - EVENT MANAGER: Dequeued object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0)
+8132:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+8133:06:22:10.177239 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+8134:06:22:10.177323 - OBJECT EVENT: object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0)
+8135:06:22:10.272889 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8152:06:22:10.421530 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+8153:06:22:10.421641 - FOCUS MANAGER: Locus of focus is [slider: 'Volume']
+8154:06:22:10.482690 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8155:06:22:10.547146 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8157:06:22:10.611801 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8159:06:22:10.612108 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+8162:06:22:10.726382 - AXObject: Clearing AT-SPI cache on [combo box: 'Fruit'] Recursive: False. Reason: Setting locus of focus.
+8167:06:22:11.030235 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8168:06:22:11.062361 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8169:06:22:11.207544 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8172:06:22:11.306003 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8173:06:22:11.453281 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8176:06:22:11.614708 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8180:06:22:11.679470 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8181:06:22:11.679618 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8193:06:22:11.760851 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8220:06:22:11.987889 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8251:06:22:11.989729 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8252:06:22:12.052497 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8253:06:22:12.117481 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8255:06:22:12.182804 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8258:06:22:12.183835 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8262:06:22:12.247565 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8271:06:22:12.376471 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8272:06:22:12.440974 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8294:06:22:12.538217 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8298:06:22:12.571582 - SPEECH OUTPUT: 'Fruit combo box.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+8304:06:22:12.576210 - SPEECH OUTPUT: 'Apple.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+8314:06:22:12.668339 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8316:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+8324:06:22:12.765809 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8342:06:22:12.916289 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8351:06:22:13.008124 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8369:06:22:13.159148 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8374:06:22:13.170972 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8386:06:22:13.252420 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8413:06:22:13.445752 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8448:06:22:14.414190 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+8450:06:22:14.479507 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8474:06:22:14.481373 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8478:06:22:14.481482 - SPEECH OUTPUT: 'return' {'established': False}
+8521:06:22:14.489240 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8528:06:22:14.527835 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8535:06:22:14.560132 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8542:06:22:14.592021 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8548:06:22:14.607984 - EVENT MANAGER: object:state-changed:focused for [menu item: 'Apple'] in [application: 'form-app'] (1, 0, 0)
+8549:06:22:14.608024 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8550:06:22:14.608123 - EVENT MANAGER: Queueing object:state-changed:focused for [menu item: 'Apple'] in [application: 'form-app'] (1, 0, 0)
+8556:06:22:14.640104 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8560:06:22:14.672307 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8564:06:22:14.688656 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8571:06:22:14.720695 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8575:06:22:14.736887 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8579:06:22:14.753254 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8586:06:22:14.785340 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8590:06:22:14.801579 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8594:06:22:14.817715 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8601:06:22:14.850829 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8605:06:22:14.851069 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8612:06:22:14.867264 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8619:06:22:14.883452 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8629:06:22:14.996373 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8647:06:22:15.145020 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8649:06:22:15.145118 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8661:06:22:15.223205 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8685:06:22:15.562686 - AXObject: find_all_descendants: 0 matches found in 0.1458s
+8691:06:22:15.659688 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8725:06:22:15.724043 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8741:06:22:15.768447 - SPEECH OUTPUT: 'Fruit combo box expanded' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+8752:06:22:15.790867 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+8754:06:22:15.885472 - EVENT MANAGER: object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0)
+8755:06:22:15.885570 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8756:06:22:15.891642 - EVENT MANAGER: Queueing object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0)
+8761:06:22:16.004716 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8821:06:22:16.012011 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+8823:06:22:16.101513 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8847:06:22:16.103231 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8851:06:22:16.103327 - SPEECH OUTPUT: 'return' {'established': False}
+8900:06:22:16.117695 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8907:06:22:16.133908 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8914:06:22:16.150183 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8921:06:22:16.166391 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8928:06:22:16.182382 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8935:06:22:16.198751 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8942:06:22:16.214967 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8949:06:22:16.231234 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8955:06:22:16.247339 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0)
+8956:06:22:16.247381 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8957:06:22:16.247435 - EVENT MANAGER: Queueing object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0)
+8963:06:22:16.263455 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8970:06:22:16.279599 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+8975:06:22:16.376681 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit'] has 0 children
+8976:06:22:16.473600 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+8994:06:22:16.621482 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9004:06:22:16.715650 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit'] has 0 children
+9005:06:22:16.812272 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9026:06:22:16.972518 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9036:06:22:17.068592 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit'] has 0 children
+9037:06:22:17.165857 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9055:06:22:17.295229 - AXObject: Clearing AT-SPI cache on [menu item: 'Apple'] Recursive: False. Reason: Ensuring we have the correct state.
+9062:06:22:17.327120 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+9064:06:22:17.406308 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0)
+9065:06:22:17.406411 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9066:06:22:17.438386 - EVENT MANAGER: Queueing object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0)
+9071:06:22:17.551273 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9095:06:22:17.552943 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9099:06:22:17.553120 - SPEECH OUTPUT: 'tab' {'established': False}
+9142:06:22:17.567540 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9149:06:22:17.583926 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9154:06:22:17.632323 - EVENT MANAGER: Dequeued object:state-changed:focused for [menu item: 'Apple'] in [application: 'form-app'] (1, 0, 0)
+9156:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 21) vvvvv
+9157:06:22:17.632922 - EVENT MANAGER: object:state-changed:focused for [menu item: 'Apple'] in [application: 'form-app'] (1, 0, 0) obsoleted by object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0) more recent event of same type from sibling
+9159:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+9166:06:22:17.729575 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit'] has 0 children
+9167:06:22:17.826435 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9188:06:22:17.989512 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9198:06:22:18.086958 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit'] has 0 children
+9199:06:22:18.184616 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9220:06:22:18.346371 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9230:06:22:18.443233 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit'] has 0 children
+9231:06:22:18.540259 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9252:06:22:18.701523 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9262:06:22:18.798534 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9273:06:22:18.976827 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit'] has 0 children
+9274:06:22:19.072767 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9292:06:22:19.155979 - AXObject: Clearing local cache. Reason: children-changed event.
+9293:06:22:19.156009 - AXObject: Clearing known dead-or-alive state for 21 objects
+9294:06:22:19.156030 - AXObject: Clearing 0 real apps for mutter frames
+9295:06:22:19.156046 - AXObject: Clearing 0 real frames for mutter frames
+9296:06:22:19.156063 - AXObject: Clearing cached object attributes for 14 objects
+9314:06:22:19.157354 - EVENT MANAGER: Dequeued object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0)
+9316:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 14) vvvvv
+9317:06:22:19.157723 - EVENT MANAGER: object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+9318:06:22:19.157803 - OBJECT EVENT: object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0)
+9319:06:22:19.250558 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit'] has 0 children
+9320:06:22:19.347967 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9337:06:22:19.497783 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+9338:06:22:19.497917 - SCRIPT: Skipping object event: more recent event of the same type in a different object object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0)
+9340:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+9347:06:22:19.608481 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit'] has 0 children
+9348:06:22:19.705739 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9366:06:22:19.871723 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9375:06:22:19.965577 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit'] has 0 children
+9376:06:22:20.063707 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9394:06:22:20.213332 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9410:06:22:20.307338 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9428:06:22:20.391919 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9438:06:22:20.485691 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9459:06:22:20.582211 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9469:06:22:20.649495 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9490:06:22:20.811142 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9491:06:22:20.811195 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9503:06:22:20.891701 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9530:06:22:21.103187 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9564:06:22:21.167334 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9576:06:22:21.184533 - SPEECH OUTPUT: 'Fruit combo box' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+9591:06:22:21.191939 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+9594:06:22:21.265467 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9600:06:22:21.411232 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9624:06:22:21.413009 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9628:06:22:21.413152 - SPEECH OUTPUT: 'return' {'established': False}
+9676:06:22:21.459521 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9683:06:22:21.491971 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9690:06:22:21.524305 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9696:06:22:21.540579 - EVENT MANAGER: object:state-changed:focused for [menu item: 'Apple'] in [application: 'form-app'] (1, 0, 0)
+9697:06:22:21.540719 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9698:06:22:21.540806 - EVENT MANAGER: Queueing object:state-changed:focused for [menu item: 'Apple'] in [application: 'form-app'] (1, 0, 0)
+9704:06:22:21.572822 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9708:06:22:21.605151 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9712:06:22:21.621285 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9719:06:22:21.653334 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9723:06:22:21.669389 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9727:06:22:21.685680 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9734:06:22:21.717802 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9738:06:22:21.734033 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9742:06:22:21.750297 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9749:06:22:21.782363 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9753:06:22:21.782573 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9760:06:22:21.798664 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9767:06:22:21.814661 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9772:06:22:21.911072 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+9796:06:22:22.029109 - SPEECH OUTPUT: 'Banana' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+9829:06:22:22.035794 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+9831:06:22:22.088584 - EVENT MANAGER: object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0)
+9832:06:22:22.088700 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9833:06:22:22.114773 - EVENT MANAGER: Queueing object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0)
+9838:06:22:22.216255 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9879:06:22:22.218895 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9881:06:22:22.220336 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9885:06:22:22.220429 - SPEECH OUTPUT: 'b' {'established': False}
+9923:06:22:22.227446 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+9925:06:22:22.313662 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9949:06:22:22.315384 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9951:06:22:22.316790 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+9955:06:22:22.316900 - SPEECH OUTPUT: 'a' {'established': False}
+9993:06:22:22.323750 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+9995:06:22:22.411356 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10019:06:22:22.413253 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10021:06:22:22.414680 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10025:06:22:22.414779 - SPEECH OUTPUT: 'n' {'established': False}
+10068:06:22:22.427458 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10072:06:22:22.427632 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10076:06:22:22.427754 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10080:06:22:22.427869 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10085:06:22:22.524889 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10103:06:22:22.674441 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10105:06:22:22.674577 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10117:06:22:22.752411 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10144:06:22:22.963439 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10178:06:22:23.028175 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10190:06:22:23.045080 - SPEECH OUTPUT: 'Fruit combo box' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+10199:06:22:23.060812 - EVENT MANAGER: Dequeued object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0)
+10201:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 18) vvvvv
+10202:06:22:23.061358 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Fruit'] in [application: 'form-app'] (1, 0, 0) obsoleted by object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0) more recent event of same type from sibling
+10204:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+10211:06:22:23.157804 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10222:06:22:23.336366 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit'] has 0 children
+10223:06:22:23.432960 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10241:06:22:23.520072 - AXObject: Clearing local cache. Reason: children-changed event.
+10242:06:22:23.520115 - AXObject: Clearing known dead-or-alive state for 15 objects
+10243:06:22:23.520136 - AXObject: Clearing 0 real apps for mutter frames
+10244:06:22:23.520152 - AXObject: Clearing 0 real frames for mutter frames
+10245:06:22:23.520169 - AXObject: Clearing cached object attributes for 10 objects
+10251:06:22:23.522400 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+10254:06:22:23.598613 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10260:06:22:23.743719 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10284:06:22:23.745395 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10288:06:22:23.745494 - SPEECH OUTPUT: 'return' {'established': False}
+10338:06:22:23.753574 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10345:06:22:23.759961 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10352:06:22:23.776045 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10359:06:22:23.792338 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10366:06:22:23.808750 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10372:06:22:23.823954 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0)
+10373:06:22:23.823996 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10374:06:22:23.824078 - EVENT MANAGER: Queueing object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0)
+10380:06:22:23.840392 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10387:06:22:23.856778 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10392:06:22:23.873058 - EVENT MANAGER: Dequeued object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0)
+10394:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 24) vvvvv
+10395:06:22:23.873337 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0) obsoleted by object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0) more recent duplicate
+10397:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+10404:06:22:23.969689 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10422:06:22:24.119013 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10427:06:22:24.131996 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10439:06:22:24.212817 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10466:06:22:24.422811 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10518:06:22:24.471074 - AXObject: [menu item: 'Apple'] has index -1 ; parent [menu] has 1 children
+10519:06:22:24.519428 - AXObject: [menu] has index -1 ; parent [combo box: 'Search fruit'] has 0 children
+10520:06:22:24.615936 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10538:06:22:24.764668 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10548:06:22:24.810607 - AXObject: [menu item: 'Apple'] has index -1 ; parent [menu] has 1 children
+10549:06:22:24.859475 - AXObject: [menu] has index -1 ; parent [combo box: 'Search fruit'] has 0 children
+10550:06:22:24.929975 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10571:06:22:25.091274 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10578:06:22:25.093782 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+10580:06:22:25.171779 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+10581:06:22:25.171875 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10582:06:22:25.204268 - EVENT MANAGER: Queueing object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+10587:06:22:25.315676 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10611:06:22:25.317373 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10615:06:22:25.317480 - SPEECH OUTPUT: 'tab' {'established': False}
+10663:06:22:25.332162 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10670:06:22:25.348377 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10675:06:22:25.396679 - AXObject: [menu item: 'Apple'] has index -1 ; parent [menu] has 1 children
+10676:06:22:25.445218 - AXObject: [menu] has index -1 ; parent [combo box: 'Search fruit'] has 0 children
+10677:06:22:25.541921 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10695:06:22:25.690394 - AXObject: Clearing AT-SPI cache on [menu item: 'Apple'] Recursive: False. Reason: Ensuring we have the correct state.
+10696:06:22:25.720418 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10701:06:22:25.769036 - EVENT MANAGER: Dequeued object:state-changed:focused for [menu item: 'Apple'] in [application: 'form-app'] (1, 0, 0)
+10703:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 20) vvvvv
+10704:06:22:25.769280 - AXObject: [menu item: 'Apple'] claims to have no parent
+10705:06:22:25.769398 - AXObject: [menu item: 'Apple'] claims to have no parent
+10706:06:22:25.769636 - AXObject: [menu item: 'Apple'] claims to have no parent
+10707:06:22:25.769806 - EVENT MANAGER: object:state-changed:focused for [menu item: 'Apple'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+10708:06:22:25.769891 - OBJECT EVENT: object:state-changed:focused for [menu item: 'Apple'] in [application: 'form-app'] (1, 0, 0)
+10709:06:22:25.785198 - AXObject: [menu item: 'Apple'] claims to have no parent
+10726:06:22:25.934624 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+10727:06:22:25.934817 - SCRIPT: Skipping object event: more recent event of the same type in a different object object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+10729:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+10736:06:22:26.029059 - AXObject: [menu] has index -1 ; parent [combo box: 'Search fruit'] has 0 children
+10737:06:22:26.125713 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10758:06:22:26.287087 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10768:06:22:26.335799 - AXObject: [menu item: 'Cherry'] has index -1 ; parent [menu] has 1 children
+10769:06:22:26.384451 - AXObject: [menu] has index -1 ; parent [combo box: 'Search fruit'] has 0 children
+10770:06:22:26.481119 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10791:06:22:26.642823 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10801:06:22:26.691600 - AXObject: [menu item: 'Apricot'] has index -1 ; parent [menu] has 1 children
+10802:06:22:26.739803 - AXObject: [menu] has index -1 ; parent [combo box: 'Search fruit'] has 0 children
+10803:06:22:26.837122 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10824:06:22:26.998980 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10834:06:22:27.095492 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10845:06:22:27.274630 - AXObject: [menu] has index -1 ; parent [combo box: 'Search fruit'] has 0 children
+10846:06:22:27.372165 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10864:06:22:27.456115 - AXObject: Clearing local cache. Reason: children-changed event.
+10865:06:22:27.456146 - AXObject: Clearing known dead-or-alive state for 13 objects
+10866:06:22:27.456168 - AXObject: Clearing 0 real apps for mutter frames
+10867:06:22:27.456185 - AXObject: Clearing 0 real frames for mutter frames
+10868:06:22:27.456202 - AXObject: Clearing cached object attributes for 9 objects
+10884:06:22:27.457402 - AXObject: [menu item: 'Apple'] claims to have no parent
+10902:06:22:27.586830 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10906:06:22:27.587079 - EVENT MANAGER: Dequeued object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0)
+10908:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 13) vvvvv
+10909:06:22:27.587525 - EVENT MANAGER: object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+10910:06:22:27.587614 - OBJECT EVENT: object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0)
+10911:06:22:27.681168 - AXObject: [menu] has index -1 ; parent [combo box: 'Search fruit'] has 0 children
+10912:06:22:27.777990 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10929:06:22:27.926524 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+10930:06:22:27.926665 - SCRIPT: Skipping object event: more recent event of the same type in a different object object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+10932:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+10939:06:22:28.019803 - AXObject: [menu] has index -1 ; parent [combo box: 'Search fruit'] has 0 children
+10940:06:22:28.113241 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+10958:06:22:28.237083 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10964:06:22:28.239407 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+10967:06:22:28.314148 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10973:06:22:28.459981 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+10997:06:22:28.461839 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11001:06:22:28.461938 - SPEECH OUTPUT: 'return' {'established': False}
+11051:06:22:28.492269 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11058:06:22:28.523829 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11065:06:22:28.556224 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11071:06:22:28.572505 - EVENT MANAGER: object:state-changed:focused for [menu item: 'Apple'] in [application: 'form-app'] (1, 0, 0)
+11072:06:22:28.572547 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11073:06:22:28.572628 - EVENT MANAGER: Queueing object:state-changed:focused for [menu item: 'Apple'] in [application: 'form-app'] (1, 0, 0)
+11079:06:22:28.604711 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11083:06:22:28.636872 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11087:06:22:28.653164 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11094:06:22:28.685389 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11098:06:22:28.701638 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11102:06:22:28.717882 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11109:06:22:28.750015 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11116:06:22:28.766302 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11120:06:22:28.782196 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11124:06:22:28.798460 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11131:06:22:28.830694 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11135:06:22:28.830876 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11142:06:22:28.846902 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11149:06:22:28.863030 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11159:06:22:28.975975 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11177:06:22:29.059504 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11187:06:22:29.153479 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11208:06:22:29.251175 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11218:06:22:29.347913 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11239:06:22:29.476607 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11246:06:22:29.479473 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+11248:06:22:29.558403 - EVENT MANAGER: object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0)
+11249:06:22:29.558502 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11250:06:22:29.590664 - EVENT MANAGER: Queueing object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0)
+11255:06:22:29.703817 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11320:06:22:29.720300 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11327:06:22:29.736731 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11332:06:22:29.832759 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11356:06:22:29.982607 - SPEECH OUTPUT: 'Banana' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+11392:06:22:30.075339 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11410:06:22:30.223410 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11412:06:22:30.223545 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11424:06:22:30.301388 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11451:06:22:30.511876 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11485:06:22:30.577205 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11497:06:22:30.594573 - SPEECH OUTPUT: 'Search fruit combo box' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+11506:06:22:30.610015 - EVENT MANAGER: Dequeued object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0)
+11508:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 20) vvvvv
+11509:06:22:30.610610 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Search fruit'] in [application: 'form-app'] (1, 0, 0) obsoleted by object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0) more recent event of same type from sibling
+11511:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+11518:06:22:30.707390 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11529:06:22:30.904008 - AXObject: [menu] has index -1 ; parent [combo box: 'Search fruit'] has 0 children
+11530:06:22:31.000951 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11548:06:22:31.084803 - AXObject: Clearing local cache. Reason: children-changed event.
+11549:06:22:31.084833 - AXObject: Clearing known dead-or-alive state for 16 objects
+11550:06:22:31.084855 - AXObject: Clearing 0 real apps for mutter frames
+11551:06:22:31.084872 - AXObject: Clearing 0 real frames for mutter frames
+11552:06:22:31.084889 - AXObject: Clearing cached object attributes for 10 objects
+11558:06:22:31.087674 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+11561:06:22:31.163506 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11567:06:22:31.308850 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11591:06:22:31.310600 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11593:06:22:31.311977 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11597:06:22:31.312073 - SPEECH OUTPUT: 'space' {'established': False}
+11647:06:22:31.319411 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11654:06:22:31.325202 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11661:06:22:31.341559 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11668:06:22:31.357696 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11675:06:22:31.373990 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11680:06:22:31.390304 - EVENT MANAGER: Dequeued object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+11682:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 23) vvvvv
+11683:06:22:31.391058 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+11684:06:22:31.391173 - OBJECT EVENT: object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+11685:06:22:31.487201 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11702:06:22:31.636591 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+11703:06:22:31.636735 - SCRIPT: Skipping object event: more recent event of the same type in a different object object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0)
+11705:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+11712:06:22:31.729719 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11730:06:22:31.878226 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11746:06:22:31.971508 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11764:06:22:32.120204 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11766:06:22:32.120375 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11778:06:22:32.183656 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11805:06:22:32.394065 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11839:06:22:32.459345 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11855:06:22:32.476011 - SPEECH OUTPUT: 'Fruit picks combo box expanded' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+11866:06:22:32.493600 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+11869:06:22:32.572628 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11875:06:22:32.718349 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11899:06:22:32.720307 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11903:06:22:32.720555 - SPEECH OUTPUT: 'return' {'established': False}
+11950:06:22:32.734672 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+11951:06:22:32.734744 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11952:06:22:32.734827 - EVENT MANAGER: Queueing object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+11958:06:22:32.751187 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11965:06:22:32.767628 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11970:06:22:32.862837 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit picks'] has 0 children
+11971:06:22:32.959604 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+11989:06:22:33.107683 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+11999:06:22:33.202266 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit picks'] has 0 children
+12000:06:22:33.299372 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12021:06:22:33.461468 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12031:06:22:33.558038 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit picks'] has 0 children
+12032:06:22:33.623213 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12050:06:22:33.771466 - AXObject: Clearing AT-SPI cache on [menu item: 'Apple'] Recursive: False. Reason: Ensuring we have the correct state.
+12057:06:22:33.803670 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+12059:06:22:33.880898 - EVENT MANAGER: object:state-changed:focused for [tree item: 'Root'] in [application: 'form-app'] (1, 0, 0)
+12060:06:22:33.880980 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12061:06:22:33.913228 - EVENT MANAGER: Queueing object:state-changed:focused for [tree item: 'Root'] in [application: 'form-app'] (1, 0, 0)
+12066:06:22:34.026802 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12090:06:22:34.028829 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12094:06:22:34.028964 - SPEECH OUTPUT: 'tab' {'established': False}
+12137:06:22:34.042875 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12144:06:22:34.059186 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12149:06:22:34.107803 - EVENT MANAGER: Dequeued object:state-changed:focused for [menu item: 'Apple'] in [application: 'form-app'] (1, 0, 0)
+12151:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 23) vvvvv
+12152:06:22:34.108423 - EVENT MANAGER: object:state-changed:focused for [menu item: 'Apple'] in [application: 'form-app'] (1, 0, 0) obsoleted by object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0) more recent event of same type from sibling
+12154:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+12161:06:22:34.204984 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit picks'] has 0 children
+12162:06:22:34.301958 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12183:06:22:34.464120 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12193:06:22:34.561640 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit picks'] has 0 children
+12194:06:22:34.658842 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12215:06:22:34.820763 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12225:06:22:34.917831 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit picks'] has 0 children
+12226:06:22:35.014778 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12244:06:22:35.163280 - AXObject: Clearing AT-SPI cache on [menu item: 'Cherry'] Recursive: False. Reason: Ensuring we have the correct state.
+12254:06:22:35.289816 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit picks'] has 0 children
+12255:06:22:35.387497 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12276:06:22:35.550794 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12286:06:22:35.648152 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12297:06:22:35.825837 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit picks'] has 0 children
+12298:06:22:35.923019 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12316:06:22:36.006481 - AXObject: Clearing local cache. Reason: children-changed event.
+12317:06:22:36.006508 - AXObject: Clearing known dead-or-alive state for 14 objects
+12318:06:22:36.006529 - AXObject: Clearing 0 real apps for mutter frames
+12319:06:22:36.006545 - AXObject: Clearing 0 real frames for mutter frames
+12320:06:22:36.006562 - AXObject: Clearing cached object attributes for 9 objects
+12338:06:22:36.007601 - EVENT MANAGER: Dequeued object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0)
+12340:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 15) vvvvv
+12341:06:22:36.007987 - EVENT MANAGER: object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+12342:06:22:36.008070 - OBJECT EVENT: object:state-changed:focused for [menu item: 'Banana'] in [application: 'form-app'] (1, 0, 0)
+12343:06:22:36.101185 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit picks'] has 0 children
+12344:06:22:36.198286 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12361:06:22:36.347669 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+12362:06:22:36.347800 - SCRIPT: Skipping object event: more recent event of the same type in a different object object:state-changed:focused for [tree item: 'Root'] in [application: 'form-app'] (1, 0, 0)
+12364:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+12371:06:22:36.457384 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit picks'] has 0 children
+12372:06:22:36.554406 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12390:06:22:36.687425 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12396:06:22:36.689648 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+12398:06:22:36.780760 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12462:06:22:36.797007 - EVENT MANAGER: object:state-changed:focused for [tree item: 'Leaf A'] in [application: 'form-app'] (1, 0, 0)
+12463:06:22:36.797110 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12464:06:22:36.797207 - EVENT MANAGER: Queueing object:state-changed:focused for [tree item: 'Leaf A'] in [application: 'form-app'] (1, 0, 0)
+12470:06:22:36.813666 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12477:06:22:36.830022 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12482:06:22:36.926615 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit picks'] has 0 children
+12483:06:22:37.022742 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12501:06:22:37.171854 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12517:06:22:37.265355 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12535:06:22:37.349952 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12545:06:22:37.442858 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12566:06:22:37.539848 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12576:06:22:37.636689 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12597:06:22:37.799162 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12607:06:22:37.894979 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12631:06:22:38.044649 - SPEECH OUTPUT: '3 selected' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+12667:06:22:38.137504 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit picks'] has 0 children
+12668:06:22:38.234175 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12686:06:22:38.382443 - AXObject: Clearing AT-SPI cache on [menu item: 'Banana'] Recursive: False. Reason: Ensuring we have the correct state.
+12687:06:22:38.411844 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12697:06:22:38.525642 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12715:06:22:38.673635 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12717:06:22:38.673772 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12729:06:22:38.751458 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12756:06:22:38.961324 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12790:06:22:39.025848 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12802:06:22:39.042913 - SPEECH OUTPUT: 'Fruit picks combo box' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+12811:06:22:39.058381 - EVENT MANAGER: Dequeued object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+12813:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 8) vvvvv
+12814:06:22:39.058871 - EVENT MANAGER: object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+12815:06:22:39.058991 - OBJECT EVENT: object:state-changed:focused for [combo box: 'Fruit picks'] in [application: 'form-app'] (1, 0, 0)
+12816:06:22:39.155650 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12833:06:22:39.304262 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+12834:06:22:39.304398 - SCRIPT: Skipping object event: more recent event of the same type in a different object object:state-changed:focused for [tree item: 'Leaf A'] in [application: 'form-app'] (1, 0, 0)
+12836:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+12843:06:22:39.397826 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12854:06:22:39.576623 - AXObject: [menu] has index -1 ; parent [combo box: 'Fruit picks'] has 0 children
+12855:06:22:39.674039 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12873:06:22:39.757222 - AXObject: Clearing local cache. Reason: children-changed event.
+12874:06:22:39.757253 - AXObject: Clearing known dead-or-alive state for 12 objects
+12875:06:22:39.757274 - AXObject: Clearing 0 real apps for mutter frames
+12876:06:22:39.757290 - AXObject: Clearing 0 real frames for mutter frames
+12877:06:22:39.757306 - AXObject: Clearing cached object attributes for 7 objects
+12888:06:22:39.757965 - EVENT MANAGER: Dequeued object:state-changed:focused for [tree item: 'Root'] in [application: 'form-app'] (1, 0, 0)
+12890:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 5) vvvvv
+12891:06:22:39.758271 - EVENT MANAGER: object:state-changed:focused for [tree item: 'Root'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+12892:06:22:39.758358 - OBJECT EVENT: object:state-changed:focused for [tree item: 'Root'] in [application: 'form-app'] (1, 0, 0)
+12893:06:22:39.851614 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12910:06:22:40.002546 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+12911:06:22:40.002727 - SCRIPT: Skipping object event: more recent event of the same type in a different object object:state-changed:focused for [tree item: 'Leaf A'] in [application: 'form-app'] (1, 0, 0)
+12913:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+12920:06:22:40.094386 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12938:06:22:40.244686 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12949:06:22:40.245684 - EVENT MANAGER: Dequeued object:state-changed:focused for [tree item: 'Leaf A'] in [application: 'form-app'] (1, 0, 0)
+12951:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+12952:06:22:40.245818 - EVENT MANAGER: object:state-changed:focused for [tree item: 'Leaf A'] in [application: 'form-app'] (1, 0, 0) is not obsoleted
+12953:06:22:40.245924 - OBJECT EVENT: object:state-changed:focused for [tree item: 'Leaf A'] in [application: 'form-app'] (1, 0, 0)
+12954:06:22:40.386971 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12971:06:22:40.535547 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+12972:06:22:40.535684 - FOCUS MANAGER: Locus of focus is [combo box: 'Fruit']
+12973:06:22:40.595225 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12974:06:22:40.692171 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12976:06:22:40.788787 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12978:06:22:40.789019 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Form Widgets'] Recursive: False. Reason: Checking if window can be the active window
+12981:06:22:40.904277 - AXObject: Clearing AT-SPI cache on [tree item: 'Leaf A'] Recursive: False. Reason: Setting locus of focus.
+12986:06:22:41.243159 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12987:06:22:41.275352 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+12988:06:22:41.452579 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12991:06:22:41.549276 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+12992:06:22:41.727201 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12995:06:22:41.921184 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+12999:06:22:42.017920 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13000:06:22:42.018035 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+13030:06:22:42.179595 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13089:06:22:42.294982 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+13090:06:22:42.389870 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13091:06:22:42.486924 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13093:06:22:42.583650 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13096:06:22:42.680816 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13097:06:22:42.745403 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13101:06:22:42.778255 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+13103:06:22:42.842074 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13104:06:22:42.938733 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13110:06:22:43.068189 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13126:06:22:43.132849 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13150:06:22:43.262065 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13156:06:22:43.294961 - SPEECH OUTPUT: 'Files tree' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+13162:06:22:43.298725 - SPEECH OUTPUT: 'Leaf A.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+13168:06:22:43.302255 - SPEECH OUTPUT: 'collapsed.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+13178:06:22:43.439696 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13180:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+13187:06:22:43.537432 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children
+13205:06:22:43.685579 - FOCUS MANAGER: Locus of focus is [tree item: 'Leaf A']
+13214:06:22:43.827415 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Form Widgets'] has 1 children

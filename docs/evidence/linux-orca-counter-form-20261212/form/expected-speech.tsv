@@ -1,0 +1,17 @@
+startup	Screen reader on.
+radio-selected	selected radio button
+switch	Notifications toggle button not pressed.
+slider	Volume slider 40.
+select	Fruit combo box.
+search-select	Search fruit combo box.
+multi-select	Fruit picks combo box.
+tree	Files tree
+tree-root	Root.
+tree-root-state	expanded.
+tree-leaf	Leaf A.
+tree-leaf-state	collapsed.
+radio-bravo	Bravo.
+radio-charlie	Charlie.
+slider-value-change	45
+select-banana	Banana
+multi-value-change	3 selected

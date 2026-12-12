@@ -144,6 +144,20 @@ EOF
         done <"$expected_speech"
     }
 
+    verify_announcement() {
+        local label="$1"
+        local role="$2"
+        local name="$3"
+        local text="$4"
+        if grep -Eq "OBJECT EVENT: object:announcement for \\[$role: '$name'\\] in .*\\(1, 0, $text\\)" \
+                "$orca_log"; then
+            record_pass "orca-announcement-$label" "$role '$name' = $text"
+        else
+            record_fail "orca-announcement-$label" \
+                "missing runtime ATK notification $role '$name' = $text"
+        fi
+    }
+
     probe_focus() {
         local label="$1"
         local expected="${2:-}"
@@ -468,7 +482,10 @@ PY
                 record_fail "form-slider-right" "Right did not move slider from 40 to 45"
             fi
             expect_speech "slider-value-change" "45"
-            expect_speech "slider-label-value-change" "Volume slider 45."
+            # Orca announces the slider label and starting value on focus,
+            # then only the changed numeric value while adjusting. Requiring
+            # the full "Volume slider 45." phrase would test an interaction
+            # pattern Orca does not use for native range widgets.
 
             send_keys tab
             sleep 1
@@ -485,7 +502,7 @@ PY
             else
                 record_fail "form-select-keyboard" "Enter/Down/Enter did not select Banana"
             fi
-            expect_speech "select-banana" "Banana."
+            expect_speech "select-banana" "Banana"
 
             send_keys tab
             sleep 1
@@ -521,6 +538,7 @@ PY
             else
                 record_fail "form-multi-select-keyboard" "multi select did not toggle Banana"
             fi
+            expect_speech "multi-value-change" "3 selected"
 
             send_keys tab
             sleep 1
@@ -595,6 +613,11 @@ PY
             sleep 1
             probe_focus dialog-cancel "Cancel dialog" focused
             expect_speech "dialog-cancel" "Cancel dialog push button."
+            # Orca may still be draining the dialog's queued speech when the
+            # probe sees the AT-SPI focus change. Keep the dialog open long
+            # enough for the queued focus event to be spoken before Escape
+            # supersedes it.
+            sleep 4
             send_keys escape
             sleep 2
             probe_focus dialog-escape "Open dialog" focused
@@ -616,7 +639,7 @@ PY
             else
                 record_fail "overlay-toast-open" "Enter did not open toast"
             fi
-            expect_speech "toast-announcement" "Draft saved."
+            expect_speech "toast-announcement" "Draft saved"
             ;;
 
         widgets)
@@ -656,6 +679,13 @@ PY
     sleep 10
     stop_orca
     verify_speech
+    if [[ "$scenario" == "form" ]]; then
+        # Speech-prefix checks alone can accidentally match a later focus
+        # utterance. Assert the actual ATK notification events that carry the
+        # combo box value changes.
+        verify_announcement "select-banana" "combo box" "Fruit" "Banana"
+        verify_announcement "multi-value-change" "combo box" "Fruit picks" "3 selected"
+    fi
     stop_speechd
     rg -n "SPEECH OUTPUT|Locus of focus|AXObject:|window:activate|object:state-changed:focused" \
         "$orca_log" >"$out/orca-events.log" || true

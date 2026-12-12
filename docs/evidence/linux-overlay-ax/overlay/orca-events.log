@@ -1,0 +1,996 @@
+114:04:39:53.040450 - EVENT MANAGER: registering listener for: object:state-changed:focused
+129:04:39:53.044268 - EVENT MANAGER: registering listener for: window:activate
+287:04:39:53.073999 - SPEECH OUTPUT: 'Screen reader on.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+322:04:39:53.081875 - FOCUS MANAGER: Locus of focus is None
+360:04:39:53.088935 - AXObject: Clearing local cache. Reason: children-changed event.
+361:04:39:53.088967 - AXObject: Clearing known dead-or-alive state for 2 objects
+362:04:39:53.088990 - AXObject: Clearing 0 real apps for mutter frames
+363:04:39:53.089017 - AXObject: Clearing 0 real frames for mutter frames
+364:04:39:53.089049 - AXObject: Clearing cached object attributes for 2 objects
+379:04:40:01.297112 - FOCUS MANAGER: Locus of focus is None
+391:04:40:01.512422 - EVENT MANAGER: window:activate for [frame: 'NaxUI Overlays'] in [application: 'overlay-app'] (0, 0, NaxUI Overlays)
+392:04:40:01.512536 - EVENT MANAGER: Queueing window:activate for [frame: 'NaxUI Overlays'] in [application: 'overlay-app'] (0, 0, NaxUI Overlays)
+413:04:40:01.564692 - EVENT MANAGER: object:state-changed:focused for [panel: 'group'] in [application: 'overlay-app'] (1, 0, 0)
+414:04:40:01.564743 - FOCUS MANAGER: Locus of focus is None
+416:04:40:01.564875 - EVENT MANAGER: Queueing object:state-changed:focused for [panel: 'group'] in [application: 'overlay-app'] (1, 0, 0)
+422:04:40:01.568660 - FOCUS MANAGER: Locus of focus is None
+454:04:40:01.629391 - AXObject: Clearing local cache. Reason: children-changed event.
+455:04:40:01.629422 - AXObject: Clearing known dead-or-alive state for 4 objects
+456:04:40:01.629442 - AXObject: Clearing 0 real apps for mutter frames
+457:04:40:01.629461 - AXObject: Clearing 0 real frames for mutter frames
+458:04:40:01.629478 - AXObject: Clearing cached object attributes for 4 objects
+462:04:40:01.629816 - EVENT MANAGER: Dequeued window:activate for [frame: 'NaxUI Overlays'] in [application: 'overlay-app'] (0, 0, NaxUI Overlays)
+464:vvvvv PROCESS OBJECT EVENT window:activate (queue size: 2) vvvvv
+465:04:40:01.629960 - EVENT MANAGER: window:activate for [frame: 'NaxUI Overlays'] in [application: 'overlay-app'] (0, 0, NaxUI Overlays) is not obsoleted
+469:04:40:01.682072 - FOCUS MANAGER: Locus of focus is None
+476:04:40:01.742503 - FOCUS MANAGER: Locus of focus is None
+483:04:40:01.762479 - FOCUS MANAGER: Locus of focus is None
+490:04:40:01.782492 - FOCUS MANAGER: Locus of focus is None
+495:04:40:01.802352 - OBJECT EVENT: window:activate for [frame: 'NaxUI Overlays'] in [application: 'overlay-app'] (0, 0, NaxUI Overlays)
+750:04:40:01.902659 - EVENT MANAGER: Processing window:activate: script for event is active
+751:04:40:01.902879 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+756:04:40:02.069995 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Setting locus of focus.
+762:04:40:02.398684 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Overlays']
+765:04:40:02.607526 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Overlays']
+773:04:40:02.810716 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Setting locus of focus.
+775:04:40:02.888635 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Overlays']
+819:04:40:03.989018 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Overlays']
+821:04:40:04.053108 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Overlays']
+851:04:40:04.509413 - SPEECH OUTPUT: 'NaxUI Overlays frame.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+860:^^^^^ PROCESS OBJECT EVENT window:activate ^^^^^
+862:04:40:04.519280 - EVENT MANAGER: Dequeued object:state-changed:focused for [panel: 'group'] in [application: 'overlay-app'] (1, 0, 0)
+864:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 5) vvvvv
+865:04:40:04.519618 - EVENT MANAGER: object:state-changed:focused for [panel: 'group'] in [application: 'overlay-app'] (1, 0, 0) is not obsoleted
+866:04:40:04.519774 - OBJECT EVENT: object:state-changed:focused for [panel: 'group'] in [application: 'overlay-app'] (1, 0, 0)
+867:04:40:04.569316 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+884:04:40:04.671178 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+885:04:40:04.671370 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Overlays']
+887:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+912:04:40:04.707460 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+923:04:40:04.873865 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+943:04:40:05.010905 - FOCUS MANAGER: Locus of focus is [frame: 'NaxUI Overlays']
+945:04:40:05.013654 - AXObject: Clearing AT-SPI cache on [panel: 'group'] Recursive: False. Reason: Setting locus of focus.
+950:04:40:05.371907 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+951:04:40:05.409454 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+952:04:40:05.582460 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+955:04:40:05.698287 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+956:04:40:05.871576 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+959:04:40:06.022894 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+963:04:40:06.060553 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+964:04:40:06.060664 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+966:04:40:06.098111 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+993:04:40:06.310925 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1022:04:40:06.313352 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1023:04:40:06.351562 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1025:04:40:06.352173 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1027:04:40:06.389190 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1030:04:40:06.426298 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1035:04:40:06.463487 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1040:04:40:06.725616 - AXObject: find_all_descendants: 9 matches found in 0.2602s
+1049:04:40:07.069811 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1081:04:40:07.147855 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1085:04:40:07.148198 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1091:04:40:07.151468 - SPEECH OUTPUT: 'layer · pinned One value-semantic tree drives the native window and Web HTML with modal, popover, layer, and toast semantics. state modal=closed popover=closed toast=closed started=0 clock=3739803432 toast-action=0 saved=0 canceled=0 duplicate=0 scroll=0 edge=closed queue=closed burst=0 burst-dismiss=0 burst-b-remaining=-1 Escape dismisses the top overlay; a modal backdrop or an outside click dismisses the popover. The panel follows its trigger and is included in topmost hit testing only while open. A wide panel starts below the trigger, then flips above and clamps inside the viewport safe area.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1101:04:40:07.223595 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1117:04:40:07.337749 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1135:04:40:07.435790 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1145:04:40:07.549218 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1166:04:40:07.669897 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1174:04:40:10.971069 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+1176:04:40:11.031302 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1200:04:40:11.033248 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1204:04:40:11.033391 - SPEECH OUTPUT: 'tab' {'established': False}
+1246:04:40:11.040497 - EVENT MANAGER: object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0)
+1247:04:40:11.040537 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1248:04:40:11.040615 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0)
+1254:04:40:11.051829 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1259:04:40:11.078460 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0)
+1261:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 1) vvvvv
+1262:04:40:11.078570 - EVENT MANAGER: object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0) is not obsoleted
+1263:04:40:11.078728 - OBJECT EVENT: object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0)
+1264:04:40:11.191005 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1281:04:40:11.368583 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+1282:04:40:11.368749 - FOCUS MANAGER: Locus of focus is [panel: 'group']
+1283:04:40:11.401930 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1284:04:40:11.477790 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1286:04:40:11.553001 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1288:04:40:11.553243 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+1291:04:40:11.668219 - AXObject: Clearing AT-SPI cache on [push button: 'Open dialog'] Recursive: False. Reason: Setting locus of focus.
+1296:04:40:12.032255 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1297:04:40:12.069456 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+1298:04:40:12.237476 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1301:04:40:12.354914 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+1302:04:40:12.523117 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1305:04:40:12.717395 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1309:04:40:12.793746 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1310:04:40:12.793854 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+1370:04:40:13.132023 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1395:04:40:13.374277 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1434:04:40:13.376059 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+1436:04:40:13.414877 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+1438:04:40:13.454521 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1439:04:40:13.536101 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1446:04:40:13.648381 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1451:04:40:13.668079 - AXObject: find_all_descendants: 0 matches found in 0.0178s
+1464:04:40:13.742645 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1469:04:40:13.779856 - AXObject: find_all_descendants: 1 matches found in 0.0354s
+1487:04:40:13.862488 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1492:04:40:13.918712 - AXObject: find_all_descendants: 2 matches found in 0.0550s
+1510:04:40:13.994738 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1515:04:40:14.168234 - AXObject: find_all_descendants: 8 matches found in 0.1723s
+1545:04:40:14.395354 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1551:04:40:14.494123 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1552:04:40:14.569682 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1613:04:40:14.645579 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1619:04:40:14.651517 - SPEECH OUTPUT: 'One value-semantic tree drives the native window and Web HTML with modal, popover, layer, and toast semantics. state modal=closed popover=closed toast=closed started=0 clock=3739803432 toast-action=0 saved=0 canceled=0 duplicate=0 scroll=0 edge=closed queue=closed burst=0 burst-dismiss=0 burst-b-remaining=-1 Escape dismisses the top overlay; a modal backdrop or an outside click dismisses the popover. The panel follows its trigger and is included in topmost hit testing only while open. A wide panel starts below the trigger, then flips above and clamps inside the viewport safe area.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1627:04:40:14.657555 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1633:04:40:14.661610 - SPEECH OUTPUT: 'Escape dismisses the top overlay; a modal backdrop or an outside click dismisses the popover.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1641:04:40:14.665603 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1647:04:40:14.669255 - SPEECH OUTPUT: 'Escape dismisses the top overlay; a modal backdrop or an outside click dismisses the popover.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1655:04:40:14.673166 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1661:04:40:14.676735 - SPEECH OUTPUT: 'Open dialog push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+1671:04:40:14.782044 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1673:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+1680:04:40:14.894299 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1698:04:40:15.072477 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+1703:04:40:15.087659 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+1755:04:40:15.256071 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1780:04:40:15.447934 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1823:04:40:17.889174 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+1825:04:40:17.936377 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+1849:04:40:17.938138 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+1853:04:40:17.938257 - SPEECH OUTPUT: 'tab' {'established': False}
+1895:04:40:17.945737 - EVENT MANAGER: object:state-changed:focused for [push button: 'Show toast'] in [application: 'overlay-app'] (1, 0, 0)
+1896:04:40:17.945795 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+1897:04:40:17.945891 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: 'Show toast'] in [application: 'overlay-app'] (1, 0, 0)
+1903:04:40:17.959584 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+1910:04:40:17.978270 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+1916:04:40:17.998247 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: 'Show toast'] in [application: 'overlay-app'] (1, 0, 0)
+1918:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+1919:04:40:17.998478 - EVENT MANAGER: object:state-changed:focused for [push button: 'Show toast'] in [application: 'overlay-app'] (1, 0, 0) is not obsoleted
+1920:04:40:17.998583 - OBJECT EVENT: object:state-changed:focused for [push button: 'Show toast'] in [application: 'overlay-app'] (1, 0, 0)
+1921:04:40:18.118741 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1938:04:40:18.292647 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+1939:04:40:18.292774 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+1940:04:40:18.367509 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1941:04:40:18.451703 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1943:04:40:18.528023 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1945:04:40:18.528316 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+1948:04:40:18.645949 - AXObject: Clearing AT-SPI cache on [push button: 'Show toast'] Recursive: False. Reason: Setting locus of focus.
+1953:04:40:19.018682 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1954:04:40:19.055828 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+1955:04:40:19.223770 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1958:04:40:19.342487 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+1959:04:40:19.510586 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1962:04:40:19.705331 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1966:04:40:19.780893 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+1967:04:40:19.781036 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+2019:04:40:19.954447 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2044:04:40:20.179181 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2083:04:40:20.181022 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+2084:04:40:20.259771 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2085:04:40:20.335359 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2087:04:40:20.411979 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2090:04:40:20.412737 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+2095:04:40:20.487289 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2101:04:40:20.623803 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2102:04:40:20.699508 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2121:04:40:20.812902 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2125:04:40:20.855731 - SPEECH OUTPUT: 'Show toast push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+2135:04:40:20.969898 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2137:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+2144:04:40:21.083472 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2162:04:40:21.257259 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+2171:04:40:21.348497 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2189:04:40:21.526029 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+2194:04:40:21.541615 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+2246:04:40:21.709273 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2271:04:40:21.899259 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2314:04:40:23.694922 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+2316:04:40:23.743195 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+2340:04:40:23.744971 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+2344:04:40:23.745069 - SPEECH OUTPUT: 'tab' {'established': False}
+2386:04:40:23.752655 - EVENT MANAGER: object:state-changed:focused for [push button: 'Burst 4 toasts'] in [application: 'overlay-app'] (1, 0, 0)
+2387:04:40:23.752698 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+2388:04:40:23.752775 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: 'Burst 4 toasts'] in [application: 'overlay-app'] (1, 0, 0)
+2394:04:40:23.766463 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+2401:04:40:23.784910 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+2406:04:40:23.803585 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: 'Burst 4 toasts'] in [application: 'overlay-app'] (1, 0, 0)
+2408:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+2409:04:40:23.803743 - EVENT MANAGER: object:state-changed:focused for [push button: 'Burst 4 toasts'] in [application: 'overlay-app'] (1, 0, 0) is not obsoleted
+2410:04:40:23.803834 - OBJECT EVENT: object:state-changed:focused for [push button: 'Burst 4 toasts'] in [application: 'overlay-app'] (1, 0, 0)
+2411:04:40:23.915185 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2428:04:40:24.086376 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+2429:04:40:24.086505 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+2430:04:40:24.156588 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2431:04:40:24.235741 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2433:04:40:24.310973 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2435:04:40:24.311300 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+2438:04:40:24.424434 - AXObject: Clearing AT-SPI cache on [push button: 'Burst 4 toasts'] Recursive: False. Reason: Setting locus of focus.
+2443:04:40:24.788723 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2444:04:40:24.833600 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2445:04:40:25.005535 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2448:04:40:25.117839 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2449:04:40:25.301082 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2452:04:40:25.495973 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2456:04:40:25.571318 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2457:04:40:25.571430 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2509:04:40:25.746488 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2534:04:40:25.973670 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2573:04:40:25.976447 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2574:04:40:26.053313 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2575:04:40:26.128256 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2577:04:40:26.205872 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2580:04:40:26.206646 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2585:04:40:26.282273 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2591:04:40:26.415463 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2592:04:40:26.490678 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2611:04:40:26.603732 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2615:04:40:26.643371 - SPEECH OUTPUT: 'Burst 4 toasts push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+2625:04:40:26.758289 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2627:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+2635:04:40:26.879007 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2653:04:40:27.064257 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2662:04:40:27.156328 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2680:04:40:27.335972 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2685:04:40:27.350933 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2737:04:40:27.525600 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2762:04:40:27.717076 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2805:04:40:29.477267 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+2807:04:40:29.524268 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2831:04:40:29.525982 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2835:04:40:29.526151 - SPEECH OUTPUT: 'tab' {'established': False}
+2877:04:40:29.533197 - EVENT MANAGER: object:state-changed:focused for [push button: 'Toggle queue'] in [application: 'overlay-app'] (1, 0, 0)
+2878:04:40:29.533243 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2879:04:40:29.533322 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: 'Toggle queue'] in [application: 'overlay-app'] (1, 0, 0)
+2885:04:40:29.544918 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2892:04:40:29.565770 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2897:04:40:29.586346 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: 'Toggle queue'] in [application: 'overlay-app'] (1, 0, 0)
+2899:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+2900:04:40:29.586476 - EVENT MANAGER: object:state-changed:focused for [push button: 'Toggle queue'] in [application: 'overlay-app'] (1, 0, 0) is not obsoleted
+2901:04:40:29.586563 - OBJECT EVENT: object:state-changed:focused for [push button: 'Toggle queue'] in [application: 'overlay-app'] (1, 0, 0)
+2902:04:40:29.703593 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2919:04:40:29.879367 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+2920:04:40:29.879510 - FOCUS MANAGER: Locus of focus is [push button: 'Burst 4 toasts']
+2921:04:40:29.949689 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2922:04:40:30.025892 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2924:04:40:30.101285 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2926:04:40:30.101492 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+2929:04:40:30.214745 - AXObject: Clearing AT-SPI cache on [push button: 'Toggle queue'] Recursive: False. Reason: Setting locus of focus.
+2934:04:40:30.575999 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2935:04:40:30.614751 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+2936:04:40:30.784651 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2939:04:40:30.899183 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+2940:04:40:31.069533 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2943:04:40:31.263919 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2947:04:40:31.339270 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+2948:04:40:31.339384 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+3000:04:40:31.508526 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3025:04:40:31.738925 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3064:04:40:31.740998 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+3065:04:40:31.814259 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3066:04:40:31.894437 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3068:04:40:31.969583 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3071:04:40:31.970433 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+3076:04:40:32.044809 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3082:04:40:32.180261 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3083:04:40:32.255197 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3102:04:40:32.368316 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3106:04:40:32.406507 - SPEECH OUTPUT: 'Toggle queue push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3116:04:40:32.524283 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3118:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+3126:04:40:32.635801 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3144:04:40:32.816130 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+3153:04:40:32.904411 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3171:04:40:33.085971 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+3176:04:40:33.101432 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+3228:04:40:33.269960 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3253:04:40:33.465422 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3296:04:40:35.257234 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+3298:04:40:35.321601 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+3322:04:40:35.323471 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+3326:04:40:35.323575 - SPEECH OUTPUT: 'tab' {'established': False}
+3368:04:40:35.331174 - EVENT MANAGER: object:state-changed:focused for [push button: 'Open menu'] in [application: 'overlay-app'] (1, 0, 0)
+3369:04:40:35.331216 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+3371:04:40:35.331328 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: 'Open menu'] in [application: 'overlay-app'] (1, 0, 0)
+3377:04:40:35.340627 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+3384:04:40:35.359485 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+3390:04:40:35.378213 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: 'Open menu'] in [application: 'overlay-app'] (1, 0, 0)
+3392:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+3393:04:40:35.378353 - EVENT MANAGER: object:state-changed:focused for [push button: 'Open menu'] in [application: 'overlay-app'] (1, 0, 0) is not obsoleted
+3394:04:40:35.378439 - OBJECT EVENT: object:state-changed:focused for [push button: 'Open menu'] in [application: 'overlay-app'] (1, 0, 0)
+3395:04:40:35.491380 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3412:04:40:35.597912 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+3413:04:40:35.598030 - FOCUS MANAGER: Locus of focus is [push button: 'Toggle queue']
+3414:04:40:35.670442 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3416:04:40:35.745300 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3418:04:40:35.828568 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3420:04:40:35.828767 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+3423:04:40:35.946941 - AXObject: Clearing AT-SPI cache on [push button: 'Open menu'] Recursive: False. Reason: Setting locus of focus.
+3428:04:40:36.304772 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3429:04:40:36.342865 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+3430:04:40:36.514828 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3433:04:40:36.627996 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+3434:04:40:36.804679 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3437:04:40:37.004607 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3441:04:40:37.086443 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3442:04:40:37.086566 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+3500:04:40:37.376312 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3525:04:40:37.603780 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3564:04:40:37.605895 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+3565:04:40:37.681748 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3566:04:40:37.757890 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3568:04:40:37.833173 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3571:04:40:37.908326 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3572:04:40:37.988675 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3577:04:40:38.102561 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3586:04:40:38.177989 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3595:04:40:38.254993 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3603:04:40:38.255818 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+3605:04:40:38.330280 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3606:04:40:38.406025 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3613:04:40:38.519691 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3618:04:40:38.538590 - AXObject: find_all_descendants: 0 matches found in 0.0177s
+3631:04:40:38.616671 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3636:04:40:38.635510 - AXObject: find_all_descendants: 0 matches found in 0.0176s
+3649:04:40:38.710880 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3654:04:40:38.767742 - AXObject: find_all_descendants: 2 matches found in 0.0556s
+3672:04:40:38.844019 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3678:04:40:38.960132 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3679:04:40:39.036067 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3722:04:40:39.149422 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3734:04:40:39.191786 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3740:04:40:39.195475 - SPEECH OUTPUT: 'The panel follows its trigger and is included in topmost hit testing only while open.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3748:04:40:39.199245 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3756:04:40:39.204386 - SPEECH OUTPUT: 'Popover trigger panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3762:04:40:39.208989 - SPEECH OUTPUT: 'Open menu push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+3772:04:40:39.324224 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3774:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+3782:04:40:39.437220 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3800:04:40:39.613471 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+3809:04:40:39.704257 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3827:04:40:39.804429 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+3832:04:40:39.819863 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+3884:04:40:39.989421 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3909:04:40:40.184558 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+3952:04:40:42.026291 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+3954:04:40:42.088680 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+3978:04:40:42.090578 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+3982:04:40:42.090681 - SPEECH OUTPUT: 'tab' {'established': False}
+4024:04:40:42.097778 - EVENT MANAGER: object:state-changed:focused for [push button: 'Scrolled menu'] in [application: 'overlay-app'] (1, 0, 0)
+4025:04:40:42.097819 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+4027:04:40:42.097932 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: 'Scrolled menu'] in [application: 'overlay-app'] (1, 0, 0)
+4033:04:40:42.107673 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+4040:04:40:42.126526 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+4046:04:40:42.145382 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: 'Scrolled menu'] in [application: 'overlay-app'] (1, 0, 0)
+4048:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+4049:04:40:42.145500 - EVENT MANAGER: object:state-changed:focused for [push button: 'Scrolled menu'] in [application: 'overlay-app'] (1, 0, 0) is not obsoleted
+4050:04:40:42.145585 - OBJECT EVENT: object:state-changed:focused for [push button: 'Scrolled menu'] in [application: 'overlay-app'] (1, 0, 0)
+4051:04:40:42.262958 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4068:04:40:42.360560 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+4069:04:40:42.360674 - FOCUS MANAGER: Locus of focus is [push button: 'Open menu']
+4070:04:40:42.433000 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4072:04:40:42.508499 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4074:04:40:42.586990 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4076:04:40:42.587284 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+4079:04:40:42.701824 - AXObject: Clearing AT-SPI cache on [push button: 'Scrolled menu'] Recursive: False. Reason: Setting locus of focus.
+4084:04:40:43.064223 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4085:04:40:43.101488 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4086:04:40:43.271253 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4089:04:40:43.384385 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4090:04:40:43.560570 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4093:04:40:43.747553 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4097:04:40:43.825156 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4098:04:40:43.825277 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4164:04:40:44.114196 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4189:04:40:44.345843 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4230:04:40:44.348875 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4231:04:40:44.423127 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4232:04:40:44.499561 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4234:04:40:44.579709 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4237:04:40:44.658298 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4238:04:40:44.739650 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4243:04:40:44.814024 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4251:04:40:44.814872 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4253:04:40:44.889843 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4254:04:40:44.964495 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4261:04:40:45.044854 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4266:04:40:45.063537 - AXObject: find_all_descendants: 0 matches found in 0.0174s
+4279:04:40:45.138575 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4284:04:40:45.157156 - AXObject: find_all_descendants: 0 matches found in 0.0172s
+4297:04:40:45.231696 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4303:04:40:45.350609 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4304:04:40:45.425682 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4335:04:40:45.538967 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4343:04:40:45.577644 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+4351:04:40:45.581667 - SPEECH OUTPUT: 'Popover trigger panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+4357:04:40:45.586070 - SPEECH OUTPUT: 'Scrolled menu push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+4367:04:40:45.700577 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4369:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+4377:04:40:45.816498 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4395:04:40:45.915802 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4404:04:40:46.006894 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4422:04:40:46.104220 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4427:04:40:46.119696 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4489:04:40:46.307300 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4514:04:40:46.496056 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4559:04:40:48.348542 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+4561:04:40:48.396380 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4585:04:40:48.398051 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4589:04:40:48.398182 - SPEECH OUTPUT: 'tab' {'established': False}
+4631:04:40:48.405941 - EVENT MANAGER: object:state-changed:focused for [push button: 'Edge menu'] in [application: 'overlay-app'] (1, 0, 0)
+4632:04:40:48.405993 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4634:04:40:48.406124 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: 'Edge menu'] in [application: 'overlay-app'] (1, 0, 0)
+4640:04:40:48.420806 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4647:04:40:48.440915 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4653:04:40:48.460815 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: 'Edge menu'] in [application: 'overlay-app'] (1, 0, 0)
+4655:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+4656:04:40:48.460958 - EVENT MANAGER: object:state-changed:focused for [push button: 'Edge menu'] in [application: 'overlay-app'] (1, 0, 0) is not obsoleted
+4657:04:40:48.461052 - OBJECT EVENT: object:state-changed:focused for [push button: 'Edge menu'] in [application: 'overlay-app'] (1, 0, 0)
+4658:04:40:48.574568 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4675:04:40:48.678608 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+4676:04:40:48.678737 - FOCUS MANAGER: Locus of focus is [push button: 'Scrolled menu']
+4677:04:40:48.749645 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4679:04:40:48.824801 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4681:04:40:48.899127 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4683:04:40:48.899328 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+4686:04:40:49.017177 - AXObject: Clearing AT-SPI cache on [push button: 'Edge menu'] Recursive: False. Reason: Setting locus of focus.
+4691:04:40:49.390080 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4692:04:40:49.427125 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+4693:04:40:49.594794 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4696:04:40:49.708044 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+4697:04:40:49.877598 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4700:04:40:50.068334 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4704:04:40:50.146278 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4705:04:40:50.146385 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+4751:04:40:50.372304 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4776:04:40:50.599768 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4813:04:40:50.601737 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+4814:04:40:50.675775 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4815:04:40:50.751320 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4817:04:40:50.831081 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4820:04:40:50.905821 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4821:04:40:50.980548 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4826:04:40:51.099974 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4835:04:40:51.174804 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4844:04:40:51.249506 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4853:04:40:51.324600 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4861:04:40:51.325394 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+4863:04:40:51.403587 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4864:04:40:51.478573 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4871:04:40:51.598081 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4876:04:40:51.618163 - AXObject: find_all_descendants: 0 matches found in 0.0189s
+4889:04:40:51.693521 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4894:04:40:51.750670 - AXObject: find_all_descendants: 2 matches found in 0.0560s
+4912:04:40:51.825468 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4918:04:40:51.937901 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4919:04:40:52.015370 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4959:04:40:52.127765 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+4973:04:40:52.165994 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+4979:04:40:52.170158 - SPEECH OUTPUT: 'A wide panel starts below the trigger, then flips above and clamps inside the viewport safe area.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+4987:04:40:52.174120 - SPEECH OUTPUT: 'Popover trigger panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+4993:04:40:52.177481 - SPEECH OUTPUT: 'Edge menu push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5003:04:40:52.278967 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5005:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+5013:04:40:52.399180 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5031:04:40:52.496614 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+5040:04:40:52.532329 - AXObject: Clearing local cache.
+5041:04:40:52.532460 - AXObject: Clearing known dead-or-alive state for 36 objects
+5042:04:40:52.532491 - AXObject: Clearing 0 real apps for mutter frames
+5043:04:40:52.532509 - AXObject: Clearing 0 real frames for mutter frames
+5044:04:40:52.532526 - AXObject: Clearing cached object attributes for 10 objects
+5045:04:40:52.587651 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5063:04:40:52.686690 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+5068:04:40:52.702174 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+5112:04:40:52.851475 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5137:04:40:53.050116 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5178:04:40:54.927127 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+5180:04:40:54.980787 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+5204:04:40:54.982437 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+5208:04:40:54.982538 - SPEECH OUTPUT: 'tab' {'established': False}
+5250:04:40:54.989578 - EVENT MANAGER: object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0)
+5251:04:40:54.989626 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+5252:04:40:54.989716 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0)
+5258:04:40:55.004260 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+5265:04:40:55.023540 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+5270:04:40:55.042230 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0)
+5272:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+5273:04:40:55.042348 - EVENT MANAGER: object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0) is not obsoleted
+5274:04:40:55.042434 - OBJECT EVENT: object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0)
+5275:04:40:55.162304 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5292:04:40:55.335139 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+5293:04:40:55.335258 - FOCUS MANAGER: Locus of focus is [push button: 'Edge menu']
+5294:04:40:55.412659 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5295:04:40:55.486667 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5297:04:40:55.560683 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5299:04:40:55.560880 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+5302:04:40:55.699659 - AXObject: Clearing AT-SPI cache on [push button: 'Open dialog'] Recursive: False. Reason: Setting locus of focus.
+5307:04:40:56.064839 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5308:04:40:56.102741 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5309:04:40:56.275788 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5312:04:40:56.388037 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5313:04:40:56.558866 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5316:04:40:56.754074 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5320:04:40:56.830568 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5321:04:40:56.830722 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5373:04:40:57.000109 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5398:04:40:57.230008 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5437:04:40:57.232045 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5438:04:40:57.305580 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5439:04:40:57.381549 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5441:04:40:57.457620 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5444:04:40:57.535626 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5445:04:40:57.610421 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5450:04:40:57.722371 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5459:04:40:57.797380 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5467:04:40:57.798166 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5469:04:40:57.878277 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5470:04:40:57.953039 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5477:04:40:58.065643 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5482:04:40:58.144219 - AXObject: find_all_descendants: 0 matches found in 0.0770s
+5495:04:40:58.221536 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5500:04:40:58.316527 - AXObject: find_all_descendants: 1 matches found in 0.0936s
+5518:04:40:58.392607 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5523:04:40:58.509869 - AXObject: find_all_descendants: 2 matches found in 0.1159s
+5541:04:40:58.585992 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5547:04:40:58.721272 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5548:04:40:58.797245 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5592:04:40:58.910681 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5602:04:40:58.949602 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5608:04:40:58.954534 - SPEECH OUTPUT: 'Escape dismisses the top overlay; a modal backdrop or an outside click dismisses the popover.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5616:04:40:58.959660 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5622:04:40:58.964079 - SPEECH OUTPUT: 'Escape dismisses the top overlay; a modal backdrop or an outside click dismisses the popover.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5630:04:40:58.969564 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5636:04:40:58.973411 - SPEECH OUTPUT: 'Open dialog push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+5646:04:40:59.085666 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5648:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+5656:04:40:59.199982 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5674:04:40:59.299114 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5683:04:40:59.391064 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5701:04:40:59.566998 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5706:04:40:59.581395 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5758:04:40:59.750942 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5783:04:40:59.943256 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+5826:04:41:01.713947 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+5828:04:41:01.882244 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5852:04:41:01.884319 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5856:04:41:01.884428 - SPEECH OUTPUT: 'return' {'established': False}
+5899:04:41:01.893579 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5906:04:41:01.902078 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5913:04:41:01.922196 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5920:04:41:01.960528 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5927:04:41:01.998567 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5934:04:41:02.040296 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5941:04:41:02.079594 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5945:04:41:02.100083 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5952:04:41:02.139248 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5959:04:41:02.178476 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5966:04:41:02.223944 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5974:04:41:02.264384 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5978:04:41:02.283793 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5985:04:41:02.323980 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5992:04:41:02.363960 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+5999:04:41:02.404161 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6007:04:41:02.443600 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6014:04:41:02.483370 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6021:04:41:02.525032 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6029:04:41:02.562683 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6033:04:41:02.581488 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6040:04:41:02.618561 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6047:04:41:02.656224 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6053:04:41:02.693289 - EVENT MANAGER: object:state-changed:focused for [push button: 'Save dialog'] in [application: 'overlay-app'] (1, 0, 0)
+6054:04:41:02.693375 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6055:04:41:02.693461 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: 'Save dialog'] in [application: 'overlay-app'] (1, 0, 0)
+6061:04:41:02.713564 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6069:04:41:02.750848 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6076:04:41:02.788529 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6083:04:41:02.829696 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6091:04:41:02.848964 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6099:04:41:02.867527 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6107:04:41:02.887568 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6115:04:41:02.906122 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6123:04:41:02.924775 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6130:04:41:02.943657 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6148:04:41:03.075513 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6166:04:41:03.176812 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6176:04:41:03.287382 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6197:04:41:03.400180 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6207:04:41:03.517851 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6225:04:41:03.691013 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6235:04:41:03.804452 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6256:04:41:03.997487 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6266:04:41:04.110822 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6284:04:41:04.281286 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6293:04:41:04.382415 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6314:04:41:04.496820 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6324:04:41:04.610640 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6342:04:41:04.708750 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6352:04:41:04.819896 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6373:04:41:04.935549 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6390:04:41:05.029948 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6411:04:41:05.143184 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6421:04:41:05.261272 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6439:04:41:05.358925 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6449:04:41:05.469940 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6470:04:41:05.584114 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6487:04:41:05.697366 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6505:04:41:05.795072 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6515:04:41:05.907309 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6536:04:41:06.020872 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6553:04:41:06.132978 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6574:04:41:06.250036 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6584:04:41:06.362911 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6602:04:41:06.540694 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6612:04:41:06.650851 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6633:04:41:06.844293 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6638:04:41:06.844463 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: 'Save dialog'] in [application: 'overlay-app'] (1, 0, 0)
+6640:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 10) vvvvv
+6641:04:41:06.844748 - EVENT MANAGER: object:state-changed:focused for [push button: 'Save dialog'] in [application: 'overlay-app'] (1, 0, 0) is not obsoleted
+6642:04:41:06.844829 - OBJECT EVENT: object:state-changed:focused for [push button: 'Save dialog'] in [application: 'overlay-app'] (1, 0, 0)
+6643:04:41:06.957492 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6660:04:41:07.134305 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+6661:04:41:07.134428 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+6662:04:41:07.206030 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6663:04:41:07.263009 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6666:04:41:07.263316 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+6669:04:41:07.380615 - AXObject: Clearing AT-SPI cache on [push button: 'Save dialog'] Recursive: False. Reason: Setting locus of focus.
+6674:04:41:07.741741 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6675:04:41:07.779317 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+6676:04:41:07.949817 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6679:04:41:08.067014 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+6680:04:41:08.238064 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6683:04:41:08.429432 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6687:04:41:08.508977 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6688:04:41:08.509107 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+6729:04:41:08.756121 - AXObject: find_all_descendants: 2 matches found in 0.0547s
+6745:04:41:08.888443 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6770:04:41:09.118010 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6809:04:41:09.120126 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+6810:04:41:09.192773 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6811:04:41:09.272558 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6815:04:41:09.273340 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+6817:04:41:09.347603 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6818:04:41:09.422747 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6825:04:41:09.540217 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6830:04:41:09.558943 - AXObject: find_all_descendants: 0 matches found in 0.0175s
+6843:04:41:09.634660 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6848:04:41:09.691210 - AXObject: find_all_descendants: 2 matches found in 0.0554s
+6869:04:41:09.803112 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6874:04:41:09.863738 - AXObject: find_all_descendants: 2 matches found in 0.0595s
+6894:04:41:09.976972 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6903:04:41:10.127367 - AXObject: find_all_descendants: 2 matches found in 0.0562s
+6923:04:41:10.247701 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6929:04:41:10.379332 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6930:04:41:10.457674 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6983:04:41:10.569747 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+6989:04:41:10.608452 - SPEECH OUTPUT: 'Overlay lab dialog dialog Focus moves into the dialog, Tab wraps inside it, and closing restores focus to the opener. saved 0 · canceled 0' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+6997:04:41:10.614284 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+7003:04:41:10.619318 - SPEECH OUTPUT: 'Focus moves into the dialog, Tab wraps inside it, and closing restores focus to the opener. saved 0 · canceled 0' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+7011:04:41:10.623778 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+7017:04:41:10.627535 - SPEECH OUTPUT: 'Focus moves into the dialog, Tab wraps inside it, and closing restores focus to the opener. saved 0 · canceled 0' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+7025:04:41:10.631722 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+7031:04:41:10.635197 - SPEECH OUTPUT: 'Save dialog push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+7041:04:41:10.744052 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7043:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+7047:04:41:10.746864 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+7049:04:41:10.857236 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+7073:04:41:10.859983 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+7077:04:41:10.860151 - SPEECH OUTPUT: 'tab' {'established': False}
+7126:04:41:10.871212 - EVENT MANAGER: object:state-changed:focused for [push button: 'Cancel dialog'] in [application: 'overlay-app'] (1, 0, 0)
+7127:04:41:10.871264 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+7128:04:41:10.871371 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: 'Cancel dialog'] in [application: 'overlay-app'] (1, 0, 0)
+7134:04:41:10.876120 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+7141:04:41:10.894931 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+7151:04:41:11.007042 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7169:04:41:11.182156 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+7179:04:41:11.292390 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7200:04:41:11.484193 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+7210:04:41:11.597134 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7221:04:41:11.793304 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7239:04:41:11.970003 - AXObject: Clearing local cache. Reason: children-changed event.
+7240:04:41:11.970033 - AXObject: Clearing known dead-or-alive state for 27 objects
+7241:04:41:11.970056 - AXObject: Clearing 0 real apps for mutter frames
+7242:04:41:11.970073 - AXObject: Clearing 0 real frames for mutter frames
+7243:04:41:11.970110 - AXObject: Clearing cached object attributes for 13 objects
+7252:04:41:12.079785 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7263:04:41:12.271006 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7281:04:41:12.369884 - AXObject: Clearing local cache. Reason: children-changed event.
+7282:04:41:12.369916 - AXObject: Clearing known dead-or-alive state for 7 objects
+7283:04:41:12.369937 - AXObject: Clearing 0 real apps for mutter frames
+7284:04:41:12.369955 - AXObject: Clearing 0 real frames for mutter frames
+7285:04:41:12.369972 - AXObject: Clearing cached object attributes for 2 objects
+7294:04:41:12.479450 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7305:04:41:12.671275 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7323:04:41:12.767024 - AXObject: Clearing local cache. Reason: children-changed event.
+7324:04:41:12.767064 - AXObject: Clearing known dead-or-alive state for 6 objects
+7325:04:41:12.767083 - AXObject: Clearing 0 real apps for mutter frames
+7326:04:41:12.767113 - AXObject: Clearing 0 real frames for mutter frames
+7327:04:41:12.767129 - AXObject: Clearing cached object attributes for 2 objects
+7336:04:41:12.877062 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7347:04:41:13.146364 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7365:04:41:13.246466 - AXObject: Clearing local cache. Reason: children-changed event.
+7366:04:41:13.246493 - AXObject: Clearing known dead-or-alive state for 5 objects
+7367:04:41:13.246513 - AXObject: Clearing 0 real apps for mutter frames
+7368:04:41:13.246529 - AXObject: Clearing 0 real frames for mutter frames
+7369:04:41:13.246546 - AXObject: Clearing cached object attributes for 2 objects
+7378:04:41:13.299744 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7389:04:41:13.489941 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7407:04:41:13.665085 - AXObject: Clearing local cache. Reason: children-changed event.
+7408:04:41:13.665121 - AXObject: Clearing known dead-or-alive state for 4 objects
+7409:04:41:13.665141 - AXObject: Clearing 0 real apps for mutter frames
+7410:04:41:13.665157 - AXObject: Clearing 0 real frames for mutter frames
+7411:04:41:13.665174 - AXObject: Clearing cached object attributes for 2 objects
+7420:04:41:13.775179 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7438:04:41:13.954685 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+7449:04:41:13.955119 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: 'Cancel dialog'] in [application: 'overlay-app'] (1, 0, 0)
+7451:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+7452:04:41:13.955208 - EVENT MANAGER: object:state-changed:focused for [push button: 'Cancel dialog'] in [application: 'overlay-app'] (1, 0, 0) is not obsoleted
+7453:04:41:13.955287 - OBJECT EVENT: object:state-changed:focused for [push button: 'Cancel dialog'] in [application: 'overlay-app'] (1, 0, 0)
+7454:04:41:14.063501 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7471:04:41:14.238057 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+7472:04:41:14.238193 - FOCUS MANAGER: Locus of focus is [push button: 'Save dialog']
+7473:04:41:14.309163 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7474:04:41:14.384307 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7477:04:41:14.384598 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+7480:04:41:14.505944 - AXObject: Clearing AT-SPI cache on [push button: 'Cancel dialog'] Recursive: False. Reason: Setting locus of focus.
+7485:04:41:14.865870 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7486:04:41:14.903628 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7487:04:41:15.076654 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7490:04:41:15.189890 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7491:04:41:15.363254 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7494:04:41:15.553127 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7498:04:41:15.628057 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7499:04:41:15.628175 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7534:04:41:15.784076 - AXObject: find_all_descendants: 2 matches found in 0.0744s
+7550:04:41:15.916186 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7575:04:41:16.144007 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7614:04:41:16.145972 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7615:04:41:16.219836 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7616:04:41:16.301053 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7620:04:41:16.301899 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7625:04:41:16.376046 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7631:04:41:16.507383 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7632:04:41:16.586834 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7651:04:41:16.700859 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7655:04:41:16.740939 - SPEECH OUTPUT: 'Cancel dialog push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+7665:04:41:16.854207 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7667:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+7674:04:41:16.967004 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7692:04:41:17.145158 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7701:04:41:17.254300 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7719:04:41:17.427822 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7724:04:41:17.443523 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7759:04:41:17.595108 - AXObject: find_all_descendants: 2 matches found in 0.0744s
+7775:04:41:17.729274 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7800:04:41:17.989258 - AXObject: [dialog: 'Overlay lab dialog'] has index 2 ; parent [panel: 'group'] has 2 children
+7801:04:41:17.997132 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7844:04:41:18.000769 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+7846:04:41:18.112301 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7870:04:41:18.113979 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7874:04:41:18.114087 - SPEECH OUTPUT: 'escape' {'established': False}
+7917:04:41:18.121188 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7924:04:41:18.131118 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7931:04:41:18.149896 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7937:04:41:18.168731 - EVENT MANAGER: object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0)
+7938:04:41:18.168773 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7939:04:41:18.168852 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0)
+7945:04:41:18.187366 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7953:04:41:18.205716 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7970:04:41:18.337066 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+7988:04:41:18.437789 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+7998:04:41:18.550617 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8019:04:41:18.663877 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+8024:04:41:18.664080 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0)
+8026:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+8027:04:41:18.664222 - EVENT MANAGER: object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0) is not obsoleted
+8028:04:41:18.664327 - OBJECT EVENT: object:state-changed:focused for [push button: 'Open dialog'] in [application: 'overlay-app'] (1, 0, 0)
+8029:04:41:18.776784 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8046:04:41:18.949542 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+8047:04:41:18.949662 - FOCUS MANAGER: Locus of focus is [push button: 'Cancel dialog']
+8048:04:41:18.982835 - AXObject: [dialog: 'Overlay lab dialog'] has index -1 ; parent [panel: 'group'] has 2 children
+8049:04:41:19.028526 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8050:04:41:19.103470 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8052:04:41:19.178910 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8054:04:41:19.179142 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+8057:04:41:19.316253 - AXObject: Clearing AT-SPI cache on [push button: 'Open dialog'] Recursive: False. Reason: Setting locus of focus.
+8062:04:41:19.676565 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8063:04:41:19.714168 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+8064:04:41:19.884800 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8067:04:41:20.002684 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+8068:04:41:20.174051 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8071:04:41:20.363045 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8075:04:41:20.438150 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8076:04:41:20.438295 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+8128:04:41:20.611135 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8153:04:41:20.857829 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8192:04:41:20.859861 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+8193:04:41:20.933407 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8194:04:41:21.008248 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8196:04:41:21.084050 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8199:04:41:21.167590 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8200:04:41:21.207198 - AXObject: [dialog: 'Overlay lab dialog'] has index -1 ; parent [panel: 'group'] has 2 children
+8201:04:41:21.246786 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8204:04:41:21.286458 - AXObject: [dialog: 'Overlay lab dialog'] has index -1 ; parent [panel: 'group'] has 2 children
+8207:04:41:21.326303 - AXObject: [dialog: 'Overlay lab dialog'] has index -1 ; parent [panel: 'group'] has 2 children
+8208:04:41:21.364014 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8217:04:41:21.401186 - AXObject: [dialog: 'Overlay lab dialog'] has index -1 ; parent [panel: 'group'] has 2 children
+8218:04:41:21.438472 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8227:04:41:21.476221 - AXObject: [dialog: 'Overlay lab dialog'] has index -1 ; parent [panel: 'group'] has 2 children
+8228:04:41:21.514286 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8236:04:41:21.515191 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+8238:04:41:21.552542 - AXObject: [dialog: 'Overlay lab dialog'] has index -1 ; parent [panel: 'group'] has 2 children
+8239:04:41:21.590212 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8240:04:41:21.666003 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8247:04:41:21.779217 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8252:04:41:21.854948 - AXObject: find_all_descendants: 0 matches found in 0.0746s
+8265:04:41:21.931449 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8270:04:41:22.025798 - AXObject: find_all_descendants: 1 matches found in 0.0932s
+8288:04:41:22.102788 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8293:04:41:22.214917 - AXObject: find_all_descendants: 2 matches found in 0.1108s
+8311:04:41:22.289803 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8316:04:41:22.575681 - AXObject: find_all_descendants: 8 matches found in 0.2847s
+8346:04:41:22.810066 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8352:04:41:22.906103 - AXObject: [dialog: 'Overlay lab dialog'] has index -1 ; parent [panel: 'group'] has 2 children
+8353:04:41:22.944065 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8354:04:41:23.023420 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8416:04:41:23.138290 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8428:04:41:23.177136 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+8434:04:41:23.180865 - SPEECH OUTPUT: 'One value-semantic tree drives the native window and Web HTML with modal, popover, layer, and toast semantics. state modal=closed popover=closed toast=closed started=0 clock=3739880123 toast-action=0 saved=0 canceled=0 duplicate=0 scroll=0 edge=closed queue=closed burst=0 burst-dismiss=0 burst-b-remaining=-1 Escape dismisses the top overlay; a modal backdrop or an outside click dismisses the popover. The panel follows its trigger and is included in topmost hit testing only while open. A wide panel starts below the trigger, then flips above and clamps inside the viewport safe area.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+8442:04:41:23.187589 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+8448:04:41:23.191390 - SPEECH OUTPUT: 'Escape dismisses the top overlay; a modal backdrop or an outside click dismisses the popover.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+8456:04:41:23.195484 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+8462:04:41:23.199452 - SPEECH OUTPUT: 'Escape dismisses the top overlay; a modal backdrop or an outside click dismisses the popover.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+8470:04:41:23.203355 - SPEECH OUTPUT: 'group panel.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+8476:04:41:23.206476 - SPEECH OUTPUT: 'Open dialog push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+8486:04:41:23.308587 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8488:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+8496:04:41:23.365759 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8507:04:41:23.499168 - AXObject: [dialog: 'Overlay lab dialog'] has index -1 ; parent [panel: 'group'] has 2 children
+8508:04:41:23.556226 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8526:04:41:23.731907 - AXObject: Clearing local cache. Reason: children-changed event.
+8527:04:41:23.731958 - AXObject: Clearing known dead-or-alive state for 42 objects
+8528:04:41:23.731996 - AXObject: Clearing 0 real apps for mutter frames
+8529:04:41:23.732023 - AXObject: Clearing 0 real frames for mutter frames
+8530:04:41:23.732048 - AXObject: Clearing cached object attributes for 6 objects
+8539:04:41:23.824523 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8557:04:41:23.998261 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+8562:04:41:24.013493 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+8614:04:41:24.185794 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8639:04:41:24.374836 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8682:04:41:26.231350 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+8684:04:41:26.286239 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+8708:04:41:26.288049 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+8712:04:41:26.288176 - SPEECH OUTPUT: 'tab' {'established': False}
+8754:04:41:26.295281 - EVENT MANAGER: object:state-changed:focused for [push button: 'Show toast'] in [application: 'overlay-app'] (1, 0, 0)
+8755:04:41:26.295322 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+8756:04:41:26.295397 - EVENT MANAGER: Queueing object:state-changed:focused for [push button: 'Show toast'] in [application: 'overlay-app'] (1, 0, 0)
+8762:04:41:26.308933 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+8769:04:41:26.328498 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+8774:04:41:26.355760 - EVENT MANAGER: Dequeued object:state-changed:focused for [push button: 'Show toast'] in [application: 'overlay-app'] (1, 0, 0)
+8776:vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 2) vvvvv
+8777:04:41:26.355898 - EVENT MANAGER: object:state-changed:focused for [push button: 'Show toast'] in [application: 'overlay-app'] (1, 0, 0) is not obsoleted
+8778:04:41:26.355985 - OBJECT EVENT: object:state-changed:focused for [push button: 'Show toast'] in [application: 'overlay-app'] (1, 0, 0)
+8779:04:41:26.468645 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8796:04:41:26.649122 - EVENT MANAGER: Processing object:state-changed:focused: script for event is active
+8797:04:41:26.649232 - FOCUS MANAGER: Locus of focus is [push button: 'Open dialog']
+8798:04:41:26.721274 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8799:04:41:26.797155 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8801:04:41:26.871858 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8803:04:41:26.872071 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+8806:04:41:27.012010 - AXObject: Clearing AT-SPI cache on [push button: 'Show toast'] Recursive: False. Reason: Setting locus of focus.
+8811:04:41:27.373847 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8812:04:41:27.412548 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+8813:04:41:27.582915 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8816:04:41:27.694869 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+8817:04:41:27.872442 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8820:04:41:28.067641 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8824:04:41:28.143068 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8825:04:41:28.143184 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+8877:04:41:28.319192 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8902:04:41:28.551682 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8941:04:41:28.553667 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+8942:04:41:28.627661 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8943:04:41:28.703333 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8945:04:41:28.788220 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8948:04:41:28.789185 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+8953:04:41:28.863731 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8959:04:41:28.995463 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8960:04:41:29.072847 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8979:04:41:29.193473 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8983:04:41:29.235368 - SPEECH OUTPUT: 'Show toast push button.' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+8993:04:41:29.350351 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+8995:^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+9003:04:41:29.477966 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9021:04:41:29.666181 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9030:04:41:29.758778 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9048:04:41:29.931119 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9053:04:41:29.945930 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9105:04:41:30.120193 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9130:04:41:30.313347 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9173:04:41:32.077977 - AXObject: Clearing AT-SPI cache on [frame: 'NaxUI Overlays'] Recursive: False. Reason: Checking if window can be the active window
+9175:04:41:32.230203 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9199:04:41:32.231983 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9203:04:41:32.232097 - SPEECH OUTPUT: 'return' {'established': False}
+9246:04:41:32.239509 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9253:04:41:32.250480 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9260:04:41:32.269141 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9267:04:41:32.306460 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9271:04:41:32.325266 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9278:04:41:32.362427 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9285:04:41:32.399819 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9292:04:41:32.418417 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9299:04:41:32.418765 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9306:04:41:32.437040 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9313:04:41:32.484019 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9320:04:41:32.521432 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9328:04:41:32.541185 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9335:04:41:32.578974 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9342:04:41:32.616239 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9350:04:41:32.617819 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9358:04:41:32.635023 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9366:04:41:32.653574 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9383:04:41:32.771202 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9401:04:41:32.867294 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9412:04:41:32.976174 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9433:04:41:33.095779 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9443:04:41:33.207905 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9464:04:41:33.321516 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9474:04:41:33.438452 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9492:04:41:33.573935 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9502:04:41:33.690892 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9523:04:41:33.845214 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9533:04:41:33.965413 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9551:04:41:34.110285 - AXObject: Clearing local cache. Reason: object-attributes-changed event.
+9552:04:41:34.110313 - AXObject: Clearing known dead-or-alive state for 15 objects
+9553:04:41:34.110333 - AXObject: Clearing 0 real apps for mutter frames
+9554:04:41:34.110350 - AXObject: Clearing 0 real frames for mutter frames
+9555:04:41:34.110367 - AXObject: Clearing cached object attributes for 8 objects
+9564:04:41:34.219948 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9582:04:41:34.378146 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9591:04:41:34.493045 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9609:04:41:34.665063 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9619:04:41:34.776305 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9640:04:41:34.964670 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9657:04:41:35.077019 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9675:04:41:35.252618 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9685:04:41:35.363928 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9706:04:41:35.557800 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9716:04:41:35.670831 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9727:04:41:35.918737 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9745:04:41:36.079006 - AXObject: Clearing local cache. Reason: children-changed event.
+9746:04:41:36.079036 - AXObject: Clearing known dead-or-alive state for 8 objects
+9747:04:41:36.079055 - AXObject: Clearing 0 real apps for mutter frames
+9748:04:41:36.079072 - AXObject: Clearing 0 real frames for mutter frames
+9749:04:41:36.079104 - AXObject: Clearing cached object attributes for 3 objects
+9758:04:41:36.189588 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9769:04:41:36.379595 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9787:04:41:36.551669 - AXObject: Clearing local cache. Reason: children-changed event.
+9788:04:41:36.551701 - AXObject: Clearing known dead-or-alive state for 5 objects
+9789:04:41:36.551723 - AXObject: Clearing 0 real apps for mutter frames
+9790:04:41:36.551749 - AXObject: Clearing 0 real frames for mutter frames
+9791:04:41:36.551774 - AXObject: Clearing cached object attributes for 2 objects
+9800:04:41:36.605037 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9811:04:41:36.796820 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9829:04:41:36.892990 - AXObject: Clearing local cache. Reason: children-changed event.
+9830:04:41:36.893018 - AXObject: Clearing known dead-or-alive state for 4 objects
+9831:04:41:36.893039 - AXObject: Clearing 0 real apps for mutter frames
+9832:04:41:36.893056 - AXObject: Clearing 0 real frames for mutter frames
+9833:04:41:36.893072 - AXObject: Clearing cached object attributes for 2 objects
+9842:04:41:37.003736 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9866:04:41:37.267507 - SPEECH OUTPUT: 'Draft saved' {'established': False, 'family': {'name': None, 'gender': None, 'lang': None, 'dialect': None, 'variant': None}}
+9899:04:41:37.272079 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9906:04:41:37.283602 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9913:04:41:37.302463 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9920:04:41:37.320687 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9935:04:41:37.339845 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9942:04:41:37.358130 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9949:04:41:37.376700 - FOCUS MANAGER: Locus of focus is [push button: 'Show toast']
+9973:04:41:37.452993 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+9984:04:41:37.584600 - AXObject: [panel: 'group'] has index -1 ; parent [panel: 'group'] has 2 children
+9985:04:41:37.640603 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children
+10003:04:41:37.742578 - AXObject: Clearing local cache. Reason: children-changed event.
+10004:04:41:37.742618 - AXObject: Clearing known dead-or-alive state for 7 objects
+10005:04:41:37.742655 - AXObject: Clearing 0 real apps for mutter frames
+10006:04:41:37.742683 - AXObject: Clearing 0 real frames for mutter frames
+10007:04:41:37.742707 - AXObject: Clearing cached object attributes for 4 objects
+10023:04:41:37.853956 - AXObject: [panel: 'group'] has index -1 ; parent [frame: 'NaxUI Overlays'] has 1 children

@@ -1,0 +1,2 @@
+native: GTK3 + GtkGLArea window backend (:304)
+native: color-emoji state=monochrome font="" file=""

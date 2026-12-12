@@ -1,0 +1,8 @@
+startup	Screen reader on.
+frame	NaxUI Native Counter frame.
+tab1	−1 push button.
+tab2	+1 push button.
+tab3	Reset push button.
+checkbox	已完成 check box not checked.
+entry	你的名字 entry.
+multiline	备注（支持多行、Ctrl+C/X/V） entry.

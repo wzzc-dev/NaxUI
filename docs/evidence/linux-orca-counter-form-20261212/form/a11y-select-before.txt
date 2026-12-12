@@ -1,0 +1,2 @@
+a11y-json: focused_count=1 names=['Fruit']
+a11y-json: focused role='combobox' value='Apple' flags=checked:False selected:False expanded:False

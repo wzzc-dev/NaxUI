@@ -1,0 +1,3 @@
+atspi-focus: app='widgets-app' frame='NaxUI Widgets'
+atspi-focus: focused_count=1 names=['Overview']
+atspi-focus: PASS

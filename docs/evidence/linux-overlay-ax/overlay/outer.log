@@ -1,0 +1,161 @@
+dbus-daemon[4028678]: [session uid=1000 pid=4028678] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=1000 pid=4028713 comm="python3 /tmp/naxui-orca-prefix.6EvQRj/usr/bin/orca" label="unconfined")
+dbus-daemon[4028678]: [session uid=1000 pid=4028678] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[4028678]: [session uid=1000 pid=4028678] Activating service name='org.gtk.vfs.Daemon' requested by ':1.3' (uid=1000 pid=4028731 comm="/usr/lib/x86_64-linux-gnu/../../lib/x86_64-linux-g" label="unconfined")
+dbus-daemon[4028678]: [session uid=1000 pid=4028678] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-daemon[4028726]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=1000 pid=4028713 comm="python3 /tmp/naxui-orca-prefix.6EvQRj/usr/bin/orca" label="unconfined")
+dbus-daemon[4028726]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+window=0xa00003
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus-tree:   role='frame' name='NaxUI Overlays'
+atspi-focus-tree:     role='panel' name='group'
+atspi-focus-tree:       role='panel' name='group'
+atspi-focus-tree:         role='heading' name='NaxUI Overlays'
+atspi-focus-tree:         role='static' name='One value-semantic tree drives the native window and Web HTML with modal, popover, layer, and toast semantics.'
+atspi-focus-tree:         role='static' name='state modal=closed popover=closed toast=closed started=0 clock=3739803432 toast-action=0 saved=0 canceled=0 duplicate=0 scroll=0 edge=closed queue=closed burst=0 burst-dismiss=0 burst-b-remaining=-1'
+atspi-focus-tree:         role='panel' name='group'
+atspi-focus-tree:           role='static' name='Overlay lab'
+atspi-focus-tree:           role='panel' name='group'
+atspi-focus-tree:             role='panel' name='group'
+atspi-focus-tree:               role='push button' name='Open dialog'
+atspi-focus-tree:               role='push button' name='Show toast'
+atspi-focus-tree:               role='push button' name='Burst 4 toasts'
+atspi-focus-tree:               role='push button' name='Toggle queue'
+atspi-focus-tree:             role='static' name='Escape dismisses the top overlay; a modal backdrop or an outside click dismisses the popover.'
+atspi-focus-tree:         role='panel' name='group'
+atspi-focus-tree:           role='static' name='Anchored popover'
+atspi-focus-tree:           role='static' name='The panel follows its trigger and is included in topmost hit testing only while open.'
+atspi-focus-tree:           role='panel' name='group'
+atspi-focus-tree:             role='panel' name='Popover trigger'
+atspi-focus-tree:               role='push button' name='Open menu'
+atspi-focus-tree:             role='panel' name='group'
+atspi-focus-tree:               role='filler' name='presentation'
+atspi-focus-tree:               role='panel' name='Popover trigger'
+atspi-focus-tree:                 role='push button' name='Scrolled menu'
+atspi-focus-tree:               role='filler' name='presentation'
+atspi-focus-tree:         role='panel' name='group'
+atspi-focus-tree:           role='static' name='Viewport collision'
+atspi-focus-tree:           role='static' name='A wide panel starts below the trigger, then flips above and clamps inside the viewport safe area.'
+atspi-focus-tree:           role='panel' name='Popover trigger'
+atspi-focus-tree:             role='push button' name='Edge menu'
+atspi-focus-tree:       role='panel' name='group'
+atspi-focus-tree:         role='panel' name='group'
+atspi-focus-tree:           role='static' name='layer · pinned'
+atspi-focus: focused_count=0 names=[]
+atspi-focus: PASS
+PASS	focus-initial	observed
+PASS	overlay-hidden-dialog	not exposed
+PASS	overlay-hidden-toast	not exposed
+PASS	overlay-popover-role	popover role mapped
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus: focused_count=1 names=['Open dialog']
+atspi-focus: PASS
+PASS	focus-open-dialog	Open dialog
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus: focused_count=1 names=['Show toast']
+atspi-focus: PASS
+PASS	focus-show-toast	Show toast
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus: focused_count=1 names=['Burst 4 toasts']
+atspi-focus: PASS
+PASS	focus-burst-toasts	Burst 4 toasts
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus: focused_count=1 names=['Toggle queue']
+atspi-focus: PASS
+PASS	focus-toggle-queue	Toggle queue
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus: focused_count=1 names=['Open menu']
+atspi-focus: PASS
+PASS	focus-open-menu	Open menu
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus: focused_count=1 names=['Scrolled menu']
+atspi-focus: PASS
+PASS	focus-scrolled-menu	Scrolled menu
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus: focused_count=1 names=['Edge menu']
+atspi-focus: PASS
+PASS	focus-edge-menu	Edge menu
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus: focused_count=1 names=['Open dialog']
+atspi-focus: PASS
+PASS	focus-wrap-open-dialog	Open dialog
+a11y-json: focused_count=1 names=['Save dialog']
+a11y-json: focused role='button' value='' flags=checked:False selected:False expanded:False
+PASS	a11y-dialog-open	snapshot
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus: focused_count=1 names=['Save dialog']
+atspi-focus: PASS
+PASS	focus-dialog-open-focused	observed
+PASS	overlay-dialog-open	modal=open
+PASS	overlay-dialog-focus	focus moved into dialog
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus: focused_count=1 names=['Cancel dialog']
+atspi-focus: PASS
+PASS	focus-dialog-cancel	Cancel dialog
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus: focused_count=1 names=['Open dialog']
+atspi-focus: PASS
+PASS	focus-dialog-escape	Open dialog
+a11y-json: focused_count=1 names=['Open dialog']
+a11y-json: focused role='button' value='' flags=checked:False selected:False expanded:False
+PASS	a11y-dialog-escape	snapshot
+PASS	overlay-dialog-escape	Escape closed dialog and restored focus
+atspi-focus: app='overlay-app' frame='NaxUI Overlays'
+atspi-focus: focused_count=1 names=['Show toast']
+atspi-focus: PASS
+PASS	focus-show-toast-after-dialog	Show toast
+a11y-json: focused_count=1 names=['Show toast']
+a11y-json: focused role='button' value='' flags=checked:False selected:False expanded:False
+PASS	a11y-toast-open	snapshot
+PASS	overlay-toast-open	toast=open
+capture=820x900 distinct=4747 bytes=63832 path=/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/overlay/screenshot.png
+PASS	screenshot	/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/overlay/screenshot.png
+PASS	orca-speech-startup	Screen reader on.
+PASS	orca-speech-open-dialog	Open dialog push button.
+PASS	orca-speech-show-toast	Show toast push button.
+PASS	orca-speech-burst-toasts	Burst 4 toasts push button.
+PASS	orca-speech-toggle-queue	Toggle queue push button.
+PASS	orca-speech-open-menu	Open menu push button.
+PASS	orca-speech-dialog-save	Save dialog push button.
+PASS	orca-speech-dialog-cancel	Cancel dialog push button.
+PASS	orca-speech-toast-announcement	Draft saved
+samples=5768528 duration=261.611s min=-30309 max=30309 nonzero=4443200
+PASS	speech-audio	/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/overlay/speech.wav
+PASS	orca-speech-log	/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/overlay/orca-speech.log
+orca-a11y: status=pass scenario=overlay evidence=/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/overlay
+PASS	focus-initial	observed
+PASS	overlay-hidden-dialog	not exposed
+PASS	overlay-hidden-toast	not exposed
+PASS	overlay-popover-role	popover role mapped
+PASS	focus-open-dialog	Open dialog
+PASS	focus-show-toast	Show toast
+PASS	focus-burst-toasts	Burst 4 toasts
+PASS	focus-toggle-queue	Toggle queue
+PASS	focus-open-menu	Open menu
+PASS	focus-scrolled-menu	Scrolled menu
+PASS	focus-edge-menu	Edge menu
+PASS	focus-wrap-open-dialog	Open dialog
+PASS	a11y-dialog-open	snapshot
+PASS	focus-dialog-open-focused	observed
+PASS	overlay-dialog-open	modal=open
+PASS	overlay-dialog-focus	focus moved into dialog
+PASS	focus-dialog-cancel	Cancel dialog
+PASS	focus-dialog-escape	Open dialog
+PASS	a11y-dialog-escape	snapshot
+PASS	overlay-dialog-escape	Escape closed dialog and restored focus
+PASS	focus-show-toast-after-dialog	Show toast
+PASS	a11y-toast-open	snapshot
+PASS	overlay-toast-open	toast=open
+PASS	screenshot	/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/overlay/screenshot.png
+PASS	orca-speech-startup	Screen reader on.
+PASS	orca-speech-open-dialog	Open dialog push button.
+PASS	orca-speech-show-toast	Show toast push button.
+PASS	orca-speech-burst-toasts	Burst 4 toasts push button.
+PASS	orca-speech-toggle-queue	Toggle queue push button.
+PASS	orca-speech-open-menu	Open menu push button.
+PASS	orca-speech-dialog-save	Save dialog push button.
+PASS	orca-speech-dialog-cancel	Cancel dialog push button.
+PASS	orca-speech-toast-announcement	Draft saved
+PASS	speech-audio	/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/overlay/speech.wav
+PASS	orca-speech-log	/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/overlay/orca-speech.log
+A connection to the bus can't be made

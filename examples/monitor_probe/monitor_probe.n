@@ -1,0 +1,57 @@
+mod monitor_probe
+
+import fmt
+import naxui.core as ui
+import naxui.native as native
+
+fn flag(bool value):int {
+    if value { return 1 }
+    return 0
+}
+
+fn report_monitors() {
+    var count = native.monitor_count()
+    println(fmt.sprintf(
+        'monitor-probe: count=%d primary=%d window_monitor=%d window_scale_milli=%d',
+        count,
+        native.primary_monitor(),
+        native.window_monitor(0),
+        native.window_scale_milli(0),
+    ))
+    for int index = 0; index < count; index += 1 {
+        var info = native.monitor_info(index)
+        println(fmt.sprintf(
+            'monitor-probe: monitor=%d primary=%d x=%d y=%d width=%d height=%d ' +
+            'work_x=%d work_y=%d work_width=%d work_height=%d scale_milli=%d valid=%d',
+            index,
+            flag(info.primary),
+            info.x,
+            info.y,
+            info.width,
+            info.height,
+            info.work_x,
+            info.work_y,
+            info.work_width,
+            info.work_height,
+            info.scale_milli,
+            flag(info.valid),
+        ))
+    }
+}
+
+fn main() {
+    var view = fn():ui.node_t {
+        report_monitors()
+        return ui.column().pad(24).gap(12).with_children([
+            ui.heading('NaxUI monitor probe'),
+            ui.muted_text(
+                'Logs logical monitor geometry, work area, primary index and ' +
+                'window scale for smoke verification.',
+            ),
+        ])
+    }
+    var ok = native.run('NaxUI Monitor Probe', 480, 320, view)
+    if !ok {
+        println('[NaxUI] monitor-probe backend unavailable')
+    }
+}

@@ -18,9 +18,13 @@
 
 #include "image.h"
 #include "platform.h"
+#include "transform.h"
 
 typedef struct _cairo cairo_t;
 typedef struct _cairo_surface cairo_surface_t;
+typedef struct {
+    double xx, yx, xy, yy, x0, y0;
+} cairo_matrix_t;
 
 extern cairo_t *cairo_create(cairo_surface_t *);
 extern void cairo_destroy(cairo_t *);
@@ -48,6 +52,7 @@ extern void cairo_select_font_face(cairo_t *cr, const char *family, int slant, i
 extern void cairo_set_font_size(cairo_t *cr, double size);
 extern void cairo_save(cairo_t *cr);
 extern void cairo_restore(cairo_t *cr);
+extern void cairo_transform(cairo_t *cr, const cairo_matrix_t *matrix);
 extern void cairo_clip(cairo_t *cr);
 extern void cairo_translate(cairo_t *cr, double x, double y);
 extern void cairo_scale(cairo_t *cr, double sx, double sy);
@@ -72,6 +77,7 @@ void ntx_draw_text_styled(cairo_t *cr, const char *text, int x, int y, int size,
 // ng_open() successfully created an EGL window surface.
 int ng_open(void *display, unsigned long window, int w, int h);
 int ng_open_external(int w, int h, int desktop_gl);
+int ng_select_window(int id);
 void ng_clear(int rgb);
 void ng_rect(int x, int y, int w, int h, int rgb, int alpha, int radius);
 void ng_stroke(int x, int y, int w, int h, int rgb, int alpha, int radius, int width);
@@ -84,12 +90,19 @@ int ng_image(int x, int y, int w, int h, const char *path, int opacity);
 void ng_resize(int w, int h);
 void ng_push_clip(int x, int y, int w, int h);
 void ng_pop_clip(void);
+void ng_push_transform(int center_x, int center_y, int translate_x, int translate_y,
+                       int scale_milli, int rotate_milli);
+void ng_pop_transform(void);
+void ng_push_affine(int a, int b, int c, int d, int tx, int ty);
+void ng_pop_affine(void);
 void ng_present(void);
 void ng_close(void);
 
 #ifdef NAXUI_GTK_A11Y
 void *nax_gtk_area_new(void);
 void nax_gtk_set_a11y_json(const char *json);
+void nax_gtk_set_a11y_selection(const char *path, int byte_anchor,
+                                int byte_caret, int active);
 void nax_gtk_prepare_a11y(void);
 #endif
 
@@ -100,6 +113,7 @@ static cairo_t *g_cr = NULL;
 static int g_is_snapshot = 0;
 static int g_use_gl = 0;
 static int g_use_gtk = 0;
+static int g_cairo_transform_depth = 0;
 static int g_event = 0;
 static int g_event_x = 0;
 static int g_event_y = 0;
@@ -112,8 +126,10 @@ static char g_event_text[65536];
 static int g_event_shift = 0;
 static int g_event_ctrl = 0;
 static int g_event_alt = 0;
-static int g_width = 0;
-static int g_height = 0;
+static int g_event_meta = 0;
+static int g_event_repeat = 0;
+static unsigned long g_last_key = 0;
+static int g_last_key_down = 0;
 static XIM g_im = NULL;
 static XIC g_ic = NULL;
 
@@ -165,6 +181,7 @@ typedef struct {
 #define NX_GDK_POINTER_MOTION_MASK 4u
 #define NX_GDK_BUTTON_PRESS_MASK 256u
 #define NX_GDK_KEY_PRESS_MASK 1024u
+#define NX_GDK_KEY_RELEASE_MASK 2048u
 #define NX_GDK_ENTER_NOTIFY_MASK 4096u
 #define NX_GDK_LEAVE_NOTIFY_MASK 8192u
 
@@ -183,12 +200,23 @@ typedef void *(*PFN_gtk_widget_get_window)(void *);
 typedef int (*PFN_gtk_widget_get_allocated_width)(void *);
 typedef int (*PFN_gtk_widget_get_allocated_height)(void *);
 typedef void (*PFN_gtk_window_present)(void *);
+typedef void (*PFN_gtk_window_maximize)(void *);
+typedef void (*PFN_gtk_window_unmaximize)(void *);
+typedef void (*PFN_gtk_window_iconify)(void *);
+typedef void (*PFN_gtk_window_deiconify)(void *);
+typedef void (*PFN_gtk_window_fullscreen)(void *);
+typedef void (*PFN_gtk_window_unfullscreen)(void *);
+typedef void (*PFN_gtk_window_move)(void *, int, int);
+typedef void (*PFN_gtk_window_get_position)(void *, int *, int *);
+typedef void (*PFN_gtk_window_set_decorated)(void *, int);
+typedef int (*PFN_gtk_window_get_decorated)(void *);
 typedef int (*PFN_gtk_events_pending)(void);
 typedef int (*PFN_gtk_main_iteration_do)(int);
 typedef void *(*PFN_gtk_gl_area_new)(void);
 typedef void (*PFN_gtk_gl_area_set_has_depth_buffer)(void *, gboolean);
 typedef void (*PFN_gtk_gl_area_make_current)(void *);
 typedef void *(*PFN_gtk_gl_area_get_error)(void *);
+typedef void *(*PFN_gtk_gl_area_get_context)(void *);
 typedef void *(*PFN_gtk_im_multicontext_new)(void);
 typedef void (*PFN_gtk_im_context_set_client_window)(void *, void *);
 typedef gboolean (*PFN_gtk_im_context_filter_keypress)(void *, void *);
@@ -209,6 +237,14 @@ typedef gboolean (*PFN_gdk_event_get_scroll_direction)(const void *, int *);
 typedef gboolean (*PFN_gdk_event_get_scroll_deltas)(const void *, double *, double *);
 typedef void *(*PFN_gdk_display_get_default)(void);
 typedef const char *(*PFN_gdk_display_get_name)(void *);
+typedef int (*PFN_gdk_display_get_n_monitors)(void *);
+typedef void *(*PFN_gdk_display_get_monitor)(void *, int);
+typedef void *(*PFN_gdk_display_get_monitor_at_window)(void *, void *);
+typedef void (*PFN_gdk_monitor_get_geometry)(void *, GdkRectangle *);
+typedef void (*PFN_gdk_monitor_get_workarea)(void *, GdkRectangle *);
+typedef int (*PFN_gdk_monitor_get_scale_factor)(void *);
+typedef int (*PFN_gdk_monitor_is_primary)(void *);
+typedef gboolean (*PFN_gdk_window_get_origin)(void *, int *, int *);
 typedef int (*PFN_g_type_check_instance_is_a)(void *, GType);
 typedef GType (*PFN_gdk_x11_display_get_type)(void);
 typedef void *(*PFN_gdk_x11_display_get_xdisplay)(void *);
@@ -235,10 +271,34 @@ typedef void *(*PFN_gtk_message_dialog_new)(void *, int, int, int,
                                              const char *, ...);
 typedef void *(*PFN_gtk_dialog_add_button)(void *, const char *, int);
 
+// XRandR 1.5 monitor layout, loaded lazily so the X11/EGL and Cairo fallbacks
+// do not gain a hard libXrandr link dependency. The struct mirrors
+// XRRMonitorInfo; only the fields NaxUI consumes are declared.
+typedef struct {
+    unsigned long name;
+    int primary;
+    int automatic;
+    int noutput;
+    int x;
+    int y;
+    int width;
+    int height;
+    int mwidth;
+    int mheight;
+    void *outputs;
+} nax_xrr_monitor_info_t;
+typedef nax_xrr_monitor_info_t *(*PFN_XRRGetMonitors)(Display *, Window, int,
+                                                      int *);
+typedef void (*PFN_XRRFreeMonitors)(nax_xrr_monitor_info_t *);
+
 static void *g_gtk_lib = NULL;
 static void *g_gdk_lib = NULL;
 static void *g_gobject_lib = NULL;
 static void *g_glib_lib = NULL;
+static void *g_xrandr_lib = NULL;
+static PFN_XRRGetMonitors xrr_get_monitors;
+static PFN_XRRFreeMonitors xrr_free_monitors;
+static int g_xrandr_checked = 0;
 static PFN_gtk_init_check gtk_init_check;
 static PFN_gtk_window_new gtk_window_new;
 static PFN_gtk_window_set_title gtk_window_set_title;
@@ -254,12 +314,23 @@ static PFN_gtk_widget_get_window gtk_widget_get_window;
 static PFN_gtk_widget_get_allocated_width gtk_widget_get_allocated_width;
 static PFN_gtk_widget_get_allocated_height gtk_widget_get_allocated_height;
 static PFN_gtk_window_present gtk_window_present;
+static PFN_gtk_window_maximize gtk_window_maximize;
+static PFN_gtk_window_unmaximize gtk_window_unmaximize;
+static PFN_gtk_window_iconify gtk_window_iconify;
+static PFN_gtk_window_deiconify gtk_window_deiconify;
+static PFN_gtk_window_fullscreen gtk_window_fullscreen;
+static PFN_gtk_window_unfullscreen gtk_window_unfullscreen;
+static PFN_gtk_window_move gtk_window_move;
+static PFN_gtk_window_get_position gtk_window_get_position;
+static PFN_gtk_window_set_decorated gtk_window_set_decorated;
+static PFN_gtk_window_get_decorated gtk_window_get_decorated;
 static PFN_gtk_events_pending gtk_events_pending;
 static PFN_gtk_main_iteration_do gtk_main_iteration_do;
 static PFN_gtk_gl_area_new gtk_gl_area_new;
 static PFN_gtk_gl_area_set_has_depth_buffer gtk_gl_area_set_has_depth_buffer;
 static PFN_gtk_gl_area_make_current gtk_gl_area_make_current;
 static PFN_gtk_gl_area_get_error gtk_gl_area_get_error;
+static PFN_gtk_gl_area_get_context gtk_gl_area_get_context;
 static PFN_gtk_im_multicontext_new gtk_im_multicontext_new;
 static PFN_gtk_im_context_set_client_window gtk_im_context_set_client_window;
 static PFN_gtk_im_context_filter_keypress gtk_im_context_filter_keypress;
@@ -280,6 +351,14 @@ static PFN_gdk_event_get_scroll_direction gdk_event_get_scroll_direction;
 static PFN_gdk_event_get_scroll_deltas gdk_event_get_scroll_deltas;
 static PFN_gdk_display_get_default gdk_display_get_default;
 static PFN_gdk_display_get_name gdk_display_get_name;
+static PFN_gdk_display_get_n_monitors gdk_display_get_n_monitors;
+static PFN_gdk_display_get_monitor gdk_display_get_monitor;
+static PFN_gdk_display_get_monitor_at_window gdk_display_get_monitor_at_window;
+static PFN_gdk_monitor_get_geometry gdk_monitor_get_geometry;
+static PFN_gdk_monitor_get_workarea gdk_monitor_get_workarea;
+static PFN_gdk_monitor_get_scale_factor gdk_monitor_get_scale_factor;
+static PFN_gdk_monitor_is_primary gdk_monitor_is_primary;
+static PFN_gdk_window_get_origin gdk_window_get_origin;
 static PFN_g_type_check_instance_is_a g_type_check_instance_is_a;
 static PFN_gdk_x11_display_get_type gdk_x11_display_get_type;
 static PFN_gdk_x11_display_get_xdisplay gdk_x11_display_get_xdisplay;
@@ -306,13 +385,71 @@ static PFN_gtk_file_chooser_set_filter gtk_file_chooser_set_filter;
 static PFN_gtk_message_dialog_new gtk_message_dialog_new;
 static PFN_gtk_dialog_add_button gtk_dialog_add_button;
 
-static int g_gtk_active = 0;
-static void *g_gtk_window = NULL;
-static void *g_gtk_area = NULL;
-static void *g_gtk_im = NULL;
+#define NU_MAX_WINDOWS 16
+
+typedef struct {
+    int open;
+    int gtk_active;
+    void *gtk_window;
+    void *gtk_area;
+    void *gtk_im;
+    int width;
+    int height;
+    char title[512];
+    int mode;
+    int borderless;
+    int destroy_requested;
+} nu_gtk_window_t;
+
+static nu_gtk_window_t g_windows[NU_MAX_WINDOWS];
+static int g_current_window = 0;
+static int g_event_window = -1;
+static int g_gtk_initialized = 0;
+static int g_closing_window = -1;
+
+#define g_gtk_active (g_windows[g_current_window].gtk_active)
+#define g_gtk_window (g_windows[g_current_window].gtk_window)
+#define g_gtk_area (g_windows[g_current_window].gtk_area)
+#define g_gtk_im (g_windows[g_current_window].gtk_im)
+#define g_window_title (g_windows[g_current_window].title)
+#define g_width (g_windows[g_current_window].width)
+#define g_height (g_windows[g_current_window].height)
 static int g_window_count = 0;
-static char g_window_title[512] = "";
 static GdkAtom g_gtk_clipboard_atom = NULL;
+
+static int nax_select_slot(int id) {
+    if (id < 0 || id >= NU_MAX_WINDOWS) return 0;
+    g_current_window = id;
+    ng_select_window(id);
+    return 1;
+}
+
+// Signal user_data must distinguish window 0 from NULL. Encode the id as
+// id + 1 so every callback carries a non-null pointer; a NULL user_data then
+// means "no window context" and must not silently select window 0.
+static void *nax_window_signal_data(int id) {
+    return (void *) (intptr_t) (id + 1);
+}
+
+// GTK signal user_data carries the window id. Select it before any callback
+// touches g_gtk_* or the renderer's per-window queue. Selecting a window does
+// not associate an event with it: render/size callbacks run independently and
+// must not steal the routing id from a pending input event.
+static int nax_enter_signal_window(void *data) {
+    if (!data) return g_current_window;
+    int id = (int) (intptr_t) data - 1;
+    if (id >= 0 && id < NU_MAX_WINDOWS) {
+        nax_select_slot(id);
+    }
+    return g_current_window;
+}
+
+static int nax_emit_signal_event(void *data, int event) {
+    int id = nax_enter_signal_window(data);
+    g_event_window = id;
+    g_event = event;
+    return id;
+}
 
 int nu_open(int w, int h, const char *title);
 void nu_close(void);
@@ -369,12 +506,24 @@ static int gtk_load_libs(void) {
     GTK_SYM(g_gtk_lib, gtk_widget_get_allocated_width);
     GTK_SYM(g_gtk_lib, gtk_widget_get_allocated_height);
     GTK_SYM(g_gtk_lib, gtk_window_present);
+    GTK_SYM(g_gtk_lib, gtk_window_maximize);
+    GTK_SYM(g_gtk_lib, gtk_window_unmaximize);
+    GTK_SYM(g_gtk_lib, gtk_window_iconify);
+    GTK_SYM(g_gtk_lib, gtk_window_deiconify);
+    GTK_SYM(g_gtk_lib, gtk_window_fullscreen);
+    GTK_SYM(g_gtk_lib, gtk_window_unfullscreen);
+    GTK_SYM(g_gtk_lib, gtk_window_move);
+    GTK_SYM(g_gtk_lib, gtk_window_get_position);
+    GTK_SYM(g_gtk_lib, gtk_window_set_decorated);
+    GTK_SYM(g_gtk_lib, gtk_window_get_decorated);
     GTK_SYM(g_gtk_lib, gtk_events_pending);
     GTK_SYM(g_gtk_lib, gtk_main_iteration_do);
     GTK_SYM(g_gtk_lib, gtk_gl_area_new);
     GTK_SYM(g_gtk_lib, gtk_gl_area_set_has_depth_buffer);
     GTK_SYM(g_gtk_lib, gtk_gl_area_make_current);
     GTK_SYM(g_gtk_lib, gtk_gl_area_get_error);
+    gtk_gl_area_get_context =
+        (PFN_gtk_gl_area_get_context) dlsym(g_gtk_lib, "gtk_gl_area_get_context");
     GTK_SYM(g_gtk_lib, gtk_im_multicontext_new);
     GTK_SYM(g_gtk_lib, gtk_im_context_set_client_window);
     GTK_SYM(g_gtk_lib, gtk_im_context_filter_keypress);
@@ -395,6 +544,28 @@ static int gtk_load_libs(void) {
     GTK_SYM(g_gdk_lib, gdk_event_get_scroll_deltas);
     GTK_SYM(g_gdk_lib, gdk_display_get_default);
     GTK_SYM(g_gdk_lib, gdk_display_get_name);
+    GTK_SYM(g_gdk_lib, gdk_window_get_origin);
+    gdk_display_get_n_monitors =
+        (PFN_gdk_display_get_n_monitors) dlsym(g_gdk_lib,
+                                               "gdk_display_get_n_monitors");
+    gdk_display_get_monitor =
+        (PFN_gdk_display_get_monitor) dlsym(g_gdk_lib,
+                                            "gdk_display_get_monitor");
+    gdk_display_get_monitor_at_window =
+        (PFN_gdk_display_get_monitor_at_window) dlsym(
+            g_gdk_lib, "gdk_display_get_monitor_at_window");
+    gdk_monitor_get_geometry =
+        (PFN_gdk_monitor_get_geometry) dlsym(g_gdk_lib,
+                                            "gdk_monitor_get_geometry");
+    gdk_monitor_get_workarea =
+        (PFN_gdk_monitor_get_workarea) dlsym(g_gdk_lib,
+                                            "gdk_monitor_get_workarea");
+    gdk_monitor_get_scale_factor =
+        (PFN_gdk_monitor_get_scale_factor) dlsym(
+            g_gdk_lib, "gdk_monitor_get_scale_factor");
+    gdk_monitor_is_primary =
+        (PFN_gdk_monitor_is_primary) dlsym(g_gdk_lib,
+                                           "gdk_monitor_is_primary");
     GTK_SYM(g_gobject_lib, g_signal_connect_data);
     GTK_SYM(g_gobject_lib, g_object_unref);
     GTK_SYM(g_glib_lib, g_free);
@@ -1129,14 +1300,14 @@ static void gtk_copy_event_text(const char *text) {
 
 static void gtk_clipboard_text_cb(void *clipboard, const char *text, void *data) {
     (void) clipboard;
-    (void) data;
+    nax_enter_signal_window(data);
     if (!text) return;
     gtk_copy_event_text(text);
-    g_event = 6;
+    nax_emit_signal_event(data, 6);
 }
 
 static void gtk_commit_cb(void *context, const char *text, void *data) {
-    (void) data;
+    nax_enter_signal_window(data);
     if (!text || !text[0]) return;
     if (getenv("NAXUI_IME_TRACE")) {
         fprintf(stderr, "naxui-ime: commit text=%s bytes=%d\n", text,
@@ -1148,11 +1319,11 @@ static void gtk_commit_cb(void *context, const char *text, void *data) {
     g_preedit_caret = 0;
     g_preedit_active = 0;
     if (gtk_im_context_reset) gtk_im_context_reset(context);
-    g_event = 4;
+    nax_emit_signal_event(data, 4);
 }
 
 static void gtk_preedit_changed_cb(void *context, void *data) {
-    (void) data;
+    nax_enter_signal_window(data);
     if (!context || !gtk_im_context_get_preedit_string) return;
 #ifdef NAXUI_TEST_HOOKS
     if (g_test_preedit_enabled) {
@@ -1193,8 +1364,14 @@ static void gtk_preedit_changed_cb(void *context, void *data) {
 
 static gboolean gtk_draw_cb(void *area, void *cr, void *data) {
     (void) cr;
-    (void) data;
+    nax_enter_signal_window(data);
     if (!area || !gtk_gl_area_make_current) return 0;
+    if (gtk_gl_area_get_context && !gtk_gl_area_get_context(area)) {
+        // GtkGLArea can emit render before realization; retry once the
+        // widget owns a context instead of poisoning the GL error state.
+        if (gtk_widget_queue_draw) gtk_widget_queue_draw(area);
+        return 0;
+    }
     gtk_gl_area_make_current(area);
     if (gtk_gl_area_get_error && gtk_gl_area_get_error(area)) {
         fprintf(stderr, "native: GtkGLArea context is not available\n");
@@ -1204,11 +1381,33 @@ static gboolean gtk_draw_cb(void *area, void *cr, void *data) {
     return 1;
 }
 
-static gboolean gtk_key_cb(void *widget, void *event, void *data) {
-    (void) widget;
-    (void) data;
+// GDK keyvals and X11 KeySyms share the same numeric ABI. Returning zero
+// means the key is text input (or unhandled) rather than a stable token.
+static int nax_key_token(unsigned long key, int ctrl) {
+    if (key == 0xff51) return 1001;
+    if (key == 0xff53) return 1002;
+    if (key == 0xff50) return 1003;
+    if (key == 0xff57) return 1004;
+    if (key == 0xff52) return 1005;
+    if (key == 0xff54) return 1006;
+    if (key == 0xff55) return 1008;
+    if (key == 0xff56) return 1009;
+    if (key == 0xffff) return 1007;
+    if (key == 0xff08) return 8;
+    if (key == 0xff09) return 9;
+    if (key == 0xff1b) return 27;
+    if (key == 0xff0d) return 13;
+    if (ctrl && (key == 'a' || key == 'A')) return 1010;
+    if (ctrl && (key == 'c' || key == 'C')) return 1020;
+    if (ctrl && (key == 'x' || key == 'X')) return 1021;
+    if (ctrl && (key == 'v' || key == 'V')) return 1022;
+    return 0;
+}
+
+static gboolean gtk_key_event(void *event, void *data, int release) {
     if (!event) return 0;
-    if (g_gtk_im && gtk_im_context_filter_keypress(g_gtk_im, event)) {
+    if (!release && g_gtk_im &&
+        gtk_im_context_filter_keypress(g_gtk_im, event)) {
         return 1;
     }
     guint key = 0;
@@ -1218,35 +1417,42 @@ static gboolean gtk_key_cb(void *widget, void *event, void *data) {
     g_event_shift = (state & 1) ? 1 : 0;
     g_event_ctrl = (state & 4) ? 1 : 0;
     g_event_alt = (state & 8) ? 1 : 0;
-    g_event = 3;
-    g_event_key = 0;
-    if (key == 0xff51) g_event_key = 1001;
-    else if (key == 0xff53) g_event_key = 1002;
-    else if (key == 0xff50) g_event_key = 1003;
-    else if (key == 0xff57) g_event_key = 1004;
-    else if (key == 0xff52) g_event_key = 1005;
-    else if (key == 0xff54) g_event_key = 1006;
-    else if (key == 0xff55) g_event_key = 1008;
-    else if (key == 0xff56) g_event_key = 1009;
-    else if (key == 0xffff) g_event_key = 1007;
-    else if (key == 0xff08) g_event_key = 8;
-    else if (key == 0xff09) g_event_key = 9;
-    else if (key == 0xff1b) g_event_key = 27;
-    else if (key == 0xff0d) g_event_key = 13;
-    else if ((state & 4) && (key == 'a' || key == 'A')) g_event_key = 1010;
-    else if ((state & 4) && (key == 'c' || key == 'C')) g_event_key = 1020;
-    else if ((state & 4) && (key == 'x' || key == 'X')) g_event_key = 1021;
-    else if ((state & 4) && (key == 'v' || key == 'V')) g_event_key = 1022;
+    g_event_meta = (state & ((1u << 26) | (1u << 27) | (1u << 28))) ? 1 : 0;
+    g_event_key = nax_key_token(key, g_event_ctrl);
+    if (release) {
+        g_event_repeat = 0;
+        g_last_key = 0;
+        g_last_key_down = 0;
+        if (g_event_key == 0) return 0;
+        nax_emit_signal_event(data, NU_EVENT_KEY_UP);
+        return 1;
+    }
+    g_event_repeat = (g_last_key == key && g_last_key_down) ? 1 : 0;
+    g_last_key = key;
+    g_last_key_down = 1;
     if (g_event_key == 0) {
         g_event = 0;
         return 1;
     }
+    nax_emit_signal_event(data, 3);
     return 1;
+}
+
+static gboolean gtk_key_cb(void *widget, void *event, void *data) {
+    (void) widget;
+    nax_enter_signal_window(data);
+    return gtk_key_event(event, data, 0);
+}
+
+static gboolean gtk_key_release_cb(void *widget, void *event, void *data) {
+    (void) widget;
+    nax_enter_signal_window(data);
+    return gtk_key_event(event, data, 1);
 }
 
 static gboolean gtk_button_cb(void *widget, void *event, void *data) {
     (void) widget;
-    (void) data;
+    nax_enter_signal_window(data);
     if (!event) return 0;
     guint button = 0;
     double x = 0, y = 0;
@@ -1260,11 +1466,11 @@ static gboolean gtk_button_cb(void *widget, void *event, void *data) {
     g_event_ctrl = (state & 4) ? 1 : 0;
     g_event_alt = (state & 8) ? 1 : 0;
     if (button == 1) {
-        g_event = 1;
+        nax_emit_signal_event(data, 1);
         return 1;
     }
     if (button == 4 || button == 5) {
-        g_event = 5;
+        nax_emit_signal_event(data, 5);
         g_event_scroll = button == 4 ? 40 : -40;
         return 1;
     }
@@ -1273,7 +1479,7 @@ static gboolean gtk_button_cb(void *widget, void *event, void *data) {
 
 static gboolean gtk_scroll_cb(void *widget, void *event, void *data) {
     (void) widget;
-    (void) data;
+    nax_enter_signal_window(data);
     if (!event) return 0;
     double x = 0, y = 0;
     if (gdk_event_get_coords) gdk_event_get_coords(event, &x, &y);
@@ -1292,19 +1498,20 @@ static gboolean gtk_scroll_cb(void *widget, void *event, void *data) {
     } else {
         return 0;
     }
-    g_event = 5;
+    nax_emit_signal_event(data, 5);
     g_event_x = (int) x;
     g_event_y = (int) y;
     g_event_shift = 0;
     g_event_ctrl = 0;
     g_event_alt = 0;
+    g_event_meta = 0;
     return 1;
 }
 
 static gboolean gtk_motion_cb(void *widget, void *event, void *data) {
     double x = 0, y = 0;
     (void) widget;
-    (void) data;
+    nax_enter_signal_window(data);
     if (!event) return 0;
     if (gdk_event_get_coords) gdk_event_get_coords(event, &x, &y);
     g_event_x = (int) x;
@@ -1312,7 +1519,8 @@ static gboolean gtk_motion_cb(void *widget, void *event, void *data) {
     g_event_shift = 0;
     g_event_ctrl = 0;
     g_event_alt = 0;
-    g_event = NU_EVENT_POINTER_MOVE;
+    g_event_meta = 0;
+    nax_emit_signal_event(data, NU_EVENT_POINTER_MOVE);
     return 1;
 }
 
@@ -1323,33 +1531,34 @@ static gboolean gtk_enter_cb(void *widget, void *event, void *data) {
 static gboolean gtk_leave_cb(void *widget, void *event, void *data) {
     (void) widget;
     (void) event;
-    (void) data;
-    g_event = NU_EVENT_POINTER_LEAVE;
+    nax_enter_signal_window(data);
+    nax_emit_signal_event(data, NU_EVENT_POINTER_LEAVE);
     return 1;
 }
 
 static void gtk_destroy_cb(void *widget, void *data) {
     (void) widget;
-    (void) data;
-    g_event = 2;
+    int id = nax_enter_signal_window(data);
+    g_windows[id].destroy_requested = 1;
+    if (g_closing_window != id) nax_emit_signal_event(data, 2);
 }
 
 static void gtk_size_allocate_cb(void *widget, GdkRectangle *alloc, void *data) {
     (void) widget;
-    (void) data;
+    nax_enter_signal_window(data);
     if (!alloc || alloc->width < 1 || alloc->height < 1) return;
     if (alloc->width == g_width && alloc->height == g_height) return;
     g_width = alloc->width;
     g_height = alloc->height;
     g_event_width = alloc->width;
     g_event_height = alloc->height;
-    g_event = 7;
+    nax_emit_signal_event(data, 7);
 }
 
 static gboolean gtk_focus_in_cb(void *widget, void *event, void *data) {
     (void) widget;
     (void) event;
-    (void) data;
+    nax_enter_signal_window(data);
     if (g_gtk_im) gtk_im_context_focus_in(g_gtk_im);
     return 0;
 }
@@ -1357,17 +1566,31 @@ static gboolean gtk_focus_in_cb(void *widget, void *event, void *data) {
 static gboolean gtk_focus_out_cb(void *widget, void *event, void *data) {
     (void) widget;
     (void) event;
-    (void) data;
+    nax_enter_signal_window(data);
     if (g_gtk_im) gtk_im_context_focus_out(g_gtk_im);
-    g_event = NU_EVENT_POINTER_BLUR;
+    nax_emit_signal_event(data, NU_EVENT_POINTER_BLUR);
     return 0;
+}
+
+static gboolean gtk_delete_cb(void *widget, void *event, void *data) {
+    (void) widget;
+    (void) event;
+    int id = nax_enter_signal_window(data);
+    g_windows[id].destroy_requested = 1;
+    if (g_closing_window != id) nax_emit_signal_event(data, 2);
+    // Let NaxUI destroy the window from the main loop so the GL context can
+    // be made current and its per-window resources released deterministically.
+    return 1;
 }
 
 static int gtk_open(int w, int h, const char *title) {
     if (!gtk_load_libs()) return 0;
-    if (!gtk_init_check(NULL, NULL)) {
-        fprintf(stderr, "native: GTK3 init failed\n");
-        return 0;
+    if (!g_gtk_initialized) {
+        if (!gtk_init_check(NULL, NULL)) {
+            fprintf(stderr, "native: GTK3 init failed\n");
+            return 0;
+        }
+        g_gtk_initialized = 1;
     }
     g_gtk_im = gtk_im_multicontext_new();
     g_gtk_window = gtk_window_new(0);
@@ -1384,26 +1607,32 @@ static int gtk_open(int w, int h, const char *title) {
     gtk_widget_add_events(g_gtk_area,
                           NX_GDK_BUTTON_PRESS_MASK |
                           NX_GDK_KEY_PRESS_MASK |
+                          NX_GDK_KEY_RELEASE_MASK |
                           NX_GDK_POINTER_MOTION_MASK |
                           NX_GDK_ENTER_NOTIFY_MASK |
                           NX_GDK_LEAVE_NOTIFY_MASK);
     gtk_widget_set_can_focus(g_gtk_area, 1);
     gtk_container_add(g_gtk_window, g_gtk_area);
-    g_signal_connect_data(g_gtk_area, "render", (void *) gtk_draw_cb, NULL, NULL, 0);
-    g_signal_connect_data(g_gtk_area, "key-press-event", (void *) gtk_key_cb, NULL, NULL, 0);
-    g_signal_connect_data(g_gtk_area, "button-press-event", (void *) gtk_button_cb, NULL, NULL, 0);
-    g_signal_connect_data(g_gtk_area, "scroll-event", (void *) gtk_scroll_cb, NULL, NULL, 0);
-    g_signal_connect_data(g_gtk_area, "motion-notify-event", (void *) gtk_motion_cb, NULL, NULL, 0);
-    g_signal_connect_data(g_gtk_area, "enter-notify-event", (void *) gtk_enter_cb, NULL, NULL, 0);
-    g_signal_connect_data(g_gtk_area, "leave-notify-event", (void *) gtk_leave_cb, NULL, NULL, 0);
-    g_signal_connect_data(g_gtk_area, "size-allocate", (void *) gtk_size_allocate_cb, NULL, NULL, 0);
-    g_signal_connect_data(g_gtk_area, "focus-in-event", (void *) gtk_focus_in_cb, NULL, NULL, 0);
-    g_signal_connect_data(g_gtk_area, "focus-out-event", (void *) gtk_focus_out_cb, NULL, NULL, 0);
-    g_signal_connect_data(g_gtk_window, "destroy", (void *) gtk_destroy_cb, NULL, NULL, 0);
+    void *window_data = nax_window_signal_data(g_current_window);
+    g_signal_connect_data(g_gtk_area, "render", (void *) gtk_draw_cb, window_data, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "key-press-event", (void *) gtk_key_cb, window_data, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "key-release-event", (void *) gtk_key_release_cb,
+                          window_data, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "button-press-event", (void *) gtk_button_cb, window_data, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "scroll-event", (void *) gtk_scroll_cb, window_data, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "motion-notify-event", (void *) gtk_motion_cb, window_data, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "enter-notify-event", (void *) gtk_enter_cb, window_data, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "leave-notify-event", (void *) gtk_leave_cb, window_data, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "size-allocate", (void *) gtk_size_allocate_cb, window_data, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "focus-in-event", (void *) gtk_focus_in_cb, window_data, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "focus-out-event", (void *) gtk_focus_out_cb, window_data, NULL, 0);
+    g_signal_connect_data(g_gtk_window, "delete-event", (void *) gtk_delete_cb, window_data, NULL, 0);
+    g_signal_connect_data(g_gtk_window, "destroy", (void *) gtk_destroy_cb, window_data, NULL, 0);
     if (g_gtk_im) {
-        g_signal_connect_data(g_gtk_im, "commit", (void *) gtk_commit_cb, NULL, NULL, 0);
+        g_signal_connect_data(g_gtk_im, "commit", (void *) gtk_commit_cb,
+                              window_data, NULL, 0);
         g_signal_connect_data(g_gtk_im, "preedit-changed",
-                              (void *) gtk_preedit_changed_cb, NULL, NULL, 0);
+                              (void *) gtk_preedit_changed_cb, window_data, NULL, 0);
     }
     gtk_widget_show_all(g_gtk_window);
     gtk_window_present(g_gtk_window);
@@ -1807,7 +2036,9 @@ void nu_request_paste(void) {
     if (g_gtk_active && g_gtk_clipboard_atom && gtk_clipboard_get) {
         void *clipboard = gtk_clipboard_get(g_gtk_clipboard_atom);
         if (clipboard && gtk_clipboard_request_text) {
-            gtk_clipboard_request_text(clipboard, (void *) gtk_clipboard_text_cb, NULL);
+            gtk_clipboard_request_text(
+                clipboard, (void *) gtk_clipboard_text_cb,
+                nax_window_signal_data(g_current_window));
         }
         return;
     }
@@ -1860,7 +2091,8 @@ int nu_open(int w, int h, const char *title) {
             }
             fprintf(stderr, "native: GTK3 + GtkGLArea window backend (%s)\n",
                     display_name ? display_name : "unknown display");
-            g_window_count = 1;
+            g_windows[g_current_window].open = 1;
+            g_window_count += 1;
             snprintf(g_window_title, sizeof(g_window_title), "%s",
                      title ? title : "NaxUI");
             return 1;
@@ -1878,6 +2110,13 @@ int nu_open(int w, int h, const char *title) {
             g_event = 0;
             ng_close();
         }
+        if (g_current_window != 0) {
+            fprintf(stderr,
+                    "native: Linux GTK multi-window failed for window id %d; "
+                    "additional windows require the GTK3 + GtkGLArea backend\n",
+                    g_current_window);
+            return 0;
+        }
         if (force_gtk) {
             fprintf(stderr, "native: GTK3 backend unavailable\n");
             return 0;
@@ -1892,7 +2131,7 @@ int nu_open(int w, int h, const char *title) {
     Atom wm_delete = XInternAtom(g_dpy, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(g_dpy, g_win, &wm_delete, 1);
     XSelectInput(g_dpy, g_win, ExposureMask | ButtonPressMask | StructureNotifyMask |
-                   KeyPressMask | FocusChangeMask | PointerMotionMask |
+                   KeyPressMask | KeyReleaseMask | FocusChangeMask | PointerMotionMask |
                    EnterWindowMask | LeaveWindowMask);
     a_clipboard = XInternAtom(g_dpy, "CLIPBOARD", False);
     a_utf8 = XInternAtom(g_dpy, "UTF8_STRING", False);
@@ -1961,7 +2200,8 @@ int nu_open(int w, int h, const char *title) {
     if (g_use_gl) {
         fprintf(stderr, "native: EGL/GLES2 window backend\n");
         g_is_snapshot = 0;
-        g_window_count = 1;
+        g_windows[g_current_window].open = 1;
+        g_window_count += 1;
         snprintf(g_window_title, sizeof(g_window_title), "%s",
                  title ? title : "NaxUI");
         return 1;
@@ -1970,39 +2210,87 @@ int nu_open(int w, int h, const char *title) {
     g_cr = cairo_create(g_surface);
     fprintf(stderr, "native: Cairo window backend\n");
     g_is_snapshot = 0;
-    g_window_count = 1;
+    g_windows[g_current_window].open = 1;
+    g_window_count += 1;
     snprintf(g_window_title, sizeof(g_window_title), "%s",
              title ? title : "NaxUI");
     return 1;
 }
 
 int nu_window_open(int id, int width, int height, const char *title) {
-    if (id < 0 || id >= 16) {
+    if (id < 0 || id >= NU_MAX_WINDOWS) {
         fprintf(stderr,
                 "native: Linux window id %d is outside the supported [0,15] range\n",
                 id);
         return 0;
     }
-    if (id != 0) {
+    nax_select_slot(id);
+    if (g_windows[id].open) return 1;
+    g_windows[id].mode = NU_WINDOW_MODE_RESTORED;
+    g_windows[id].borderless = 0;
+    if (id != 0 && !g_use_gtk) {
         fprintf(stderr,
-                "native: Linux GTK multi-window is fail-closed for window id %d: "
-                "native/gl.c owns one global GtkGLArea/EGL surface and one global "
-                "texture cache; only window id 0 is created\n",
+                "native: Linux window id %d requires the GTK3 + GtkGLArea backend; "
+                "the X11/EGL and Cairo fallbacks remain single-window\n",
                 id);
         return 0;
     }
-    if (g_window_count > 0) return 1;
-    return nu_open(width, height, title);
+    int opened = nu_open(width, height, title);
+    if (opened && id > 0) {
+        fprintf(stderr,
+                "native: Linux GTK multi-window enabled for window id %d\n",
+                id);
+    }
+    return opened;
 }
 
 int nu_window_close(int id) {
-    if (id != 0 || g_window_count <= 0) return 0;
+    if (id < 0 || id >= NU_MAX_WINDOWS || !g_windows[id].open) return 0;
+    if (g_use_gtk) {
+        if (!nax_select_slot(id)) return 0;
+        if (g_gtk_area && gtk_gl_area_make_current) {
+            gtk_gl_area_make_current(g_gtk_area);
+        }
+        ng_select_window(id);
+        ng_close();
+        if (g_gtk_im && gtk_im_context_set_client_window) {
+            gtk_im_context_set_client_window(g_gtk_im, NULL);
+        }
+        if (g_gtk_im && g_object_unref) g_object_unref(g_gtk_im);
+        g_gtk_im = NULL;
+        g_closing_window = id;
+        if (g_gtk_window && gtk_widget_destroy) {
+            gtk_widget_destroy(g_gtk_window);
+        }
+        g_closing_window = -1;
+        while (gtk_events_pending && gtk_main_iteration_do &&
+               gtk_events_pending()) {
+            gtk_main_iteration_do(0);
+        }
+        g_windows[id].gtk_window = NULL;
+        g_windows[id].gtk_area = NULL;
+        g_windows[id].gtk_im = NULL;
+        g_windows[id].gtk_active = 0;
+        g_windows[id].open = 0;
+        g_windows[id].destroy_requested = 0;
+        g_windows[id].title[0] = 0;
+        g_windows[id].mode = NU_WINDOW_MODE_RESTORED;
+        g_windows[id].borderless = 0;
+        if (g_window_count > 0) g_window_count -= 1;
+        if (g_event_window == id) {
+            g_event_window = -1;
+            g_event = 0;
+        }
+        return 1;
+    }
+    if (id != 0) return 0;
     nu_close();
     return 1;
 }
 
 int nu_window_focus(int id) {
-    if (id != 0 || g_window_count <= 0) return 0;
+    if (id < 0 || id >= NU_MAX_WINDOWS || !g_windows[id].open) return 0;
+    if (!nax_select_slot(id)) return 0;
     if (g_gtk_active && g_gtk_window && gtk_window_present) {
         gtk_window_present(g_gtk_window);
         return 1;
@@ -2017,18 +2305,524 @@ int nu_window_focus(int id) {
 }
 
 int nu_window_count(void) { return g_window_count; }
-int nu_window_exists(int id) { return id == 0 && g_window_count > 0 ? 1 : 0; }
-int nu_select_window(int id) { return nu_window_exists(id) ? 1 : 0; }
+int nu_window_exists(int id) {
+    return id >= 0 && id < NU_MAX_WINDOWS && g_windows[id].open ? 1 : 0;
+}
+int nu_select_window(int id) {
+    if (!nu_window_exists(id)) return 0;
+    if (!nax_select_slot(id)) return 0;
+    ng_select_window(id);
+    return 1;
+}
 const char *nu_window_title(int id) {
-    return id == 0 && g_window_count > 0 ? g_window_title : "";
+    return nu_window_exists(id) ? g_windows[id].title : "";
 }
 int nu_window_width(int id) {
-    return id == 0 && g_window_count > 0 ? g_width : 0;
+    return nu_window_exists(id) ? g_windows[id].width : 0;
 }
 int nu_window_height(int id) {
-    return id == 0 && g_window_count > 0 ? g_height : 0;
+    return nu_window_exists(id) ? g_windows[id].height : 0;
 }
-int nu_event_window(void) { return g_window_count > 0 ? 0 : -1; }
+
+static void nax_x11_wm_state(Window win, int add, const char *name_a,
+                             const char *name_b) {
+    if (!g_dpy || !win || !name_a) return;
+    Atom state_atom = XInternAtom(g_dpy, "_NET_WM_STATE", False);
+    Atom a = XInternAtom(g_dpy, name_a, False);
+    Atom b = (name_b && name_b[0]) ? XInternAtom(g_dpy, name_b, False) : 0;
+    XEvent event;
+    memset(&event, 0, sizeof(event));
+    event.xclient.type = ClientMessage;
+    event.xclient.window = win;
+    event.xclient.message_type = state_atom;
+    event.xclient.format = 32;
+    event.xclient.data.l[0] = add ? 1 : 0;
+    event.xclient.data.l[1] = (long) a;
+    event.xclient.data.l[2] = (long) b;
+    event.xclient.data.l[3] = 1;
+    XSendEvent(g_dpy, RootWindow(g_dpy, DefaultScreen(g_dpy)), False,
+               SubstructureRedirectMask | SubstructureNotifyMask, &event);
+    XFlush(g_dpy);
+}
+
+int nu_window_set_mode(int id, int mode) {
+    if (mode < NU_WINDOW_MODE_RESTORED || mode > NU_WINDOW_MODE_FULLSCREEN) {
+        return 0;
+    }
+    if (!nu_window_exists(id) || !nax_select_slot(id)) return 0;
+    if (g_use_gtk) {
+        if (!g_gtk_window || !gtk_window_maximize || !gtk_window_unmaximize ||
+            !gtk_window_iconify || !gtk_window_deiconify ||
+            !gtk_window_fullscreen || !gtk_window_unfullscreen) {
+            return 0;
+        }
+        if (mode == NU_WINDOW_MODE_RESTORED) {
+            gtk_window_deiconify(g_gtk_window);
+            gtk_window_unmaximize(g_gtk_window);
+            gtk_window_unfullscreen(g_gtk_window);
+            gtk_window_present(g_gtk_window);
+        } else if (mode == NU_WINDOW_MODE_MAXIMIZED) {
+            gtk_window_deiconify(g_gtk_window);
+            gtk_window_unfullscreen(g_gtk_window);
+            gtk_window_maximize(g_gtk_window);
+        } else if (mode == NU_WINDOW_MODE_MINIMIZED) {
+            gtk_window_iconify(g_gtk_window);
+        } else {
+            gtk_window_deiconify(g_gtk_window);
+            gtk_window_unmaximize(g_gtk_window);
+            gtk_window_fullscreen(g_gtk_window);
+        }
+        g_windows[id].mode = mode;
+        return 1;
+    }
+    if (id != 0 || !g_dpy || !g_win) return 0;
+    if (mode == NU_WINDOW_MODE_RESTORED) {
+        XMapWindow(g_dpy, g_win);
+        nax_x11_wm_state(g_win, 0, "_NET_WM_STATE_MAXIMIZED_VERT",
+                         "_NET_WM_STATE_MAXIMIZED_HORZ");
+        nax_x11_wm_state(g_win, 0, "_NET_WM_STATE_FULLSCREEN", NULL);
+        XFlush(g_dpy);
+    } else if (mode == NU_WINDOW_MODE_MAXIMIZED) {
+        XMapWindow(g_dpy, g_win);
+        nax_x11_wm_state(g_win, 0, "_NET_WM_STATE_FULLSCREEN", NULL);
+        nax_x11_wm_state(g_win, 1, "_NET_WM_STATE_MAXIMIZED_VERT",
+                         "_NET_WM_STATE_MAXIMIZED_HORZ");
+    } else if (mode == NU_WINDOW_MODE_MINIMIZED) {
+        XIconifyWindow(g_dpy, g_win, DefaultScreen(g_dpy));
+        XFlush(g_dpy);
+    } else {
+        XMapWindow(g_dpy, g_win);
+        nax_x11_wm_state(g_win, 0, "_NET_WM_STATE_MAXIMIZED_VERT",
+                         "_NET_WM_STATE_MAXIMIZED_HORZ");
+        nax_x11_wm_state(g_win, 1, "_NET_WM_STATE_FULLSCREEN", NULL);
+    }
+    g_windows[id].mode = mode;
+    return 1;
+}
+
+int nu_window_mode(int id) {
+    if (!nu_window_exists(id)) return -1;
+    return g_windows[id].mode;
+}
+
+int nu_window_set_position(int id, int x, int y) {
+    if (!nu_window_exists(id) || !nax_select_slot(id)) return 0;
+    if (g_use_gtk) {
+        if (!g_gtk_window || !gtk_window_move) return 0;
+        gtk_window_move(g_gtk_window, x, y);
+        return 1;
+    }
+    if (id != 0 || !g_dpy || !g_win) return 0;
+    XMoveWindow(g_dpy, g_win, x, y);
+    XFlush(g_dpy);
+    return 1;
+}
+
+// Return the window's origin in root/global coordinates. gtk_window_get_position
+// reports GTK's last requested position and can lag behind or disagree with the
+// window manager after maximize/restore; GdkWindow origin is the live value.
+// Subtract _NET_FRAME_EXTENTS so x/y round-trips with gtk_window_move, which
+// positions the window-manager frame rather than the client area.
+static int nax_x11_frame_offsets(Display *dpy, Window win, int *left, int *top) {
+    if (!dpy || !win) return 0;
+    Atom atom = XInternAtom(dpy, "_NET_FRAME_EXTENTS", False);
+    if (atom == None) return 0;
+    Atom actual_type = None;
+    int actual_format = 0;
+    unsigned long nitems = 0;
+    unsigned long bytes_after = 0;
+    unsigned char *data = NULL;
+    if (XGetWindowProperty(dpy, win, atom, 0, 4, False, XA_CARDINAL,
+                           &actual_type, &actual_format, &nitems,
+                           &bytes_after, &data) != Success) {
+        return 0;
+    }
+    if (!data || actual_type == None || actual_format != 32 || nitems < 4) {
+        if (data) XFree(data);
+        return 0;
+    }
+    long *extents = (long *) data;
+    *left = (int) extents[0];
+    *top = (int) extents[2];
+    XFree(data);
+    return 1;
+}
+
+static int nax_x11_window_root_position(Display *dpy, Window win, int *x, int *y) {
+    if (!dpy || !win) return 0;
+    Window child = 0;
+    int root_x = 0;
+    int root_y = 0;
+    if (!XTranslateCoordinates(dpy, win, DefaultRootWindow(dpy),
+                               0, 0, &root_x, &root_y, &child)) {
+        return 0;
+    }
+    int left = 0;
+    int top = 0;
+    nax_x11_frame_offsets(dpy, win, &left, &top);
+    *x = root_x - left;
+    *y = root_y - top;
+    return 1;
+}
+
+static int nax_gtk_x11_window_root_position(int *x, int *y) {
+    if (!g_gtk_window || !gtk_widget_get_window || !gdk_display_get_default ||
+        !g_type_check_instance_is_a || !gdk_x11_display_get_type ||
+        !gdk_x11_display_get_xdisplay || !gdk_x11_window_get_xid) {
+        return 0;
+    }
+    void *display = gdk_display_get_default();
+    if (!display || !g_type_check_instance_is_a(display, gdk_x11_display_get_type())) {
+        return 0;
+    }
+    void *gdk_window = gtk_widget_get_window(g_gtk_window);
+    if (!gdk_window) return 0;
+    Display *dpy = (Display *) gdk_x11_display_get_xdisplay(display);
+    Window xid = (Window) gdk_x11_window_get_xid(gdk_window);
+    return nax_x11_window_root_position(dpy, xid, x, y);
+}
+
+static int nax_window_root_position(int *x, int *y) {
+    if (g_use_gtk) {
+        if (nax_gtk_x11_window_root_position(x, y)) return 1;
+        if (!g_gtk_window || !gdk_window_get_origin || !gtk_widget_get_window) {
+            return 0;
+        }
+        void *gdk_window = gtk_widget_get_window(g_gtk_window);
+        if (!gdk_window) return 0;
+        return gdk_window_get_origin(gdk_window, x, y) ? 1 : 0;
+    }
+    return nax_x11_window_root_position(g_dpy, g_win, x, y);
+}
+
+int nu_window_position_known(int id) {
+    int x = 0;
+    int y = 0;
+    if (!nu_window_exists(id) || !nax_select_slot(id)) return 0;
+    if (nax_window_root_position(&x, &y)) return 1;
+    if (g_use_gtk) {
+        if (!g_gtk_window || !gtk_window_get_position) return 0;
+        gtk_window_get_position(g_gtk_window, &x, &y);
+        return 1;
+    }
+    return 0;
+}
+
+int nu_window_position_x(int id) {
+    int x = 0;
+    int y = 0;
+    if (!nu_window_exists(id) || !nax_select_slot(id)) return 0;
+    if (nax_window_root_position(&x, &y)) return x;
+    if (g_use_gtk) {
+        if (!g_gtk_window || !gtk_window_get_position) return 0;
+        gtk_window_get_position(g_gtk_window, &x, &y);
+        return x;
+    }
+    return 0;
+}
+
+int nu_window_position_y(int id) {
+    int x = 0;
+    int y = 0;
+    if (!nu_window_exists(id) || !nax_select_slot(id)) return 0;
+    if (nax_window_root_position(&x, &y)) return y;
+    if (g_use_gtk) {
+        if (!g_gtk_window || !gtk_window_get_position) return 0;
+        gtk_window_get_position(g_gtk_window, &x, &y);
+        return y;
+    }
+    return 0;
+}
+
+int nu_window_set_borderless(int id, int borderless) {
+    if (!nu_window_exists(id) || !nax_select_slot(id)) return 0;
+    if (g_use_gtk) {
+        if (!g_gtk_window || !gtk_window_set_decorated) return 0;
+        gtk_window_set_decorated(g_gtk_window, borderless ? 0 : 1);
+        g_windows[id].borderless = borderless ? 1 : 0;
+        return 1;
+    }
+    if (id != 0 || !g_dpy || !g_win) return 0;
+    XSetWindowAttributes attrs;
+    memset(&attrs, 0, sizeof(attrs));
+    attrs.override_redirect = borderless ? True : False;
+    XChangeWindowAttributes(g_dpy, g_win, CWOverrideRedirect, &attrs);
+    XFlush(g_dpy);
+    g_windows[id].borderless = borderless ? 1 : 0;
+    return 1;
+}
+
+int nu_window_borderless(int id) {
+    if (!nu_window_exists(id) || !nax_select_slot(id)) return -1;
+    if (g_use_gtk) {
+        if (!g_gtk_window || !gtk_window_get_decorated) return -1;
+        return gtk_window_get_decorated(g_gtk_window) ? 0 : 1;
+    }
+    if (id != 0 || !g_dpy || !g_win) return -1;
+    XWindowAttributes attrs;
+    if (!XGetWindowAttributes(g_dpy, g_win, &attrs)) return -1;
+    return attrs.override_redirect ? 1 : 0;
+}
+
+typedef struct {
+    int x;
+    int y;
+    int width;
+    int height;
+    int work_x;
+    int work_y;
+    int work_width;
+    int work_height;
+    int scale_milli;
+    int primary;
+} nax_monitor_snapshot_t;
+
+static int nax_gtk_monitor_api_ready(void) {
+    return g_gtk_initialized && gdk_display_get_default &&
+           gdk_display_get_n_monitors && gdk_display_get_monitor &&
+           gdk_monitor_get_geometry;
+}
+
+static int nax_gtk_monitor_count(void) {
+    void *display;
+    int count;
+    if (!nax_gtk_monitor_api_ready()) return 0;
+    display = gdk_display_get_default();
+    if (!display) return 0;
+    count = gdk_display_get_n_monitors(display);
+    if (count < 0) return 0;
+    if (count > NU_MONITOR_MAX) count = NU_MONITOR_MAX;
+    return count;
+}
+
+static int nax_gtk_monitor_snapshot(int index, nax_monitor_snapshot_t *out) {
+    void *display;
+    void *monitor;
+    GdkRectangle geometry;
+    GdkRectangle workarea;
+    if (!out || index < 0 || !nax_gtk_monitor_api_ready()) return 0;
+    display = gdk_display_get_default();
+    if (!display || index >= gdk_display_get_n_monitors(display)) return 0;
+    monitor = gdk_display_get_monitor(display, index);
+    if (!monitor) return 0;
+    memset(&geometry, 0, sizeof(geometry));
+    gdk_monitor_get_geometry(monitor, &geometry);
+    memset(&workarea, 0, sizeof(workarea));
+    if (gdk_monitor_get_workarea) {
+        gdk_monitor_get_workarea(monitor, &workarea);
+    }
+    if (workarea.width <= 0 || workarea.height <= 0) {
+        workarea.x = geometry.x;
+        workarea.y = geometry.y;
+        workarea.width = geometry.width;
+        workarea.height = geometry.height;
+    }
+    out->x = geometry.x;
+    out->y = geometry.y;
+    out->width = geometry.width;
+    out->height = geometry.height;
+    out->work_x = workarea.x;
+    out->work_y = workarea.y;
+    out->work_width = workarea.width;
+    out->work_height = workarea.height;
+    out->scale_milli = gdk_monitor_get_scale_factor
+        ? gdk_monitor_get_scale_factor(monitor) * 1000
+        : 1000;
+    if (out->scale_milli <= 0) out->scale_milli = 1000;
+    out->primary = gdk_monitor_is_primary
+        ? (gdk_monitor_is_primary(monitor) ? 1 : 0)
+        : (index == 0 ? 1 : 0);
+    return 1;
+}
+
+static void nax_xrandr_load(void) {
+    if (g_xrandr_checked) return;
+    g_xrandr_checked = 1;
+    g_xrandr_lib = dlopen("libXrandr.so.2", RTLD_NOW | RTLD_LOCAL);
+    if (!g_xrandr_lib) return;
+    xrr_get_monitors = (PFN_XRRGetMonitors) dlsym(g_xrandr_lib,
+                                                  "XRRGetMonitors");
+    xrr_free_monitors = (PFN_XRRFreeMonitors) dlsym(g_xrandr_lib,
+                                                    "XRRFreeMonitors");
+    if (!xrr_get_monitors || !xrr_free_monitors) {
+        xrr_get_monitors = NULL;
+        xrr_free_monitors = NULL;
+    }
+}
+
+static int nax_x11_monitor_snapshot(int index, nax_monitor_snapshot_t *out) {
+    Display *display;
+    int owned = 0;
+    int count = 0;
+    nax_xrr_monitor_info_t *monitors = NULL;
+    if (!out || index < 0) return 0;
+    display = g_dpy;
+    if (!display) {
+        display = XOpenDisplay(NULL);
+        if (!display) return 0;
+        owned = 1;
+    }
+    nax_xrandr_load();
+    if (xrr_get_monitors) {
+        monitors = xrr_get_monitors(display, DefaultRootWindow(display), True,
+                                    &count);
+    }
+    if (monitors && count > 0) {
+        nax_xrr_monitor_info_t *monitor;
+        if (index >= count) {
+            xrr_free_monitors(monitors);
+            if (owned) XCloseDisplay(display);
+            return 0;
+        }
+        monitor = &monitors[index];
+        out->x = monitor->x;
+        out->y = monitor->y;
+        out->width = monitor->width;
+        out->height = monitor->height;
+        // XRandR does not expose per-monitor work areas. Keep the monitor
+        // rectangle explicit rather than fabricating dock/taskbar insets.
+        out->work_x = monitor->x;
+        out->work_y = monitor->y;
+        out->work_width = monitor->width;
+        out->work_height = monitor->height;
+        out->scale_milli = 1000;
+        out->primary = monitor->primary ? 1 : 0;
+        xrr_free_monitors(monitors);
+        if (owned) XCloseDisplay(display);
+        return 1;
+    }
+    if (monitors) xrr_free_monitors(monitors);
+    if (index != 0) {
+        if (owned) XCloseDisplay(display);
+        return 0;
+    }
+    out->x = 0;
+    out->y = 0;
+    out->width = DisplayWidth(display, DefaultScreen(display));
+    out->height = DisplayHeight(display, DefaultScreen(display));
+    out->work_x = 0;
+    out->work_y = 0;
+    out->work_width = out->width;
+    out->work_height = out->height;
+    out->scale_milli = 1000;
+    out->primary = 1;
+    if (owned) XCloseDisplay(display);
+    return 1;
+}
+
+static int nax_monitor_count(void) {
+    int count = nax_gtk_monitor_count();
+    if (count > 0) return count;
+    {
+        nax_monitor_snapshot_t info;
+        if (nax_x11_monitor_snapshot(0, &info)) return 1;
+    }
+    return 0;
+}
+
+static int nax_monitor_snapshot(int index, nax_monitor_snapshot_t *out) {
+    if (nax_gtk_monitor_api_ready()) return nax_gtk_monitor_snapshot(index, out);
+    return nax_x11_monitor_snapshot(index, out);
+}
+
+int nu_monitor_count(void) { return nax_monitor_count(); }
+
+int nu_monitor_primary(void) {
+    int count = nax_monitor_count();
+    int index;
+    for (index = 0; index < count; index++) {
+        nax_monitor_snapshot_t info;
+        if (nax_monitor_snapshot(index, &info) && info.primary) return index;
+    }
+    return count > 0 ? 0 : -1;
+}
+
+static int nax_monitor_getter(int index, int field) {
+    nax_monitor_snapshot_t info;
+    if (!nax_monitor_snapshot(index, &info)) return 0;
+    switch (field) {
+        case 0: return info.x;
+        case 1: return info.y;
+        case 2: return info.width;
+        case 3: return info.height;
+        case 4: return info.work_x;
+        case 5: return info.work_y;
+        case 6: return info.work_width;
+        case 7: return info.work_height;
+        case 8: return info.scale_milli;
+        default: return 0;
+    }
+}
+
+int nu_monitor_x(int index) { return nax_monitor_getter(index, 0); }
+int nu_monitor_y(int index) { return nax_monitor_getter(index, 1); }
+int nu_monitor_width(int index) { return nax_monitor_getter(index, 2); }
+int nu_monitor_height(int index) { return nax_monitor_getter(index, 3); }
+int nu_monitor_work_x(int index) { return nax_monitor_getter(index, 4); }
+int nu_monitor_work_y(int index) { return nax_monitor_getter(index, 5); }
+int nu_monitor_work_width(int index) { return nax_monitor_getter(index, 6); }
+int nu_monitor_work_height(int index) { return nax_monitor_getter(index, 7); }
+int nu_monitor_scale_milli(int index) { return nax_monitor_getter(index, 8); }
+
+static int nax_gtk_window_monitor(void) {
+    void *display;
+    void *window;
+    void *monitor;
+    int count;
+    int index;
+    if (!nax_gtk_monitor_api_ready() || !gdk_display_get_monitor_at_window ||
+        !g_gtk_area || !gtk_widget_get_window) {
+        return -1;
+    }
+    display = gdk_display_get_default();
+    window = gtk_widget_get_window(g_gtk_area);
+    if (!display || !window) return -1;
+    monitor = gdk_display_get_monitor_at_window(display, window);
+    if (!monitor) return -1;
+    count = gdk_display_get_n_monitors(display);
+    for (index = 0; index < count; index++) {
+        if (gdk_display_get_monitor(display, index) == monitor) return index;
+    }
+    return -1;
+}
+
+int nu_window_monitor(int id) {
+    int x = 0;
+    int y = 0;
+    int count;
+    int index;
+    if (!nu_window_exists(id) || !nax_select_slot(id)) return -1;
+    if (g_use_gtk) {
+        index = nax_gtk_window_monitor();
+        if (index >= 0) return index;
+    }
+    if (!nax_window_root_position(&x, &y)) return nu_monitor_primary();
+    count = nax_monitor_count();
+    for (index = 0; index < count; index++) {
+        nax_monitor_snapshot_t info;
+        if (!nax_monitor_snapshot(index, &info)) continue;
+        if (x >= info.x && x < info.x + info.width &&
+            y >= info.y && y < info.y + info.height) {
+            return index;
+        }
+    }
+    return nu_monitor_primary();
+}
+
+int nu_window_scale_milli(int id) {
+    int monitor = nu_window_monitor(id);
+    if (monitor < 0) return 0;
+    return nax_monitor_getter(monitor, 8);
+}
+
+int nu_event_window(void) {
+    if (g_event_window >= 0 && g_event_window < NU_MAX_WINDOWS &&
+        g_windows[g_event_window].open) {
+        return g_event_window;
+    }
+    if (!g_use_gtk && g_window_count > 0) return 0;
+    return -1;
+}
 void nu_quit(void) {
     if (g_window_count > 0) nu_close();
 }
@@ -2037,6 +2831,7 @@ int nu_snapshot_begin(int w, int h) {
     g_width = w;
     g_height = h;
     g_is_snapshot = 1;
+    g_cairo_transform_depth = 0;
     g_surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
     if (!g_surface) return 0;
     g_cr = cairo_create(g_surface);
@@ -2052,6 +2847,7 @@ int nu_snapshot_end(const char *path) {
     g_cr = NULL;
     g_surface = NULL;
     g_is_snapshot = 0;
+    g_cairo_transform_depth = 0;
     if (!g_use_gl && g_dpy) {
         XCloseDisplay(g_dpy);
         g_dpy = NULL;
@@ -2305,6 +3101,7 @@ int nu_poll(void) {
             g_event_shift = (e.xkey.state & ShiftMask) ? 1 : 0;
             g_event_ctrl = (e.xkey.state & ControlMask) ? 1 : 0;
             g_event_alt = (e.xkey.state & Mod1Mask) ? 1 : 0;
+            g_event_meta = (e.xkey.state & Mod4Mask) ? 1 : 0;
             if (g_ic) {
                 Status status = 0;
                 text_len = Xutf8LookupString(g_ic, &e.xkey, buf, sizeof(buf) - 1, &ks, &status);
@@ -2316,25 +3113,11 @@ int nu_poll(void) {
             }
             KeySym sym = XLookupKeysym(&e.xkey, 0);
             g_event = 3;
-            g_event_key = 0;
+            g_event_key = nax_key_token(sym, g_event_ctrl);
             g_event_text[0] = 0;
-            if (sym == XK_Left) g_event_key = 1001;
-            else if (sym == XK_Right) g_event_key = 1002;
-            else if (sym == XK_Home) g_event_key = 1003;
-            else if (sym == XK_End) g_event_key = 1004;
-            else if (sym == XK_Up) g_event_key = 1005;
-            else if (sym == XK_Down) g_event_key = 1006;
-            else if (sym == XK_Page_Up) g_event_key = 1008;
-            else if (sym == XK_Page_Down) g_event_key = 1009;
-            else if (sym == XK_Delete) g_event_key = 1007;
-            else if (sym == XK_BackSpace) g_event_key = 8;
-            else if (sym == XK_Tab) g_event_key = 9;
-            else if (sym == XK_Escape) g_event_key = 27;
-            else if (sym == XK_Return) g_event_key = 13;
-            else if ((e.xkey.state & ControlMask) && (sym == XK_a || sym == XK_A)) g_event_key = 1010;
-            else if ((e.xkey.state & ControlMask) && (sym == XK_c || sym == XK_C)) g_event_key = 1020;
-            else if ((e.xkey.state & ControlMask) && (sym == XK_x || sym == XK_X)) g_event_key = 1021;
-            else if ((e.xkey.state & ControlMask) && (sym == XK_v || sym == XK_V)) g_event_key = 1022;
+            g_event_repeat = (g_last_key == (unsigned long) sym && g_last_key_down) ? 1 : 0;
+            g_last_key = (unsigned long) sym;
+            g_last_key_down = 1;
             if (g_event_key != 0) {
                 return g_event;
             }
@@ -2350,6 +3133,21 @@ int nu_poll(void) {
             if (text_len > 0) {
                 g_event_key = (unsigned char) buf[0];
             }
+            return g_event;
+        }
+        if (e.type == KeyRelease) {
+            g_event_shift = (e.xkey.state & ShiftMask) ? 1 : 0;
+            g_event_ctrl = (e.xkey.state & ControlMask) ? 1 : 0;
+            g_event_alt = (e.xkey.state & Mod1Mask) ? 1 : 0;
+            g_event_meta = (e.xkey.state & Mod4Mask) ? 1 : 0;
+            g_event_key = nax_key_token(XLookupKeysym(&e.xkey, 0), g_event_ctrl);
+            g_event_repeat = 0;
+            g_last_key = 0;
+            g_last_key_down = 0;
+            if (g_event_key == 0) {
+                continue;
+            }
+            g_event = NU_EVENT_KEY_UP;
             return g_event;
         }
         if (e.type == DestroyNotify) {
@@ -2370,6 +3168,8 @@ int nu_event_scroll_x(void) { return g_event_scroll_x; }
 int nu_event_shift(void) { return g_event_shift; }
 int nu_event_ctrl(void) { return g_event_ctrl; }
 int nu_event_alt(void) { return g_event_alt; }
+int nu_event_meta(void) { return g_event_meta; }
+int nu_event_repeat(void) { return g_event_repeat; }
 const char *nu_event_text(void) { return g_event_text; }
 
 #ifdef NAXUI_GTK_A11Y
@@ -2380,7 +3180,18 @@ void nax_gtk_a11y_activate(int x, int y) {
     g_event_shift = 0;
     g_event_ctrl = 0;
     g_event_alt = 0;
+    g_event_meta = 0;
     g_event = 1;
+}
+
+void nax_gtk_a11y_set_selection(const char *path, int byte_anchor,
+                                int byte_caret) {
+    if (!g_gtk_active || !path) return;
+    snprintf(g_event_text, sizeof(g_event_text), "%s", path);
+    g_event_key = byte_anchor;
+    g_event_scroll = byte_caret;
+    g_event_window = g_current_window;
+    g_event = 10;
 }
 #endif
 
@@ -2413,34 +3224,68 @@ void nu_pop_clip(void) {
     cairo_restore(g_cr);
 }
 
-// The X11/GTK presentation path has no shared CTM for GL batches and Cairo
-// fallback yet. Keep transforms explicitly unsupported so native hit geometry
-// can stay in the same identity space instead of showing an unclickable node.
 void nu_push_transform(int center_x, int center_y, int translate_x, int translate_y,
                        int scale_milli, int rotate_milli) {
-    (void) center_x;
-    (void) center_y;
-    (void) translate_x;
-    (void) translate_y;
-    (void) scale_milli;
-    (void) rotate_milli;
+    if (g_use_gl && !g_is_snapshot) {
+        ng_push_transform(center_x, center_y, translate_x, translate_y,
+                          scale_milli, rotate_milli);
+        return;
+    }
+    if (!g_cr) return;
+    naxui_affine_t m = naxui_affine_from_transform(
+        center_x, center_y, translate_x, translate_y, scale_milli, rotate_milli);
+    cairo_matrix_t matrix = {
+        (double) m.a / (double) NAXUI_TRANSFORM_SCALE,
+        (double) m.b / (double) NAXUI_TRANSFORM_SCALE,
+        (double) m.c / (double) NAXUI_TRANSFORM_SCALE,
+        (double) m.d / (double) NAXUI_TRANSFORM_SCALE,
+        (double) m.tx,
+        (double) m.ty,
+    };
+    cairo_save(g_cr);
+    cairo_transform(g_cr, &matrix);
+    g_cairo_transform_depth += 1;
 }
 
-void nu_pop_transform(void) {}
+void nu_pop_transform(void) {
+    if (g_use_gl && !g_is_snapshot) {
+        ng_pop_transform();
+        return;
+    }
+    if (!g_cr) return;
+    if (g_cairo_transform_depth > 0) {
+        cairo_restore(g_cr);
+        g_cairo_transform_depth -= 1;
+    }
+}
 
 void nu_push_affine(int a, int b, int c, int d, int tx, int ty) {
-    (void) a;
-    (void) b;
-    (void) c;
-    (void) d;
-    (void) tx;
-    (void) ty;
+    if (g_use_gl && !g_is_snapshot) {
+        ng_push_affine(a, b, c, d, tx, ty);
+        return;
+    }
+    if (!g_cr) return;
+    // core/layout.n stores affine coefficients in 1e6 fixed point; tx/ty are
+    // already screen pixels.
+    cairo_matrix_t matrix = {
+        (double) a / (double) NAXUI_TRANSFORM_SCALE,
+        (double) b / (double) NAXUI_TRANSFORM_SCALE,
+        (double) c / (double) NAXUI_TRANSFORM_SCALE,
+        (double) d / (double) NAXUI_TRANSFORM_SCALE,
+        (double) tx,
+        (double) ty,
+    };
+    cairo_save(g_cr);
+    cairo_transform(g_cr, &matrix);
+    g_cairo_transform_depth += 1;
 }
 
-void nu_pop_affine(void) {}
+void nu_pop_affine(void) {
+    nu_pop_transform();
+}
 
 int nu_transform_supported(void) {
-    return 0;
+    return 1;
 }
 
 // GTK3 owns the X11 window, so publish the same semantic property on its
@@ -2487,6 +3332,12 @@ void nu_set_a11y_json(const char *json) {
 
 void nu_set_a11y_selection(const char *path, int byte_anchor, int byte_caret,
                            int active) {
+#ifdef NAXUI_GTK_A11Y
+    if (g_gtk_active) {
+        nax_gtk_set_a11y_selection(path, byte_anchor, byte_caret, active);
+        return;
+    }
+#endif
     (void) path;
     (void) byte_anchor;
     (void) byte_caret;
@@ -2494,34 +3345,47 @@ void nu_set_a11y_selection(const char *path, int byte_anchor, int byte_caret,
 }
 
 void nu_close(void) {
-    g_window_count = 0;
-    g_window_title[0] = 0;
     nax_hotkey_shutdown();
     if (g_use_gtk) {
-        if (g_gtk_area && gtk_gl_area_make_current) {
-            gtk_gl_area_make_current(g_gtk_area);
-        }
-        ng_close();
-        if (g_gtk_im && gtk_im_context_set_client_window) {
-            gtk_im_context_set_client_window(g_gtk_im, NULL);
-        }
-        if (g_gtk_window && gtk_widget_destroy) gtk_widget_destroy(g_gtk_window);
-        if (g_gtk_im) {
-            if (g_object_unref) g_object_unref(g_gtk_im);
+        for (int id = 0; id < NU_MAX_WINDOWS; ++id) {
+            if (g_windows[id].open) {
+                nu_window_close(id);
+            } else if (g_windows[id].gtk_active) {
+                nax_select_slot(id);
+                if (g_gtk_area && gtk_gl_area_make_current) {
+                    gtk_gl_area_make_current(g_gtk_area);
+                }
+                ng_select_window(id);
+                ng_close();
+                if (g_gtk_window && gtk_widget_destroy) {
+                    g_closing_window = id;
+                    gtk_widget_destroy(g_gtk_window);
+                    g_closing_window = -1;
+                }
+                if (g_gtk_im && g_object_unref) g_object_unref(g_gtk_im);
+                g_windows[id].gtk_window = NULL;
+                g_windows[id].gtk_area = NULL;
+                g_windows[id].gtk_im = NULL;
+                g_windows[id].gtk_active = 0;
+            }
         }
         while (gtk_events_pending && gtk_main_iteration_do &&
                gtk_events_pending()) {
             gtk_main_iteration_do(0);
         }
-        g_gtk_window = NULL;
-        g_gtk_area = NULL;
-        g_gtk_im = NULL;
-        g_gtk_active = 0;
+        memset(g_windows, 0, sizeof(g_windows));
+        g_window_count = 0;
+        g_event_window = -1;
+        g_current_window = 0;
+        ng_select_window(0);
         g_use_gtk = 0;
         g_use_gl = 0;
         g_event = 0;
         return;
     }
+    g_window_count = 0;
+    nax_select_slot(0);
+    g_windows[0].title[0] = 0;
     if (g_ic) XDestroyIC(g_ic);
     if (g_im) XCloseIM(g_im);
     if (g_use_gl) {
@@ -2536,8 +3400,16 @@ void nu_close(void) {
     }
     g_cr = NULL;
     g_surface = NULL;
+    g_cairo_transform_depth = 0;
     g_dpy = NULL;
     g_win = 0;
     g_ic = NULL;
     g_im = NULL;
+    g_windows[0].open = 0;
+    g_windows[0].width = 0;
+    g_windows[0].height = 0;
+    g_windows[0].title[0] = 0;
+    g_windows[0].mode = NU_WINDOW_MODE_RESTORED;
+    g_windows[0].borderless = 0;
+    g_event_window = -1;
 }

@@ -28,6 +28,7 @@ esac
 MULTIWINDOW_OUTPUT="${NAXUI_LINUX_MULTIWINDOW_OUTPUT:-$ROOT/build-linux/multiwindow}"
 LIFECYCLE_OUTPUT="${NAXUI_LINUX_LIFECYCLE_OUTPUT:-$ROOT/build-linux/desktop_lifecycle}"
 MARKDOWN_OUTPUT="${NAXUI_LINUX_MARKDOWN_OUTPUT:-$ROOT/build-linux/markdown}"
+MONITOR_OUTPUT="${NAXUI_LINUX_MONITOR_OUTPUT:-$ROOT/build-linux/monitor_probe}"
 BUILD_SUPPORT="${NAXUI_BUILD_SUPPORT_BINARIES:-1}"
 NATIVE_DIR="${NAXUI_LINUX_NATIVE_DIR:-$ROOT/native/lib}"
 
@@ -35,7 +36,8 @@ mkdir -p "$NATIVE_DIR" "$(dirname "$OUTPUT")"
 if [[ "$BUILD_SUPPORT" == "1" ]]; then
     mkdir -p "$(dirname "$MULTIWINDOW_OUTPUT")" \
         "$(dirname "$LIFECYCLE_OUTPUT")" \
-        "$(dirname "$MARKDOWN_OUTPUT")"
+        "$(dirname "$MARKDOWN_OUTPUT")" \
+        "$(dirname "$MONITOR_OUTPUT")"
 fi
 GTK_CFLAGS="$(pkg-config --cflags gtk+-3.0 atk 2>/dev/null || true)"
 GTK_LIBS="$(pkg-config --libs gtk+-3.0 atk 2>/dev/null || true)"
@@ -106,4 +108,5 @@ if [[ "$BUILD_SUPPORT" == "1" ]]; then
     naxui_link_linux "$LIFECYCLE_OUTPUT" \
         "$ROOT/examples/desktop_lifecycle/desktop_lifecycle.n"
     naxui_link_linux "$MARKDOWN_OUTPUT" "$ROOT/examples/markdown/native.n"
+    naxui_link_linux "$MONITOR_OUTPUT" "$ROOT/examples/monitor_probe/monitor_probe.n"
 fi

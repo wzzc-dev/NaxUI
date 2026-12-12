@@ -1,0 +1,129 @@
+dbus-daemon[4027957]: [session uid=1000 pid=4027957] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=1000 pid=4027989 comm="python3 /tmp/naxui-orca-prefix.6EvQRj/usr/bin/orca" label="unconfined")
+dbus-daemon[4027957]: [session uid=1000 pid=4027957] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[4027957]: [session uid=1000 pid=4027957] Activating service name='org.gtk.vfs.Daemon' requested by ':1.3' (uid=1000 pid=4028007 comm="/usr/lib/x86_64-linux-gnu/../../lib/x86_64-linux-g" label="unconfined")
+dbus-daemon[4027957]: [session uid=1000 pid=4027957] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-daemon[4028002]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=1000 pid=4027989 comm="python3 /tmp/naxui-orca-prefix.6EvQRj/usr/bin/orca" label="unconfined")
+dbus-daemon[4028002]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+window=0xa00003
+atspi-focus: app='widgets-app' frame='NaxUI Widgets'
+atspi-focus-tree:   role='frame' name='NaxUI Widgets'
+atspi-focus-tree:     role='panel' name='group'
+atspi-focus-tree:       role='panel' name='group'
+atspi-focus-tree:         role='heading' name='NaxUI Widgets'
+atspi-focus-tree:         role='static' name='tabs · table · 10k virtual list'
+atspi-focus-tree:       role='static' name='The same builders produce native layout and Web HTML; only the draw/emit layer differs.'
+atspi-focus-tree:       role='page tab list' name='tablist'
+atspi-focus-tree:         role='page tab' name='Overview'
+atspi-focus-tree:           role='panel' name='group'
+atspi-focus-tree:             role='static' name='Overview panel'
+atspi-focus-tree:             role='static' name='The active tab is stored in a signal. Native hit-tests the strip; Web emits role=tablist/tab/tabpanel.'
+atspi-focus-tree:         role='page tab' name='Details'
+atspi-focus-tree:           role='panel' name='group'
+atspi-focus-tree:             role='static' name='Details panel'
+atspi-focus-tree:             role='static' name='Switching tabs rebuilds the same node tree with a different selected index.'
+atspi-focus-tree:       role='panel' name='group'
+atspi-focus-tree:         role='static' name='Table'
+atspi-focus-tree:         role='static' name='Tabs and table use the same value-semantic tree as native and web.'
+atspi-focus-tree:       role='table' name='table'
+atspi-focus-tree:         role='table row' name='row'
+atspi-focus-tree:           role='table cell' name='Ada Lovelace'
+atspi-focus-tree:           role='table cell' name='Mathematician'
+atspi-focus-tree:           role='table cell' name='99'
+atspi-focus-tree:         role='table row' name='row'
+atspi-focus-tree:           role='table cell' name='Grace Hopper'
+atspi-focus-tree:           role='table cell' name='Engineer'
+atspi-focus-tree:           role='table cell' name='98'
+atspi-focus-tree:         role='table row' name='row'
+atspi-focus-tree:           role='table cell' name='Margaret Hamilton'
+atspi-focus-tree:           role='table cell' name='Software'
+atspi-focus-tree:           role='table cell' name='97'
+atspi-focus-tree:         role='table row' name='row'
+atspi-focus-tree:           role='table cell' name='Katherine Johnson'
+atspi-focus-tree:           role='table cell' name='Computer'
+atspi-focus-tree:           role='table cell' name='96'
+atspi-focus-tree:       role='panel' name='group'
+atspi-focus-tree:         role='static' name='Virtual list'
+atspi-focus-tree:         role='static' name='10,000 rows · materialized 0-10 (11 nodes) · scroll offset 0'
+atspi-focus-tree:       role='list' name='10000 rows'
+atspi-focus-tree:         role='list item' name='listitem'
+atspi-focus-tree:           role='static' name='#0'
+atspi-focus-tree:           role='static' name='Virtual row 0'
+atspi-focus-tree:           role='filler' name='presentation'
+atspi-focus-tree:           role='static' name='0 pts'
+atspi-focus-tree:         role='list item' name='listitem'
+atspi-focus-tree:           role='static' name='#1'
+atspi-focus-tree:           role='static' name='Virtual row 1'
+atspi-focus-tree:           role='filler' name='presentation'
+atspi-focus-tree:           role='static' name='7 pts'
+atspi-focus-tree:         role='list item' name='listitem'
+atspi-focus-tree:           role='static' name='#2'
+atspi-focus-tree:           role='static' name='Virtual row 2'
+atspi-focus-tree:           role='filler' name='presentation'
+atspi-focus-tree:           role='static' name='14 pts'
+atspi-focus-tree:         role='list item' name='listitem'
+atspi-focus-tree:           role='static' name='#3'
+atspi-focus-tree:           role='static' name='Virtual row 3'
+atspi-focus-tree:           role='filler' name='presentation'
+atspi-focus-tree:           role='static' name='21 pts'
+atspi-focus-tree:         role='list item' name='listitem'
+atspi-focus-tree:           role='static' name='#4'
+atspi-focus-tree:           role='static' name='Virtual row 4'
+atspi-focus-tree:           role='filler' name='presentation'
+atspi-focus-tree:           role='static' name='28 pts'
+atspi-focus-tree:         role='list item' name='listitem'
+atspi-focus-tree:           role='static' name='#5'
+atspi-focus-tree:           role='static' name='Virtual row 5'
+atspi-focus-tree:           role='filler' name='presentation'
+atspi-focus-tree:           role='static' name='35 pts'
+atspi-focus-tree:         role='list item' name='listitem'
+atspi-focus-tree:           role='static' name='#6'
+atspi-focus-tree:           role='static' name='Virtual row 6'
+atspi-focus-tree:           role='filler' name='presentation'
+atspi-focus-tree:           role='static' name='42 pts'
+atspi-focus-tree:         role='list item' name='listitem'
+atspi-focus-tree:           role='static' name='#7'
+atspi-focus-tree:           role='static' name='Virtual row 7'
+atspi-focus-tree:           role='filler' name='presentation'
+atspi-focus-tree:           role='static' name='49 pts'
+atspi-focus-tree:         role='list item' name='listitem'
+atspi-focus-tree:           role='static' name='#8'
+atspi-focus-tree:           role='static' name='Virtual row 8'
+atspi-focus-tree:           role='filler' name='presentation'
+atspi-focus-tree:           role='static' name='56 pts'
+atspi-focus-tree:         role='list item' name='listitem'
+atspi-focus-tree:           role='static' name='#9'
+atspi-focus-tree:           role='static' name='Virtual row 9'
+atspi-focus-tree:           role='filler' name='presentation'
+atspi-focus-tree:           role='static' name='63 pts'
+atspi-focus-tree:         role='list item' name='listitem'
+atspi-focus-tree:           role='static' name='#10'
+atspi-focus-tree:           role='static' name='Virtual row 10'
+atspi-focus-tree:           role='filler' name='presentation'
+atspi-focus-tree:           role='static' name='70 pts'
+atspi-focus-tree:       role='static' name='Scroll the virtual list to move the visible window without constructing all 10,000 rows.'
+atspi-focus: focused_count=0 names=[]
+atspi-focus: PASS
+PASS	focus-initial	tree captured
+atspi-focus: app='widgets-app' frame='NaxUI Widgets'
+atspi-focus: focused_count=1 names=['Overview']
+atspi-focus: PASS
+PASS	widgets-tab	focused control reached
+PASS	widgets-roles	semantic roles mapped
+capture=760x999 distinct=4990 bytes=71021 path=/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/widgets/screenshot.png
+PASS	screenshot	/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/widgets/screenshot.png
+PASS	orca-speech-startup	Screen reader on.
+PASS	orca-speech-widgets-frame	NaxUI Widgets frame.
+samples=1160257 duration=52.619s min=-30308 max=30308 nonzero=939924
+PASS	speech-audio	/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/widgets/speech.wav
+PASS	orca-speech-log	/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/widgets/orca-speech.log
+orca-a11y: status=pass scenario=widgets evidence=/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/widgets
+PASS	focus-initial	tree captured
+PASS	widgets-tab	focused control reached
+PASS	widgets-roles	semantic roles mapped
+PASS	screenshot	/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/widgets/screenshot.png
+PASS	orca-speech-startup	Screen reader on.
+PASS	orca-speech-widgets-frame	NaxUI Widgets frame.
+PASS	speech-audio	/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/widgets/speech.wav
+PASS	orca-speech-log	/home/chuang/Code/NaxUI/docs/evidence/linux-overlay-ax/widgets/orca-speech.log
+A connection to the bus can't be made

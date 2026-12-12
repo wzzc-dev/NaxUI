@@ -1,0 +1,6 @@
+atspi-write: role='entry' name='名字' text='你好 42' chars=5
+atspi-write: setCaretOffset caret=2
+atspi-write: setSelection caret=3 n_selections=1 start=1 end=3 selected='好 '
+atspi-write: reverse caret=1 n_selections=1 start=1 end=3 selected='好 '
+atspi-write: clamped caret=5 n_selections=0
+atspi-write: PASS

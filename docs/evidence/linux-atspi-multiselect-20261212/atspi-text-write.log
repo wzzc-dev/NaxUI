@@ -1,0 +1,11 @@
+atspi-write: role='entry' name='名字' text='你好 42' chars=5
+atspi-write: setCaretOffset caret=2
+atspi-write: setSelection caret=3 n_selections=1 start=1 end=3 selected='好 '
+atspi-write: reverse caret=1 n_selections=1 start=1 end=3 selected='好 '
+atspi-write: multi-seed n_selections=1 ranges=[(0, 1)]
+atspi-write: addSelection n_selections=2 ranges=[(0, 1), (2, 3)] selected=['你', ' ']
+atspi-write: addSelection-overlap n_selections=1 ranges=[(0, 3)] selected=['你好 ']
+atspi-write: removeSelection n_selections=1 ranges=[(2, 3)] selected=[' ']
+atspi-write: addSelection-empty n_selections=1 ranges=[(2, 3)]
+atspi-write: clamped caret=5 n_selections=0
+atspi-write: PASS

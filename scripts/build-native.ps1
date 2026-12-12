@@ -265,6 +265,19 @@ if ($rtlTransformResult.ExitCode -ne 0) {
 Copy-Item -LiteralPath $rtlTransformExe -Destination (Join-Path $runDir 'rtl_transform.exe') -Force
 Write-Host ("built {0} ({1} bytes)" -f $rtlTransformExe, (Get-Item -LiteralPath $rtlTransformExe).Length)
 
+$transformProbeExe = Join-Path (Join-Path $Root $OutDir) 'transform_probe.exe'
+Write-Host "== link transform probe example =="
+$transformProbeResult = Invoke-NaxBuild @(
+    'build', '--target', 'windows_amd64', '-o', $transformProbeExe, '--verbose',
+    '--ldflags', $ldflags, 'examples/transform_probe/transform_probe.n'
+)
+if ($transformProbeResult.ExitCode -ne 0) {
+    $transformProbeResult.Output | Write-Host
+    throw 'nax build failed for examples/transform_probe/transform_probe.n'
+}
+Copy-Item -LiteralPath $transformProbeExe -Destination (Join-Path $runDir 'transform_probe.exe') -Force
+Write-Host ("built {0} ({1} bytes)" -f $transformProbeExe, (Get-Item -LiteralPath $transformProbeExe).Length)
+
 $richEditorExe = Join-Path (Join-Path $Root $OutDir) 'rich_editor.exe'
 Write-Host "== link rich-editor example =="
 $richEditorResult = Invoke-NaxBuild @(

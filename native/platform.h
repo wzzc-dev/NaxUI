@@ -31,7 +31,74 @@ int nu_select_window(int id);
 const char *nu_window_title(int id);
 int nu_window_width(int id);
 int nu_window_height(int id);
+
+// Renderer primitive queue diagnostics. Resource ids are stable ABI. Counts
+// are process-wide and cumulative; they are not reset when a frame is cleared.
+// The first overflow for each resource writes one stderr line, and a process
+// exit summary is emitted only when at least one primitive was dropped.
+#define NAXUI_DROP_SHAPES 0
+#define NAXUI_DROP_TEXTS 1
+#define NAXUI_DROP_IMAGES 2
+#define NAXUI_DROP_CLIPS 3
+#define NAXUI_DROP_RESOURCE_COUNT 4
+
+unsigned long ng_drop_count(int resource);
+int ng_drop_capacity(int resource);
+const char *ng_drop_resource_name(int resource);
+void ng_drop_print(void);
+
+unsigned long nu_gpu_drop_count(int resource);
+int nu_gpu_drop_capacity(int resource);
+const char *nu_gpu_drop_resource_name(int resource);
+void nu_gpu_drop_print(void);
+
+// Window presentation state. Mode values are stable ABI. A backend returns 0
+// from a setter when it cannot apply the request; callers must not treat that
+// as success. Position is in logical screen pixels with a top-left origin.
+#define NU_WINDOW_MODE_RESTORED 0
+#define NU_WINDOW_MODE_MAXIMIZED 1
+#define NU_WINDOW_MODE_MINIMIZED 2
+#define NU_WINDOW_MODE_FULLSCREEN 3
+
+int nu_window_set_mode(int id, int mode);
+int nu_window_mode(int id);
+int nu_window_set_position(int id, int x, int y);
+int nu_window_position_known(int id);
+int nu_window_position_x(int id);
+int nu_window_position_y(int id);
+int nu_window_set_borderless(int id, int borderless);
+int nu_window_borderless(int id);
+
+// Monitor and DPI enumeration. Coordinates use a top-left origin. GTK and
+// Cocoa currently report logical/application points; the DPI-aware Win32 path
+// reports physical pixels until per-monitor V2 conversion is implemented.
+// `scale_milli` is the platform scale factor times 1000 (1000 = 1x, 1500 =
+// 1.5x, 2000 = 2x). Work areas exclude reserved desktop UI where the platform
+// exposes it. A backend that cannot enumerate monitors returns 0 from
+// nu_monitor_count(); callers must fail closed rather than invent a monitor.
+// Invalid indices return 0 and nu_monitor_primary() returns -1.
+#define NU_MONITOR_MAX 16
+int nu_monitor_count(void);
+int nu_monitor_primary(void);
+int nu_monitor_x(int index);
+int nu_monitor_y(int index);
+int nu_monitor_width(int index);
+int nu_monitor_height(int index);
+int nu_monitor_work_x(int index);
+int nu_monitor_work_y(int index);
+int nu_monitor_work_width(int index);
+int nu_monitor_work_height(int index);
+int nu_monitor_scale_milli(int index);
+int nu_window_monitor(int id);
+int nu_window_scale_milli(int id);
+
 int nu_event_window(void);
+int nu_event_key(void);
+int nu_event_shift(void);
+int nu_event_ctrl(void);
+int nu_event_alt(void);
+int nu_event_meta(void);
+int nu_event_repeat(void);
 void nu_quit(void);
 
 // Desktop shell services.  Service ids are stable across backends.
@@ -164,6 +231,9 @@ int nu_desktop_dock_menu_supported(void);
 const char *nu_desktop_dock_menu_blocker(void);
 
 // Native event codes shared with the Nax event loop.
+// Modifier contract: ctrl is the Control key; meta is the platform Meta key
+// (Super/Mod4, macOS Command, or Windows Win). repeat is true only for an
+// auto-repeated key-down and always false for key-up.
 #define NU_EVENT_DEEP_LINK 14
 #define NU_EVENT_QUIT 15
 #define NU_EVENT_POINTER_MOVE 16
@@ -173,6 +243,7 @@ const char *nu_desktop_dock_menu_blocker(void);
 #define NU_EVENT_OPEN_URL 20
 #define NU_EVENT_ACTIVATE 21
 #define NU_EVENT_QUIT_CANCEL 22
+#define NU_EVENT_KEY_UP 23
 
 #ifdef __cplusplus
 }

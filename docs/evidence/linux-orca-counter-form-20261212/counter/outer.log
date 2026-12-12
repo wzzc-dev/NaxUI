@@ -1,0 +1,119 @@
+dbus-daemon[4078215]: [session uid=1000 pid=4078215] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=1000 pid=4078240 comm="python3 /tmp/naxui-orca-prefix.6EvQRj/usr/bin/orca" label="unconfined")
+dbus-daemon[4078215]: [session uid=1000 pid=4078215] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[4078215]: [session uid=1000 pid=4078215] Activating service name='org.gtk.vfs.Daemon' requested by ':1.3' (uid=1000 pid=4078258 comm="/usr/lib/x86_64-linux-gnu/../../lib/x86_64-linux-g" label="unconfined")
+dbus-daemon[4078215]: [session uid=1000 pid=4078215] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-daemon[4078253]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=1000 pid=4078240 comm="python3 /tmp/naxui-orca-prefix.6EvQRj/usr/bin/orca" label="unconfined")
+dbus-daemon[4078253]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+window=0xa00003
+atspi-focus: app='counter-app' frame='NaxUI Native Counter'
+atspi-focus-tree:   role='frame' name='NaxUI Native Counter'
+atspi-focus-tree:     role='panel' name='group'
+atspi-focus-tree:       role='heading' name='NaxUI · Native'
+atspi-focus-tree:       role='static' name='linux-gtk3 原生窗口，支持 IME、选区与鼠标光标。'
+atspi-focus-tree:       role='panel' name='group'
+atspi-focus-tree:         role='static' name='12'
+atspi-focus-tree:         role='panel' name='group'
+atspi-focus-tree:           role='push button' name='−1'
+atspi-focus-tree:           role='push button' name='+1'
+atspi-focus-tree:           role='push button' name='Reset'
+atspi-focus-tree:         role='check box' name='已完成'
+atspi-focus-tree:       role='entry' name='你的名字'
+atspi-focus-tree:       role='entry' name='备注（支持多行、Ctrl+C/X/V）'
+atspi-focus-tree:       role='static' name='点击输入框，用输入法输入中文试试。'
+atspi-focus-tree:       role='static' name='进度'
+atspi-focus-tree:       role='progress bar' name='progressbar'
+atspi-focus: focused_count=0 names=[]
+atspi-focus: PASS
+PASS	focus-initial	observed
+atspi-focus: app='counter-app' frame='NaxUI Native Counter'
+atspi-focus: focused_count=1 names=['−1']
+atspi-focus: PASS
+PASS	focus-tab1	−1
+atspi-focus: app='counter-app' frame='NaxUI Native Counter'
+atspi-focus: focused_count=1 names=['+1']
+atspi-focus: PASS
+PASS	focus-tab2	+1
+atspi-focus: app='counter-app' frame='NaxUI Native Counter'
+atspi-focus: focused_count=1 names=['Reset']
+atspi-focus: PASS
+PASS	focus-tab3	Reset
+a11y-json: focused_count=1 names=['Reset']
+a11y-json: focused role='button' value='' flags=checked:False selected:False expanded:False
+PASS	a11y-reset-before	snapshot
+PASS	counter-initial-value	12
+a11y-json: focused_count=1 names=['Reset']
+a11y-json: focused role='button' value='' flags=checked:False selected:False expanded:False
+PASS	a11y-reset-after-space	snapshot
+PASS	counter-reset-space	label 12 -> 0
+atspi-focus: app='counter-app' frame='NaxUI Native Counter'
+atspi-focus: focused_count=1 names=['已完成']
+atspi-focus: PASS
+PASS	focus-checkbox	已完成
+a11y-json: focused_count=1 names=['已完成']
+a11y-json: focused role='checkbox' value='' flags=checked:False selected:False expanded:False
+PASS	a11y-checkbox-before	snapshot
+a11y-json: focused_count=1 names=['已完成']
+a11y-json: focused role='checkbox' value='' flags=checked:True selected:False expanded:False
+PASS	a11y-checkbox-after-space	snapshot
+PASS	counter-checkbox-space	checked false -> true
+atspi-focus: app='counter-app' frame='NaxUI Native Counter'
+atspi-focus: focused_count=1 names=['你的名字']
+atspi-focus: PASS
+PASS	focus-entry	你的名字
+a11y-json: focused_count=1 names=['你的名字']
+a11y-json: focused role='textbox' value='ada' flags=checked:False selected:False expanded:False
+PASS	a11y-entry-value	你的名字
+PASS	counter-entry-input	value=ada
+atspi-focus: app='counter-app' frame='NaxUI Native Counter'
+atspi-focus: focused_count=1 names=['备注（支持多行、Ctrl+C/X/V）']
+atspi-focus: PASS
+PASS	focus-multiline	备注（支持多行、Ctrl+C/X/V）
+a11y-json: focused_count=1 names=['备注（支持多行、Ctrl+C/X/V）']
+a11y-json: focused role='textbox' value='hi' flags=checked:False selected:False expanded:False
+PASS	a11y-multiline-value	备注（支持多行、Ctrl+C/X/V）
+PASS	counter-multiline-input	value=hi
+capture=480x620 distinct=3017 bytes=22062 path=/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/counter/screenshot.png
+PASS	screenshot	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/counter/screenshot.png
+PASS	orca-speech-startup	Screen reader on.
+PASS	orca-speech-frame	NaxUI Native Counter frame.
+PASS	orca-speech-tab1	−1 push button.
+PASS	orca-speech-tab2	+1 push button.
+PASS	orca-speech-tab3	Reset push button.
+PASS	orca-speech-checkbox	已完成 check box not checked.
+PASS	orca-speech-entry	你的名字 entry.
+PASS	orca-speech-multiline	备注（支持多行、Ctrl+C/X/V） entry.
+samples=1176658 duration=53.363s min=-30308 max=30309 nonzero=839591
+PASS	speech-audio	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/counter/speech.wav
+PASS	orca-speech-log	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/counter/orca-speech.log
+orca-a11y: status=pass scenario=counter evidence=/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/counter
+PASS	focus-initial	observed
+PASS	focus-tab1	−1
+PASS	focus-tab2	+1
+PASS	focus-tab3	Reset
+PASS	a11y-reset-before	snapshot
+PASS	counter-initial-value	12
+PASS	a11y-reset-after-space	snapshot
+PASS	counter-reset-space	label 12 -> 0
+PASS	focus-checkbox	已完成
+PASS	a11y-checkbox-before	snapshot
+PASS	a11y-checkbox-after-space	snapshot
+PASS	counter-checkbox-space	checked false -> true
+PASS	focus-entry	你的名字
+PASS	a11y-entry-value	你的名字
+PASS	counter-entry-input	value=ada
+PASS	focus-multiline	备注（支持多行、Ctrl+C/X/V）
+PASS	a11y-multiline-value	备注（支持多行、Ctrl+C/X/V）
+PASS	counter-multiline-input	value=hi
+PASS	screenshot	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/counter/screenshot.png
+PASS	orca-speech-startup	Screen reader on.
+PASS	orca-speech-frame	NaxUI Native Counter frame.
+PASS	orca-speech-tab1	−1 push button.
+PASS	orca-speech-tab2	+1 push button.
+PASS	orca-speech-tab3	Reset push button.
+PASS	orca-speech-checkbox	已完成 check box not checked.
+PASS	orca-speech-entry	你的名字 entry.
+PASS	orca-speech-multiline	备注（支持多行、Ctrl+C/X/V） entry.
+PASS	speech-audio	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/counter/speech.wav
+PASS	orca-speech-log	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/counter/orca-speech.log
+A connection to the bus can't be made

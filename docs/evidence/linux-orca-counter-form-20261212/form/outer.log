@@ -1,0 +1,243 @@
+dbus-daemon[4077058]: [session uid=1000 pid=4077058] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=1000 pid=4077083 comm="python3 /tmp/naxui-orca-prefix.6EvQRj/usr/bin/orca" label="unconfined")
+dbus-daemon[4077058]: [session uid=1000 pid=4077058] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[4077058]: [session uid=1000 pid=4077058] Activating service name='org.gtk.vfs.Daemon' requested by ':1.3' (uid=1000 pid=4077101 comm="/usr/lib/x86_64-linux-gnu/../../lib/x86_64-linux-g" label="unconfined")
+dbus-daemon[4077058]: [session uid=1000 pid=4077058] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-daemon[4077096]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=1000 pid=4077083 comm="python3 /tmp/naxui-orca-prefix.6EvQRj/usr/bin/orca" label="unconfined")
+dbus-daemon[4077096]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+window=0xa00003
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus-tree:   role='frame' name='NaxUI Form Widgets'
+atspi-focus-tree:     role='panel' name='group'
+atspi-focus-tree:       role='heading' name='NaxUI Form Widgets'
+atspi-focus-tree:       role='static' name='Native radio, switch, slider, select, and tree share one immediate-mode value tree with the Web backend.'
+atspi-focus-tree:       role='static' name='state radio=0 switch=off slider=40 select=Apple search=Apple multi=0,2 tree=1 open=open'
+atspi-focus-tree:       role='panel' name='Plan'
+atspi-focus-tree:         role='radio button' name='Alpha'
+atspi-focus-tree:         role='radio button' name='Bravo'
+atspi-focus-tree:         role='radio button' name='Charlie'
+atspi-focus-tree:         role='radio button' name='Delta'
+atspi-focus-tree:       role='toggle button' name='Notifications'
+atspi-focus-tree:       role='slider' name='Volume'
+atspi-focus-tree:       role='combo box' name='Fruit'
+atspi-focus-tree:       role='combo box' name='Search fruit'
+atspi-focus-tree:       role='combo box' name='Fruit picks'
+atspi-focus-tree:       role='tree' name='Files'
+atspi-focus-tree:         role='tree item' name='Root'
+atspi-focus-tree:           role='tree item' name='Leaf A'
+atspi-focus-tree:           role='tree item' name='Leaf B'
+atspi-focus-tree:           role='tree item' name='Disabled leaf'
+atspi-focus-tree:       role='static' name='Click rows, search the select, toggle multiple fruits, and use radio/tree arrow keys.'
+atspi-focus: focused_count=0 names=[]
+atspi-focus: PASS
+PASS	focus-initial	observed
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Alpha']
+atspi-focus: PASS
+PASS	focus-tab1	Alpha
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Notifications']
+atspi-focus: PASS
+PASS	focus-tab2	Notifications
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Volume']
+atspi-focus: PASS
+PASS	focus-tab3	Volume
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Fruit']
+atspi-focus: PASS
+PASS	focus-tab4	Fruit
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Search fruit']
+atspi-focus: PASS
+PASS	focus-tab5	Search fruit
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Fruit picks']
+atspi-focus: PASS
+PASS	focus-tab6	Fruit picks
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Root']
+atspi-focus: PASS
+PASS	focus-tab7	Root
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Leaf A']
+atspi-focus: PASS
+PASS	focus-tab8	Leaf A
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Leaf B']
+atspi-focus: PASS
+PASS	focus-tab9	Leaf B
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Alpha']
+atspi-focus: PASS
+PASS	focus-tab10	Alpha
+a11y-json: focused_count=1 names=['Alpha']
+a11y-json: focused role='radio' value='' flags=checked:True selected:False expanded:False
+PASS	a11y-radio-alpha	snapshot
+PASS	form-radio-initial-state	Alpha checked
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Bravo']
+atspi-focus: PASS
+PASS	focus-radio-bravo	Bravo
+a11y-json: focused_count=1 names=['Bravo']
+a11y-json: focused role='radio' value='' flags=checked:True selected:False expanded:False
+PASS	a11y-radio-bravo	snapshot
+PASS	form-radio-arrow-right	Alpha -> Bravo selected
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Charlie']
+atspi-focus: PASS
+PASS	focus-radio-charlie	Charlie
+a11y-json: focused_count=1 names=['Charlie']
+a11y-json: focused role='radio' value='' flags=checked:True selected:False expanded:False
+PASS	a11y-radio-charlie	snapshot
+PASS	form-radio-arrow-right-again	Bravo -> Charlie selected
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Notifications']
+atspi-focus: PASS
+PASS	focus-switch	Notifications
+a11y-json: focused_count=1 names=['Notifications']
+a11y-json: focused role='switch' value='' flags=checked:False selected:False expanded:False
+PASS	a11y-switch-before	snapshot
+a11y-json: focused_count=1 names=['Notifications']
+a11y-json: focused role='switch' value='' flags=checked:True selected:False expanded:False
+PASS	a11y-switch-space	snapshot
+PASS	form-switch-space	switch on
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Volume']
+atspi-focus: PASS
+PASS	focus-slider	Volume
+a11y-json: focused_count=1 names=['Volume']
+a11y-json: focused role='slider' value='40' flags=checked:False selected:False expanded:False
+PASS	a11y-slider-before	snapshot
+a11y-json: focused_count=1 names=['Volume']
+a11y-json: focused role='slider' value='45' flags=checked:False selected:False expanded:False
+PASS	a11y-slider-right	snapshot
+PASS	form-slider-right	40 -> 45
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Fruit']
+atspi-focus: PASS
+PASS	focus-select	Fruit
+a11y-json: focused_count=1 names=['Fruit']
+a11y-json: focused role='combobox' value='Apple' flags=checked:False selected:False expanded:False
+PASS	a11y-select-before	snapshot
+a11y-json: focused_count=1 names=['Fruit']
+a11y-json: focused role='combobox' value='Banana' flags=checked:False selected:False expanded:False
+PASS	a11y-select-banana	Fruit
+PASS	form-select-keyboard	Apple -> Banana
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Search fruit']
+atspi-focus: PASS
+PASS	focus-search-select	Search fruit
+a11y-json: focused_count=1 names=['Search fruit']
+a11y-json: focused role='combobox' value='Banana' flags=checked:False selected:False expanded:False
+PASS	a11y-search-banana	Search fruit
+PASS	form-search-select-keyboard	Apple -> Banana
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Fruit picks']
+atspi-focus: PASS
+PASS	focus-multi-select	Fruit picks
+a11y-json: focused_count=1 names=['Fruit picks']
+a11y-json: focused role='combobox' value='3 selected' flags=checked:False selected:False expanded:False
+PASS	a11y-multi-banana	Fruit picks
+PASS	form-multi-select-keyboard	0,2 -> 0,1,2
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Root']
+atspi-focus: PASS
+PASS	focus-tree-root	Root
+atspi-focus: app='form-app' frame='NaxUI Form Widgets'
+atspi-focus: focused_count=1 names=['Leaf A']
+atspi-focus: PASS
+PASS	focus-tree-leaf-a-selected	Leaf A
+a11y-json: focused_count=1 names=['Leaf A']
+a11y-json: focused role='treeitem' value='' flags=checked:False selected:True expanded:False
+PASS	a11y-tree-leaf-a-selected	Leaf A
+PASS	form-tree-down	Root -> Leaf A selected
+capture=720x920 distinct=3431 bytes=39660 path=/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/form/screenshot.png
+PASS	screenshot	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/form/screenshot.png
+PASS	orca-speech-startup	Screen reader on.
+PASS	orca-speech-radio-selected	selected radio button
+PASS	orca-speech-switch	Notifications toggle button not pressed.
+PASS	orca-speech-slider	Volume slider 40.
+PASS	orca-speech-select	Fruit combo box.
+PASS	orca-speech-search-select	Search fruit combo box.
+PASS	orca-speech-multi-select	Fruit picks combo box.
+PASS	orca-speech-tree	Files tree
+PASS	orca-speech-tree-root	Root.
+PASS	orca-speech-tree-root-state	expanded.
+PASS	orca-speech-tree-leaf	Leaf A.
+PASS	orca-speech-tree-leaf-state	collapsed.
+PASS	orca-speech-radio-bravo	Bravo.
+PASS	orca-speech-radio-charlie	Charlie.
+PASS	orca-speech-slider-value-change	45
+PASS	orca-speech-select-banana	Banana
+PASS	orca-speech-multi-value-change	3 selected
+PASS	orca-announcement-select-banana	combo box 'Fruit' = Banana
+PASS	orca-announcement-multi-value-change	combo box 'Fruit picks' = 3 selected
+samples=2314643 duration=104.972s min=-30309 max=30309 nonzero=1456737
+PASS	speech-audio	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/form/speech.wav
+PASS	orca-speech-log	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/form/orca-speech.log
+orca-a11y: status=pass scenario=form evidence=/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/form
+PASS	focus-initial	observed
+PASS	focus-tab1	Alpha
+PASS	focus-tab2	Notifications
+PASS	focus-tab3	Volume
+PASS	focus-tab4	Fruit
+PASS	focus-tab5	Search fruit
+PASS	focus-tab6	Fruit picks
+PASS	focus-tab7	Root
+PASS	focus-tab8	Leaf A
+PASS	focus-tab9	Leaf B
+PASS	focus-tab10	Alpha
+PASS	a11y-radio-alpha	snapshot
+PASS	form-radio-initial-state	Alpha checked
+PASS	focus-radio-bravo	Bravo
+PASS	a11y-radio-bravo	snapshot
+PASS	form-radio-arrow-right	Alpha -> Bravo selected
+PASS	focus-radio-charlie	Charlie
+PASS	a11y-radio-charlie	snapshot
+PASS	form-radio-arrow-right-again	Bravo -> Charlie selected
+PASS	focus-switch	Notifications
+PASS	a11y-switch-before	snapshot
+PASS	a11y-switch-space	snapshot
+PASS	form-switch-space	switch on
+PASS	focus-slider	Volume
+PASS	a11y-slider-before	snapshot
+PASS	a11y-slider-right	snapshot
+PASS	form-slider-right	40 -> 45
+PASS	focus-select	Fruit
+PASS	a11y-select-before	snapshot
+PASS	a11y-select-banana	Fruit
+PASS	form-select-keyboard	Apple -> Banana
+PASS	focus-search-select	Search fruit
+PASS	a11y-search-banana	Search fruit
+PASS	form-search-select-keyboard	Apple -> Banana
+PASS	focus-multi-select	Fruit picks
+PASS	a11y-multi-banana	Fruit picks
+PASS	form-multi-select-keyboard	0,2 -> 0,1,2
+PASS	focus-tree-root	Root
+PASS	focus-tree-leaf-a-selected	Leaf A
+PASS	a11y-tree-leaf-a-selected	Leaf A
+PASS	form-tree-down	Root -> Leaf A selected
+PASS	screenshot	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/form/screenshot.png
+PASS	orca-speech-startup	Screen reader on.
+PASS	orca-speech-radio-selected	selected radio button
+PASS	orca-speech-switch	Notifications toggle button not pressed.
+PASS	orca-speech-slider	Volume slider 40.
+PASS	orca-speech-select	Fruit combo box.
+PASS	orca-speech-search-select	Search fruit combo box.
+PASS	orca-speech-multi-select	Fruit picks combo box.
+PASS	orca-speech-tree	Files tree
+PASS	orca-speech-tree-root	Root.
+PASS	orca-speech-tree-root-state	expanded.
+PASS	orca-speech-tree-leaf	Leaf A.
+PASS	orca-speech-tree-leaf-state	collapsed.
+PASS	orca-speech-radio-bravo	Bravo.
+PASS	orca-speech-radio-charlie	Charlie.
+PASS	orca-speech-slider-value-change	45
+PASS	orca-speech-select-banana	Banana
+PASS	orca-speech-multi-value-change	3 selected
+PASS	orca-announcement-select-banana	combo box 'Fruit' = Banana
+PASS	orca-announcement-multi-value-change	combo box 'Fruit picks' = 3 selected
+PASS	speech-audio	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/form/speech.wav
+PASS	orca-speech-log	/home/chuang/Code/NaxUI/docs/evidence/linux-orca-counter-form-20261212/form/orca-speech.log
+A connection to the bus can't be made
