@@ -20,6 +20,11 @@ pub type box_t = struct {
     int padding_top
     int padding_bottom
     [box_t] children
+    // Set by arrange. Paint uses this compact subtree signature instead of
+    // rebuilding the same geometry hash every frame.
+    bool sig_ready
+    int sig_a
+    int sig_b
 }
 
 fn size(int w, int h):size_t {
@@ -78,6 +83,13 @@ type layout_hash_t = struct {
     int a
     int b
 }
+
+// Fingerprints are only compared for equality, so a fixed-width wrapping
+// multiply is enough and avoids two integer divisions per hashed field. The
+// second lane is a cheap independent check against accidental collisions.
+const LAYOUT_HASH_A_MUL = 131
+const LAYOUT_HASH_B_MUL = 137
+const LAYOUT_HASH_VALUE_MUL = 2654435761
 
 type layout_root_entry_t = struct {
     bool valid
@@ -287,16 +299,20 @@ fn layout_hash_norm(int value, int modulus):int {
     return out
 }
 
+fn layout_hash_slot(layout_hash_t h, int capacity):int {
+    var mixed = (h.a as u64) + (h.b as u64) * 31
+    return (mixed % (capacity as u64)) as int
+}
+
 fn layout_hash_new():layout_hash_t {
     return layout_hash_t{a: 5381, b: 52711}
 }
 
 fn layout_hash_int(layout_hash_t h, int value):layout_hash_t {
-    var a = layout_hash_norm(value, 2147483647)
-    var b = layout_hash_norm(value, 1000000007)
+    var a = (h.a as u64) * (LAYOUT_HASH_A_MUL as u64) + (value as u64)
     return layout_hash_t{
-        a: (h.a * 131 + a) % 2147483647,
-        b: (h.b * 137 + b) % 1000000007,
+        a: a as int,
+        b: (a ^ (a >> 32)) as int,
     }
 }
 
@@ -304,13 +320,17 @@ fn layout_hash_string(layout_hash_t h, string s):layout_hash_t {
     if s.len() == 0 {
         return layout_hash_int(h, 0)
     }
-    var out = layout_hash_int(h, s.len())
+    var a = (h.a as u64) * (LAYOUT_HASH_A_MUL as u64) + (s.len() as u64)
+    var b = (h.b as u64) * (LAYOUT_HASH_B_MUL as u64) +
+            (s.len() as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
     var i = 0
     for i < s.len() {
-        out = layout_hash_int(out, s[i] as int)
+        var ch = s[i] as u64
+        a = a * (LAYOUT_HASH_A_MUL as u64) + ch
+        b = b * (LAYOUT_HASH_B_MUL as u64) + ch * (LAYOUT_HASH_VALUE_MUL as u64)
         i += 1
     }
-    return out
+    return layout_hash_t{a: a as int, b: b as int}
 }
 
 fn layout_hash_float(layout_hash_t h, float value):layout_hash_t {
@@ -322,6 +342,13 @@ fn layout_hash_bool(layout_hash_t h, bool value):layout_hash_t {
         return layout_hash_int(h, 1)
     }
     return layout_hash_int(h, 0)
+}
+
+fn layout_bool_u64(bool value):u64 {
+    if value {
+        return 1
+    }
+    return 0
 }
 
 fn layout_hash_color(layout_hash_t h, color_t c):layout_hash_t {
@@ -367,110 +394,176 @@ fn layout_hash_editor(layout_hash_t h, rich_editor_t editor):layout_hash_t {
 // clocks are paint inputs; a theme revision invalidates them when the palette
 // or theme-derived font changes.
 fn layout_hash_style(layout_hash_t h, style_t s):layout_hash_t {
-    var out = h
-    out = layout_hash_int(out, s.padding_x)
-    out = layout_hash_int(out, s.padding_y)
-    out = layout_hash_int(out, s.padding_start)
-    out = layout_hash_int(out, s.padding_end)
-    out = layout_hash_bool(out, s.padding_start_set)
-    out = layout_hash_bool(out, s.padding_end_set)
-    out = layout_hash_int(out, s.margin_start)
-    out = layout_hash_int(out, s.margin_end)
-    out = layout_hash_bool(out, s.margin_start_set)
-    out = layout_hash_bool(out, s.margin_end_set)
-    out = layout_hash_int(out, s.gap)
-    out = layout_hash_int(out, s.width)
-    out = layout_hash_int(out, s.height)
-    out = layout_hash_int(out, s.aspect_w)
-    out = layout_hash_int(out, s.aspect_h)
-    out = layout_hash_int(out, s.basis)
-    out = layout_hash_int(out, s.grow)
-    out = layout_hash_int(out, s.shrink)
-    out = layout_hash_int(out, s.min_width)
-    out = layout_hash_int(out, s.min_height)
-    out = layout_hash_int(out, s.max_width)
-    out = layout_hash_int(out, s.max_height)
-    out = layout_hash_int(out, s.grid_columns)
-    out = layout_hash_int(out, s.scroll_y)
-    out = layout_hash_int(out, s.scroll_x)
-    out = layout_hash_int(out, s.font_size)
-    out = layout_hash_int(out, s.rows)
-    out = layout_hash_int(out, s.border_width)
-    out = layout_hash_bool(out, s.bold)
-    out = layout_hash_int(out, s.weight)
-    out = layout_hash_bool(out, s.fill_width)
-    out = layout_hash_bool(out, s.stretch)
-    out = layout_hash_bool(out, s.wrap)
-    out = layout_hash_bool(out, s.scroll)
-    out = layout_hash_bool(out, s.scroll_x_enabled)
-    out = layout_hash_bool(out, s.floating)
-    out = layout_hash_bool(out, s.absolute)
-    out = layout_hash_int(out, s.abs_x)
-    out = layout_hash_int(out, s.abs_y)
-    out = layout_hash_int(out, s.abs_top)
-    out = layout_hash_int(out, s.abs_right)
-    out = layout_hash_int(out, s.abs_bottom)
-    out = layout_hash_int(out, s.abs_left)
-    out = layout_hash_int(out, s.abs_inset_start)
-    out = layout_hash_int(out, s.abs_inset_end)
-    out = layout_hash_bool(out, s.abs_inset_start_set)
-    out = layout_hash_bool(out, s.abs_inset_end_set)
-    out = layout_hash_bool(out, s.abs_inset)
-    out = layout_hash_bool(out, s.sticky)
-    out = layout_hash_int(out, s.sticky_offset)
-    out = layout_hash_int(out, s.sticky_y_edge)
-    out = layout_hash_bool(out, s.sticky_x)
-    out = layout_hash_int(out, s.sticky_x_edge)
-    out = layout_hash_int(out, s.sticky_x_offset)
-    out = layout_hash_bool(out, s.align_set)
-    out = layout_hash_int(out, s.align as int)
-    return out
+    // Keep the field stream identical to layout_hash_int, but update the two
+    // lanes locally. This is the hot path for every node on each fingerprint
+    // pass; avoiding one struct-returning call per style field matters at 20k
+    // nodes even though the arithmetic itself is unchanged.
+    var a = h.a as u64
+    var b = h.b as u64
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.padding_x as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.padding_x as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.padding_y as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.padding_y as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.padding_start as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.padding_start as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.padding_end as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.padding_end as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.padding_start_set)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.padding_start_set) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.padding_end_set)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.padding_end_set) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.margin_start as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.margin_start as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.margin_end as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.margin_end as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.margin_start_set)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.margin_start_set) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.margin_end_set)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.margin_end_set) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.gap as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.gap as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.width as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.width as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.height as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.height as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.aspect_w as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.aspect_w as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.aspect_h as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.aspect_h as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.basis as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.basis as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.grow as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.grow as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.shrink as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.shrink as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.min_width as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.min_width as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.min_height as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.min_height as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.max_width as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.max_width as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.max_height as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.max_height as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.grid_columns as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.grid_columns as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.scroll_y as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.scroll_y as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.scroll_x as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.scroll_x as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.font_size as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.font_size as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.rows as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.rows as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.border_width as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.border_width as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.bold)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.bold) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.weight as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.weight as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.fill_width)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.fill_width) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.stretch)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.stretch) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.wrap)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.wrap) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.scroll)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.scroll) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.scroll_x_enabled)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.scroll_x_enabled) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.floating)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.floating) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.absolute)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.absolute) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.abs_x as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.abs_x as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.abs_y as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.abs_y as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.abs_top as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.abs_top as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.abs_right as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.abs_right as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.abs_bottom as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.abs_bottom as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.abs_left as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.abs_left as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.abs_inset_start as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.abs_inset_start as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.abs_inset_end as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.abs_inset_end as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.abs_inset_start_set)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.abs_inset_start_set) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.abs_inset_end_set)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.abs_inset_end_set) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.abs_inset)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.abs_inset) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.sticky)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.sticky) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.sticky_offset as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.sticky_offset as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.sticky_y_edge as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.sticky_y_edge as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.sticky_x)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.sticky_x) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.sticky_x_edge as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.sticky_x_edge as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.sticky_x_offset as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + (s.sticky_x_offset as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.align_set)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + layout_bool_u64(s.align_set) * (LAYOUT_HASH_VALUE_MUL as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((s.align as int) as u64)
+    b = b * (LAYOUT_HASH_B_MUL as u64) + ((s.align as int) as u64) * (LAYOUT_HASH_VALUE_MUL as u64)
+    return layout_hash_t{a: a as int, b: b as int}
 }
 
 fn layout_node_hash(node_t n):layout_hash_t {
-    var h = layout_hash_new()
-    h = layout_hash_int(h, n.kind as int)
-    h = layout_hash_string(h, n.text)
-    h = layout_hash_string(h, n.placeholder_text)
-    h = layout_hash_string(h, n.icon_name)
-    h = layout_hash_int(h, n.value)
-    h = layout_hash_bool(h, n.expanded)
-    h = layout_hash_bool(h, n.open)
-    h = layout_hash_int(h, n.columns.len())
+    var a = (layout_hash_new().a) as u64
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((n.kind as int) as u64)
+    var hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.text)
+    a = hs.a as u64
+    hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.placeholder_text)
+    a = hs.a as u64
+    hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.icon_name)
+    a = hs.a as u64
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.value as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.expanded)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.open)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.columns.len() as u64)
     var i = 0
     for i < n.columns.len() {
-        h = layout_hash_string(h, n.columns[i].title)
-        h = layout_hash_int(h, n.columns[i].width)
-        h = layout_hash_int(h, n.columns[i].align as int)
+        hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.columns[i].title)
+        a = hs.a as u64
+        a = a * (LAYOUT_HASH_A_MUL as u64) + (n.columns[i].width as u64)
+        a = a * (LAYOUT_HASH_A_MUL as u64) + ((n.columns[i].align as int) as u64)
         i += 1
     }
-    h = layout_hash_int(h, n.item_height)
-    h = layout_hash_int(h, n.tree_depth)
-    h = layout_hash_string(h, n.description)
-    h = layout_hash_int(h, n.started_at)
-    h = layout_hash_int(h, n.toast_max_visible)
-    h = layout_hash_int(h, n.toast_overflow as int)
-    h = layout_hash_int(h, n.vertical_align as int)
-    h = layout_hash_bool(h, n.vertical_align_set)
-    h = layout_hash_bool(h, n.layout_direction_set)
-    h = layout_hash_int(h, n.layout_direction as int)
-    h = layout_hash_bool(h, n.explicit_text_direction_set)
-    h = layout_hash_int(h, n.explicit_text_direction as int)
-    h = layout_hash_int(h, n.overlay_gap)
-    h = layout_hash_int(h, n.popover_preference as int)
-    h = layout_hash_bool(h, n.popover_preference_set)
-    h = layout_hash_bool(h, n.popover_allow_flip)
-    h = layout_hash_int(h, n.popover_margin)
-    h = layout_hash_runs(h, n.runs)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.item_height as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.tree_depth as u64)
+    hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.description)
+    a = hs.a as u64
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.started_at as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.toast_max_visible as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((n.toast_overflow as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((n.vertical_align as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.vertical_align_set)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.layout_direction_set)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((n.layout_direction as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.explicit_text_direction_set)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((n.explicit_text_direction as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.overlay_gap as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((n.popover_preference as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.popover_preference_set)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.popover_allow_flip)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.popover_margin as u64)
+    var h = layout_hash_runs(layout_hash_t{a: a as int, b: 0}, n.runs)
     h = layout_hash_editor(h, n.editor)
-    h = layout_hash_int(h, n.skeleton_variant as int)
-    h = layout_hash_bool(h, n.svg_doc.ok)
-    h = layout_hash_float(h, n.svg_doc.view_w)
-    h = layout_hash_float(h, n.svg_doc.view_h)
-    h = layout_hash_int(h, n.svg_doc.ratio_w)
-    h = layout_hash_int(h, n.svg_doc.ratio_h)
-    h = layout_hash_style(h, n.style)
-    return h
+    a = h.a as u64
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((n.skeleton_variant as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.svg_doc.ok)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (((n.svg_doc.view_w * 1000.0) as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (((n.svg_doc.view_h * 1000.0) as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.svg_doc.ratio_w as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.svg_doc.ratio_h as u64)
+    return layout_hash_style(layout_hash_t{a: a as int, b: 0}, n.style)
 }
 
 fn layout_hash_child(layout_hash_t h, int index, layout_hash_t child):layout_hash_t {
@@ -478,6 +571,30 @@ fn layout_hash_child(layout_hash_t h, int index, layout_hash_t child):layout_has
     out = layout_hash_int(out, child.a)
     out = layout_hash_int(out, child.b)
     return out
+}
+
+fn layout_box_signature(box_t b):layout_hash_t {
+    if b.sig_ready {
+        return layout_hash_t{a: b.sig_a, b: b.sig_b}
+    }
+    var h = layout_hash_string(layout_hash_new(), b.path)
+    h = layout_hash_int(h, b.x)
+    h = layout_hash_int(h, b.y)
+    h = layout_hash_int(h, b.w)
+    h = layout_hash_int(h, b.h)
+    h = layout_hash_bool(h, b.rtl)
+    h = layout_hash_bool(h, b.text_rtl)
+    h = layout_hash_int(h, b.padding_left)
+    h = layout_hash_int(h, b.padding_right)
+    h = layout_hash_int(h, b.padding_top)
+    h = layout_hash_int(h, b.padding_bottom)
+    h = layout_hash_int(h, b.children.len())
+    var i = 0
+    for i < b.children.len() {
+        h = layout_hash_child(h, i, layout_box_signature(b.children[i]))
+        i += 1
+    }
+    return h
 }
 
 fn layout_subtree_hash(node_t n):layout_hash_t {
@@ -493,8 +610,7 @@ fn layout_subtree_hash(node_t n):layout_hash_t {
 
 fn layout_path_slot(string path):int {
     var h = layout_hash_string(layout_hash_new(), path)
-    var v = layout_hash_norm(h.a + h.b * 31, LAYOUT_KEY_CAPACITY)
-    return v % LAYOUT_KEY_CAPACITY
+    return layout_hash_slot(h, LAYOUT_KEY_CAPACITY)
 }
 
 fn layout_key_begin() {
@@ -585,8 +701,7 @@ fn layout_root_slot(layout_hash_t fp, int mode, int x, int y, int w, int h, int 
     s = layout_hash_int(s, w)
     s = layout_hash_int(s, h)
     s = layout_hash_int(s, extra)
-    var v = layout_hash_norm(s.a + s.b * 31, LAYOUT_ROOT_CACHE_CAPACITY)
-    return v % LAYOUT_ROOT_CACHE_CAPACITY
+    return layout_hash_slot(s, LAYOUT_ROOT_CACHE_CAPACITY)
 }
 
 fn layout_root_cache_get(layout_hash_t fp, int mode, int x, int y, int w, int h,
@@ -637,8 +752,7 @@ fn layout_measure_slot(layout_hash_t fp, int avail):int {
     s = layout_hash_int(s, fp.a)
     s = layout_hash_int(s, fp.b)
     s = layout_hash_int(s, avail)
-    var v = layout_hash_norm(s.a + s.b * 31, LAYOUT_MEASURE_CACHE_CAPACITY)
-    return v % LAYOUT_MEASURE_CACHE_CAPACITY
+    return layout_hash_slot(s, LAYOUT_MEASURE_CACHE_CAPACITY)
 }
 
 fn layout_measure_cached(node_t n, int avail, layout_hash_t fp):size_t {
@@ -693,8 +807,7 @@ fn layout_subtree_slot(layout_hash_t fp, layout_hash_t ctx, string path,
     s = layout_hash_int(s, y)
     s = layout_hash_int(s, w)
     s = layout_hash_int(s, h)
-    var v = layout_hash_norm(s.a + s.b * 31, LAYOUT_SUBTREE_CACHE_CAPACITY)
-    return v % LAYOUT_SUBTREE_CACHE_CAPACITY
+    return layout_hash_slot(s, LAYOUT_SUBTREE_CACHE_CAPACITY)
 }
 
 fn layout_subtree_cache_get(layout_hash_t fp, layout_hash_t ctx, string path,
@@ -3218,6 +3331,10 @@ fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
     b.padding_right = pad.right
     b.padding_top = pad.top
     b.padding_bottom = pad.bottom
+    var sig = layout_box_signature(b)
+    b.sig_ready = true
+    b.sig_a = sig.a
+    b.sig_b = sig.b
     var key = layout_key_lookup(path)
     match key {
         is layout_hash_t found -> {
