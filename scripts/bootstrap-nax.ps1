@@ -110,6 +110,29 @@ function Reset-ExtractedSource([string]$Tarball) {
     return $NaxSrc
 }
 
+function Repair-NaxFloatConstantKey {
+    # Mirrors scripts/patches/nax-float-constant-key.patch. Windows-hosted
+    # compilers have a 32-bit long, so the old "%ld" key truncated the 64-bit
+    # float bit pattern and collapsed distinct constants such as 1.0 and 1000.0.
+    $lowerH = Join-Path $NaxSrc 'src\lower\lower.h'
+    $source = [System.IO.File]::ReadAllText($lowerH, [System.Text.Encoding]::UTF8)
+    $fixed = 'key = dsprintf("f%d:%016llx", imm->kind, (unsigned long long) imm->uint_value);'
+    if ($source.Contains($fixed)) {
+        Write-Host 'Nax float constant dedup fix already applied'
+        return
+    }
+
+    $broken = 'key = dsprintf("f%d:%ld", imm->kind, imm->int_value);'
+    if (([regex]::Matches($source, [regex]::Escape($broken))).Count -ne 1) {
+        throw "could not apply the Nax float constant dedup fix to $lowerH"
+    }
+
+    $source = $source.Replace($broken, $fixed)
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($lowerH, $source, $utf8)
+    Write-Host 'patched Nax float constant dedup key'
+}
+
 function Resolve-Zig {
     $candidates = @($env:ZIG, (Join-Path $ToolchainDir 'zigwheel\ziglang\zig.exe'), (Join-Path $ToolchainDir 'zig\zig.exe'))
     foreach ($candidate in $candidates) {
@@ -135,6 +158,7 @@ function Resolve-Zig {
 }
 
 $NaxSrc = Get-NaxSource
+Repair-NaxFloatConstantKey
 
 $zig = Resolve-Zig
 $gcc = Get-Command gcc -ErrorAction SilentlyContinue

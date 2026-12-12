@@ -1,0 +1,30 @@
+mod float_constants
+
+import testing
+
+fn as_milli(float value):int {
+    return (value * 1000.0) as int
+}
+
+fn as_micro(float value):int {
+    return (value * 1000000.0) as int
+}
+
+// Nax deduplicates float constants by their full IEEE-754 bit pattern. On a
+// Windows host the old "%ld" key only hashed the low 32 bits, so 1.0, 1.5,
+// 1000.0, and 1000000.0 all reused the first constant in the module. Keep
+// several low-word-zero constants in one suite so that aliasing cannot pass.
+test 'distinct float literals keep distinct values' {
+    testing.assert((1.0 as int) == 1)
+    testing.assert((1.5 * 2.0) as int == 3)
+    testing.assert((1000.0 as int) == 1000)
+    testing.assert((1000000.0 as int) == 1000000)
+}
+
+test 'scale conversion keeps the intended multiplier and factor' {
+    testing.assert(as_milli(1.0) == 1000)
+    testing.assert(as_milli(1.5) == 1500)
+    testing.assert(as_milli(0.5) == 500)
+    testing.assert(as_micro(1.0) == 1000000)
+    testing.assert(as_micro(1.5) == 1500000)
+}

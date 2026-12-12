@@ -21,6 +21,7 @@ NAX_TESTS=(
     tests/layout_primitives/layout_primitives.n
     tests/web_layout_primitives/serializer/serializer.n
     tests/rtl_transform/rtl_transform.n
+    tests/float_constants/float_constants.n
     tests/widgets/widgets.n
     tests/controls_wave1/controls_wave1.n
     tests/web_widgets/controls_wave1/controls_wave1.n

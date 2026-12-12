@@ -1,0 +1,7 @@
+--- a/src/lower/lower.h
++++ b/src/lower/lower.h
+@@ -14,3 +14,3 @@
+         // f32 and f64 constants with the same bits, such as 0.0, are not the same constant
+-        key = dsprintf("f%d:%ld", imm->kind, imm->int_value);
++        key = dsprintf("f%d:%016llx", imm->kind, (unsigned long long) imm->uint_value);
+     }

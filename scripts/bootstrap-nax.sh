@@ -9,6 +9,7 @@ NAX_TAG="weekly.2026.50"
 NAX_COMMIT="f19737caacc3a7aa270a74ae79ff0cd67fe79bce"
 NAX_TARBALL_SHA256="ace4a973c21c4da4aa7fb7936f172cc9c17a7dd61217d46ba24436683aa01568"
 NAX_TARBALL_URL="https://codeload.github.com/naxlang/nax/tar.gz/refs/tags/${NAX_TAG}"
+FLOAT_CONSTANT_KEY_PATCH="scripts/patches/nax-float-constant-key.patch"
 
 case "${HOST_OS}:${HOST_ARCH}" in
     Linux:x86_64)
@@ -23,7 +24,7 @@ case "${HOST_OS}:${HOST_ARCH}" in
         exit 2
         ;;
 esac
-PATCHES="none"
+PATCHES="${FLOAT_CONSTANT_KEY_PATCH}"
 
 TOOLCHAIN_DIR="${NAX_TOOLCHAIN_DIR:-${ROOT}/.toolchain}"
 NAX_SRC="${TOOLCHAIN_DIR}/nax-src"
@@ -81,6 +82,9 @@ fi
 rm -rf "${NAX_SRC}"
 mkdir -p "${NAX_SRC}"
 tar -xzf "${NAX_TARBALL}" --strip-components=1 -C "${NAX_SRC}"
+
+echo "Applying the pinned float constant dedup fix"
+patch -p1 -d "${NAX_SRC}" < "${ROOT}/${FLOAT_CONSTANT_KEY_PATCH}"
 
 cat > "${PIN_FILE}" <<EOF
 tag=${NAX_TAG}

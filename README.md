@@ -217,7 +217,7 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 .toolchain/nax-src/build/nax --version
 ```
 
-脚本固定 Nax 为 `weekly.2026.50`（commit `f19737caacc3a7aa270a74ae79ff0cd67fe79bce`），校验 tarball SHA-256 后才解压和构建。该版本已包含 GC bitmap 对齐和 Linux amd64 栈帧修复，bootstrap 不再应用下游补丁。Linux x86_64 和 macOS arm64 使用同一套 bootstrap 脚本的不同工具链分支；其他宿主会明确报错。`NAX_TOOLCHAIN_DIR` 可以改变缓存位置，`NAX_ROOT`/`NAX_BIN` 可以指向已有编译器。
+脚本固定 Nax 为 `weekly.2026.50`（commit `f19737caacc3a7aa270a74ae79ff0cd67fe79bce`），校验 tarball SHA-256 后才解压和构建。除上游源码外只额外应用 [`scripts/patches/nax-float-constant-key.patch`](scripts/patches/nax-float-constant-key.patch)：Windows 宿主的 `long` 是 32 位，旧版常量去重键用 `%ld` 截断了浮点位模式，导致 `1.0`、`1000.0` 等常量共用同一个符号；该 patch 改成完整的 64 位十六进制键，三平台行为一致。Linux x86_64 和 macOS arm64 使用同一套 bootstrap 脚本的不同工具链分支；其他宿主会明确报错。`NAX_TOOLCHAIN_DIR` 可以改变缓存位置，`NAX_ROOT`/`NAX_BIN` 可以指向已有编译器。
 
 Windows 使用 `scripts/bootstrap-nax.ps1`，可以自动下载匹配的 Zig：
 

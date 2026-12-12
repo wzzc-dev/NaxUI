@@ -53,6 +53,7 @@ jobs:
             tests/markdown/markdown.n \
             tests/alignment/alignment.n \
             tests/web_layout_primitives/serializer/serializer.n \
+            tests/float_constants/float_constants.n \
             tests/widgets/widgets.n \
             tests/web_widgets/controls_wave1/controls_wave1.n \
             tests/tooltip/tooltip.n \
