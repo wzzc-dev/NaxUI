@@ -96,7 +96,7 @@ var logo = ui.svg_file('assets/logo.svg').w(160).label('Company logo')
 
 ## 富文本 runs（rich text）
 
-`ui.rich_text([text_run_t])` 把同一段落中的多个 run 保存为普通值，`text_run_t` 也是普通 struct；`.bold()`、`.italic()`、`.size()`、`.fg()` 和 `.token()` 都返回新的 run，不修改原值。`ui.text` 仍是原来的单字符串文本节点，rich text 不新增 `canvas_t` 方法；在 SVG 之后 `canvas_t` 仍保持既有的九个原语，现有 plain text 调用和 C ABI 不改变。
+`ui.rich_text([text_run_t])` 把同一段落中的多个 run 保存为普通值，`text_run_t` 也是普通 struct；`.bold()`、`.italic()`、`.size()`、`.fg()` 和 `.token()` 都返回新的 run，不修改原值。`ui.text` 仍是原来的单字符串文本节点，rich text 不新增 `canvas_t` 方法；`canvas_t` 保持既有的十三个原语（基础绘制、clip、transform 和 affine），现有 plain text 调用和 C ABI 不改变。
 
 ```nax
 ui.rich_text([
@@ -167,7 +167,7 @@ ui.markdown('# Notes\n\nA **bold** and *italic* `code` [link](https://example.co
 - **链接是 fail-closed 白名单**：只允许 `https://`、`http://`（scheme 大小写不敏感）、非空 `mailto:`、`/` 开头的绝对路径、`./`、`../` 和 `#` fragment；拒绝 `//` protocol-relative、空或超过 4096 字节、含控制字符/空白/反斜杠、未知或畸形 scheme，以及 `javascript:`、`data:`、`vbscript:`、`file:` 等危险目标。危险链接只保留 label 文本；Web 端还会在序列化时再次校验，手工构造的 unsafe run 也不会变成 `<a href>`。
 - **Web semantic HTML 与转义**：文档输出 `<article class="nax-markdown">`，标题/段落/引用/列表/code 分别输出 `<h1>`–`<h6>`、`<p>`、`<blockquote>`、`<ul>/<ol>/<li>`、`<pre><code>`，行内样式输出 `<code>/<strong>/<em>` 和安全 `<a rel="noopener noreferrer">`。所有文本、code block 与链接属性都经过 escape；raw HTML 只作为文本显示，不保留任意标签、脚本、事件属性或外部资源。链接 href 仅由白名单校验后的值写出。
 - **Native 路径**：macOS arm64 使用真实 Aqua 窗口渲染，复用现有 rich text 布局、滚动、主题和 Metal 文本路径；截图见 [`docs/screenshots/readme/native-markdown.png`](../docs/screenshots/readme/native-markdown.png)，日志/controls、`initial.png` 与 `initial.stats.txt` 在 `docs/evidence/markdown/`。Native 链接是 display-only，不提供点击/导航；富文本 editor、文本布局、滚动和主题行为不变。
-- **证据**：核心 `tests/markdown/markdown.n` **13/13** 覆盖空文本、标题级别、列表/引用嵌套、未闭合 fence、畸形标记、长文本、raw HTML/XSS、危险 scheme 和 plain/rich/editor 契约；Playwright `tests/web/e2e/markdown.spec.js` 在 Chromium/Firefox/WebKit **12/12**（4 个用例 × 3 引擎）验证 semantic DOM、转义、URL 白名单和长文本；`tests/smoke/markdown_macos_smoke.sh` 生成真实 Aqua/Metal 截图。
+- **证据**：核心 `tests/markdown/markdown.n` **14/14** 覆盖空文本、标题级别、列表/引用嵌套、未闭合 fence、畸形标记、长文本、raw HTML/XSS、危险 scheme 和 plain/rich/editor 契约；Playwright `tests/web/e2e/markdown.spec.js` 在 Chromium/Firefox/WebKit **12/12**（4 个用例 × 3 引擎）验证 semantic DOM、转义、URL 白名单和长文本；`tests/smoke/markdown_macos_smoke.sh` 生成真实 Aqua/Metal 截图。
 - **明确不支持**：raw HTML、HTML entity 解码、tables、images、autolinks、reference links、task lists、setext headings、horizontal rules、CommonMark soft/hard line-break 语义（段落内换行按字面换行保留）、syntax highlighting、footnotes、math、arbitrary CSS/scripts、native 链接激活/导航和 grapheme-cluster 重构。Linux/Windows 只有共享 core + CI 编译/static marker 证据，不声称 GUI parity 或链接运行。
 
 ## 表单与交互控件（第二波）
@@ -665,7 +665,7 @@ smoke 会打包并 `lsregister` `.app`，检查 document type/UTI/URL scheme；�
 `duti`，因此没有修改或断言默认 `.naxdoc` handler，实际 blocker 写入 `summary.txt`。
 `NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 的纯 Nax 部分上次 macOS
 macOS 实测为 **259/259**；2026-12-12 Linux pinned 全量为
-`tests/tests.n` **62/62**、总计 **309/309**（含文本测量缓存 4 项、layout/arrange/paint 整树缓存 15 项、事件传播 10/10、select popup 可访问菜单回归），
+`tests/tests.n` **62/62**、总计 **316/316**（含文本测量缓存 4 项、layout/arrange/paint 整树缓存 15 项、float 常量 2/2、fuzz 5/5、事件传播 10/10、select popup 可访问菜单回归），
 尚未在 macOS 复跑。overlay 场景还在干净的 `build-macos/smoke/overlays-clean-2`
 输出目录以独立 smoke 完成 full `SUMMARY PASS`，并生成了公开 AX 剪枝、
 dialog/popover state 和 toast live-region 断言。此次没有把完整 Aqua driver
@@ -679,7 +679,7 @@ Windows/Linux 的 CI 只做编译/静态检查，不冒充 GUI 运行时证据�
 ## 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、键盘、事件传播、rich text、markdown、rich editor、alignment、layout primitives、Web layout serializer、RTL/transform/transition、widgets、控件广度 wave 1、Web 控件语义、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell、desktop_lifecycle 和 SVG 测试；2026-12-12 Linux pinned 全量结果分别为 **62/62**、**8/8**、**10/10**、**15/15**、**14/14**、**16/16**、**9/9**、**21/21**、**2/2**、**13/13**、**26/26**、**13/13**、**8/8**、**20/20**、**10/10**、**12/12**、**1/1**、**4/4**、**7/7**、**7/7**、**14/14** 和 **17/17**（共 **309/309**）。
+- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、键盘、事件传播、rich text、markdown、rich editor、alignment、layout primitives、Web layout serializer、RTL/transform/transition、float 常量、widgets、控件广度 wave 1、Web 控件语义、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell、desktop_lifecycle、SVG 和 fuzz 测试；2026-12-12 Linux pinned 全量结果分别为 **62/62**、**8/8**、**10/10**、**15/15**、**14/14**、**16/16**、**9/9**、**21/21**、**2/2**、**13/13**、**2/2**、**26/26**、**13/13**、**8/8**、**20/20**、**10/10**、**12/12**、**1/1**、**4/4**、**7/7**、**7/7**、**14/14**、**17/17** 和 **5/5**（共 **316/316**）。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 - `scripts/package-macos-app.sh` 生成可运行 `NaxUI.app` 和带 Applications symlink 的 DMG；`scripts/package-linux-packages.sh` 生成 deb/rpm；`scripts/package-windows-installer.ps1` 生成 per-user NSIS 安装器。

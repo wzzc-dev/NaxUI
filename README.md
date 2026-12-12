@@ -138,7 +138,7 @@ NaxUI 的设计目标是让界面代码保持 Nax 的值语义：视图函数返
 
 ### 后端契约与布局
 
-`core/paint.n` 中的 `canvas_t` 包含 `clear`、`rect`、`stroke`、`line`、`text`、`image`、`svg`、`push_clip` 和 `pop_clip` 九个原语。Native、GPU、headless 和 Web 序列化层都围绕同一套布局结果工作。
+`core/paint.n` 中的 `canvas_t` 包含 `clear`、`rect`、`stroke`、`line`、`text`、`image`、`svg`、`push_clip`、`pop_clip`、`push_transform`、`pop_transform`、`push_affine` 和 `pop_affine` 十三个原语。Native、GPU、headless 和 Web 序列化层都围绕同一套布局结果工作。
 
 布局是确定性的两阶段递归：`measure` 计算自然尺寸并按 min/max 夹紧，`arrange` 累加主轴尺寸和 `gap`，再分配 `grow`/`shrink` 权重。当前实现支持 column/row、`basis`、row wrap、固定列数 grid、aspect、absolute、sibling z-index、四边 sticky、纵向/横向/双轴滚动容器、按轴嵌套 wheel/键盘滚动链、裁剪和滚动命中测试；布局约束会同步翻译为 Web 内联 CSS。Native 路径在布局前注入真实文本 advance 和 ascent/descent，Web/headless 保留确定性的文本宽度估算；baseline 只在真实 metrics 可用时启用。
 
@@ -217,7 +217,7 @@ view() -> node_t -> measure/arrange -> box_t -> canvas_t -> native / gpu / headl
 .toolchain/nax-src/build/nax --version
 ```
 
-脚本固定 Nax 为 `weekly.2026.50`（commit `f19737caacc3a7aa270a74ae79ff0cd67fe79bce`），校验 tarball SHA-256 后才解压和构建。除上游源码外只额外应用 [`scripts/patches/nax-float-constant-key.patch`](scripts/patches/nax-float-constant-key.patch)：Windows 宿主的 `long` 是 32 位，旧版常量去重键用 `%ld` 截断了浮点位模式，导致 `1.0`、`1000.0` 等常量共用同一个符号；该 patch 改成完整的 64 位十六进制键，三平台行为一致。Linux x86_64 和 macOS arm64 使用同一套 bootstrap 脚本的不同工具链分支；其他宿主会明确报错。`NAX_TOOLCHAIN_DIR` 可以改变缓存位置，`NAX_ROOT`/`NAX_BIN` 可以指向已有编译器。
+脚本固定 Nax 为 `weekly.2026.50`（commit `f19737caacc3a7aa270a74ae79ff0cd67fe79bce`），校验 tarball SHA-256 后才解压和构建。除上游源码外额外应用两个 downstream patch：[`scripts/patches/nax-float-constant-key.patch`](scripts/patches/nax-float-constant-key.patch) 修复 Windows 宿主的 `long` 是 32 位、旧版常量去重键用 `%ld` 截断浮点位模式导致 `1.0`、`1000.0` 等常量共用符号的问题，改成完整的 64 位十六进制键；[`scripts/patches/nax-windows-rename-replace.patch`](scripts/patches/nax-windows-rename-replace.patch) 让 Windows 原子保存使用 `MoveFileExW` + `MOVEFILE_REPLACE_EXISTING`，替换已存在文件并映射 Win32 错误到 errno。Linux x86_64 和 macOS arm64 使用同一套 bootstrap 脚本的不同工具链分支；其他宿主会明确报错。`NAX_TOOLCHAIN_DIR` 可以改变缓存位置，`NAX_ROOT`/`NAX_BIN` 可以指向已有编译器。
 
 Windows 使用 `scripts/bootstrap-nax.ps1`，可以自动下载匹配的 Zig：
 
@@ -971,7 +971,7 @@ macOS arm64 上的三框架 UI 性能基准、每轮原始测量、profile 和�
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | 本轮 Linux pinned 全量：`tests/tests.n` **62/62**（含文本测量缓存 4 项、layout/arrange/paint 整树缓存 15 项）；`tests/keyboard/keyboard.n` **8/8**；`tests/events/events.n` **10/10**；`tests/rich_text/rich_text.n` **15/15**；`tests/markdown/markdown.n` **14/14**；`tests/rich_editor/rich_editor.n` **16/16**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/web_layout_primitives/serializer/serializer.n` **2/2**；`tests/rtl_transform/rtl_transform.n` **13/13**；`tests/widgets/widgets.n` **26/26**；`tests/controls_wave1/controls_wave1.n` **13/13**；`tests/web_widgets/controls_wave1/controls_wave1.n` **8/8**；`tests/overlays/overlays.n` **20/20**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **12/12**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/desktop_lifecycle/desktop_lifecycle.n` **14/14**；`tests/svg/svg.n` **17/17**（共 309/309） |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | 本轮 Linux pinned 全量：`tests/tests.n` **62/62**（含文本测量缓存 4 项、layout/arrange/paint 整树缓存 15 项）；`tests/keyboard/keyboard.n` **8/8**；`tests/events/events.n` **10/10**；`tests/rich_text/rich_text.n` **15/15**；`tests/markdown/markdown.n` **14/14**；`tests/rich_editor/rich_editor.n` **16/16**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/web_layout_primitives/serializer/serializer.n` **2/2**；`tests/rtl_transform/rtl_transform.n` **13/13**；`tests/float_constants/float_constants.n` **2/2**；`tests/widgets/widgets.n` **26/26**；`tests/controls_wave1/controls_wave1.n` **13/13**；`tests/web_widgets/controls_wave1/controls_wave1.n` **8/8**；`tests/overlays/overlays.n` **20/20**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **12/12**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/desktop_lifecycle/desktop_lifecycle.n` **14/14**；`tests/svg/svg.n` **17/17**；`tests/fuzz/fuzz.n` **5/5**（共 316/316） |
 | 开发者 CLI smoke | `./tests/cli/naxui_cli_smoke.sh --quick` 或 `--full` | quick：三个模板 init/doctor/test 发现与 fail-closed 负例，含 `screenshot --help` 与 `agent capabilities`（本轮 152 项全通过）；full：本轮 **210 项全通过**，含真实 native 构建、三模板 PNG snapshot、`screenshot` 按 PNG IHDR 的尺寸断言、`agent` 信封、失败测试和 watch 重建/清理；evidence 在 `test-results/cli/` |
 | macOS desktop services smoke | `./tests/smoke/macos_desktop_smoke.sh` | Aqua 真实 NSMenu/右键 popup、NSOpenPanel/NSSavePanel/NSAlert、Carbon hotkey 注册/注销、callback/repaint、截图与关闭 |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
@@ -1024,7 +1024,7 @@ arm64 构建还会对 native 产物运行 `scripts/check-function-size.py`：任
 
 **CI 不等于 GUI 运行时证据。** macOS CI 不打开 Aqua 窗口、不执行 LaunchServices URL delivery、tray 菜单选择、recent-document store 或 start-at-login toggle，也不执行 WKWebView JS 或 VoiceOver；Windows CI 不运行交互式 D3D11/UIA/NVDA、Win32 菜单/对话框/hotkey 或 `Shell_NotifyIconW` 托盘；Linux CI 不打开 GTK desktop dialog/tray，也不写 XDG autostart/recent store，且没有硬件 Wayland/GPU；Web CI 的 WebKit 是 Playwright WebKit，不是 Safari。上述运行时证据来自对应 bring-up 文档记录的真实主机。
 
-**当前状态：** `main` HEAD 为 `51cc266`（`51cc266a3aef78d3c4105c3e1038e9b5d390c14b`，Astryx control pass）；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
+**当前状态：** `main` HEAD 为 `6e97b55`（`6e97b55844826de6f6401f7c76e5ff6a394fc73e`，Windows atomic save）；上方徽章和 [Actions](https://github.com/wzzc-dev/NaxUI/actions) 显示实时结果。
 
 ## 无障碍与已知限制
 

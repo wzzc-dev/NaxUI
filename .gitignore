@@ -34,6 +34,7 @@
 
 # Local Linux build output
 /build-linux/
+/build-fuzz/
 
 # Local macOS build output
 /build-macos/
