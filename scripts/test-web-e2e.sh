@@ -29,17 +29,40 @@ NAXUI_WEB_TARGETS=(
 # The pinned nax compiler has no incremental mode, so the only way to shorten the
 # build phase is to overlap whole builds. Each build writes exactly one output
 # binary inside BIN_DIR, which keeps concurrent builds byte-identical to serial
-# ones at the same output path.
+# ones at the same output path. A single Web target can hold ~10 GB RSS, so the
+# default pool is capped by physical memory as well as CPU count; CI sets it to
+# one explicitly because hosted runners are memory constrained.
 naxui_web_pool_size() {
-    local ncpu=4
+    local ncpu=4 mem_gb="" max_by_mem=2
     if command -v nproc >/dev/null 2>&1; then
         ncpu="$(nproc 2>/dev/null || printf '4')"
     elif command -v sysctl >/dev/null 2>&1; then
         ncpu="$(sysctl -n hw.ncpu 2>/dev/null || printf '4')"
     fi
+    if [[ -r /proc/meminfo ]]; then
+        mem_gb="$(awk '/^MemTotal:/ {printf "%d", $2 / 1024 / 1024}' /proc/meminfo)"
+    elif command -v sysctl >/dev/null 2>&1; then
+        mem_gb="$(sysctl -n hw.memsize 2>/dev/null |
+            awk '{printf "%d", $1 / 1024 / 1024 / 1024}')"
+    fi
     case "${ncpu}" in
         '' | *[!0-9]*) ncpu=4 ;;
     esac
+    case "${mem_gb}" in
+        '' | *[!0-9]*) max_by_mem=2 ;;
+        *)
+            if [[ "${mem_gb}" -lt 24 ]]; then
+                max_by_mem=1
+            elif [[ "${mem_gb}" -lt 40 ]]; then
+                max_by_mem=2
+            elif [[ "${mem_gb}" -lt 56 ]]; then
+                max_by_mem=3
+            else
+                max_by_mem=4
+            fi
+            ;;
+    esac
+    if [[ "${ncpu}" -gt "${max_by_mem}" ]]; then ncpu="${max_by_mem}"; fi
     if [[ "${ncpu}" -gt 4 ]]; then ncpu=4; fi
     if [[ "${ncpu}" -lt 1 ]]; then ncpu=1; fi
     printf '%s' "${ncpu}"

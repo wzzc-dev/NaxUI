@@ -271,6 +271,10 @@ int nu_dw_draw_text(HDC dc, int width, int height, int x, int y,
     HRESULT hr = S_OK;
     g_target->BeginDraw();
     g_target->SetTransform(D2D1::Matrix3x2F::Identity());
+    // The caller reuses one scratch DIB for every text run. Direct2D keeps
+    // its own surface contents, so clearing the DIB bits is not enough to
+    // remove the previous glyphs from this render target.
+    g_target->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
     g_target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     g_brush->SetColor(color);
     {

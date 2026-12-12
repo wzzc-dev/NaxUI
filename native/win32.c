@@ -6740,12 +6740,17 @@ static int nui_draw_text(int x, int y, const char *text, int size, int bold,
         return nui_draw_text_transformed(x, y, text, size, bold, italic,
                                          rgb, alpha);
     }
-    clip = current_clip();
-    if (nu_dw_draw_text(dib->dc, dib->width, dib->height, x, y, text,
-                        size, bold, italic, utf8_has_wide(text), rgb, alpha,
-                        clip.left, clip.top, clip.right, clip.bottom)) {
-        return 1;
+    // An ID2D1DCRenderTarget owns the whole surface it is bound to. Binding
+    // the live DIB here lets EndDraw replace pixels that were already painted
+    // by nu_rect/nu_stroke before this text run. Wine usually refuses to
+    // create the D2D render target, so the GDI fallback below hid this on
+    // Linux; real Windows takes the D2D path and could blank the frame. Draw
+    // through the private scratch mask and composite it instead.
+    if (nu_dw_init()) {
+        return nui_draw_text_transformed(x, y, text, size, bold, italic,
+                                         rgb, alpha);
     }
+    clip = current_clip();
     length = utf8_to_utf16(text, wide, 8192);
     if (length <= 0) return 0;
     font = font_for(size, bold, italic, utf8_has_wide(text));

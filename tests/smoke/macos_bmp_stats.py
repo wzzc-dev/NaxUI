@@ -153,7 +153,7 @@ def main():
         # WindowServer and sips shifts channels, so exact colors do not hold.
         # text_primary matches astryx_dark_tokens().text_primary; pure_black
         # catches text that fell back to CoreText's default black fill.
-        print(f"text_primary={count_color(image, (223, 226, 229))}")
+        print(f"text_primary={count_color(image, (255, 255, 255))}")
         print(f"pure_black={count_color(image, (0, 0, 0))}")
         return
 

@@ -46,6 +46,123 @@ fn transition_opacity(bool target):int {
     return 170
 }
 
+fn controls_row(ref<ui.signal_t<bool>> rtl,
+                ref<ui.signal_t<bool>> transition_target,
+                ref<ui.signal_t<int>> transition_count):ui.node_t {
+    return ui.row().gap(8).with_children([
+        ui.button('LTR').named('set-ltr').on_click(fn() {
+            rtl.set(false)
+        }),
+        ui.button('RTL').named('set-rtl').on_click(fn() {
+            rtl.set(true)
+        }),
+        ui.primary_button('Toggle transition').named('toggle-transition').on_click(fn() {
+            transition_target.set(!transition_target.get())
+            transition_count.set(transition_count.get() + 1)
+        }),
+    ])
+}
+
+fn axis_card():ui.node_t {
+    return ui.card().w(500).with_children([
+        ui.text('Logical row axis').bold(),
+        ui.row().w(460).h(40).gap(10).label('axis-row').with_children([
+            ui.column().w(50).h(28).bg(ui.rgb(220, 70, 70)).label('axis-a'),
+            ui.column().w(60).h(28).bg(ui.rgb(70, 150, 90)).label('axis-b'),
+            ui.column().w(70).h(28).bg(ui.rgb(70, 100, 220)).label('axis-c'),
+        ]),
+        ui.text('Logical grid columns').bold(),
+        ui.grid(2).w(300).h(82).gap(10).label('mirror-grid').with_children([
+            ui.column().w(54).h(24).bg(ui.rgb(220, 70, 70)).label('grid-a'),
+            ui.column().w(54).h(24).bg(ui.rgb(70, 150, 90)).label('grid-b'),
+            ui.column().w(54).h(24).bg(ui.rgb(70, 100, 220)).label('grid-c'),
+        ]),
+    ])
+}
+
+fn inset_card():ui.node_t {
+    return ui.card().w(500).with_children([
+        ui.text('Logical inset and padding').bold(),
+        ui.column().w(300).h(76).bg(ui.rgb(238, 241, 246)).label('inset-stage').with_children([
+            ui.column().w(44).h(28).absolute_inset(10, -1, -1, -1)
+                .inset_start(20).bg(ui.rgb(220, 120, 40)).label('inset-target'),
+        ]),
+        ui.column().w(300).h(42).padding_start(24).padding_end(8)
+            .bg(ui.rgb(238, 241, 246)).label('padding-box').with_children([
+                ui.column().w(260).h(10).bg(ui.rgb(70, 100, 220)).label('padding-inner'),
+            ]),
+    ])
+}
+
+fn text_alignment_card():ui.node_t {
+    return ui.card().w(500).with_children([
+        ui.text('Text alignment').bold(),
+        ui.text('start aligned sample').font(14).w(420).align_start().label('text-start'),
+        ui.text('end aligned sample').font(14).w(420).align_end().label('text-end'),
+        ui.text('forced rtl sample').font(14).w(420).text_direction(ui.direction_t.RTL)
+            .align_start().label('text-forced-rtl'),
+    ])
+}
+
+fn left_panel():ui.node_t {
+    return ui.column().w(500).gap(10).with_children([
+        axis_card(),
+        inset_card(),
+        text_alignment_card(),
+    ])
+}
+
+fn transform_card():ui.node_t {
+    return ui.card().w(500).with_children([
+        ui.text('Limited 2D transforms').bold(),
+        ui.row().w(460).h(92).gap(20).label('transform-row').with_children([
+            ui.column().w(72).h(52).translate(34, 16)
+                .bg(ui.rgb(220, 70, 70)).label('transform-translate'),
+            ui.column().w(72).h(52).scale_centered(1.5)
+                .bg(ui.rgb(70, 150, 90)).label('transform-scale'),
+            ui.column().w(72).h(52).rotate_centered(90.0)
+                .bg(ui.rgb(70, 100, 220)).label('transform-rotate'),
+        ]),
+    ])
+}
+
+fn transformed_hit_card(ref<ui.signal_t<int>> hits):ui.node_t {
+    return ui.card().w(500).with_children([
+        ui.text('Transformed hit target').bold(),
+        ui.column().w(460).h(88).bg(ui.rgb(238, 241, 246)).label('hit-stage')
+            .with_children([
+                ui.primary_button('Transformed hit').named('transform-hit')
+                    .translate(50, 10).on_click(fn() {
+                        hits.set(hits.get() + 1)
+                    }),
+            ]),
+    ])
+}
+
+fn transition_card(bool target):ui.node_t {
+    return ui.card().w(500).with_children([
+        ui.text('Explicit transition target').bold(),
+        ui.column().w(300).h(86).bg(ui.rgb(238, 241, 246)).label('transition-stage')
+            .with_children([
+                ui.column().w(180).h(54)
+                    .bg(transition_color(target))
+                    .translate(transition_offset(target), 0)
+                    .opacity(transition_opacity(target))
+                    .border(ui.rgb(40, 46, 58), 1)
+                    .transition(ui.transition(240, ui.easing_t.EASE_OUT))
+                    .label('transition-target'),
+            ]),
+    ])
+}
+
+fn right_panel(ref<ui.signal_t<int>> hits, bool target):ui.node_t {
+    return ui.column().w(500).gap(10).with_children([
+        transform_card(),
+        transformed_hit_card(hits),
+        transition_card(target),
+    ])
+}
+
 fn make_view(ref<ui.signal_t<bool>> rtl, ref<ui.signal_t<int>> hits,
              ref<ui.signal_t<bool>> transition_target,
              ref<ui.signal_t<int>> transition_count):fn():ui.node_t {
@@ -64,90 +181,11 @@ fn make_view(ref<ui.signal_t<bool>> rtl, ref<ui.signal_t<int>> hits,
             ui.muted_text(
                 'Direction-aware logical edges, mirrored rows/grids, text alignment, transformed hit geometry, and explicit motion.',
             ),
-            ui.row().gap(8).with_children([
-                ui.button('LTR').named('set-ltr').on_click(fn() {
-                    rtl.set(false)
-                }),
-                ui.button('RTL').named('set-rtl').on_click(fn() {
-                    rtl.set(true)
-                }),
-                ui.primary_button('Toggle transition').named('toggle-transition').on_click(fn() {
-                    transition_target.set(!transition_target.get())
-                    transition_count.set(transition_count.get() + 1)
-                }),
-            ]),
+            controls_row(rtl, transition_target, transition_count),
             ui.text(state).font(13).label(state),
             ui.row().gap(16).with_children([
-                ui.column().w(500).gap(10).with_children([
-                    ui.card().w(500).with_children([
-                        ui.text('Logical row axis').bold(),
-                        ui.row().w(460).h(40).gap(10).label('axis-row').with_children([
-                            ui.column().w(50).h(28).bg(ui.rgb(220, 70, 70)).label('axis-a'),
-                            ui.column().w(60).h(28).bg(ui.rgb(70, 150, 90)).label('axis-b'),
-                            ui.column().w(70).h(28).bg(ui.rgb(70, 100, 220)).label('axis-c'),
-                        ]),
-                        ui.text('Logical grid columns').bold(),
-                        ui.grid(2).w(300).h(82).gap(10).label('mirror-grid').with_children([
-                            ui.column().w(54).h(24).bg(ui.rgb(220, 70, 70)).label('grid-a'),
-                            ui.column().w(54).h(24).bg(ui.rgb(70, 150, 90)).label('grid-b'),
-                            ui.column().w(54).h(24).bg(ui.rgb(70, 100, 220)).label('grid-c'),
-                        ]),
-                    ]),
-                    ui.card().w(500).with_children([
-                        ui.text('Logical inset and padding').bold(),
-                        ui.column().w(300).h(76).bg(ui.rgb(238, 241, 246)).label('inset-stage').with_children([
-                            ui.column().w(44).h(28).absolute_inset(10, -1, -1, -1)
-                                .inset_start(20).bg(ui.rgb(220, 120, 40)).label('inset-target'),
-                        ]),
-                        ui.column().w(300).h(42).padding_start(24).padding_end(8)
-                            .bg(ui.rgb(238, 241, 246)).label('padding-box').with_children([
-                                ui.column().w(260).h(10).bg(ui.rgb(70, 100, 220)).label('padding-inner'),
-                            ]),
-                    ]),
-                    ui.card().w(500).with_children([
-                        ui.text('Text alignment').bold(),
-                        ui.text('start aligned sample').font(14).w(420).align_start().label('text-start'),
-                        ui.text('end aligned sample').font(14).w(420).align_end().label('text-end'),
-                        ui.text('forced rtl sample').font(14).w(420).text_direction(ui.direction_t.RTL)
-                            .align_start().label('text-forced-rtl'),
-                    ]),
-                ]),
-                ui.column().w(500).gap(10).with_children([
-                    ui.card().w(500).with_children([
-                        ui.text('Limited 2D transforms').bold(),
-                        ui.row().w(460).h(92).gap(20).label('transform-row').with_children([
-                            ui.column().w(72).h(52).translate(34, 16)
-                                .bg(ui.rgb(220, 70, 70)).label('transform-translate'),
-                            ui.column().w(72).h(52).scale_centered(1.5)
-                                .bg(ui.rgb(70, 150, 90)).label('transform-scale'),
-                            ui.column().w(72).h(52).rotate_centered(90.0)
-                                .bg(ui.rgb(70, 100, 220)).label('transform-rotate'),
-                        ]),
-                    ]),
-                    ui.card().w(500).with_children([
-                        ui.text('Transformed hit target').bold(),
-                        ui.column().w(460).h(88).bg(ui.rgb(238, 241, 246)).label('hit-stage')
-                            .with_children([
-                                ui.primary_button('Transformed hit').named('transform-hit')
-                                    .translate(50, 10).on_click(fn() {
-                                        hits.set(hits.get() + 1)
-                                    }),
-                            ]),
-                    ]),
-                    ui.card().w(500).with_children([
-                        ui.text('Explicit transition target').bold(),
-                        ui.column().w(300).h(86).bg(ui.rgb(238, 241, 246)).label('transition-stage')
-                            .with_children([
-                                ui.column().w(180).h(54)
-                                    .bg(transition_color(target))
-                                    .translate(transition_offset(target), 0)
-                                    .opacity(transition_opacity(target))
-                                    .border(ui.rgb(40, 46, 58), 1)
-                                    .transition(ui.transition(240, ui.easing_t.EASE_OUT))
-                                    .label('transition-target'),
-                            ]),
-                    ]),
-                ]),
+                left_panel(),
+                right_panel(hits, target),
             ]),
         ])
     }
