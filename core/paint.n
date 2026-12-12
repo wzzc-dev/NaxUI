@@ -34,7 +34,10 @@ pub type canvas_t = interface {
 // the clock.
 // ---------------------------------------------------------------------------
 
-const PAINT_CACHE_CAPACITY = 64
+// A 128-slot direct-mapped cache keeps the existing bounded overwrite policy
+// while giving multi-card roots enough room to retain common display lists.
+// Slots still evict on collision; there is no unbounded growth or LRU list.
+const PAINT_CACHE_CAPACITY = 128
 
 const PAINT_CMD_CLEAR = 1
 const PAINT_CMD_RECT = 2
@@ -389,14 +392,16 @@ fn paint_recorder_t.pop_affine(&self) {
 
 fn paint_replay_cmds([paint_cmd_t] commands, canvas_t c) {
     for cmd in commands {
-        if cmd.kind == PAINT_CMD_RECT {
+        // Text and rect dominate normal display lists; keep them at the front
+        // of the dispatch chain so replay does not test every rare command.
+        if cmd.kind == PAINT_CMD_TEXT {
+            c.text(cmd.x, cmd.y, cmd.text, cmd.font_size, cmd.weight, cmd.color)
+        } else if cmd.kind == PAINT_CMD_RECT {
             c.rect(cmd.x, cmd.y, cmd.w, cmd.h, cmd.radius, cmd.color)
         } else if cmd.kind == PAINT_CMD_STROKE {
             c.stroke(cmd.x, cmd.y, cmd.w, cmd.h, cmd.radius, cmd.width, cmd.color)
         } else if cmd.kind == PAINT_CMD_LINE {
             c.line(cmd.x, cmd.y, cmd.w, cmd.h, cmd.width, cmd.color)
-        } else if cmd.kind == PAINT_CMD_TEXT {
-            c.text(cmd.x, cmd.y, cmd.text, cmd.font_size, cmd.weight, cmd.color)
         } else if cmd.kind == PAINT_CMD_PUSH_CLIP {
             c.push_clip(cmd.x, cmd.y, cmd.w, cmd.h)
         } else if cmd.kind == PAINT_CMD_POP_CLIP {
@@ -559,90 +564,115 @@ fn paint_hash_color_anim(layout_hash_t h, color_anim_t? value):layout_hash_t {
 }
 
 fn paint_hash_style_paint(layout_hash_t h, style_t s):layout_hash_t {
-    var out = h
-    out = layout_hash_int(out, s.radius)
-    out = layout_hash_int(out, s.z_index)
-    out = layout_hash_color(out, s.bg)
-    out = layout_hash_color(out, s.fg)
-    out = layout_hash_color(out, s.border_color)
-    out = layout_hash_int(out, s.bg_token as int)
-    out = layout_hash_int(out, s.fg_token as int)
-    out = layout_hash_int(out, s.border_token as int)
-    out = layout_hash_int(out, s.opacity)
-    out = layout_hash_int(out, s.offset_x)
-    out = layout_hash_int(out, s.offset_y)
-    out = layout_hash_int(out, s.translate_x)
-    out = layout_hash_int(out, s.translate_y)
-    out = layout_hash_float(out, s.scale_factor)
-    out = layout_hash_float(out, s.rotate_degrees)
-    out = paint_hash_anim(out, s.opacity_anim)
-    out = paint_hash_anim(out, s.offset_x_anim)
-    out = paint_hash_anim(out, s.offset_y_anim)
-    out = paint_hash_anim(out, s.translate_x_anim)
-    out = paint_hash_anim(out, s.translate_y_anim)
-    out = paint_hash_anim(out, s.scale_anim)
-    out = paint_hash_anim(out, s.rotate_anim)
-    out = paint_hash_color_anim(out, s.bg_anim)
-    out = paint_hash_color_anim(out, s.fg_anim)
-    out = paint_hash_color_anim(out, s.border_anim)
-    out = layout_hash_bool(out, s.transition.enabled)
-    out = layout_hash_int(out, s.transition.duration_ms)
-    out = layout_hash_int(out, s.transition.easing as int)
-    out = layout_hash_bool(out, s.transition.background)
-    out = layout_hash_bool(out, s.transition.foreground)
-    out = layout_hash_bool(out, s.transition.border)
-    out = layout_hash_bool(out, s.transition.opacity)
-    out = layout_hash_bool(out, s.transition.transform)
-    return out
+    // Paint style is hashed once per node in the paint cache hot path. Keep
+    // the field stream identical to the helper-based version while updating
+    // the accumulator locally.
+    var a = h.a as u64
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.radius as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.z_index as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.bg.r as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.bg.g as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.bg.b as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.bg.a as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.fg.r as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.fg.g as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.fg.b as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.fg.a as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.border_color.r as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.border_color.g as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.border_color.b as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.border_color.a as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((s.bg_token as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((s.fg_token as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((s.border_token as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.opacity as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.offset_x as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.offset_y as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.translate_x as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.translate_y as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (((s.scale_factor * 1000.0) as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (((s.rotate_degrees * 1000.0) as int) as u64)
+    var h1 = paint_hash_anim(layout_hash_t{a: a as int, b: 0}, s.opacity_anim)
+    h1 = paint_hash_anim(h1, s.offset_x_anim)
+    h1 = paint_hash_anim(h1, s.offset_y_anim)
+    h1 = paint_hash_anim(h1, s.translate_x_anim)
+    h1 = paint_hash_anim(h1, s.translate_y_anim)
+    h1 = paint_hash_anim(h1, s.scale_anim)
+    h1 = paint_hash_anim(h1, s.rotate_anim)
+    h1 = paint_hash_color_anim(h1, s.bg_anim)
+    h1 = paint_hash_color_anim(h1, s.fg_anim)
+    h1 = paint_hash_color_anim(h1, s.border_anim)
+    a = h1.a as u64
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.transition.enabled)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (s.transition.duration_ms as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((s.transition.easing as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.transition.background)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.transition.foreground)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.transition.border)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.transition.opacity)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(s.transition.transform)
+    return layout_hash_t{a: a as int, b: (a ^ (a >> 32)) as int}
 }
 
 fn paint_node_hash(node_t n):layout_hash_t {
     var h = layout_node_hash(n)
-    h = layout_hash_string(h, n.image_path)
-    h = layout_hash_string(h, n.image_alt)
-    h = layout_hash_string(h, n.key)
-    h = layout_hash_string(h, n.a11y_role)
-    h = layout_hash_string(h, n.a11y_label)
-    h = layout_hash_string(h, n.a11y_hint)
-    h = layout_hash_bool(h, n.checked)
-    h = layout_hash_bool(h, n.disabled)
-    h = layout_hash_bool(h, n.tree_selected)
-    h = layout_hash_bool(h, n.search_enabled)
-    h = layout_hash_bool(h, n.multi)
-    h = layout_hash_bool(h, n.tab_stop)
-    h = layout_hash_int(h, n.overscan)
-    h = layout_hash_int(h, n.min_value)
-    h = layout_hash_int(h, n.max_value)
-    h = layout_hash_int(h, n.step)
-    h = layout_hash_string(h, n.action_label)
-    h = layout_hash_int(h, n.timeout_ms)
-    h = layout_hash_int(h, n.toast_level as int)
-    h = layout_hash_bool(h, n.toast_pause_on_hover)
-    h = layout_hash_string(h, n.tooltip_text)
-    h = layout_hash_int(h, n.tooltip_delay_ms)
-    h = layout_hash_int(h, n.badge_tone as int)
-    h = layout_hash_int(h, n.avatar_status as int)
-    h = layout_hash_string(h, n.markdown_role)
-    h = layout_hash_int(h, n.markdown_level)
-    h = layout_hash_bool(h, n.markdown_ordered)
-    h = layout_hash_int(h, n.markdown_start)
-    h = layout_hash_int(h, n.options.len())
+    var a = h.a as u64
+    var hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.image_path)
+    a = hs.a as u64
+    hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.image_alt)
+    a = hs.a as u64
+    hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.key)
+    a = hs.a as u64
+    hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.a11y_role)
+    a = hs.a as u64
+    hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.a11y_label)
+    a = hs.a as u64
+    hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.a11y_hint)
+    a = hs.a as u64
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.checked)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.disabled)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.tree_selected)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.search_enabled)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.multi)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.tab_stop)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.overscan as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.min_value as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.max_value as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.step as u64)
+    hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.action_label)
+    a = hs.a as u64
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.timeout_ms as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((n.toast_level as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.toast_pause_on_hover)
+    hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.tooltip_text)
+    a = hs.a as u64
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.tooltip_delay_ms as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((n.badge_tone as int) as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + ((n.avatar_status as int) as u64)
+    hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.markdown_role)
+    a = hs.a as u64
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.markdown_level as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.markdown_ordered)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.markdown_start as u64)
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.options.len() as u64)
     var i = 0
     for i < n.options.len() {
-        h = layout_hash_string(h, n.options[i])
+        hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.options[i])
+        a = hs.a as u64
         i += 1
     }
-    h = layout_hash_int(h, n.selected_indices.len())
+    a = a * (LAYOUT_HASH_A_MUL as u64) + (n.selected_indices.len() as u64)
     i = 0
     for i < n.selected_indices.len() {
-        h = layout_hash_int(h, n.selected_indices[i])
+        a = a * (LAYOUT_HASH_A_MUL as u64) + (n.selected_indices[i] as u64)
         i += 1
     }
-    h = layout_hash_bool(h, n.svg_doc.ok)
-    h = layout_hash_string(h, n.svg_doc.error)
-    h = layout_hash_string(h, n.svg_doc.commands)
-    h = paint_hash_style_paint(h, n.style)
-    return h
+    a = a * (LAYOUT_HASH_A_MUL as u64) + layout_bool_u64(n.svg_doc.ok)
+    hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.svg_doc.error)
+    a = hs.a as u64
+    hs = layout_hash_string(layout_hash_t{a: a as int, b: 0}, n.svg_doc.commands)
+    a = hs.a as u64
+    return paint_hash_style_paint(layout_hash_t{a: a as int, b: 0}, n.style)
 }
 
 fn paint_subtree_hash(node_t n):layout_hash_t {
@@ -657,25 +687,7 @@ fn paint_subtree_hash(node_t n):layout_hash_t {
 }
 
 fn paint_box_hash(box_t b):layout_hash_t {
-    var h = layout_hash_new()
-    h = layout_hash_string(h, b.path)
-    h = layout_hash_int(h, b.x)
-    h = layout_hash_int(h, b.y)
-    h = layout_hash_int(h, b.w)
-    h = layout_hash_int(h, b.h)
-    h = layout_hash_bool(h, b.rtl)
-    h = layout_hash_bool(h, b.text_rtl)
-    h = layout_hash_int(h, b.padding_left)
-    h = layout_hash_int(h, b.padding_right)
-    h = layout_hash_int(h, b.padding_top)
-    h = layout_hash_int(h, b.padding_bottom)
-    h = layout_hash_int(h, b.children.len())
-    var i = 0
-    for i < b.children.len() {
-        h = layout_hash_child(h, i, paint_box_hash(b.children[i]))
-        i += 1
-    }
-    return h
+    return layout_box_signature(b)
 }
 
 fn paint_hash_chain(layout_hash_t h, [string] chain):layout_hash_t {
@@ -720,8 +732,7 @@ fn paint_cache_slot(layout_hash_t tree, layout_hash_t box, layout_hash_t ctx):in
     h = layout_hash_int(h, box.b)
     h = layout_hash_int(h, ctx.a)
     h = layout_hash_int(h, ctx.b)
-    var v = layout_hash_norm(h.a + h.b * 31, PAINT_CACHE_CAPACITY)
-    return v % PAINT_CACHE_CAPACITY
+    return layout_hash_slot(h, PAINT_CACHE_CAPACITY)
 }
 
 fn paint_cache_lookup(layout_hash_t tree, layout_hash_t box,
