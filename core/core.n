@@ -1326,6 +1326,21 @@ fn rich_hex_decode(string text):string {
     return out as string
 }
 
+fn rich_hex_valid(string text):bool {
+    if text.len() % 2 != 0 {
+        return false
+    }
+    var i = 0
+    for i < text.len() {
+        if rich_hex_char_value(text[i]) < 0 ||
+           rich_hex_char_value(text[i + 1]) < 0 {
+            return false
+        }
+        i += 2
+    }
+    return true
+}
+
 pub fn color_token_code(color_token_t token):int {
     return match token {
         color_token_t.NONE -> 0
@@ -1472,7 +1487,8 @@ pub fn rich_editor_deserialize(string text):rich_editor_t {
         var text_at = at + 9
         if fields_per_run == 13 {
             if (parts[at + 9] != '0' && parts[at + 9] != '1') ||
-               (parts[at + 10] != '0' && parts[at + 10] != '1') {
+               (parts[at + 10] != '0' && parts[at + 10] != '1') ||
+               !rich_hex_valid(parts[at + 11]) {
                 return rich_editor_empty()
             }
             code = parts[at + 9] == '1'
@@ -1491,7 +1507,8 @@ pub fn rich_editor_deserialize(string text):rich_editor_t {
            !red.ok || red.value < 0 || red.value > 255 ||
            !green.ok || green.value < 0 || green.value > 255 ||
            !blue.ok || blue.value < 0 || blue.value > 255 ||
-           !alpha.ok || alpha.value < 0 || alpha.value > 255 {
+           !alpha.ok || alpha.value < 0 || alpha.value > 255 ||
+           !rich_hex_valid(parts[text_at]) {
             return rich_editor_empty()
         }
         var run = text_run(rich_hex_decode(parts[text_at]))
