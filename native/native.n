@@ -1195,10 +1195,36 @@ fn snapshot_diagnostics_enabled():bool {
 fn print_snapshot_diagnostics(ui.node_t node, int w, int h) {
     var box = layout_tree(node, w, h)
     var stats = ui.paint_cache_stats()
+    var at_ms = ui.now_ms()
+    var probe_unit = (w as float) / (w as float)
+    var probe_milli = (probe_unit * 1000.0) as int
     println(fmt.sprintf(
         '[snapshot] backend=%s text=%s root x=%d y=%d w=%d h=%d',
         backend_name(), color_emoji_state(), box.x, box.y, box.w, box.h,
     ))
+    println(fmt.sprintf(
+        '[style] root factor=%.6f resolved=%.6f milli=%d probe_unit=%.6f probe_milli=%d translate=%d,%d rotate=%.6f',
+        node.style.scale_factor,
+        ui.style_scale_at(node.style, at_ms),
+        (ui.style_scale_at(node.style, at_ms) * 1000.0) as int,
+        probe_unit,
+        probe_milli,
+        node.style.translate_x,
+        node.style.translate_y,
+        node.style.rotate_degrees,
+    ))
+    if node.children.len() > 0 {
+        var child = node.children[0]
+        println(fmt.sprintf(
+            '[style] child factor=%.6f resolved=%.6f milli=%d translate=%d,%d rotate=%.6f',
+            child.style.scale_factor,
+            ui.style_scale_at(child.style, at_ms),
+            (ui.style_scale_at(child.style, at_ms) * 1000.0) as int,
+            child.style.translate_x,
+            child.style.translate_y,
+            child.style.rotate_degrees,
+        ))
+    }
     println(fmt.sprintf(
         '[paint] hits=%d misses=%d evictions=%d size=%d capacity=%d recorded=%d replayed=%d animated_bypasses=%d',
         stats.hits, stats.misses, stats.evictions, stats.size, stats.capacity,

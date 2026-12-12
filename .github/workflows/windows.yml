@@ -216,6 +216,7 @@ jobs:
           name: windows-transform-evidence
           path: |
             build-win/smoke/transform
+            build-win/transform_probe.exe
             docs/screenshots/windows/native-transform-probe.png
           if-no-files-found: warn
           retention-days: 14

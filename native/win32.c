@@ -7361,6 +7361,15 @@ void nu_push_transform(int center_x, int center_y, int translate_x, int translat
     local = naxui_affine_from_transform(
         center_x, center_y, translate_x, translate_y, scale_milli,
         rotate_milli);
+    if (g_snapshot && nu_diag_enabled()) {
+        fprintf(stderr,
+                "[gdi] push_transform center=%d,%d translate=%d,%d "
+                "scale_milli=%d rotate_milli=%d cosine=%lld local.a=%lld "
+                "local.tx=%lld ctm=%d\n",
+                center_x, center_y, translate_x, translate_y, scale_milli,
+                rotate_milli, (long long) naxui_cos_scaled_mdeg(rotate_milli),
+                (long long) local.a, (long long) local.tx, g_ctm_depth);
+    }
     g_ctm[g_ctm_depth] = naxui_affine_compose(current_transform(), local);
     g_ctm_depth++;
 }
