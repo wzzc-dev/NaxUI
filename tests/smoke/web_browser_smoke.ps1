@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Builds web_counter, todo, web_scroll, web_e2e, web_rtl_transform,
-    web_layout_primitives, web_svg,
+    web_layout_primitives, web_svg, web_events,
     web_widgets, controls_wave1, web_auth, web_overlays, tooltip, rich_text,
     rich_editor and web_color_emoji
     for Windows,
@@ -62,6 +62,7 @@ $builds = @(
     @('examples/todo/todo.n', 'todo.exe'),
     @('tests/web_scroll/web_scroll.n', 'web_scroll.exe'),
     @('tests/web_e2e/web_e2e.n', 'web_e2e.exe'),
+    @('tests/web_events/web_events.n', 'web_events.exe'),
     @('tests/web_rtl_transform/web_rtl_transform.n', 'web_rtl_transform.exe'),
     @('tests/web_layout_primitives/web_layout_primitives.n', 'web_layout_primitives.exe'),
     @('tests/web_svg/web_svg.n', 'web_svg.exe'),
