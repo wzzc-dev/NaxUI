@@ -125,7 +125,8 @@ jobs:
               compile(path.read_text(), str(path), "exec")
           PY
           for file in native/shim.c native/gl.c native/image.c native/portable.c \
-                      native/platform.c native/text.c gpu/shim.c \
+                      native/platform.c native/text.c native/diagnostics.c \
+                      gpu/shim.c \
                       webview/shim.c tests/smoke/x11_ctl.c \
                       tests/smoke/x11_capture.c \
                       tests/smoke/gtk_ime_a11y_probe.c \
@@ -170,6 +171,22 @@ jobs:
           path: test-results/cli/
           if-no-files-found: warn
           retention-days: 14
+
+  linux-sanitizers:
+    name: fuzz corpus and ASan/UBSan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install sanitizer prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential
+
+      - name: Run deterministic sanitizer corpus
+        run: ./scripts/test-sanitizers.sh
 
   linux-native:
     name: native targets and examples
