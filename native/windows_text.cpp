@@ -258,6 +258,26 @@ int nu_dw_draw_text(HDC dc, int width, int height, int x, int y,
         return 0;
     }
     if (!g_target || !g_brush) return 0;
+    int diag = nu_diag_enabled();
+    if (diag) {
+        BITMAP bitmap;
+        HBITMAP selected = (HBITMAP) GetCurrentObject(dc, OBJ_BITMAP);
+        memset(&bitmap, 0, sizeof(bitmap));
+        if (selected) GetObjectW(selected, (int) sizeof(bitmap), &bitmap);
+        fprintf(stderr,
+                "[d2d] begin dc=%p snapshot_dc=%d bitmap=%dx%d "
+                "target=%dx%d clip=%d,%d..%d,%d snapshot_nonpaper=%d\n",
+                (void *) dc, nu_diag_is_snapshot_dc(dc),
+                (int) bitmap.bmWidth, (int) bitmap.bmHeight,
+                width, height, clip_left, clip_top, clip_right, clip_bottom,
+                nu_diag_snapshot_nonpaper());
+    }
+    if (nu_diag_is_snapshot_dc(dc)) {
+        fprintf(stderr,
+                "native: refusing to bind D2D to the snapshot DIB; "
+                "using GDI text fallback\n");
+        return 0;
+    }
 
     if (g_bound_dc != dc || g_bound_width != width || g_bound_height != height) {
         RECT rect;
@@ -298,6 +318,12 @@ int nu_dw_draw_text(HDC dc, int width, int height, int x, int y,
         g_target->PopAxisAlignedClip();
     }
     hr = g_target->EndDraw();
+    if (diag) {
+        fprintf(stderr,
+                "[d2d] end hr=0x%08lx snapshot_nonpaper=%d center=%06x\n",
+                (unsigned long) hr, nu_diag_snapshot_nonpaper(),
+                nu_diag_snapshot_pixel(320, 280));
+    }
     layout->Release();
     return SUCCEEDED(hr) ? 1 : 0;
 }

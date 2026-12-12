@@ -304,6 +304,7 @@ static naxui_affine_t g_ctm[NU_CTM_MAX];
 static int g_ctm_depth;
 static int g_ctm_overflow;
 static nu_dib_t g_text_scratch;
+static long g_diag_blend_writes;
 
 static nu_font_t g_fonts[NU_FONT_CACHE];
 static int g_font_count;
@@ -658,6 +659,63 @@ static nu_dib_t *active_dib(void) {
     return &g_back;
 }
 
+int nu_diag_enabled(void) {
+    static int cached = -1;
+    if (cached < 0) {
+        const char *value = getenv("NAXUI_SNAPSHOT_DIAGNOSTICS");
+        cached = value && strcmp(value, "1") == 0;
+    }
+    return cached;
+}
+
+static int diag_nonpaper_pixels(const nu_dib_t *dib, int *out_min_x,
+                                int *out_min_y, int *out_max_x,
+                                int *out_max_y) {
+    int count = 0;
+    int min_x = -1;
+    int min_y = -1;
+    int max_x = -1;
+    int max_y = -1;
+    if (!dib || !dib->bits) return 0;
+    for (int y = 0; y < dib->height; y++) {
+        const uint8_t *row = (const uint8_t *) dib->bits +
+                             (size_t) y * (size_t) dib->width * 4U;
+        for (int x = 0; x < dib->width; x++) {
+            const uint8_t *pixel = row + (size_t) x * 4U;
+            if (pixel[0] == 27 && pixel[1] == 27 && pixel[2] == 27) continue;
+            if (min_x < 0 || x < min_x) min_x = x;
+            if (min_y < 0 || y < min_y) min_y = y;
+            if (x > max_x) max_x = x;
+            if (y > max_y) max_y = y;
+            count++;
+        }
+    }
+    if (out_min_x) *out_min_x = min_x;
+    if (out_min_y) *out_min_y = min_y;
+    if (out_max_x) *out_max_x = max_x;
+    if (out_max_y) *out_max_y = max_y;
+    return count;
+}
+
+int nu_diag_is_snapshot_dc(HDC dc) {
+    return g_snapshot && g_snap.dc == dc;
+}
+
+int nu_diag_snapshot_nonpaper(void) {
+    return diag_nonpaper_pixels(&g_snap, NULL, NULL, NULL, NULL);
+}
+
+int nu_diag_snapshot_pixel(int x, int y) {
+    const uint8_t *pixel;
+    if (!g_snap.bits || x < 0 || y < 0 ||
+        x >= g_snap.width || y >= g_snap.height) {
+        return -1;
+    }
+    pixel = (const uint8_t *) g_snap.bits +
+            (size_t) y * (size_t) g_snap.width * 4U + (size_t) x * 4U;
+    return ((int) pixel[2] << 16) | ((int) pixel[1] << 8) | (int) pixel[0];
+}
+
 static int dib_ensure_at_least(nu_dib_t *dib, int width, int height) {
     if (dib->dc && dib->width >= width && dib->height >= height) return 1;
     if (width < 1) width = 1;
@@ -783,6 +841,7 @@ static void blend_pixel(int x, int y, int r, int g, int b, int a) {
     if (a > 255) a = 255;
     if (x < 0 || y < 0 || x >= dib->width || y >= dib->height) return;
     if (point_clipped((double) x + 0.5, (double) y + 0.5)) return;
+    g_diag_blend_writes++;
     uint8_t *p = (uint8_t *) dib->bits +
                  (size_t) y * (size_t) dib->width * 4U +
                  (size_t) x * 4U;
@@ -797,6 +856,28 @@ static void blend_pixel(int x, int y, int r, int g, int b, int a) {
     p[1] = (uint8_t) ((g * a + p[1] * (255 - a)) / 255);
     p[2] = (uint8_t) ((r * a + p[2] * (255 - a)) / 255);
     p[3] = 255;
+}
+
+static void diag_clip_stack(const char *where, double x, double y,
+                            double w, double h) {
+    if (!g_snapshot || !nu_diag_enabled()) return;
+    fprintf(stderr,
+            "[gdi] %s rect=%.3f,%.3f %.3fx%.3f depth=%d overflow=%d "
+            "ctm_depth=%d\n",
+            where, x, y, w, h, g_clip_depth, g_clip_overflow, g_ctm_depth);
+    for (int i = 0; i < g_clip_depth && i < NU_CLIP_MAX; i++) {
+        fprintf(stderr,
+                "[gdi]   clip[%d] x=%.3f y=%.3f w=%.3f h=%.3f transform=%d "
+                "coeff=%lld,%lld,%lld,%lld,%lld,%lld\n",
+                i, g_clip[i].x, g_clip[i].y, g_clip[i].w, g_clip[i].h,
+                !naxui_affine_is_identity(g_clip[i].transform),
+                (long long) g_clip[i].transform.a,
+                (long long) g_clip[i].transform.b,
+                (long long) g_clip[i].transform.c,
+                (long long) g_clip[i].transform.d,
+                (long long) g_clip[i].transform.tx,
+                (long long) g_clip[i].transform.ty);
+    }
 }
 
 static int inside_round_rect(double px, double py, double x, double y,
@@ -6486,6 +6567,22 @@ static int write_png(const char *path, nu_dib_t *dib) {
 int nu_snapshot_end(const char *path) {
     int status;
     if (!g_snapshot || !g_snap.bits) return 1;
+    if (nu_diag_enabled()) {
+        int min_x;
+        int min_y;
+        int max_x;
+        int max_y;
+        int nonpaper = diag_nonpaper_pixels(
+            &g_snap, &min_x, &min_y, &max_x, &max_y);
+        fprintf(stderr,
+                "[gdi] snapshot_end nonpaper=%d bbox=%d,%d..%d,%d "
+                "writes=%ld samples center=%06x root=%06x target=%06x\n",
+                nonpaper, min_x, min_y, max_x, max_y, g_diag_blend_writes,
+                nu_diag_snapshot_pixel(g_snap.width / 2,
+                                       g_snap.height / 2),
+                nu_diag_snapshot_pixel(34, 474),
+                nu_diag_snapshot_pixel(184, 94));
+    }
     status = write_png(path, &g_snap) ? 0 : 1;
     dib_free(&g_snap);
     g_snapshot = 0;
@@ -6521,6 +6618,10 @@ void nu_clear(int width, int height, int rgb) {
             row[x * 4 + 3] = 255;
         }
     }
+    g_diag_blend_writes = 0;
+    if (g_snapshot && nu_diag_enabled()) {
+        fprintf(stderr, "[gdi] clear %dx%d rgb=%06x\n", width, height, rgb);
+    }
 }
 
 void nu_rect(int x, int y, int width, int height, int rgb, int alpha,
@@ -6533,6 +6634,31 @@ void nu_rect(int x, int y, int width, int height, int rgb, int alpha,
     if (!dib || !dib->bits || width <= 0 || height <= 0) return;
     unpack_rgb(rgb, &r, &g, &b);
     if (alpha <= 0) return;
+    if (g_snapshot && nu_diag_enabled()) {
+        static int rect_logs;
+        if (rect_logs < 40) {
+            RECT clip = current_clip();
+            fprintf(stderr,
+                    "[gdi] rect x=%d y=%d w=%d h=%d rgb=%06x alpha=%d "
+                    "radius=%d transform=%d clip=%d,%d..%d,%d writes=%ld "
+                    "depth=%d overflow=%d ctm=%d\n",
+                    x, y, width, height, rgb, alpha, radius,
+                    !naxui_affine_is_identity(current_transform()),
+                    (int) clip.left, (int) clip.top,
+                    (int) clip.right, (int) clip.bottom,
+                    g_diag_blend_writes, g_clip_depth, g_clip_overflow,
+                    g_ctm_depth);
+            if (rect_logs < 4) {
+                naxui_affine_t m = current_transform();
+                fprintf(stderr,
+                        "[gdi]   transform coeff=%lld,%lld,%lld,%lld,%lld,%lld\n",
+                        (long long) m.a, (long long) m.b, (long long) m.c,
+                        (long long) m.d, (long long) m.tx, (long long) m.ty);
+                diag_clip_stack("rect-entry", x, y, width, height);
+            }
+            rect_logs++;
+        }
+    }
     transform = current_transform();
     if (!naxui_affine_is_identity(transform)) {
         RECT bounds = transformed_local_aabb(
@@ -7200,6 +7326,11 @@ static int nui_draw_text_transformed(int x, int y, const char *text, int size,
 void nu_push_clip(int x, int y, int width, int height) {
     if (g_clip_depth >= NU_CLIP_MAX) {
         g_clip_overflow++;
+        if (g_snapshot && nu_diag_enabled()) {
+            fprintf(stderr,
+                    "[gdi] push_clip OVERFLOW rect=%d,%d %dx%d depth=%d\n",
+                    x, y, width, height, g_clip_depth);
+        }
         return;
     }
     g_clip[g_clip_depth].transform = current_transform();
@@ -7208,6 +7339,7 @@ void nu_push_clip(int x, int y, int width, int height) {
     g_clip[g_clip_depth].w = width;
     g_clip[g_clip_depth].h = height;
     g_clip_depth++;
+    diag_clip_stack("push_clip", x, y, width, height);
 }
 
 void nu_pop_clip(void) {
@@ -7216,6 +7348,7 @@ void nu_pop_clip(void) {
     } else if (g_clip_depth > 0) {
         g_clip_depth--;
     }
+    diag_clip_stack("pop_clip", 0, 0, 0, 0);
 }
 
 void nu_push_transform(int center_x, int center_y, int translate_x, int translate_y,
