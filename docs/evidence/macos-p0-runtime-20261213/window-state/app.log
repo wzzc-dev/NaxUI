@@ -1,0 +1,40 @@
+[NaxUI] render candidate=metal device=Apple M4
+[NaxUI] macOS Cocoa present-candidates=metal,coregraphics candidate=metal reason=- window-id=0 window-count=1
+[NaxUI] macOS window id=0 cocoa-window=54012 title=NaxUI Window State Probe content=420x360 scale=2
+[NaxUI] macOS test control file=/Users/zc/orca/workspaces/NaxUI/narwhal/build-macos/smoke/window_state/controls.txt
+RENDER backend=metal first-frame=1 frames=1 drawable=840x720 device=Apple M4 text=glyph-atlas+color-textures glyphs=8 quads=221 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=81
+SMOKE key-down chars=	 length=1
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360
+SMOKE key-down chars= length=1
+window-state-probe action=maximize result=ok detail=none mode=1 mode_name=maximized known=1 x=0 y=30 borderless=0 width=1920 height=954
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=0 y=30 borderless=0 width=1920 height=954
+SMOKE key-down chars= length=1
+window-state-probe action=restore result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360
+SMOKE key-down chars= length=1
+window-state-probe action=fullscreen result=ok detail=none mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080
+SMOKE key-down chars= length=1
+[NaxUI] macOS cannot move window id=0 while it is fullscreen
+window-state-probe action=move result=unsupported detail=fullscreen-move-conflict mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080
+SMOKE key-down chars= length=1
+[NaxUI] macOS cannot change borderless state for window id=0 while it is fullscreen
+window-state-probe action=borderless-on result=unsupported detail=fullscreen-borderless-conflict mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080
+SMOKE key-down chars= length=1
+window-state-probe action=restore result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360
+SMOKE key-down chars= length=1
+window-state-probe action=move result=ok detail=none mode=0 mode_name=restored known=1 x=40 y=60 borderless=0 width=420 height=360
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=40 y=60 borderless=0 width=420 height=360
+SMOKE key-down chars= length=1
+window-state-probe action=borderless-on result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360

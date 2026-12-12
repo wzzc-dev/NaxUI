@@ -1,0 +1,20 @@
+== window_state_probe_smoke ==
+build-macos/window_state_probe_smoke: Mach-O 64-bit executable arm64
+macos-cocoa-metal-coregraphics
+RENDER backend=metal first-frame=1 frames=%d drawable=%dx%d device=%s text=glyph-atlas+color-textures glyphs=%d quads=%d color-glyphs=%d color-quads=%d atlas=%dx%d atlas-glyphs=%d
+
+== keyboard_probe_smoke ==
+build-macos/keyboard_probe_smoke: Mach-O 64-bit executable arm64
+macos-cocoa-metal-coregraphics
+RENDER backend=metal first-frame=1 frames=%d drawable=%dx%d device=%s text=glyph-atlas+color-textures glyphs=%d quads=%d color-glyphs=%d color-quads=%d atlas=%dx%d atlas-glyphs=%d
+
+== multiwindow_smoke ==
+build-macos/multiwindow_smoke: Mach-O 64-bit executable arm64
+macos-cocoa-metal-coregraphics
+RENDER backend=metal first-frame=1 frames=%d drawable=%dx%d device=%s text=glyph-atlas+color-textures glyphs=%d quads=%d color-glyphs=%d color-quads=%d atlas=%dx%d atlas-glyphs=%d
+
+== monitor_probe_smoke ==
+build-macos/monitor_probe_smoke: Mach-O 64-bit executable arm64
+macos-cocoa-metal-coregraphics
+RENDER backend=metal first-frame=1 frames=%d drawable=%dx%d device=%s text=glyph-atlas+color-textures glyphs=%d quads=%d color-glyphs=%d color-quads=%d atlas=%dx%d atlas-glyphs=%d
+

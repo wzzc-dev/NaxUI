@@ -53,6 +53,7 @@ __pycache__/
 !/docs/evidence/overlays/*.log
 !/docs/a11y-evidence/*.log
 !/docs/evidence/macos-voiceover/**/*.log
+!/docs/evidence/macos-p0-runtime-*/**/*.log
 !/docs/evidence/webview-ipc/**/*.log
 !/docs/evidence/linux-atspi-*/**/*.log
 !/docs/evidence/linux-wayland-atspi-*/**/*.log

@@ -1,0 +1,18 @@
+key-inject-check accessibility=1 screen_capture=1 trusted=1
+key-inject keycode=48 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=124 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=115 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=119 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=125 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=116 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=115 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=125 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=116 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
