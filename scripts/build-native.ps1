@@ -278,6 +278,45 @@ if ($transformProbeResult.ExitCode -ne 0) {
 Copy-Item -LiteralPath $transformProbeExe -Destination (Join-Path $runDir 'transform_probe.exe') -Force
 Write-Host ("built {0} ({1} bytes)" -f $transformProbeExe, (Get-Item -LiteralPath $transformProbeExe).Length)
 
+$windowStateProbeExe = Join-Path (Join-Path $Root $OutDir) 'window_state_probe.exe'
+Write-Host "== link window state probe example =="
+$windowStateProbeResult = Invoke-NaxBuild @(
+    'build', '--target', 'windows_amd64', '-o', $windowStateProbeExe, '--verbose',
+    '--ldflags', $ldflags, 'examples/window_state_probe/window_state_probe.n'
+)
+if ($windowStateProbeResult.ExitCode -ne 0) {
+    $windowStateProbeResult.Output | Write-Host
+    throw 'nax build failed for examples/window_state_probe/window_state_probe.n'
+}
+Copy-Item -LiteralPath $windowStateProbeExe -Destination (Join-Path $runDir 'window_state_probe.exe') -Force
+Write-Host ("built {0} ({1} bytes)" -f $windowStateProbeExe, (Get-Item -LiteralPath $windowStateProbeExe).Length)
+
+$keyboardProbeExe = Join-Path (Join-Path $Root $OutDir) 'keyboard_probe.exe'
+Write-Host "== link keyboard probe example =="
+$keyboardProbeResult = Invoke-NaxBuild @(
+    'build', '--target', 'windows_amd64', '-o', $keyboardProbeExe, '--verbose',
+    '--ldflags', $ldflags, 'examples/keyboard_probe/keyboard_probe.n'
+)
+if ($keyboardProbeResult.ExitCode -ne 0) {
+    $keyboardProbeResult.Output | Write-Host
+    throw 'nax build failed for examples/keyboard_probe/keyboard_probe.n'
+}
+Copy-Item -LiteralPath $keyboardProbeExe -Destination (Join-Path $runDir 'keyboard_probe.exe') -Force
+Write-Host ("built {0} ({1} bytes)" -f $keyboardProbeExe, (Get-Item -LiteralPath $keyboardProbeExe).Length)
+
+$monitorProbeExe = Join-Path (Join-Path $Root $OutDir) 'monitor_probe.exe'
+Write-Host "== link monitor probe example =="
+$monitorProbeResult = Invoke-NaxBuild @(
+    'build', '--target', 'windows_amd64', '-o', $monitorProbeExe, '--verbose',
+    '--ldflags', $ldflags, 'examples/monitor_probe/monitor_probe.n'
+)
+if ($monitorProbeResult.ExitCode -ne 0) {
+    $monitorProbeResult.Output | Write-Host
+    throw 'nax build failed for examples/monitor_probe/monitor_probe.n'
+}
+Copy-Item -LiteralPath $monitorProbeExe -Destination (Join-Path $runDir 'monitor_probe.exe') -Force
+Write-Host ("built {0} ({1} bytes)" -f $monitorProbeExe, (Get-Item -LiteralPath $monitorProbeExe).Length)
+
 $richEditorExe = Join-Path (Join-Path $Root $OutDir) 'rich_editor.exe'
 Write-Host "== link rich-editor example =="
 $richEditorResult = Invoke-NaxBuild @(

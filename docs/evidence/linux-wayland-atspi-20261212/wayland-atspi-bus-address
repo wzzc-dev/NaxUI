@@ -1,0 +1,2 @@
+method return time=1797039154.357672 sender=:1.2 -> destination=:1.5 serial=8 reply_serial=2
+   string "unix:path=/run/user/1000/at-spi/bus_315,guid=200166f5bc6bc795c6576a176b1ca431"

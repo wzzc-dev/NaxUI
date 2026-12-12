@@ -55,6 +55,7 @@ __pycache__/
 !/docs/evidence/macos-voiceover/**/*.log
 !/docs/evidence/webview-ipc/**/*.log
 !/docs/evidence/linux-atspi-*/**/*.log
+!/docs/evidence/linux-wayland-atspi-*/**/*.log
 !/docs/evidence/linux-event-propagation-*/**/*.log
 !/docs/evidence/linux-monitor-*/**/*.log
 !/docs/evidence/linux-orca-*/**/*.log

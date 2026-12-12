@@ -1,0 +1,17 @@
+## GUI screen reader binaries
+/usr/bin/orca: /usr/bin/orca
+accerciser: missing
+fenrir: missing
+brltty: missing
+emacspeak: missing
+
+## installed packages
+espeak-ng 1.51+dfsg-12build1
+espeak-ng-data:amd64 1.51+dfsg-12build1
+orca 46.1-1ubuntu1
+speech-dispatcher 0.12.0~rc2-2build3
+speech-dispatcher-audio-plugins:amd64 0.12.0~rc2-2build3
+speech-dispatcher-espeak-ng 0.12.0~rc2-2build3
+
+## Orca version
+46.1

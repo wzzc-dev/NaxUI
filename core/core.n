@@ -404,6 +404,19 @@ pub fn astryx_light_theme():theme_t {
 
 theme_t? g_theme = null
 
+// Layout results depend on theme-derived fonts and on injected text
+// measurement hooks even when the node tree itself is unchanged. Caches in
+// core/layout.n compare this revision, so every setter that can change
+// measure input bumps it instead of relying on signal invalidation.
+int g_layout_context_revision = 0
+
+fn layout_context_bump() {
+    g_layout_context_revision += 1
+    if g_layout_context_revision < 0 {
+        g_layout_context_revision = 1
+    }
+}
+
 pub fn theme():theme_t {
     match g_theme {
         is theme_t t -> {
@@ -417,11 +430,13 @@ pub fn theme():theme_t {
 
 pub fn set_theme(theme_t t) {
     g_theme = t
+    layout_context_bump()
     invalidate_view()
 }
 
 pub fn reset_theme() {
     g_theme = null
+    layout_context_bump()
     invalidate_view()
 }
 
@@ -9134,6 +9149,133 @@ pub fn weight_for_bold(bool bold):int {
 pub type text_measure_fn_t = fn(string, int, int):int
 text_measure_fn_t? g_text_measure = null
 
+// Layout repeatedly measures the same labels, list rows, punctuation and rich
+// runs. A direct-mapped cache keeps lookup O(1); the capacity is deliberately
+// bounded so a long-lived process cannot retain an unbounded font cache.
+const TEXT_CACHE_CAPACITY = 512
+
+pub type text_cache_stats_t = struct {
+    int hits
+    int misses
+    int size
+    int capacity
+}
+
+type text_cache_entry_t = struct {
+    bool valid
+    int kind
+    string text
+    int font_size
+    int weight
+    int selector
+    int value
+}
+
+type text_cache_t = struct {
+    [text_cache_entry_t] entries
+    int hits
+    int misses
+    int size
+}
+
+ref<text_cache_t>? g_text_cache = null
+
+fn text_cache_new():ref<text_cache_t> {
+    var cache = new text_cache_t()
+    cache.entries = vec<text_cache_entry_t>.new(text_cache_entry_t{
+        valid: false,
+        kind: 0,
+        text: '',
+        font_size: 0,
+        weight: 0,
+        selector: 0,
+        value: 0,
+    }, TEXT_CACHE_CAPACITY)
+    return cache
+}
+
+fn text_cache_state():ref<text_cache_t> {
+    if g_text_cache is null {
+        g_text_cache = text_cache_new()
+    }
+    return g_text_cache as ref<text_cache_t>
+}
+
+fn text_cache_slot(string s, int kind, int font_size, int weight, int selector):int {
+    var h = 5381
+    var i = 0
+    for i < s.len() {
+        h = (h * 33 + (s[i] as int)) % 104729
+        i += 1
+    }
+    h = (h * 33 + kind) % 104729
+    h = (h * 33 + font_size) % 104729
+    h = (h * 33 + weight) % 104729
+    h = (h * 33 + selector) % 104729
+    return h % TEXT_CACHE_CAPACITY
+}
+
+fn text_cache_get(string s, int kind, int font_size, int weight, int selector):int? {
+    var cache = text_cache_state()
+    var entry = cache.entries[text_cache_slot(s, kind, font_size, weight, selector)]
+    if entry.valid && entry.kind == kind && entry.text == s &&
+       entry.font_size == font_size && entry.weight == weight &&
+       entry.selector == selector {
+        cache.hits += 1
+        return entry.value
+    }
+    cache.misses += 1
+    return null
+}
+
+fn text_cache_put(string s, int kind, int font_size, int weight, int selector, int value) {
+    // Missing metrics are represented by -1 and must not become cache hits.
+    if value < 0 {
+        return
+    }
+    var cache = text_cache_state()
+    var slot = text_cache_slot(s, kind, font_size, weight, selector)
+    if !cache.entries[slot].valid {
+        cache.size += 1
+    }
+    cache.entries[slot] = text_cache_entry_t{
+        valid: true,
+        kind: kind,
+        text: s,
+        font_size: font_size,
+        weight: weight,
+        selector: selector,
+        value: value,
+    }
+}
+
+fn text_cache_clear() {
+    g_text_cache = null
+}
+
+pub fn reset_text_cache() {
+    text_cache_clear()
+    layout_context_bump()
+}
+
+pub fn text_cache_stats():text_cache_stats_t {
+    if g_text_cache is null {
+        return text_cache_stats_t{
+            hits: 0,
+            misses: 0,
+            size: 0,
+            capacity: TEXT_CACHE_CAPACITY,
+        }
+    }
+    var cache = g_text_cache as ref<text_cache_t>
+    return text_cache_stats_t{
+        hits: cache.hits,
+        misses: cache.misses,
+        size: cache.size,
+        capacity: TEXT_CACHE_CAPACITY,
+    }
+}
+
 // Metric selector: 0 = width, 1 = ascent, 2 = descent, 3 = cap height,
 // 4 = cap offset below the line-box top. Scalar returns keep the current Nax
 // optimizer reliable across backend boundaries.
@@ -9143,19 +9285,27 @@ text_metrics_fn_t? g_text_metrics = null
 pub fn set_text_measure(fn(string, int, int):int measure) {
     g_text_measure = measure as text_measure_fn_t
     g_text_wrap = null
+    layout_context_bump()
+    text_cache_clear()
 }
 
 pub fn clear_text_measure() {
     g_text_measure = null
     g_text_wrap = null
+    layout_context_bump()
+    text_cache_clear()
 }
 
 pub fn set_text_metrics(fn(string, int, int, int):int metrics) {
     g_text_metrics = metrics as text_metrics_fn_t
+    layout_context_bump()
+    text_cache_clear()
 }
 
 pub fn clear_text_metrics() {
     g_text_metrics = null
+    layout_context_bump()
+    text_cache_clear()
 }
 
 pub fn text_metrics_available():bool {
@@ -9166,14 +9316,34 @@ pub fn text_ascent(string s, int font_size, int weight):int {
     if g_text_metrics is null {
         return -1
     }
-    return (g_text_metrics as text_metrics_fn_t)(s, font_size, weight, 1)
+    var cached = text_cache_get(s, 1, font_size, weight, 1)
+    match cached {
+        is int value -> {
+            return value
+        }
+        is null -> {
+        }
+    }
+    var measured = (g_text_metrics as text_metrics_fn_t)(s, font_size, weight, 1)
+    text_cache_put(s, 1, font_size, weight, 1, measured)
+    return measured
 }
 
 pub fn text_descent(string s, int font_size, int weight):int {
     if g_text_metrics is null {
         return -1
     }
-    return (g_text_metrics as text_metrics_fn_t)(s, font_size, weight, 2)
+    var cached = text_cache_get(s, 1, font_size, weight, 2)
+    match cached {
+        is int value -> {
+            return value
+        }
+        is null -> {
+        }
+    }
+    var measured = (g_text_metrics as text_metrics_fn_t)(s, font_size, weight, 2)
+    text_cache_put(s, 1, font_size, weight, 2, measured)
+    return measured
 }
 
 // Cap height of the font, plus how far the cap top sits below the line-box
@@ -9184,14 +9354,34 @@ pub fn text_cap_height(string s, int font_size, int weight):int {
     if g_text_metrics is null {
         return -1
     }
-    return (g_text_metrics as text_metrics_fn_t)(s, font_size, weight, 3)
+    var cached = text_cache_get(s, 1, font_size, weight, 3)
+    match cached {
+        is int value -> {
+            return value
+        }
+        is null -> {
+        }
+    }
+    var measured = (g_text_metrics as text_metrics_fn_t)(s, font_size, weight, 3)
+    text_cache_put(s, 1, font_size, weight, 3, measured)
+    return measured
 }
 
 pub fn text_cap_offset(string s, int font_size, int weight):int {
     if g_text_metrics is null {
         return -1
     }
-    return (g_text_metrics as text_metrics_fn_t)(s, font_size, weight, 4)
+    var cached = text_cache_get(s, 1, font_size, weight, 4)
+    match cached {
+        is int value -> {
+            return value
+        }
+        is null -> {
+        }
+    }
+    var measured = (g_text_metrics as text_metrics_fn_t)(s, font_size, weight, 4)
+    text_cache_put(s, 1, font_size, weight, 4, measured)
+    return measured
 }
 
 pub fn text_width(string s, int font_size):int {
@@ -9199,12 +9389,23 @@ pub fn text_width(string s, int font_size):int {
 }
 
 pub fn text_width_weighted(string s, int font_size, int weight):int {
+    var cached = text_cache_get(s, 0, font_size, weight, 0)
+    match cached {
+        is int value -> {
+            return value
+        }
+        is null -> {
+        }
+    }
     if g_text_measure is null {
         var width = estimated_text_width(s, font_size)
         width += text_weight_bonus_for(s, font_size, weight)
+        text_cache_put(s, 0, font_size, weight, 0, width)
         return width
     }
-    return (g_text_measure as text_measure_fn_t)(s, font_size, weight)
+    var measured = (g_text_measure as text_measure_fn_t)(s, font_size, weight)
+    text_cache_put(s, 0, font_size, weight, 0, measured)
+    return measured
 }
 
 // Rich text uses a separate injection point because italic advances are not
@@ -9220,10 +9421,14 @@ int g_rich_text_style_loss_count = 0
 
 pub fn set_rich_text_metrics(fn(string, int, bool, bool, int):int metrics) {
     g_rich_text_metrics = metrics as rich_text_metrics_fn_t
+    layout_context_bump()
+    text_cache_clear()
 }
 
 pub fn clear_rich_text_metrics() {
     g_rich_text_metrics = null
+    layout_context_bump()
+    text_cache_clear()
 }
 
 pub fn rich_text_metrics_available():bool {
@@ -9284,14 +9489,32 @@ pub fn reset_rich_text_style_loss() {
 }
 
 fn rich_text_metric(string s, int font_size, bool bold, bool italic, int selector):int {
+    var flags = 0
+    if bold {
+        flags += 1
+    }
+    if italic {
+        flags += 2
+    }
+    var cached = text_cache_get(s, 2, font_size, flags, selector)
+    match cached {
+        is int value -> {
+            return value
+        }
+        is null -> {
+        }
+    }
     if g_rich_text_metrics is rich_text_metrics_fn_t {
-        return (g_rich_text_metrics as rich_text_metrics_fn_t)(s, font_size, bold, italic, selector)
+        var measured = (g_rich_text_metrics as rich_text_metrics_fn_t)(s, font_size, bold, italic, selector)
+        text_cache_put(s, 2, font_size, flags, selector, measured)
+        return measured
     }
     if selector == 0 {
         var width = estimated_text_width(s, font_size)
         if bold {
             width += text_weight_bonus(s, font_size)
         }
+        text_cache_put(s, 2, font_size, flags, 0, width)
         return width
     }
     return -1
@@ -9799,6 +10022,7 @@ text_wrap_fn_t? g_text_wrap = null
 // Returning count=0 requests the shared grapheme-boundary path.
 pub fn set_text_wrap(fn(string, int, int, int, bool):text_wrap_t wrap) {
     g_text_wrap = wrap as text_wrap_fn_t
+    layout_context_bump()
 }
 
 fn text_line_count(string s, int font_size, int avail, int weight):int {

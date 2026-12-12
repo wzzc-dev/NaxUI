@@ -203,6 +203,39 @@ async function expectRendered(page, title) {
   return body;
 }
 
+async function markKeyedNodes(page) {
+  await page.evaluate(() => {
+    window.__naxuiKeyedIdentity = {};
+    for (const el of document.querySelectorAll(
+      '[data-key^="keyed-item-"]',
+    )) {
+      window.__naxuiKeyedIdentity[el.getAttribute("data-key")] = el;
+    }
+    window.__naxuiPatchStats = { patched: 0, fallback: 0, lastMode: "none" };
+  });
+}
+
+async function keyedListState(page) {
+  return page.evaluate(() => {
+    const list = document.querySelector('[data-key="keyed-list"]');
+    const rows = list
+      ? Array.from(list.children).filter((el) =>
+          (el.getAttribute("data-key") || "").startsWith("keyed-item-"),
+        )
+      : [];
+    const keys = rows.map((el) => el.getAttribute("data-key"));
+    const labels = rows.map((el) => {
+      const text = el.querySelector(".nax-text");
+      return text ? text.textContent : "";
+    });
+    const same = {};
+    for (const [key, el] of Object.entries(window.__naxuiKeyedIdentity || {})) {
+      same[key] = document.querySelector(`[data-key="${key}"]`) === el;
+    }
+    return { keys, labels, same, stats: window.__naxuiPatchStats };
+  });
+}
+
 test("security: CSRF, same-origin checks, rotation, secure cookie", async () => {
   const origin = new URL(urls.fixture).origin;
   const defaults = await openSession(servers.fixture);
@@ -514,6 +547,375 @@ test("counter: click, controlled input, focus/caret, centering", async ({
   expect(centering.delta).toBeLessThanOrEqual(1.5);
 
   await capture(page, testInfo, "counter");
+});
+
+test("render updates patch compatible trees without replacing the root", async ({
+  page,
+}) => {
+  await page.goto(urls.counter, { waitUntil: "networkidle" });
+  await expectRendered(page, "NaxUI Web Counter");
+
+  await page.evaluate(() => {
+    window.__naxuiRootIdentity = document.getElementById("naxui-root");
+    window.__naxuiRootIdentity.__naxuiIdentityMarker = "kept";
+    window.__naxuiStyleIdentity = document.querySelector(
+      'style[data-naxui-dynamic="1"]',
+    );
+    window.__naxuiStyleIdentity.__naxuiStyleMarker = "kept";
+    window.__naxuiPatchStats = { patched: 0, fallback: 0, lastMode: "none" };
+  });
+
+  const number = page.locator('[data-path="0.2.0"]');
+  const initial = Number((await number.innerText()).trim());
+  await page.getByRole("button", { name: "+1" }).click();
+  await expect(number).toHaveText(String(initial + 1));
+
+  const result = await page.evaluate(() => {
+    const root = document.getElementById("naxui-root");
+    const style = document.querySelector('style[data-naxui-dynamic="1"]');
+    return {
+      sameRoot: root === window.__naxuiRootIdentity,
+      rootMarker: root.__naxuiIdentityMarker,
+      sameStyle: style === window.__naxuiStyleIdentity,
+      styleMarker: style.__naxuiStyleMarker,
+      dynamicStyles: document.querySelectorAll('style[data-naxui-dynamic="1"]')
+        .length,
+      stats: window.__naxuiPatchStats,
+    };
+  });
+  expect(result.sameRoot).toBe(true);
+  expect(result.rootMarker).toBe("kept");
+  expect(result.sameStyle).toBe(true);
+  expect(result.styleMarker).toBe("kept");
+  expect(result.dynamicStyles).toBe(1);
+  expect(result.stats.lastMode).toBe("patched");
+  expect(result.stats.patched).toBeGreaterThan(0);
+  expect(result.stats.fallback).toBe(0);
+});
+
+test("render updates fall back on shape changes without style accumulation", async ({
+  page,
+}) => {
+  await page.goto(urls.todo, { waitUntil: "networkidle" });
+  await expectRendered(page, "NaxUI Todo");
+
+  await page.evaluate(() => {
+    window.__naxuiRootIdentity = document.getElementById("naxui-root");
+    window.__naxuiRootIdentity.__naxuiIdentityMarker = "old";
+    window.__naxuiPatchStats = { patched: 0, fallback: 0, lastMode: "none" };
+  });
+
+  await page.getByPlaceholder("要做什么？").fill("结构变化回退测试");
+  await page.getByRole("button", { name: "添加" }).click();
+  await expect(page.locator("body")).toContainText("4 项 · 3 项未完成");
+  await expect(
+    page.getByRole("checkbox", { name: "结构变化回退测试" }),
+  ).not.toBeChecked();
+
+  const result = await page.evaluate(() => {
+    const root = document.getElementById("naxui-root");
+    return {
+      sameRoot: root === window.__naxuiRootIdentity,
+      dynamicStyles: document.querySelectorAll('style[data-naxui-dynamic="1"]')
+        .length,
+      stats: window.__naxuiPatchStats,
+    };
+  });
+  expect(result.sameRoot).toBe(false);
+  expect(result.dynamicStyles).toBe(1);
+  expect(result.stats.fallback).toBeGreaterThan(0);
+  expect(result.stats.lastMode).toBe("fallback-shape-change");
+});
+
+test("render updates preserve uncontrolled scroll positions", async ({
+  page,
+}) => {
+  await page.goto(urls.fixture, { waitUntil: "networkidle" });
+  const scrollCard = page.locator('[data-key="scroll-card"]');
+  const scroll = scrollCard.locator("[data-scroll]");
+  await scroll.evaluate((el) => {
+    el.scrollTop = 40;
+  });
+  await expect(
+    scrollCard.getByText("scroll-total 40", { exact: true }),
+  ).toBeVisible();
+
+  await page
+    .locator('[data-key="counter-card"]')
+    .getByRole("button", { name: "+1" })
+    .click();
+  await expect(
+    page.locator('[data-key="counter-card"]').getByText("count 1", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect
+    .poll(() => scroll.evaluate((el) => Math.round(el.scrollTop)))
+    .toBe(40);
+});
+
+test("keyed list reorder keeps node identity, text order, and patch stats", async ({
+  page,
+}) => {
+  await page.goto(urls.fixture, { waitUntil: "networkidle" });
+  await expectRendered(page, "NaxUI Web E2E");
+  await markKeyedNodes(page);
+
+  const initial = [
+    "alpha",
+    "beta",
+    "gamma",
+    "delta",
+    "epsilon",
+    "zeta",
+    "eta",
+    "theta",
+  ];
+  const before = await keyedListState(page);
+  expect(before.keys).toEqual(initial.map((item) => `keyed-item-${item}`));
+  expect(before.labels).toEqual(initial);
+
+  await page.getByRole("button", { name: "reorder keyed" }).click();
+  const rotated = [
+    "beta",
+    "gamma",
+    "delta",
+    "epsilon",
+    "zeta",
+    "eta",
+    "theta",
+    "alpha",
+  ];
+  await expect
+    .poll(async () => (await keyedListState(page)).keys)
+    .toEqual(rotated.map((item) => `keyed-item-${item}`));
+
+  const after = await keyedListState(page);
+  expect(after.labels).toEqual(rotated);
+  for (const item of initial) {
+    expect(after.same[`keyed-item-${item}`], `${item} identity`).toBe(true);
+  }
+  expect(after.stats.lastMode).toBe("patched");
+  expect(after.stats.patched).toBeGreaterThan(0);
+  expect(after.stats.fallback).toBe(0);
+});
+
+test("keyed list insert and delete reuse unaffected DOM nodes", async ({
+  page,
+}) => {
+  await page.goto(urls.fixture, { waitUntil: "networkidle" });
+  await expectRendered(page, "NaxUI Web E2E");
+  await markKeyedNodes(page);
+
+  const initial = [
+    "alpha",
+    "beta",
+    "gamma",
+    "delta",
+    "epsilon",
+    "zeta",
+    "eta",
+    "theta",
+  ];
+  await page.getByRole("button", { name: "insert keyed middle" }).click();
+  const insertedOrder = [
+    "alpha",
+    "beta",
+    "inserted",
+    "gamma",
+    "delta",
+    "epsilon",
+    "zeta",
+    "eta",
+    "theta",
+  ];
+  await expect
+    .poll(async () => (await keyedListState(page)).keys)
+    .toEqual(insertedOrder.map((item) => `keyed-item-${item}`));
+
+  const inserted = await keyedListState(page);
+  expect(inserted.labels).toEqual(insertedOrder);
+  for (const item of initial) {
+    expect(inserted.same[`keyed-item-${item}`], `${item} identity`).toBe(true);
+  }
+  expect(inserted.stats.lastMode).toBe("patched");
+  expect(inserted.stats.fallback).toBe(0);
+
+  await page.evaluate(() => {
+    window.__naxuiInsertedIdentity = document.querySelector(
+      '[data-key="keyed-item-inserted"]',
+    );
+  });
+  await page.getByRole("button", { name: "remove keyed middle" }).click();
+  const removedOrder = [
+    "alpha",
+    "beta",
+    "inserted",
+    "delta",
+    "epsilon",
+    "zeta",
+    "eta",
+    "theta",
+  ];
+  await expect
+    .poll(async () => (await keyedListState(page)).keys)
+    .toEqual(removedOrder.map((item) => `keyed-item-${item}`));
+
+  const removed = await keyedListState(page);
+  expect(removed.labels).toEqual(removedOrder);
+  for (const item of [
+    "alpha",
+    "beta",
+    "delta",
+    "epsilon",
+    "zeta",
+    "eta",
+    "theta",
+  ]) {
+    expect(removed.same[`keyed-item-${item}`], `${item} identity`).toBe(true);
+  }
+  expect(removed.same["keyed-item-gamma"]).toBe(false);
+  expect(
+    await page.evaluate(
+      () =>
+        document.querySelector('[data-key="keyed-item-inserted"]') ===
+        window.__naxuiInsertedIdentity,
+    ),
+    "inserted node identity survives the later delete",
+  ).toBe(true);
+  expect(removed.stats.lastMode).toBe("patched");
+  expect(removed.stats.patched).toBeGreaterThanOrEqual(2);
+  expect(removed.stats.fallback).toBe(0);
+});
+
+test("keyed list reorder preserves focus and scroll", async ({ page }) => {
+  await page.goto(urls.fixture, { waitUntil: "networkidle" });
+  await expectRendered(page, "NaxUI Web E2E");
+  await markKeyedNodes(page);
+
+  const list = page.locator('[data-key="keyed-list"]');
+  const moveBeta = page
+    .locator('[data-key="keyed-item-beta"]')
+    .getByRole("button", { name: "move beta" });
+  await moveBeta.evaluate((el) => {
+    window.__naxuiBetaMoveIdentity = el;
+  });
+  await moveBeta.evaluate((el) => el.focus({ preventScroll: true }));
+  await list.evaluate((el) => {
+    el.scrollTop = 10;
+  });
+  await expect.poll(() => list.evaluate((el) => Math.round(el.scrollTop))).toBe(
+    10,
+  );
+
+  await page.keyboard.press("Enter");
+  const movedOrder = [
+    "beta",
+    "alpha",
+    "gamma",
+    "delta",
+    "epsilon",
+    "zeta",
+    "eta",
+    "theta",
+  ];
+  await expect
+    .poll(async () => (await keyedListState(page)).keys)
+    .toEqual(movedOrder.map((item) => `keyed-item-${item}`));
+
+  const focus = await page.evaluate(() => {
+    const active = document.activeElement;
+    return {
+      same: active === window.__naxuiBetaMoveIdentity,
+      key: active?.closest("[data-key]")?.getAttribute("data-key") || "",
+      text: active?.textContent || "",
+    };
+  });
+  expect(focus).toEqual({
+    same: true,
+    key: "keyed-item-beta",
+    text: "move beta",
+  });
+  await expect.poll(() => list.evaluate((el) => Math.round(el.scrollTop))).toBe(
+    10,
+  );
+  const state = await keyedListState(page);
+  expect(state.same["keyed-item-beta"]).toBe(true);
+  expect(state.stats.lastMode).toBe("patched");
+  expect(state.stats.patched).toBeGreaterThan(0);
+  expect(state.stats.fallback).toBe(0);
+});
+
+test("keyed reconciler fails closed for duplicate keys", async ({ page }) => {
+  await page.goto(urls.fixture, { waitUntil: "networkidle" });
+  await expectRendered(page, "NaxUI Web E2E");
+
+  const result = await page.evaluate(() => {
+    const oldRoot = document.createElement("div");
+    oldRoot.innerHTML =
+      '<span data-key="duplicate">first</span>' +
+      '<span data-key="duplicate">second</span>';
+    const nextRoot = document.createElement("div");
+    nextRoot.innerHTML =
+      '<span data-key="duplicate">first</span>' +
+      '<span data-key="duplicate">second</span>';
+    const before = Array.from(oldRoot.children);
+    const patched = patchCompatibleNode(oldRoot, nextRoot, true);
+    return {
+      patched,
+      sameNodes:
+        oldRoot.children[0] === before[0] &&
+        oldRoot.children[1] === before[1],
+      text: oldRoot.textContent,
+    };
+  });
+  expect(result.patched).toBe(false);
+  expect(result.sameNodes).toBe(true);
+  expect(result.text).toBe("firstsecond");
+});
+
+test("keyed reconciler reorders mixed keyed and unkeyed children in place", async ({
+  page,
+}) => {
+  await page.goto(urls.fixture, { waitUntil: "networkidle" });
+  await expectRendered(page, "NaxUI Web E2E");
+
+  const result = await page.evaluate(() => {
+    const oldRoot = document.createElement("div");
+    oldRoot.innerHTML =
+      '<span data-key="alpha">alpha</span>' +
+      '<span data-unkeyed="middle">middle</span>' +
+      '<span data-key="beta">beta</span>';
+    const nextRoot = document.createElement("div");
+    nextRoot.innerHTML =
+      '<span data-key="beta">beta</span>' +
+      '<span data-key="alpha">alpha</span>' +
+      '<span data-unkeyed="middle">middle</span>';
+    const alpha = oldRoot.querySelector('[data-key="alpha"]');
+    const beta = oldRoot.querySelector('[data-key="beta"]');
+    const middle = oldRoot.querySelector("[data-unkeyed]");
+    let clicks = 0;
+    beta.addEventListener("click", () => {
+      clicks += 1;
+    });
+    const patched = patchCompatibleNode(oldRoot, nextRoot, true);
+    beta.click();
+    return {
+      patched,
+      order: Array.from(oldRoot.children).map((el) => el.textContent),
+      sameAlpha:
+        oldRoot.querySelector('[data-key="alpha"]') === alpha,
+      sameBeta: oldRoot.querySelector('[data-key="beta"]') === beta,
+      sameMiddle: oldRoot.querySelector("[data-unkeyed]") === middle,
+      clicks,
+    };
+  });
+  expect(result.patched).toBe(true);
+  expect(result.order).toEqual(["beta", "alpha", "middle"]);
+  expect(result.sameAlpha).toBe(true);
+  expect(result.sameBeta).toBe(true);
+  expect(result.sameMiddle).toBe(true);
+  expect(result.clicks).toBe(1);
 });
 
 test("todo: checked state, add, remove, labels", async ({ page }, testInfo) => {
@@ -1353,14 +1755,15 @@ test.describe("mobile viewport 390x844", () => {
       await expect
         .poll(() => scroll.evaluate((el) => el.scrollTop))
         .toBeGreaterThan(0);
-      const touchedScrollTop = await scroll.evaluate((el) =>
-        Math.round(el.scrollTop),
-      );
-      await expect(
-        scrollCard.getByText(`scroll-total ${touchedScrollTop}`, {
-          exact: true,
-        }),
-      ).toBeVisible();
+      await expect
+        .poll(async () => {
+          const state = await scroll.evaluate((el) => ({
+            top: Math.round(el.scrollTop),
+            text: el.closest('[data-key="scroll-card"]')?.innerText || "",
+          }));
+          return state.text.includes(`scroll-total ${state.top}`);
+        })
+        .toBe(true);
     }
 
     const state = page.locator('[data-key="state-card"]');

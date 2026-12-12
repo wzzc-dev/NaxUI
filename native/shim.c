@@ -1318,7 +1318,6 @@ static void gtk_commit_cb(void *context, const char *text, void *data) {
     g_preedit_len = 0;
     g_preedit_caret = 0;
     g_preedit_active = 0;
-    if (gtk_im_context_reset) gtk_im_context_reset(context);
     nax_emit_signal_event(data, 4);
 }
 

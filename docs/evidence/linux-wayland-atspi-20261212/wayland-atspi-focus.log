@@ -1,0 +1,2 @@
+atspi-focus-action: app='native_a11y_guest' frame='NaxUI A11y Runtime Probe' role='entry' name='名字'
+atspi-focus-action: PASS

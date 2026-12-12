@@ -1,0 +1,32 @@
+tests/tests.n	PASS	59/59
+tests/keyboard/keyboard.n	PASS	8/8
+tests/events/events.n	PASS	10/10
+tests/rich_text/rich_text.n	PASS	15/15
+tests/markdown/markdown.n	PASS	14/14
+tests/rich_editor/rich_editor.n	PASS	16/16
+tests/alignment/alignment.n	PASS	9/9
+tests/layout_primitives/layout_primitives.n	PASS	21/21
+tests/web_layout_primitives/serializer/serializer.n	PASS	2/2
+tests/rtl_transform/rtl_transform.n	PASS	13/13
+tests/widgets/widgets.n	PASS	26/26
+tests/controls_wave1/controls_wave1.n	PASS	13/13
+tests/web_widgets/controls_wave1/controls_wave1.n	PASS	8/8
+tests/overlays/overlays.n	PASS	20/20
+tests/tooltip/tooltip.n	PASS	10/10
+tests/visuals/visuals.n	PASS	12/12
+tests/accessibility_labels/accessibility_labels.n	PASS	1/1
+tests/desktop/desktop.n	PASS	4/4
+tests/multiwindow/multiwindow.n	PASS	7/7
+tests/desktop_shell/desktop_shell.n	PASS	7/7
+tests/desktop_lifecycle/desktop_lifecycle.n	PASS	14/14
+tests/svg/svg.n	PASS	17/17
+TOTAL	PASS	306/306
+FAILED_TEST_NAMES	(none)
+
+BENCHMARKS
+[text-cache-benchmark] measurements=20000 backend_calls=1 hits=19999 misses=1 elapsed_ms=10
+[layout-cache-benchmark] nodes=20000 first_ms=893 repeat_layouts=20 repeat_ms=2487 root_hits=20 root_misses=1 measure_calls=40001 arrange_calls=20001
+[paint-cache-benchmark] nodes=20000 first_ms=634 repeat_paints=20 repeat_ms=5008 hits=20 misses=1 commands_recorded=20000 commands_replayed=420000
+
+RUN_AT	2026-12-12 14:34:00 +0800
+LOG	nax-full-layout-paint-cache-20261212.log

@@ -43,13 +43,35 @@ static void print_window(NSDictionary *info) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc < 2 ||
-            (strcmp(argv[1], "frontmost") != 0 && argc < 3)) {
+            (strcmp(argv[1], "frontmost") != 0 &&
+             strcmp(argv[1], "screen") != 0 && argc < 3)) {
             fprintf(stderr,
-                    "usage: %s <find|list|info|activate|frontmost> "
+                    "usage: %s <find|list|info|activate|frontmost|screen> "
                     "<pid|window-id> "
                     "[title-needle]\n",
                     argv[0]);
             return 2;
+        }
+        if (strcmp(argv[1], "screen") == 0) {
+            NSArray<NSScreen *> *screens = NSScreen.screens;
+            NSScreen *primary = screens.count > 0
+                ? screens[0] : NSScreen.mainScreen;
+            NSScreen *screen = primary;
+            NSRect frame = screen.frame;
+            NSRect primary_frame = primary.frame;
+            NSRect visible = screen.visibleFrame;
+            printf("screen frame=%.0f,%.0f,%.0f,%.0f "
+                   "visible=%.0f,%.0f,%.0f,%.0f scale=%.0f\n",
+                   frame.origin.x - primary_frame.origin.x,
+                   primary_frame.origin.y + primary_frame.size.height -
+                       (frame.origin.y + frame.size.height),
+                   frame.size.width, frame.size.height,
+                   visible.origin.x - primary_frame.origin.x,
+                   primary_frame.origin.y + primary_frame.size.height -
+                       (visible.origin.y + visible.size.height),
+                   visible.size.width, visible.size.height,
+                   screen.backingScaleFactor);
+            return 0;
         }
         if (strcmp(argv[1], "list") == 0) {
             int pid = atoi(argv[2]);

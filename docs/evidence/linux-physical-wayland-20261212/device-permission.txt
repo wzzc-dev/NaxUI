@@ -1,0 +1,7 @@
+## read /dev/input/event1
+dd: failed to open '/dev/input/event1': Permission denied
+rc=1
+
+## open /dev/dri/card0
+sh: 1: cannot open /dev/dri/card0: Permission denied
+rc=2

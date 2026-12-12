@@ -3,7 +3,30 @@ mod tests
 import naxui.core as ui
 import naxui.web.html
 import fmt
+import time
 import testing
+
+int g_text_measure_calls = 0
+int g_text_metric_calls = 0
+int g_rich_metric_calls = 0
+
+fn counting_text_measure(string s, int size, int weight):int {
+    g_text_measure_calls += 1
+    return ui.char_count(s) * size + weight / 100
+}
+
+fn counting_text_metrics(string s, int size, int weight, int selector):int {
+    g_text_metric_calls += 1
+    return size + selector
+}
+
+fn counting_rich_metrics(string s, int size, bool bold, bool italic, int selector):int {
+    g_rich_metric_calls += 1
+    var extra = 0
+    if bold { extra += 1 }
+    if italic { extra += 2 }
+    return size + selector + extra
+}
 
 test 'signal stores and notifies' {
     var s = ui.signal<int>(1)
@@ -102,10 +125,15 @@ type fake_canvas_t:ui.canvas_t = struct {
     int rects
     int texts
     int lines
+    int transforms
+    int transform_pops
     string last_text
     int last_text_x
     int last_text_y
     int last_rect_y
+    int last_translate_x
+    int last_scale_milli
+    int last_rotate_milli
     ui.color_t last_rect_color
     ui.color_t last_text_color
     int clips
@@ -165,9 +193,14 @@ fn fake_canvas_t.pop_clip(&self) {
 
 fn fake_canvas_t.push_transform(&self, int center_x, int center_y, int translate_x, int translate_y,
                                 int scale_milli, int rotate_milli) {
+    self.transforms += 1
+    self.last_translate_x = translate_x
+    self.last_scale_milli = scale_milli
+    self.last_rotate_milli = rotate_milli
 }
 
 fn fake_canvas_t.pop_transform(&self) {
+    self.transform_pops += 1
 }
 
 fn fake_canvas_t.push_affine(&self, int a, int b, int c, int d, int tx, int ty) {
@@ -342,7 +375,7 @@ test 'html live input restores focus' {
     var full = html.page('Form', root)
     testing.assert(full.contains('addEventListener("input"'))
     testing.assert(full.contains('selectionStart'))
-    testing.assert(full.contains('focusPath'))
+    testing.assert(full.contains('focusBefore'))
 }
 
 test 'box lookup for focus' {
@@ -579,6 +612,583 @@ test 'injected text measure carries bold and drives wrapping' {
     testing.assert(emoji_lines[2] == family)
     testing.assert(emoji_lines[3] == 'c')
     testing.assert(emoji_lines[4] == 'd')
+    ui.clear_text_measure()
+}
+
+test 'text width cache hits repeats and invalidates measurement hooks' {
+    ui.reset_text_cache()
+    g_text_measure_calls = 0
+    ui.set_text_measure(counting_text_measure)
+    var first = ui.text_width_weighted('cache-key', 14, 500)
+    var second = ui.text_width_weighted('cache-key', 14, 500)
+    testing.assert(first == second)
+    testing.assert(g_text_measure_calls == 1)
+    var stats = ui.text_cache_stats()
+    testing.assert(stats.hits == 1)
+    testing.assert(stats.misses == 1)
+    testing.assert(stats.size == 1)
+    testing.assert(stats.capacity == 512)
+
+    ui.text_width_weighted('cache-key', 14, 700)
+    stats = ui.text_cache_stats()
+    testing.assert(stats.hits == 1)
+    testing.assert(stats.misses == 2)
+    testing.assert(stats.size == 2)
+    testing.assert(g_text_measure_calls == 2)
+
+    g_text_measure_calls = 0
+    ui.set_text_measure(fn(string s, int size, int weight):int {
+        g_text_measure_calls += 1
+        return size * 2
+    })
+    testing.assert(ui.text_width_weighted('cache-key', 14, 500) == 28)
+    testing.assert(ui.text_width_weighted('cache-key', 14, 500) == 28)
+    testing.assert(g_text_measure_calls == 1)
+    ui.clear_text_measure()
+}
+
+test 'metric and rich caches key every selector and invalidate on clear' {
+    ui.reset_text_cache()
+    g_text_metric_calls = 0
+    ui.set_text_metrics(counting_text_metrics)
+    testing.assert(ui.text_ascent('Ag', 20, 400) == 21)
+    testing.assert(ui.text_ascent('Ag', 20, 400) == 21)
+    testing.assert(ui.text_cap_height('Ag', 20, 400) == 23)
+    testing.assert(ui.text_cap_height('Ag', 20, 400) == 23)
+    testing.assert(g_text_metric_calls == 2)
+    var metric_stats = ui.text_cache_stats()
+    testing.assert(metric_stats.hits == 2)
+    testing.assert(metric_stats.misses == 2)
+    testing.assert(metric_stats.size == 2)
+    ui.clear_text_metrics()
+    testing.assert(ui.text_ascent('Ag', 20, 400) == -1)
+
+    g_rich_metric_calls = 0
+    ui.set_rich_text_metrics(counting_rich_metrics)
+    testing.assert(ui.rich_text_width('run', 10, false, false) == 10)
+    testing.assert(ui.rich_text_width('run', 10, false, false) == 10)
+    testing.assert(ui.rich_text_width('run', 10, true, false) == 11)
+    testing.assert(ui.rich_text_width('run', 10, false, true) == 12)
+    testing.assert(ui.rich_text_width('run', 10, true, true) == 13)
+    testing.assert(g_rich_metric_calls == 4)
+    var rich_stats = ui.text_cache_stats()
+    testing.assert(rich_stats.hits == 1)
+    testing.assert(rich_stats.misses == 4)
+    testing.assert(rich_stats.size == 4)
+    ui.clear_rich_text_hooks()
+}
+
+test 'text cache stays bounded under unique labels' {
+    ui.reset_text_cache()
+    g_text_measure_calls = 0
+    ui.set_text_measure(counting_text_measure)
+    var i = 0
+    for i < 700 {
+        ui.text_width_weighted(fmt.sprintf('unique-%d', i), 12, 400)
+        i += 1
+    }
+    var stats = ui.text_cache_stats()
+    testing.assert(stats.capacity == 512)
+    testing.assert(stats.size <= 512)
+    testing.assert(stats.size > 0)
+    testing.assert(stats.misses == 700)
+    testing.assert(stats.hits == 0)
+    testing.assert(g_text_measure_calls == 700)
+    ui.clear_text_measure()
+}
+
+test 'repeated-label cache benchmark avoids backend measurements' {
+    ui.reset_text_cache()
+    g_text_measure_calls = 0
+    ui.set_text_measure(counting_text_measure)
+    var start = time.now().ms_timestamp()
+    var total = 0
+    var i = 0
+    for i < 20000 {
+        total += ui.text_width_weighted('benchmark label', 14, 500)
+        i += 1
+    }
+    var elapsed_ms = time.now().ms_timestamp() - start
+    var stats = ui.text_cache_stats()
+    testing.assert(total == 215 * 20000)
+    testing.assert(g_text_measure_calls == 1)
+    testing.assert(stats.hits == 19999)
+    testing.assert(stats.misses == 1)
+    println(fmt.sprintf(
+        '[text-cache-benchmark] measurements=%d backend_calls=%d hits=%d misses=%d elapsed_ms=%d',
+        20000,
+        g_text_measure_calls,
+        stats.hits,
+        stats.misses,
+        elapsed_ms,
+    ))
+    ui.clear_text_measure()
+}
+
+test 'layout cache reuses measure and arrange for identical trees' {
+    ui.reset_layout_cache()
+    ui.reset_text_cache()
+    var root = ui.column().with_children([
+        ui.text('layout cache label'),
+        ui.button('action'),
+        ui.row().with_children([
+            ui.text('nested'),
+            ui.progress(40),
+        ]),
+    ])
+    var first = ui.layout(root, 0, 0, 360)
+    var first_stats = ui.layout_cache_stats()
+    testing.assert(first_stats.root_misses == 1)
+    testing.assert(first_stats.root_hits == 0)
+    testing.assert(first_stats.measure_calls > 0)
+    testing.assert(first_stats.arrange_calls > 0)
+    var second = ui.layout(root, 0, 0, 360)
+    var second_stats = ui.layout_cache_stats()
+    testing.assert(second_stats.root_hits == 1)
+    testing.assert(second_stats.measure_calls == first_stats.measure_calls)
+    testing.assert(second_stats.arrange_calls == first_stats.arrange_calls)
+    testing.assert(second.w == first.w)
+    testing.assert(second.h == first.h)
+    testing.assert(second.children.len() == first.children.len())
+    testing.assert(second.children[0].x == first.children[0].x)
+    testing.assert(second.children[0].y == first.children[0].y)
+}
+
+test 'layout cache invalidates content, width, theme, font and measure hooks' {
+    ui.reset_layout_cache()
+    ui.reset_text_cache()
+    g_text_measure_calls = 0
+    ui.set_text_measure(counting_text_measure)
+
+    var short = ui.column().with_children([ui.text('alpha')])
+    var short_box = ui.layout(short, 0, 0, 320)
+    var stats = ui.layout_cache_stats()
+    testing.assert(stats.root_misses == 1)
+    ui.layout(short, 0, 0, 320)
+    stats = ui.layout_cache_stats()
+    testing.assert(stats.root_hits == 1)
+
+    var long = ui.column().with_children([ui.text('alpha beta gamma delta')])
+    var long_box = ui.layout(long, 0, 0, 320)
+    stats = ui.layout_cache_stats()
+    testing.assert(stats.root_misses == 2)
+    testing.assert(long_box.children[0].w > short_box.children[0].w)
+
+    var fill = ui.column().fill().with_children([ui.text('width')])
+    var wide = ui.layout(fill, 0, 0, 320)
+    var narrow = ui.layout(fill, 0, 0, 200)
+    stats = ui.layout_cache_stats()
+    testing.assert(stats.root_misses == 4)
+    testing.assert(wide.w == 320)
+    testing.assert(narrow.w == 200)
+
+    var before_theme_miss = stats.root_misses
+    ui.set_theme(ui.astryx_light_theme())
+    var themed = ui.layout(fill, 0, 0, 320)
+    stats = ui.layout_cache_stats()
+    testing.assert(stats.root_misses == before_theme_miss + 1)
+    testing.assert(themed.w == 320)
+    ui.reset_theme()
+
+    var small = ui.text('font scale').font(12)
+    var small_box = ui.layout(small, 0, 0, 320)
+    var large = ui.text('font scale').font(24)
+    var large_box = ui.layout(large, 0, 0, 320)
+    stats = ui.layout_cache_stats()
+    testing.assert(large_box.h > small_box.h)
+
+    var hook_miss = stats.root_misses
+    var hook_short = ui.layout(short, 0, 0, 320)
+    stats = ui.layout_cache_stats()
+    testing.assert(stats.root_misses == hook_miss + 1)
+    ui.set_text_measure(fn(string s, int size, int weight):int {
+        return ui.char_count(s) * size * 2 + weight / 100
+    })
+    var hook_wide = ui.layout(short, 0, 0, 320)
+    stats = ui.layout_cache_stats()
+    testing.assert(stats.root_misses == hook_miss + 2)
+    testing.assert(hook_wide.children[0].w > hook_short.children[0].w)
+    ui.clear_text_measure()
+}
+
+test 'layout result cache stays bounded under unique roots' {
+    ui.reset_layout_cache()
+    ui.reset_text_cache()
+    g_text_measure_calls = 0
+    ui.set_text_measure(counting_text_measure)
+    var i = 0
+    for i < 300 {
+        var root = ui.column().with_children([
+            ui.text(fmt.sprintf('unique-layout-%d', i)),
+        ])
+        ui.layout(root, 0, 0, 240)
+        i += 1
+    }
+    var stats = ui.layout_cache_stats()
+    testing.assert(stats.root_capacity == 256)
+    testing.assert(stats.root_size <= 256)
+    testing.assert(stats.root_misses == 300)
+    testing.assert(stats.root_hits == 0)
+    testing.assert(stats.root_evictions > 0)
+    testing.assert(stats.subtree_capacity == 512)
+    testing.assert(stats.subtree_size <= 512)
+    ui.clear_text_measure()
+}
+
+test 'layout subtree cache keys inherited direction' {
+    ui.reset_layout_cache()
+    ui.reset_text_cache()
+    var child = ui.row().w(200).with_children([
+        ui.text('a').w(40),
+        ui.text('b').w(40),
+    ])
+    var ltr_root = ui.row().w(200).direction(ui.direction_t.LTR).with_children([child])
+    var rtl_root = ui.row().w(200).direction(ui.direction_t.RTL).with_children([child])
+    var ltr = ui.layout(ltr_root, 0, 0, 200)
+    var rtl = ui.layout(rtl_root, 0, 0, 200)
+    testing.assert(ltr.children[0].x == rtl.children[0].x)
+    testing.assert(ltr.children[0].w == rtl.children[0].w)
+    testing.assert(ltr.children[0].rtl == false)
+    testing.assert(rtl.children[0].rtl == true)
+    testing.assert(ltr.children[0].children[0].x == 0)
+    testing.assert(rtl.children[0].children[0].x == 160)
+    testing.assert(rtl.children[0].children[1].x == 120)
+    ui.layout(ltr_root, 0, 0, 200)
+    var stats = ui.layout_cache_stats()
+    testing.assert(stats.root_hits >= 1)
+}
+
+test 'layout cache invalidates when a child becomes floating' {
+    ui.reset_layout_cache()
+    ui.reset_text_cache()
+    var flow = ui.text('flow').w(80).h(20)
+    var layer = ui.text('layer').w(80).h(20)
+    var root = ui.overlay([flow, layer]).w(200).h(100)
+    var first = ui.layout(root, 0, 0, 200)
+    var stats = ui.layout_cache_stats()
+    testing.assert(stats.root_misses == 1)
+    testing.assert(first.children[1].w == 80)
+    testing.assert(first.children[1].h == 20)
+    ui.layout(root, 0, 0, 200)
+    stats = ui.layout_cache_stats()
+    testing.assert(stats.root_hits == 1)
+
+    root.children[1].style.floating = true
+    var floated = ui.layout(root, 0, 0, 200)
+    stats = ui.layout_cache_stats()
+    testing.assert(stats.root_misses == 2)
+    testing.assert(stats.root_hits == 1)
+    testing.assert(floated.children[1].w == 200)
+    testing.assert(floated.children[1].h == 100)
+}
+
+test 'text cache reset invalidates dependent layout results' {
+    ui.reset_layout_cache()
+    ui.reset_text_cache()
+    var root = ui.column().with_children([ui.text('cache reset')])
+    ui.layout(root, 0, 0, 200)
+    var stats = ui.layout_cache_stats()
+    testing.assert(stats.root_misses == 1)
+    ui.layout(root, 0, 0, 200)
+    stats = ui.layout_cache_stats()
+    testing.assert(stats.root_hits == 1)
+
+    ui.reset_text_cache()
+    ui.layout(root, 0, 0, 200)
+    stats = ui.layout_cache_stats()
+    testing.assert(stats.root_misses == 2)
+    testing.assert(stats.root_hits == 1)
+}
+
+test 'repeated 20k-node layout benchmark reuses the cached root' {
+    ui.reset_layout_cache()
+    ui.reset_text_cache()
+    g_text_measure_calls = 0
+    ui.set_text_measure(counting_text_measure)
+    var rows = vec<ui.node_t>.cap_of(20000)
+    var i = 0
+    for i < 20000 {
+        rows.push(ui.text(fmt.sprintf('row-%d', i)).font(12))
+        i += 1
+    }
+    var root = ui.column().with_children(rows)
+    var start = time.now().ms_timestamp()
+    var first = ui.layout(root, 0, 0, 320)
+    var first_ms = time.now().ms_timestamp() - start
+    var after_first = ui.layout_cache_stats()
+    var start_repeat = time.now().ms_timestamp()
+    var total_h = 0
+    i = 0
+    for i < 20 {
+        total_h += ui.layout(root, 0, 0, 320).h
+        i += 1
+    }
+    var repeat_ms = time.now().ms_timestamp() - start_repeat
+    var stats = ui.layout_cache_stats()
+    testing.assert(first.h > 0)
+    testing.assert(total_h == first.h * 20)
+    testing.assert(stats.root_hits == 20)
+    testing.assert(stats.root_misses == 1)
+    testing.assert(stats.measure_calls == after_first.measure_calls)
+    testing.assert(stats.arrange_calls == after_first.arrange_calls)
+    println(fmt.sprintf(
+        '[layout-cache-benchmark] nodes=%d first_ms=%d repeat_layouts=%d repeat_ms=%d root_hits=%d root_misses=%d measure_calls=%d arrange_calls=%d',
+        20000,
+        first_ms,
+        20,
+        repeat_ms,
+        stats.root_hits,
+        stats.root_misses,
+        stats.measure_calls,
+        stats.arrange_calls,
+    ))
+    ui.clear_text_measure()
+}
+
+test 'paint cache replays identical roots without re-recording' {
+    ui.reset_paint_cache()
+    var root = ui.card().with_children([
+        ui.heading('NaxUI'),
+        ui.progress(60),
+    ])
+    var box = ui.layout(root, 0, 0, 400)
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+    ui.paint_root(root, box, canvas, 400, 240)
+    var first = ui.paint_cache_stats()
+    var first_texts = fake.texts
+    var first_rects = fake.rects
+    testing.assert(first.misses == 1)
+    testing.assert(first.hits == 0)
+    testing.assert(first.commands_recorded > 0)
+    testing.assert(first_texts > 0)
+
+    ui.paint_root(root, box, canvas, 400, 240)
+    var second = ui.paint_cache_stats()
+    testing.assert(second.hits == 1)
+    testing.assert(second.misses == 1)
+    testing.assert(second.commands_recorded == first.commands_recorded)
+    testing.assert(second.commands_replayed == first.commands_replayed * 2)
+    testing.assert(fake.texts == first_texts * 2)
+    testing.assert(fake.rects == first_rects * 2)
+}
+
+test 'paint cache invalidates text, style and arranged box changes' {
+    ui.reset_paint_cache()
+    var node = ui.text('alpha').w(200)
+    var box = ui.layout(node, 0, 0, 200)
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+
+    ui.paint_root(node, box, canvas, 200, 40)
+    var stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 1)
+    ui.paint_root(node, box, canvas, 200, 40)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.hits == 1)
+
+    node.text = 'bravo'
+    ui.paint_root(node, box, canvas, 200, 40)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 2)
+    testing.assert(fake.last_text == 'bravo')
+
+    node.style.bg = ui.rgba(255, 0, 0, 255)
+    ui.paint_root(node, box, canvas, 200, 40)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 3)
+    testing.assert(fake.last_rect_color.r == 255)
+    testing.assert(fake.last_rect_color.a == 255)
+
+    node.style.opacity = 128
+    ui.paint_root(node, box, canvas, 200, 40)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 4)
+    testing.assert(fake.last_rect_color.a == 128)
+
+    var moved = ui.layout(node, 20, 0, 200)
+    ui.paint_root(node, moved, canvas, 200, 40)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 5)
+    testing.assert(fake.last_text_x == 20)
+}
+
+test 'paint cache keys floating layers and sibling z order' {
+    ui.reset_paint_cache()
+    var under = ui.text('under').w(80).h(30)
+    var over = ui.text('over').w(80).h(30)
+    under.style.floating = true
+    over.style.floating = true
+    under.style.z_index = 0
+    over.style.z_index = 1
+    var root = ui.overlay([under, over]).w(120).h(60)
+    var box = ui.layout(root, 0, 0, 120)
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+
+    ui.paint_root(root, box, canvas, 120, 60)
+    var stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 1)
+    testing.assert(fake.last_text == 'over')
+    ui.paint_root(root, box, canvas, 120, 60)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.hits == 1)
+
+    root.children[0].style.z_index = 2
+    ui.paint_root(root, box, canvas, 120, 60)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 2)
+    testing.assert(fake.last_text == 'under')
+
+    root.children[1].style.floating = false
+    ui.paint_root(root, box, canvas, 120, 60)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 3)
+    testing.assert(fake.last_text == 'under')
+}
+
+test 'paint cache invalidates viewport clip and transform context' {
+    ui.reset_paint_cache()
+    var node = ui.text('context').w(200)
+    var box = ui.layout(node, 0, 0, 200)
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+
+    ui.paint_root_viewport(node, box, canvas, 320, 240, 0, 0, 320, 240)
+    var stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 1)
+    testing.assert(fake.last_clip_x == 0)
+    testing.assert(fake.last_clip_w == 320)
+    ui.paint_root_viewport(node, box, canvas, 320, 240, 0, 0, 320, 240)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.hits == 1)
+    ui.paint_root_viewport(node, box, canvas, 320, 240, 10, 10, 100, 80)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 2)
+    testing.assert(fake.last_clip_x == 10)
+    testing.assert(fake.last_clip_y == 10)
+    testing.assert(fake.last_clip_w == 100)
+    testing.assert(fake.last_clip_h == 80)
+
+    ui.reset_paint_cache()
+    node.style.translate_x = 12
+    ui.paint_root(node, box, canvas, 320, 240)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 1)
+    testing.assert(fake.transforms == 1)
+    testing.assert(fake.last_translate_x == 12)
+    ui.paint_root(node, box, canvas, 320, 240)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.hits == 1)
+    testing.assert(fake.transforms == 2)
+}
+
+test 'paint cache bypasses trees with active animations' {
+    ui.reset_paint_cache()
+    var node = ui.text('animated').w(200)
+        .animate_opacity(ui.animate(0, 255, 60000, ui.easing_t.LINEAR))
+    var box = ui.layout(node, 0, 0, 200)
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+    ui.paint_root(node, box, canvas, 200, 40)
+    ui.paint_root(node, box, canvas, 200, 40)
+    var stats = ui.paint_cache_stats()
+    testing.assert(stats.animated_bypasses == 2)
+    testing.assert(stats.hits == 0)
+    testing.assert(stats.misses == 0)
+    testing.assert(fake.texts == 2)
+}
+
+test 'paint cache stays bounded under unique keys' {
+    ui.reset_paint_cache()
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+    var i = 0
+    for i < 300 {
+        var node = ui.text(fmt.sprintf('unique-paint-%d', i)).w(120)
+        var box = ui.layout(node, 0, 0, 120)
+        ui.paint_root(node, box, canvas, 120, 40)
+        i += 1
+    }
+    var stats = ui.paint_cache_stats()
+    testing.assert(stats.capacity == 64)
+    testing.assert(stats.size <= 64)
+    testing.assert(stats.size > 0)
+    testing.assert(stats.misses == 300)
+    testing.assert(stats.hits == 0)
+    testing.assert(stats.evictions > 0)
+}
+
+test 'paint cache defers image backend state to replay' {
+    ui.reset_paint_cache()
+    var node = ui.image('missing.png').w(40).h(40)
+    var box = ui.layout(node, 0, 0, 40)
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+    fake.image_ok = true
+    ui.paint_root(node, box, canvas, 40, 40)
+    var first = ui.paint_cache_stats()
+    testing.assert(first.misses == 1)
+    testing.assert(fake.images == 1)
+    ui.paint_root(node, box, canvas, 40, 40)
+    var second = ui.paint_cache_stats()
+    testing.assert(second.hits == 1)
+    testing.assert(second.commands_recorded == first.commands_recorded)
+    testing.assert(fake.images == 2)
+
+    fake.image_ok = false
+    ui.paint_root(node, box, canvas, 40, 40)
+    var third = ui.paint_cache_stats()
+    testing.assert(third.hits == 2)
+    testing.assert(third.commands_recorded == first.commands_recorded)
+    testing.assert(fake.images == 3)
+    testing.assert(fake.last_text.contains('missing.png'))
+}
+
+test 'repeated 20k-node paint benchmark replays cached commands' {
+    ui.reset_paint_cache()
+    ui.reset_text_cache()
+    g_text_measure_calls = 0
+    ui.set_text_measure(counting_text_measure)
+    var rows = vec<ui.node_t>.cap_of(20000)
+    var i = 0
+    for i < 20000 {
+        rows.push(ui.text(fmt.sprintf('paint-row-%d', i)).font(12))
+        i += 1
+    }
+    var root = ui.column().with_children(rows)
+    var box = ui.layout(root, 0, 0, 320)
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+    var start = time.now().ms_timestamp()
+    ui.paint_root(root, box, canvas, 320, box.h)
+    var first_ms = time.now().ms_timestamp() - start
+    var after_first = ui.paint_cache_stats()
+    var first_texts = fake.texts
+    var start_repeat = time.now().ms_timestamp()
+    i = 0
+    for i < 20 {
+        ui.paint_root(root, box, canvas, 320, box.h)
+        i += 1
+    }
+    var repeat_ms = time.now().ms_timestamp() - start_repeat
+    var stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 1)
+    testing.assert(stats.hits == 20)
+    testing.assert(stats.commands_recorded == after_first.commands_recorded)
+    testing.assert(stats.commands_replayed > after_first.commands_replayed)
+    testing.assert(fake.texts == first_texts * 21)
+    println(fmt.sprintf(
+        '[paint-cache-benchmark] nodes=%d first_ms=%d repeat_paints=%d repeat_ms=%d hits=%d misses=%d commands_recorded=%d commands_replayed=%d',
+        20000,
+        first_ms,
+        20,
+        repeat_ms,
+        stats.hits,
+        stats.misses,
+        stats.commands_recorded,
+        stats.commands_replayed,
+    ))
     ui.clear_text_measure()
 }
 

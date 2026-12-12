@@ -1,0 +1,10 @@
+reused atspi.o (up to date)
+reused shim.o (up to date)
+reused gl.o (up to date)
+reused image.o (up to date)
+reused text.o (up to date)
+reused platform.o (up to date)
+reused libnaxui_native.a (up to date)
+== link native_a11y_guest ==
+/usr/bin/ld: warning: acosw.S.o: missing .note.GNU-stack section implies executable stack
+/usr/bin/ld: NOTE: This behaviour is deprecated and will be removed in a future version of the linker

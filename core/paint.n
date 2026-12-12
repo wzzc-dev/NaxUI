@@ -21,6 +21,857 @@ pub type canvas_t = interface {
     fn pop_affine()
 }
 
+// ---------------------------------------------------------------------------
+// Paint display-list cache
+//
+// Paint is recorded at the root as a bounded command list and replayed onto the
+// backend. The key is the recursive paint-relevant node fingerprint plus the
+// arranged box tree, clip context, hover/scrollbar state, and theme/text
+// revision.
+// Images, SVG, rich-text hooks and paint flushes stay as deferred commands so a
+// replay still observes the current backend/asset state instead of freezing an
+// old result. Animated trees bypass the cache rather than keying every frame by
+// the clock.
+// ---------------------------------------------------------------------------
+
+const PAINT_CACHE_CAPACITY = 64
+
+const PAINT_CMD_CLEAR = 1
+const PAINT_CMD_RECT = 2
+const PAINT_CMD_STROKE = 3
+const PAINT_CMD_LINE = 4
+const PAINT_CMD_TEXT = 5
+const PAINT_CMD_PUSH_CLIP = 6
+const PAINT_CMD_POP_CLIP = 7
+const PAINT_CMD_PUSH_TRANSFORM = 8
+const PAINT_CMD_POP_TRANSFORM = 9
+const PAINT_CMD_PUSH_AFFINE = 10
+const PAINT_CMD_POP_AFFINE = 11
+const PAINT_CMD_FLUSH = 12
+const PAINT_CMD_IMAGE = 13
+const PAINT_CMD_SVG = 14
+const PAINT_CMD_RICH_SEGMENT = 15
+
+pub type paint_cache_stats_t = struct {
+    int hits
+    int misses
+    int evictions
+    int size
+    int capacity
+    int commands_recorded
+    int commands_replayed
+    int animated_bypasses
+}
+
+type paint_cmd_t = struct {
+    int kind
+    int x
+    int y
+    int w
+    int h
+    int radius
+    int width
+    int opacity
+    int font_size
+    int weight
+    int center_x
+    int center_y
+    int translate_x
+    int translate_y
+    int scale_milli
+    int rotate_milli
+    int a
+    int b
+    int c
+    int d
+    int tx
+    int ty
+    bool draw_ok
+    bool is_bold
+    bool is_italic
+    color_t color
+    string text
+    string path
+    string commands
+    [paint_cmd_t] fallback
+}
+
+type paint_cache_context_t = struct {
+    bool clip_active
+    int clip_x
+    int clip_y
+    int clip_w
+    int clip_h
+    int alpha
+    int offset_x
+    int offset_y
+    [string] hover_chain
+    string scrollbar_hover
+    string scrollbar_drag
+    string rating_hover
+    int rating_preview
+}
+
+type paint_cache_entry_t = struct {
+    bool valid
+    int revision
+    int tree_a
+    int tree_b
+    int box_a
+    int box_b
+    int ctx_a
+    int ctx_b
+    [paint_cmd_t] commands
+}
+
+type paint_cache_hit_t = struct {
+    bool found
+    [paint_cmd_t] commands
+}
+
+type paint_cache_t = struct {
+    [paint_cache_entry_t] entries
+    int hits
+    int misses
+    int evictions
+    int size
+    int commands_recorded
+    int commands_replayed
+    int animated_bypasses
+}
+
+type paint_recorder_t:canvas_t = struct {
+    [paint_cmd_t] commands
+}
+
+ref<paint_cache_t>? g_paint_cache = null
+ref<paint_recorder_t>? g_paint_recorder = null
+
+fn paint_cmd_new(int kind):paint_cmd_t {
+    return paint_cmd_t{
+        kind: kind,
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        radius: 0,
+        width: 0,
+        opacity: 0,
+        font_size: 0,
+        weight: 0,
+        center_x: 0,
+        center_y: 0,
+        translate_x: 0,
+        translate_y: 0,
+        scale_milli: 0,
+        rotate_milli: 0,
+        a: 0,
+        b: 0,
+        c: 0,
+        d: 0,
+        tx: 0,
+        ty: 0,
+        draw_ok: false,
+        is_bold: false,
+        is_italic: false,
+        color: rgba(0, 0, 0, 0),
+        text: '',
+        path: '',
+        commands: '',
+        fallback: vec<paint_cmd_t>.cap_of(0),
+    }
+}
+
+fn paint_cmd_rect(int x, int y, int w, int h, int radius, color_t c):paint_cmd_t {
+    var cmd = paint_cmd_new(PAINT_CMD_RECT)
+    cmd.x = x
+    cmd.y = y
+    cmd.w = w
+    cmd.h = h
+    cmd.radius = radius
+    cmd.color = c
+    return cmd
+}
+
+fn paint_cmd_stroke(int x, int y, int w, int h, int radius, int width, color_t c):paint_cmd_t {
+    var cmd = paint_cmd_new(PAINT_CMD_STROKE)
+    cmd.x = x
+    cmd.y = y
+    cmd.w = w
+    cmd.h = h
+    cmd.radius = radius
+    cmd.width = width
+    cmd.color = c
+    return cmd
+}
+
+fn paint_cmd_line(int x1, int y1, int x2, int y2, int width, color_t c):paint_cmd_t {
+    var cmd = paint_cmd_new(PAINT_CMD_LINE)
+    cmd.x = x1
+    cmd.y = y1
+    cmd.w = x2
+    cmd.h = y2
+    cmd.width = width
+    cmd.color = c
+    return cmd
+}
+
+fn paint_cmd_text(int x, int y, string s, int size, int weight, color_t c):paint_cmd_t {
+    var cmd = paint_cmd_new(PAINT_CMD_TEXT)
+    cmd.x = x
+    cmd.y = y
+    cmd.text = s
+    cmd.font_size = size
+    cmd.weight = weight
+    cmd.color = c
+    return cmd
+}
+
+fn paint_cmd_clip(int kind, int x, int y, int w, int h):paint_cmd_t {
+    var cmd = paint_cmd_new(kind)
+    cmd.x = x
+    cmd.y = y
+    cmd.w = w
+    cmd.h = h
+    return cmd
+}
+
+fn paint_cmd_transform(int center_x, int center_y, int translate_x, int translate_y,
+                       int scale_milli, int rotate_milli):paint_cmd_t {
+    var cmd = paint_cmd_new(PAINT_CMD_PUSH_TRANSFORM)
+    cmd.center_x = center_x
+    cmd.center_y = center_y
+    cmd.translate_x = translate_x
+    cmd.translate_y = translate_y
+    cmd.scale_milli = scale_milli
+    cmd.rotate_milli = rotate_milli
+    return cmd
+}
+
+fn paint_cmd_affine(int a, int b, int c, int d, int tx, int ty):paint_cmd_t {
+    var cmd = paint_cmd_new(PAINT_CMD_PUSH_AFFINE)
+    cmd.a = a
+    cmd.b = b
+    cmd.c = c
+    cmd.d = d
+    cmd.tx = tx
+    cmd.ty = ty
+    return cmd
+}
+
+fn paint_cmd_flush():paint_cmd_t {
+    return paint_cmd_new(PAINT_CMD_FLUSH)
+}
+
+fn paint_cmd_rich(int x, int y, string s, int size, bool bold, bool italic,
+                  color_t c, int alpha):paint_cmd_t {
+    var cmd = paint_cmd_new(PAINT_CMD_RICH_SEGMENT)
+    cmd.x = x
+    cmd.y = y
+    cmd.text = s
+    cmd.font_size = size
+    cmd.is_bold = bold
+    cmd.is_italic = italic
+    cmd.color = c
+    cmd.opacity = alpha
+    return cmd
+}
+
+fn paint_cmd_image(int x, int y, int w, int h, string path, int alpha,
+                   [paint_cmd_t] fallback):paint_cmd_t {
+    var cmd = paint_cmd_new(PAINT_CMD_IMAGE)
+    cmd.x = x
+    cmd.y = y
+    cmd.w = w
+    cmd.h = h
+    cmd.path = path
+    cmd.opacity = alpha
+    cmd.draw_ok = path.len() > 0 && w > 0 && h > 0 && alpha > 0
+    cmd.fallback = fallback
+    return cmd
+}
+
+fn paint_cmd_svg(int x, int y, int w, int h, string commands, int alpha,
+                 bool doc_ok, [paint_cmd_t] fallback):paint_cmd_t {
+    var cmd = paint_cmd_new(PAINT_CMD_SVG)
+    cmd.x = x
+    cmd.y = y
+    cmd.w = w
+    cmd.h = h
+    cmd.commands = commands
+    cmd.opacity = alpha
+    cmd.draw_ok = doc_ok && w > 0 && h > 0 && alpha > 0
+    cmd.fallback = fallback
+    return cmd
+}
+
+fn paint_recorder_new():ref<paint_recorder_t> {
+    var rec = new paint_recorder_t()
+    rec.commands = vec<paint_cmd_t>.cap_of(0)
+    return rec
+}
+
+fn paint_recording():bool {
+    if g_paint_recorder is null {
+        return false
+    }
+    return true
+}
+
+fn paint_record_cmd(paint_cmd_t cmd) {
+    if g_paint_recorder is null {
+        return
+    }
+    var rec = g_paint_recorder as ref<paint_recorder_t>
+    rec.commands.push(cmd)
+}
+
+fn paint_recorder_t.clear(&self, int w, int h, color_t bg) {
+    var cmd = paint_cmd_new(PAINT_CMD_CLEAR)
+    cmd.w = w
+    cmd.h = h
+    cmd.color = bg
+    self.commands.push(cmd)
+}
+
+fn paint_recorder_t.rect(&self, int x, int y, int w, int h, int radius, color_t c) {
+    self.commands.push(paint_cmd_rect(x, y, w, h, radius, c))
+}
+
+fn paint_recorder_t.stroke(&self, int x, int y, int w, int h, int radius, int width, color_t c) {
+    self.commands.push(paint_cmd_stroke(x, y, w, h, radius, width, c))
+}
+
+fn paint_recorder_t.line(&self, int x1, int y1, int x2, int y2, int width, color_t c) {
+    self.commands.push(paint_cmd_line(x1, y1, x2, y2, width, c))
+}
+
+fn paint_recorder_t.text(&self, int x, int y, string s, int size, int weight, color_t c) {
+    self.commands.push(paint_cmd_text(x, y, s, size, weight, c))
+}
+
+fn paint_recorder_t.image(&self, int x, int y, int w, int h, string path, int opacity):bool {
+    self.commands.push(paint_cmd_image(x, y, w, h, path, opacity, []))
+    return true
+}
+
+fn paint_recorder_t.svg(&self, int x, int y, int w, int h, string commands, int opacity):bool {
+    self.commands.push(paint_cmd_svg(x, y, w, h, commands, opacity, true, []))
+    return true
+}
+
+fn paint_recorder_t.push_clip(&self, int x, int y, int w, int h) {
+    self.commands.push(paint_cmd_clip(PAINT_CMD_PUSH_CLIP, x, y, w, h))
+}
+
+fn paint_recorder_t.pop_clip(&self) {
+    self.commands.push(paint_cmd_new(PAINT_CMD_POP_CLIP))
+}
+
+fn paint_recorder_t.push_transform(&self, int center_x, int center_y, int translate_x,
+                                   int translate_y, int scale_milli, int rotate_milli) {
+    self.commands.push(paint_cmd_transform(
+        center_x, center_y, translate_x, translate_y, scale_milli, rotate_milli,
+    ))
+}
+
+fn paint_recorder_t.pop_transform(&self) {
+    self.commands.push(paint_cmd_new(PAINT_CMD_POP_TRANSFORM))
+}
+
+fn paint_recorder_t.push_affine(&self, int a, int b, int c, int d, int tx, int ty) {
+    self.commands.push(paint_cmd_affine(a, b, c, d, tx, ty))
+}
+
+fn paint_recorder_t.pop_affine(&self) {
+    self.commands.push(paint_cmd_new(PAINT_CMD_POP_AFFINE))
+}
+
+fn paint_replay_cmds([paint_cmd_t] commands, canvas_t c) {
+    for cmd in commands {
+        if cmd.kind == PAINT_CMD_RECT {
+            c.rect(cmd.x, cmd.y, cmd.w, cmd.h, cmd.radius, cmd.color)
+        } else if cmd.kind == PAINT_CMD_STROKE {
+            c.stroke(cmd.x, cmd.y, cmd.w, cmd.h, cmd.radius, cmd.width, cmd.color)
+        } else if cmd.kind == PAINT_CMD_LINE {
+            c.line(cmd.x, cmd.y, cmd.w, cmd.h, cmd.width, cmd.color)
+        } else if cmd.kind == PAINT_CMD_TEXT {
+            c.text(cmd.x, cmd.y, cmd.text, cmd.font_size, cmd.weight, cmd.color)
+        } else if cmd.kind == PAINT_CMD_PUSH_CLIP {
+            c.push_clip(cmd.x, cmd.y, cmd.w, cmd.h)
+        } else if cmd.kind == PAINT_CMD_POP_CLIP {
+            c.pop_clip()
+        } else if cmd.kind == PAINT_CMD_PUSH_TRANSFORM {
+            c.push_transform(
+                cmd.center_x,
+                cmd.center_y,
+                cmd.translate_x,
+                cmd.translate_y,
+                cmd.scale_milli,
+                cmd.rotate_milli,
+            )
+        } else if cmd.kind == PAINT_CMD_POP_TRANSFORM {
+            c.pop_transform()
+        } else if cmd.kind == PAINT_CMD_PUSH_AFFINE {
+            c.push_affine(cmd.a, cmd.b, cmd.c, cmd.d, cmd.tx, cmd.ty)
+        } else if cmd.kind == PAINT_CMD_POP_AFFINE {
+            c.pop_affine()
+        } else if cmd.kind == PAINT_CMD_FLUSH {
+            flush_paint_text()
+        } else if cmd.kind == PAINT_CMD_IMAGE {
+            var ok = false
+            if cmd.draw_ok {
+                ok = c.image(cmd.x, cmd.y, cmd.w, cmd.h, cmd.path, cmd.opacity)
+            }
+            if !ok {
+                paint_replay_cmds(cmd.fallback, c)
+            }
+        } else if cmd.kind == PAINT_CMD_SVG {
+            var ok = false
+            if cmd.draw_ok {
+                c.push_clip(cmd.x, cmd.y, cmd.w, cmd.h)
+                ok = c.svg(cmd.x, cmd.y, cmd.w, cmd.h, cmd.commands, cmd.opacity)
+                c.pop_clip()
+            }
+            if !ok {
+                paint_replay_cmds(cmd.fallback, c)
+            }
+        } else if cmd.kind == PAINT_CMD_RICH_SEGMENT {
+            var drew = 0
+            if rich_text_draw_available() {
+                var hook = g_rich_text_draw as rich_text_draw_fn_t
+                drew = hook(
+                    cmd.x,
+                    cmd.y,
+                    cmd.text,
+                    cmd.font_size,
+                    cmd.is_bold,
+                    cmd.is_italic,
+                    cmd.color,
+                    cmd.opacity,
+                )
+            }
+            if drew == 0 {
+                if cmd.is_italic {
+                    note_rich_text_style_loss()
+                }
+                c.text(
+                    cmd.x,
+                    cmd.y,
+                    cmd.text,
+                    cmd.font_size,
+                    weight_for_bold(cmd.is_bold),
+                    scaled(cmd.color, cmd.opacity),
+                )
+            }
+        } else if cmd.kind == PAINT_CMD_CLEAR {
+            c.clear(cmd.w, cmd.h, cmd.color)
+        }
+    }
+}
+
+fn paint_cache_new():ref<paint_cache_t> {
+    var cache = new paint_cache_t()
+    cache.entries = vec<paint_cache_entry_t>.new(paint_cache_entry_t{
+        valid: false,
+        revision: 0,
+        tree_a: 0,
+        tree_b: 0,
+        box_a: 0,
+        box_b: 0,
+        ctx_a: 0,
+        ctx_b: 0,
+        commands: vec<paint_cmd_t>.cap_of(0),
+    }, PAINT_CACHE_CAPACITY)
+    return cache
+}
+
+fn paint_cache_state():ref<paint_cache_t> {
+    if g_paint_cache is null {
+        g_paint_cache = paint_cache_new()
+    }
+    return g_paint_cache as ref<paint_cache_t>
+}
+
+pub fn reset_paint_cache() {
+    g_paint_cache = null
+    g_paint_recorder = null
+}
+
+pub fn paint_cache_stats():paint_cache_stats_t {
+    if g_paint_cache is null {
+        return paint_cache_stats_t{
+            hits: 0,
+            misses: 0,
+            evictions: 0,
+            size: 0,
+            capacity: PAINT_CACHE_CAPACITY,
+            commands_recorded: 0,
+            commands_replayed: 0,
+            animated_bypasses: 0,
+        }
+    }
+    var cache = g_paint_cache as ref<paint_cache_t>
+    return paint_cache_stats_t{
+        hits: cache.hits,
+        misses: cache.misses,
+        evictions: cache.evictions,
+        size: cache.size,
+        capacity: PAINT_CACHE_CAPACITY,
+        commands_recorded: cache.commands_recorded,
+        commands_replayed: cache.commands_replayed,
+        animated_bypasses: cache.animated_bypasses,
+    }
+}
+
+fn paint_hash_anim(layout_hash_t h, anim_t? value):layout_hash_t {
+    match value {
+        is anim_t a -> {
+            var out = layout_hash_int(h, 1)
+            out = layout_hash_int(out, a.from)
+            out = layout_hash_int(out, a.to)
+            out = layout_hash_int(out, a.duration_ms)
+            out = layout_hash_int(out, a.start_ms)
+            out = layout_hash_int(out, a.easing as int)
+            return out
+        }
+        is null -> {
+            return layout_hash_int(h, 0)
+        }
+    }
+}
+
+fn paint_hash_color_anim(layout_hash_t h, color_anim_t? value):layout_hash_t {
+    match value {
+        is color_anim_t a -> {
+            var out = layout_hash_int(h, 1)
+            out = layout_hash_color(out, a.from)
+            out = layout_hash_color(out, a.to)
+            out = layout_hash_int(out, a.duration_ms)
+            out = layout_hash_int(out, a.start_ms)
+            out = layout_hash_int(out, a.easing as int)
+            return out
+        }
+        is null -> {
+            return layout_hash_int(h, 0)
+        }
+    }
+}
+
+fn paint_hash_style_paint(layout_hash_t h, style_t s):layout_hash_t {
+    var out = h
+    out = layout_hash_int(out, s.radius)
+    out = layout_hash_int(out, s.z_index)
+    out = layout_hash_color(out, s.bg)
+    out = layout_hash_color(out, s.fg)
+    out = layout_hash_color(out, s.border_color)
+    out = layout_hash_int(out, s.bg_token as int)
+    out = layout_hash_int(out, s.fg_token as int)
+    out = layout_hash_int(out, s.border_token as int)
+    out = layout_hash_int(out, s.opacity)
+    out = layout_hash_int(out, s.offset_x)
+    out = layout_hash_int(out, s.offset_y)
+    out = layout_hash_int(out, s.translate_x)
+    out = layout_hash_int(out, s.translate_y)
+    out = layout_hash_float(out, s.scale_factor)
+    out = layout_hash_float(out, s.rotate_degrees)
+    out = paint_hash_anim(out, s.opacity_anim)
+    out = paint_hash_anim(out, s.offset_x_anim)
+    out = paint_hash_anim(out, s.offset_y_anim)
+    out = paint_hash_anim(out, s.translate_x_anim)
+    out = paint_hash_anim(out, s.translate_y_anim)
+    out = paint_hash_anim(out, s.scale_anim)
+    out = paint_hash_anim(out, s.rotate_anim)
+    out = paint_hash_color_anim(out, s.bg_anim)
+    out = paint_hash_color_anim(out, s.fg_anim)
+    out = paint_hash_color_anim(out, s.border_anim)
+    out = layout_hash_bool(out, s.transition.enabled)
+    out = layout_hash_int(out, s.transition.duration_ms)
+    out = layout_hash_int(out, s.transition.easing as int)
+    out = layout_hash_bool(out, s.transition.background)
+    out = layout_hash_bool(out, s.transition.foreground)
+    out = layout_hash_bool(out, s.transition.border)
+    out = layout_hash_bool(out, s.transition.opacity)
+    out = layout_hash_bool(out, s.transition.transform)
+    return out
+}
+
+fn paint_node_hash(node_t n):layout_hash_t {
+    var h = layout_node_hash(n)
+    h = layout_hash_string(h, n.image_path)
+    h = layout_hash_string(h, n.image_alt)
+    h = layout_hash_string(h, n.key)
+    h = layout_hash_string(h, n.a11y_role)
+    h = layout_hash_string(h, n.a11y_label)
+    h = layout_hash_string(h, n.a11y_hint)
+    h = layout_hash_bool(h, n.checked)
+    h = layout_hash_bool(h, n.disabled)
+    h = layout_hash_bool(h, n.tree_selected)
+    h = layout_hash_bool(h, n.search_enabled)
+    h = layout_hash_bool(h, n.multi)
+    h = layout_hash_bool(h, n.tab_stop)
+    h = layout_hash_int(h, n.overscan)
+    h = layout_hash_int(h, n.min_value)
+    h = layout_hash_int(h, n.max_value)
+    h = layout_hash_int(h, n.step)
+    h = layout_hash_string(h, n.action_label)
+    h = layout_hash_int(h, n.timeout_ms)
+    h = layout_hash_int(h, n.toast_level as int)
+    h = layout_hash_bool(h, n.toast_pause_on_hover)
+    h = layout_hash_string(h, n.tooltip_text)
+    h = layout_hash_int(h, n.tooltip_delay_ms)
+    h = layout_hash_int(h, n.badge_tone as int)
+    h = layout_hash_int(h, n.avatar_status as int)
+    h = layout_hash_string(h, n.markdown_role)
+    h = layout_hash_int(h, n.markdown_level)
+    h = layout_hash_bool(h, n.markdown_ordered)
+    h = layout_hash_int(h, n.markdown_start)
+    h = layout_hash_int(h, n.options.len())
+    var i = 0
+    for i < n.options.len() {
+        h = layout_hash_string(h, n.options[i])
+        i += 1
+    }
+    h = layout_hash_int(h, n.selected_indices.len())
+    i = 0
+    for i < n.selected_indices.len() {
+        h = layout_hash_int(h, n.selected_indices[i])
+        i += 1
+    }
+    h = layout_hash_bool(h, n.svg_doc.ok)
+    h = layout_hash_string(h, n.svg_doc.error)
+    h = layout_hash_string(h, n.svg_doc.commands)
+    h = paint_hash_style_paint(h, n.style)
+    return h
+}
+
+fn paint_subtree_hash(node_t n):layout_hash_t {
+    var h = paint_node_hash(n)
+    h = layout_hash_int(h, n.children.len())
+    var i = 0
+    for i < n.children.len() {
+        h = layout_hash_child(h, i, paint_subtree_hash(n.children[i]))
+        i += 1
+    }
+    return h
+}
+
+fn paint_box_hash(box_t b):layout_hash_t {
+    var h = layout_hash_new()
+    h = layout_hash_string(h, b.path)
+    h = layout_hash_int(h, b.x)
+    h = layout_hash_int(h, b.y)
+    h = layout_hash_int(h, b.w)
+    h = layout_hash_int(h, b.h)
+    h = layout_hash_bool(h, b.rtl)
+    h = layout_hash_bool(h, b.text_rtl)
+    h = layout_hash_int(h, b.padding_left)
+    h = layout_hash_int(h, b.padding_right)
+    h = layout_hash_int(h, b.padding_top)
+    h = layout_hash_int(h, b.padding_bottom)
+    h = layout_hash_int(h, b.children.len())
+    var i = 0
+    for i < b.children.len() {
+        h = layout_hash_child(h, i, paint_box_hash(b.children[i]))
+        i += 1
+    }
+    return h
+}
+
+fn paint_hash_chain(layout_hash_t h, [string] chain):layout_hash_t {
+    var out = layout_hash_int(h, chain.len())
+    for item in chain {
+        out = layout_hash_string(out, item)
+    }
+    return out
+}
+
+fn paint_context_hash(paint_cache_context_t ctx):layout_hash_t {
+    var h = layout_hash_new()
+    h = layout_hash_bool(h, motion_reduced())
+    h = layout_hash_bool(h, ctx.clip_active)
+    if ctx.clip_active {
+        h = layout_hash_int(h, ctx.clip_x)
+        h = layout_hash_int(h, ctx.clip_y)
+        h = layout_hash_int(h, ctx.clip_w)
+        h = layout_hash_int(h, ctx.clip_h)
+    } else {
+        h = layout_hash_int(h, 0)
+        h = layout_hash_int(h, 0)
+        h = layout_hash_int(h, 0)
+        h = layout_hash_int(h, 0)
+    }
+    h = layout_hash_int(h, ctx.alpha)
+    h = layout_hash_int(h, ctx.offset_x)
+    h = layout_hash_int(h, ctx.offset_y)
+    h = paint_hash_chain(h, ctx.hover_chain)
+    h = layout_hash_string(h, ctx.scrollbar_hover)
+    h = layout_hash_string(h, ctx.scrollbar_drag)
+    h = layout_hash_string(h, ctx.rating_hover)
+    h = layout_hash_int(h, ctx.rating_preview)
+    return h
+}
+
+fn paint_cache_slot(layout_hash_t tree, layout_hash_t box, layout_hash_t ctx):int {
+    var h = layout_hash_new()
+    h = layout_hash_int(h, tree.a)
+    h = layout_hash_int(h, tree.b)
+    h = layout_hash_int(h, box.a)
+    h = layout_hash_int(h, box.b)
+    h = layout_hash_int(h, ctx.a)
+    h = layout_hash_int(h, ctx.b)
+    var v = layout_hash_norm(h.a + h.b * 31, PAINT_CACHE_CAPACITY)
+    return v % PAINT_CACHE_CAPACITY
+}
+
+fn paint_cache_lookup(layout_hash_t tree, layout_hash_t box,
+                      layout_hash_t ctx):paint_cache_hit_t {
+    var cache = paint_cache_state()
+    var entry = cache.entries[paint_cache_slot(tree, box, ctx)]
+    if entry.valid && entry.revision == g_layout_context_revision &&
+       entry.tree_a == tree.a && entry.tree_b == tree.b &&
+       entry.box_a == box.a && entry.box_b == box.b &&
+       entry.ctx_a == ctx.a && entry.ctx_b == ctx.b {
+        return paint_cache_hit_t{
+            found: true,
+            commands: entry.commands,
+        }
+    }
+    return paint_cache_hit_t{
+        found: false,
+        commands: vec<paint_cmd_t>.cap_of(0),
+    }
+}
+
+fn paint_cache_put(layout_hash_t tree, layout_hash_t box, layout_hash_t ctx,
+                   [paint_cmd_t] commands) {
+    var cache = paint_cache_state()
+    var slot = paint_cache_slot(tree, box, ctx)
+    var entry = cache.entries[slot]
+    if !entry.valid {
+        cache.size += 1
+    } else if entry.revision != g_layout_context_revision ||
+              entry.tree_a != tree.a || entry.tree_b != tree.b ||
+              entry.box_a != box.a || entry.box_b != box.b ||
+              entry.ctx_a != ctx.a || entry.ctx_b != ctx.b {
+        cache.evictions += 1
+    }
+    cache.entries[slot] = paint_cache_entry_t{
+        valid: true,
+        revision: g_layout_context_revision,
+        tree_a: tree.a,
+        tree_b: tree.b,
+        box_a: box.a,
+        box_b: box.b,
+        ctx_a: ctx.a,
+        ctx_b: ctx.b,
+        commands: commands,
+    }
+}
+
+fn paint_cmd_copy([paint_cmd_t] commands):[paint_cmd_t] {
+    var out = vec<paint_cmd_t>.cap_of(commands.len())
+    for cmd in commands {
+        out.push(cmd)
+    }
+    return out
+}
+
+fn paint_display_list(node_t n, box_t b, canvas_t c, int at_ms,
+                      paint_cache_context_t ctx) {
+    if n.animations_active_at(at_ms) {
+        var cache = paint_cache_state()
+        cache.animated_bypasses += 1
+        paint_alpha(
+            n, b, c, at_ms, ctx.alpha, ctx.offset_x, ctx.offset_y,
+            ctx.hover_chain, ctx.scrollbar_hover, ctx.scrollbar_drag,
+            ctx.rating_hover, ctx.rating_preview,
+        )
+        return
+    }
+
+    var tree = paint_subtree_hash(n)
+    var box = paint_box_hash(b)
+    var context = paint_context_hash(ctx)
+    var cache = paint_cache_state()
+    var hit = paint_cache_lookup(tree, box, context)
+    if hit.found {
+        cache.hits += 1
+        cache.commands_replayed += hit.commands.len()
+        paint_replay_cmds(hit.commands, c)
+        return
+    }
+
+    cache.misses += 1
+    var rec = paint_recorder_new()
+    g_paint_recorder = rec
+    canvas_t rec_canvas = rec
+    paint_alpha(
+        n, b, rec_canvas, at_ms, ctx.alpha, ctx.offset_x, ctx.offset_y,
+        ctx.hover_chain, ctx.scrollbar_hover, ctx.scrollbar_drag,
+        ctx.rating_hover, ctx.rating_preview,
+    )
+    g_paint_recorder = null
+    var commands = paint_cmd_copy(rec.commands)
+    paint_cache_put(tree, box, context, commands)
+    cache.commands_recorded += commands.len()
+    cache.commands_replayed += commands.len()
+    paint_replay_cmds(commands, c)
+}
+
+fn paint_context(bool clip_active, int clip_x, int clip_y, int clip_w, int clip_h,
+                 [string] hover_chain, string scrollbar_hover, string scrollbar_drag,
+                 string rating_hover, int rating_preview):paint_cache_context_t {
+    return paint_cache_context_t{
+        clip_active: clip_active,
+        clip_x: clip_x,
+        clip_y: clip_y,
+        clip_w: clip_w,
+        clip_h: clip_h,
+        alpha: 255,
+        offset_x: 0,
+        offset_y: 0,
+        hover_chain: hover_chain,
+        scrollbar_hover: scrollbar_hover,
+        scrollbar_drag: scrollbar_drag,
+        rating_hover: rating_hover,
+        rating_preview: rating_preview,
+    }
+}
+
+fn paint_flush_layer() {
+    if paint_recording() {
+        paint_record_cmd(paint_cmd_flush())
+        return
+    }
+    flush_paint_text()
+}
+
+fn paint_record_image_cmd(node_t n, int x, int y, int w, int h,
+                          int at_ms, int alpha):paint_cmd_t {
+    var sub = paint_recorder_new()
+    canvas_t subc = sub
+    paint_missing_image(n, x, y, w, h, subc, at_ms, alpha)
+    return paint_cmd_image(x, y, w, h, n.image_path, alpha, sub.commands)
+}
+
+fn paint_record_svg_cmd(node_t n, int x, int y, int w, int h,
+                        int alpha):paint_cmd_t {
+    var sub = paint_recorder_new()
+    canvas_t subc = sub
+    paint_missing_svg(n, x, y, w, h, subc, alpha)
+    return paint_cmd_svg(
+        x,
+        y,
+        w,
+        h,
+        n.svg_doc.commands,
+        alpha,
+        n.svg_doc.ok,
+        sub.commands,
+    )
+}
+
 fn center_text_x(string s, int font, int weight, int x, int w):int {
     return x + (w - text_width_weighted(s, font, weight)) / 2
 }
@@ -551,7 +1402,7 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
     if n.kind == kind_t.LAYER || n.kind == kind_t.MODAL ||
        n.kind == kind_t.POPOVER || n.kind == kind_t.POPOVER_PANEL ||
        n.kind == kind_t.TOAST_STACK || n.kind == kind_t.TOAST {
-        flush_paint_text()
+        paint_flush_layer()
     }
     var opacity = style_opacity_at(n.style, at_ms)
     // A disabled button keeps its fill fully opaque: Astryx marks the state on
@@ -646,7 +1497,19 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                 var lx = tx
                 for segment in line.segments {
                     var drew = 0
-                    if rich_text_draw_available() {
+                    if paint_recording() {
+                        paint_record_cmd(paint_cmd_rich(
+                            lx,
+                            ty,
+                            segment.text,
+                            segment.font_size,
+                            segment.is_bold,
+                            segment.is_italic,
+                            segment.color,
+                            alpha,
+                        ))
+                        drew = 1
+                    } else if rich_text_draw_available() {
                         drew = (g_rich_text_draw as rich_text_draw_fn_t)(
                             lx,
                             ty,
@@ -702,7 +1565,19 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
                     var lx = tx
                     for segment in line.segments {
                         var drew = 0
-                        if rich_text_draw_available() {
+                        if paint_recording() {
+                            paint_record_cmd(paint_cmd_rich(
+                                lx,
+                                ty,
+                                segment.text,
+                                segment.font_size,
+                                segment.is_bold,
+                                segment.is_italic,
+                                segment.color,
+                                alpha,
+                            ))
+                            drew = 1
+                        } else if rich_text_draw_available() {
                             drew = (g_rich_text_draw as rich_text_draw_fn_t)(
                                 lx,
                                 ty,
@@ -801,23 +1676,31 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
             paint_progress(n, shifted, c, alpha, bg, fg)
         }
         kind_t.IMAGE -> {
-            var ok = false
-            if n.image_path.len() > 0 && b.w > 0 && b.h > 0 && alpha > 0 {
-                ok = c.image(x, y, b.w, b.h, n.image_path, alpha)
-            }
-            if !ok {
-                paint_missing_image(n, x, y, b.w, b.h, c, at_ms, alpha)
+            if paint_recording() {
+                paint_record_cmd(paint_record_image_cmd(n, x, y, b.w, b.h, at_ms, alpha))
+            } else {
+                var ok = false
+                if n.image_path.len() > 0 && b.w > 0 && b.h > 0 && alpha > 0 {
+                    ok = c.image(x, y, b.w, b.h, n.image_path, alpha)
+                }
+                if !ok {
+                    paint_missing_image(n, x, y, b.w, b.h, c, at_ms, alpha)
+                }
             }
         }
         kind_t.SVG -> {
-            var ok = false
-            if n.svg_doc.ok && b.w > 0 && b.h > 0 && alpha > 0 {
-                c.push_clip(x, y, b.w, b.h)
-                ok = c.svg(x, y, b.w, b.h, n.svg_doc.commands, alpha)
-                c.pop_clip()
-            }
-            if !ok {
-                paint_missing_svg(n, x, y, b.w, b.h, c, alpha)
+            if paint_recording() {
+                paint_record_cmd(paint_record_svg_cmd(n, x, y, b.w, b.h, alpha))
+            } else {
+                var ok = false
+                if n.svg_doc.ok && b.w > 0 && b.h > 0 && alpha > 0 {
+                    c.push_clip(x, y, b.w, b.h)
+                    ok = c.svg(x, y, b.w, b.h, n.svg_doc.commands, alpha)
+                    c.pop_clip()
+                }
+                if !ok {
+                    paint_missing_svg(n, x, y, b.w, b.h, c, alpha)
+                }
             }
         }
         kind_t.TABS -> {
@@ -1101,18 +1984,18 @@ fn paint_alpha(node_t n, box_t b, canvas_t c, int at_ms, int parent_alpha, int o
 }
 
 pub fn paint(node_t n, box_t b, canvas_t c) {
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0, [], '', '', '', -1)
+    paint_display_list(n, b, c, now_ms(), paint_context(false, 0, 0, 0, 0, [], '', '', '', -1))
 }
 
 pub fn paint_root(node_t n, box_t b, canvas_t c, int w, int h) {
     c.clear(w, h, paper())
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0, [], '', '', '', -1)
+    paint_display_list(n, b, c, now_ms(), paint_context(false, 0, 0, 0, 0, [], '', '', '', -1))
 }
 
 pub fn paint_root_viewport(node_t n, box_t b, canvas_t c, int w, int h, int x, int y, int vw, int vh) {
     c.clear(w, h, paper())
     c.push_clip(x, y, vw, vh)
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0, [], '', '', '', -1)
+    paint_display_list(n, b, c, now_ms(), paint_context(true, x, y, vw, vh, [], '', '', '', -1))
     c.pop_clip()
 }
 
@@ -1129,8 +2012,24 @@ pub fn paint_root_viewport_state(node_t n, box_t b, canvas_t c, int w, int h,
                                  scrollbar_paint_state_t scrollbar) {
     c.clear(w, h, paper())
     c.push_clip(x, y, vw, vh)
-    paint_alpha(n, b, c, now_ms(), 255, 0, 0, scrollbar.hover_chain, scrollbar.hover, scrollbar.drag,
-                scrollbar.rating_hover, scrollbar.rating_preview)
+    paint_display_list(
+        n,
+        b,
+        c,
+        now_ms(),
+        paint_context(
+            true,
+            x,
+            y,
+            vw,
+            vh,
+            scrollbar.hover_chain,
+            scrollbar.hover,
+            scrollbar.drag,
+            scrollbar.rating_hover,
+            scrollbar.rating_preview,
+        ),
+    )
     c.pop_clip()
 }
 
@@ -1139,7 +2038,13 @@ pub fn paint_tooltip(string text, box_t trigger, canvas_t c, int w, int h, int v
     c.push_clip(vx, vy, vw, vh)
     c.rect(layout.box.x + 1, layout.box.y + 3, layout.box.w, layout.box.h,
            layout.node.style.radius, rgba(0, 0, 0, 55))
-    paint_alpha(layout.node, layout.box, c, now_ms(), 255, 0, 0, [], '', '', '', -1)
+    paint_display_list(
+        layout.node,
+        layout.box,
+        c,
+        now_ms(),
+        paint_context(true, vx, vy, vw, vh, [], '', '', '', -1),
+    )
     c.pop_clip()
 }
 

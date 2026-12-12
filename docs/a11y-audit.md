@@ -434,12 +434,17 @@ GUI 证据。
 
 - [`docs/evidence/linux-atspi-write-20261212/`](evidence/linux-atspi-write-20261212/)
 - [`docs/evidence/linux-atspi-multiselect-20261212/`](evidence/linux-atspi-multiselect-20261212/)
+- [`docs/evidence/linux-wayland-atspi-20261212/`](evidence/linux-wayland-atspi-20261212/README.md)
 - [`docs/evidence/linux-select-popup-20261212/`](evidence/linux-select-popup-20261212/)
 - [`docs/evidence/linux-orca-counter-form-20261212/`](evidence/linux-orca-counter-form-20261212/)
 - [`docs/evidence/linux-overlay-ax/`](evidence/linux-overlay-ax/)
 
-剩余边界：仍是 Xvfb 模拟 seat，不是物理桌面或 Wayland；Wayland AT-SPI、
-Fcitx 和其他读屏器/发行版未验证，多选区上限为 16。
+剩余边界：Wayland AT-SPI 语义树、`click`、`grabFocus` 和 `AtkText` 写侧
+已在 Weston 13 + `GDK_BACKEND=wayland` 下通过；但仍是嵌套 Wayland/Xvfb
+环境，不是物理桌面或物理 seat，真实 Wayland 键盘注入、系统级 Fcitx5
+安装状态和其他读屏器/发行版未验证，多选区上限为 16。Fcitx5 本地解包
+环境的 preedit/commit/AT-SPI value 已通过，见
+[`linux-fcitx5-ime-20261212/`](evidence/linux-fcitx5-ime-20261212/README.md)。
 
 ---
 

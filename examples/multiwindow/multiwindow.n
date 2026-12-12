@@ -38,6 +38,11 @@ fn make_view(string label, demo_state_t state):native.window_view_fn_t {
             ui.row().gap(10).center().with_children([
                 ui.primary_button(fmt.sprintf('%s increment', label)).on_click(fn() {
                     state.count.set(state.count.get() + 1)
+                    println(fmt.sprintf(
+                        'multiwindow-probe window=%s action=increment count=%d',
+                        label,
+                        state.count.get(),
+                    ))
                 }),
                 ui.button(fmt.sprintf('%s reset', label)).on_click(fn() {
                     state.count.set(0)

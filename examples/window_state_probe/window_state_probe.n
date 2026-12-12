@@ -4,7 +4,41 @@ import fmt
 import naxui.core as ui
 import naxui.native as native
 
-fn report(string label) {
+fn mode_name(int mode):string {
+    if mode == 1 {
+        return 'maximized'
+    }
+    if mode == 2 {
+        return 'minimized'
+    }
+    if mode == 3 {
+        return 'fullscreen'
+    }
+    if mode == 0 {
+        return 'restored'
+    }
+    return 'unknown'
+}
+
+fn failure_detail(string label):string {
+    var mode = native.window_mode(0) as int
+    var borderless = native.window_borderless(0)
+    if label == 'move' && mode == 3 {
+        return 'fullscreen-move-conflict'
+    }
+    if label == 'borderless-on' && mode == 3 {
+        return 'fullscreen-borderless-conflict'
+    }
+    if label == 'maximize' && borderless {
+        return 'borderless-maximize-conflict'
+    }
+    if label == 'fullscreen' && borderless {
+        return 'borderless-fullscreen-conflict'
+    }
+    return 'native-error'
+}
+
+fn report(string label, bool ok) {
     var known = 0
     if native.window_position_known(0) {
         known = 1
@@ -13,10 +47,20 @@ fn report(string label) {
     if native.window_borderless(0) {
         borderless = 1
     }
+    var result = 'unsupported'
+    var detail = failure_detail(label)
+    if ok {
+        result = 'ok'
+        detail = 'none'
+    }
+    var mode = native.window_mode(0) as int
     println(fmt.sprintf(
-        'window-state-probe action=%s mode=%d known=%d x=%d y=%d borderless=%d width=%d height=%d',
+        'window-state-probe action=%s result=%s detail=%s mode=%d mode_name=%s known=%d x=%d y=%d borderless=%d width=%d height=%d',
         label,
-        native.window_mode(0) as int,
+        result,
+        detail,
+        mode,
+        mode_name(mode),
         known,
         native.window_x(0),
         native.window_y(0),
@@ -75,7 +119,7 @@ fn main() {
                     } else {
                         status.set(label + ' unsupported')
                     }
-                    report(label)
+                    report(label, ok)
                 }
             }),
             ui.text(status.get()).font(14).bold(),

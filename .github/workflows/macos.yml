@@ -113,8 +113,14 @@ jobs:
           xcrun clang -fsyntax-only -Wall -Wextra native/glyph_atlas.c
           xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
             -Wno-unused-parameter -Iwebview webview/macos.m
+          xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
+            tests/smoke/macos_key_inject.m
+          xcrun clang -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra \
+            tests/smoke/macos_window_ctl.m
           bash -n tests/smoke/webview_smoke_macos.sh
           bash -n tests/smoke/macos_desktop_smoke.sh
+          bash -n tests/smoke/keyboard_macos_smoke.sh
+          bash -n tests/smoke/window_state_macos_smoke.sh
           bash -n tests/smoke/multiwindow_macos_smoke.sh
           bash -n tests/smoke/desktop_shell_macos_smoke.sh
           bash -n tests/smoke/voiceover_macos_audit.sh

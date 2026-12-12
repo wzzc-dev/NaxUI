@@ -176,7 +176,7 @@ test 'html wires scroll events back to on_scroll' {
     var full = html.page('Scroll', root)
     testing.assert(full.contains('addEventListener("scroll"'))
     testing.assert(full.contains(',"scroll",String(delta))'))
-    testing.assert(full.contains('restoreScrolling(scrolls)'))
+    testing.assert(full.contains('restoreScrolling(scrolls,patched,scrollsBeforePatch)'))
     testing.assert(full.contains('sendQueue=sendQueue.then'))
     testing.assert(full.contains('el.setAttribute("data-scroll-top",String(current))'))
 }

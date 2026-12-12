@@ -108,6 +108,22 @@ jobs:
           bash -n tests/smoke/transform_linux_smoke.sh
           bash -n tests/smoke/window_state_linux_smoke.sh
           bash -n tests/smoke/gpu_capacity_smoke.sh
+          bash -n tests/smoke/atspi_smoke.sh
+          bash -n tests/smoke/wayland_atspi_smoke.sh
+          bash -n tests/smoke/wayland_atspi_smoke_inner.sh
+          bash -n tests/smoke/fcitx5_ime_smoke.sh
+          bash -n tests/smoke/fcitx5_ime_smoke_inner.sh
+          python3 - <<'PY'
+          import pathlib
+
+          for name in (
+              "atspi_a11y_probe.py",
+              "atspi_focus_action_probe.py",
+              "atspi_text_write_probe.py",
+          ):
+              path = pathlib.Path("tests/smoke") / name
+              compile(path.read_text(), str(path), "exec")
+          PY
           for file in native/shim.c native/gl.c native/image.c native/portable.c \
                       native/platform.c native/text.c gpu/shim.c \
                       webview/shim.c tests/smoke/x11_ctl.c \
@@ -522,6 +538,7 @@ jobs:
             libgtk-3-dev libatk1.0-dev libatk-bridge2.0-0t64 \
             at-spi2-core libatspi2.0-0t64 python3-pyatspi python3-gi \
             gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 xdotool jq \
+            fcitx5 fcitx5-frontend-gtk3 fcitx5-chinese-addons \
             iso-codes dpkg-dev rpm cpio openssl
 
       - name: Bootstrap pinned Nax
@@ -535,10 +552,20 @@ jobs:
           NAXUI_REAL_IME_ARTIFACT_DIR: test-results/linux-runtime
         run: ./tests/smoke/real_ime_smoke.sh
 
+      - name: Real Fcitx5/libpinyin IME smoke
+        env:
+          NAXUI_FCITX5_ARTIFACT_DIR: test-results/linux-runtime/fcitx5
+        run: ./tests/smoke/fcitx5_ime_smoke.sh
+
       - name: AT-SPI accessibility tree and action smoke
         env:
           NAXUI_ATSPI_ARTIFACT_DIR: test-results/linux-runtime
         run: ./tests/smoke/atspi_smoke.sh
+
+      - name: Wayland AT-SPI tree, action, focus, and text smoke
+        env:
+          NAXUI_WAYLAND_ATSPI_ARTIFACT_DIR: test-results/linux-runtime/wayland-atspi
+        run: ./tests/smoke/wayland_atspi_smoke.sh
 
       - name: Upload runtime evidence
         if: always()

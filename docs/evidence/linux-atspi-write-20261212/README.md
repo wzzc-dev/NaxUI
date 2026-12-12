@@ -51,5 +51,8 @@ atspi-selection: PASS
   inactive 和信号证据。
 - `atspi-tree.log`、`atspi-native.png`：AT-SPI 树与真实窗口截图。
 
-边界：只验证 Ubuntu 24.04 x86_64 + GTK3/AT-SPI + Orca 运行时前缀；
-Wayland 会话、物理 seat 和其他 AT-SPI 版本仍未覆盖。
+边界：本目录只验证 Ubuntu 24.04 x86_64 + GTK3/AT-SPI + Orca 运行时前缀；
+物理 seat 和其他 AT-SPI 版本仍未覆盖。Wayland 客户端的 tree/action/
+grabFocus/AtkText 写侧已在后续
+[`linux-wayland-atspi-20261212`](../linux-wayland-atspi-20261212/README.md)
+中通过，不能把本轮 X11 证据外推为物理 Wayland seat 证据。

@@ -60,6 +60,32 @@ jobs:
       - name: Install Playwright package
         shell: pwsh
         run: npm ci
+      - name: PowerShell smoke syntax check
+        shell: pwsh
+        run: |
+          $files = @(
+            'tests/smoke/windows_gui_helpers.ps1',
+            'tests/smoke/window_state_windows_smoke.ps1',
+            'tests/smoke/desktop_windows_smoke.ps1',
+            'tests/smoke/transform_windows_parity.ps1',
+            'scripts/build-native.ps1'
+          )
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path -LiteralPath $file).Path,
+              [ref]$tokens,
+              [ref]$errors
+            )
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object {
+                Write-Error ("{0}:{1} {2}" -f $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message)
+              }
+              throw "PowerShell parse failed for $file"
+            }
+            Write-Host "OK $file"
+          }
       - name: Cache pinned Nax toolchain
         uses: actions/cache@v4
         with:

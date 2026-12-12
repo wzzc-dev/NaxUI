@@ -1,0 +1,68 @@
+Date: 2026-12-12 CST
+[09:30:01.368] weston 13.0.0
+               https://wayland.freedesktop.org
+               Bug reports to: https://gitlab.freedesktop.org/wayland/weston/issues/
+               Build: 13.0.0
+[09:30:01.369] Command line: weston --backend=x11 --renderer=pixman --shell=kiosk --socket=wayland-naxui-atspi-4154400 --width=900 --height=700 --no-config --log=/home/chuang/Code/NaxUI/docs/evidence/linux-wayland-atspi-20261212/wayland-atspi-weston.log
+[09:30:01.369] OS: Linux, 6.8.0-147-generic, #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026, x86_64
+[09:30:01.369] Flight recorder: enabled
+[09:30:01.369] Starting with no config file.
+[09:30:01.369] Output repaint window is 7 ms maximum.
+[09:30:01.369] Loading module '/usr/lib/x86_64-linux-gnu/libweston-13/x11-backend.so'
+[09:30:01.373] Using Pixman renderer
+[09:30:01.378] Registered plugin API 'weston_windowed_output_api_v2' of size 16
+[09:30:01.378] Color manager: no-op
+[09:30:01.378] Output 'screen0' attempts EOTF mode: SDR
+[09:30:01.378] Output 'screen0' using color profile: stock sRGB color profile
+[09:30:01.379] Found visual, bits per value: 8, red_mask: 00ff0000, green_mask: 0000ff00, blue_mask: 000000ff
+[09:30:01.379] Visual depth is 24
+[09:30:01.379] Found format for depth 24, bpp: 32
+[09:30:01.379] Will use x8r8g8b8 format for SHM surfaces
+[09:30:01.379] x11 output 900x700, window id 2097157
+[09:30:01.379] Output 'screen0' enabled with head(s) screen0
+[09:30:01.379] Compositor capabilities:
+               arbitrary surface rotation: yes
+               screen capture uses y-flip: no
+               cursor planes: no
+               arbitrary resolutions: no
+               view mask clipping: yes
+               explicit sync: no
+               color operations: no
+               presentation clock: CLOCK_MONOTONIC_RAW, id 4
+               presentation clock resolution: 0.000000001 s
+[09:30:01.380] Loading module '/usr/lib/x86_64-linux-gnu/weston/kiosk-shell.so'
+[09:30:07.114] caught signal 15
+Date: 2026-12-12 CST
+[09:32:33.640] weston 13.0.0
+               https://wayland.freedesktop.org
+               Bug reports to: https://gitlab.freedesktop.org/wayland/weston/issues/
+               Build: 13.0.0
+[09:32:33.640] Command line: weston --backend=x11 --renderer=pixman --shell=kiosk --socket=wayland-naxui-atspi-4156294 --width=900 --height=700 --no-config --log=/home/chuang/Code/NaxUI/docs/evidence/linux-wayland-atspi-20261212/wayland-atspi-weston.log
+[09:32:33.640] OS: Linux, 6.8.0-147-generic, #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026, x86_64
+[09:32:33.640] Flight recorder: enabled
+[09:32:33.640] Starting with no config file.
+[09:32:33.641] Output repaint window is 7 ms maximum.
+[09:32:33.641] Loading module '/usr/lib/x86_64-linux-gnu/libweston-13/x11-backend.so'
+[09:32:33.643] Using Pixman renderer
+[09:32:33.649] Registered plugin API 'weston_windowed_output_api_v2' of size 16
+[09:32:33.649] Color manager: no-op
+[09:32:33.649] Output 'screen0' attempts EOTF mode: SDR
+[09:32:33.649] Output 'screen0' using color profile: stock sRGB color profile
+[09:32:33.649] Found visual, bits per value: 8, red_mask: 00ff0000, green_mask: 0000ff00, blue_mask: 000000ff
+[09:32:33.649] Visual depth is 24
+[09:32:33.649] Found format for depth 24, bpp: 32
+[09:32:33.649] Will use x8r8g8b8 format for SHM surfaces
+[09:32:33.650] x11 output 900x700, window id 2097157
+[09:32:33.650] Output 'screen0' enabled with head(s) screen0
+[09:32:33.650] Compositor capabilities:
+               arbitrary surface rotation: yes
+               screen capture uses y-flip: no
+               cursor planes: no
+               arbitrary resolutions: no
+               view mask clipping: yes
+               explicit sync: no
+               color operations: no
+               presentation clock: CLOCK_MONOTONIC_RAW, id 4
+               presentation clock resolution: 0.000000001 s
+[09:32:33.650] Loading module '/usr/lib/x86_64-linux-gnu/weston/kiosk-shell.so'
+[09:32:40.191] caught signal 15

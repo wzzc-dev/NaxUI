@@ -105,11 +105,15 @@ GTK 进程 teardown，发生在本 probe 已输出 `PASS` 且 `atspi-smoke.sh`
 
 ## 边界
 
-- 只验证 Ubuntu 24.04 x86_64 + Xvfb + D-Bus/AT-SPI + GTK3/ATK；Wayland
-  AT-SPI、物理 seat、Fcitx 和其他读屏器仍未覆盖。
+- 本目录记录的是 Ubuntu 24.04 x86_64 + Xvfb + D-Bus/AT-SPI + GTK3/ATK
+  现场；物理 seat、系统级 Fcitx5 安装状态和其他读屏器仍未覆盖（Fcitx5
+  本地解包环境已另行验证）。Wayland 客户端的同类
+  `setCaretOffset`/`setSelection`/`addSelection`/`removeSelection` 写侧
+  已在后续 [`linux-wayland-atspi-20261212`](../linux-wayland-atspi-20261212/README.md)
+  中以 Weston 13 + `GDK_BACKEND=wayland` 真实复跑并通过。
 - 多选区固定上限 16；超过上限的追加按 fail-closed 返回 `FALSE`，未单独
   构造容量压力用例。
 - 相邻但不重叠的范围按当前产品语义保留为两个选区，不强制合并。
-- 按任务范围未修改 `README.md`、`docs/platform-support.md` 或
-  `docs/production-readiness.md`；这些文档里“`addSelection` 仍返回
-  FALSE”的旧描述需要由后续文档任务更新。
+- `README.md`、`docs/platform-support.md`、`docs/production-readiness.md`
+  和 `docs/linux-bringup.md` 的 `addSelection`/多选区描述已同步为本证据的
+  实际写侧能力；不再保留“仍返回 FALSE”的旧描述。

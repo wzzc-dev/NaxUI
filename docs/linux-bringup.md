@@ -4,8 +4,8 @@
 WebKitGTK WebView、Wayland、GTK IME/`_NAXUI_A11Y` 运行时 smoke 之上，补齐了
 真实 IBus/libpinyin 中文输入法、AT-SPI/ATK 无障碍树与 action 调用，以及
 GPU/Wayland 主机探针。结论只覆盖本文列出的主机、容器和命令；Windows、
-macOS、硬件 GPU/DRM Wayland、桌面 Wayland session、Fcitx 引擎和屏幕阅读器
-端到端不能从这些结果推断。
+macOS、硬件 GPU/DRM Wayland、桌面 Wayland session、系统级 Fcitx5 安装和
+屏幕阅读器端到端不能从这些结果推断。
 
 ## 1. 固定工具链与主机
 
@@ -108,6 +108,8 @@ NAXUI_REAL_IME_ARTIFACT_DIR=docs/evidence/linux-runtime-p3 \
   ./tests/smoke/real_ime_smoke.sh
 NAXUI_ATSPI_ARTIFACT_DIR=docs/evidence/linux-runtime-p3 \
   ./tests/smoke/atspi_smoke.sh
+NAXUI_WAYLAND_ATSPI_ARTIFACT_DIR=docs/evidence/linux-wayland-atspi-20261212 \
+  ./tests/smoke/wayland_atspi_smoke.sh
 NAXUI_GPU_WAYLAND_ARTIFACT_DIR=docs/evidence/linux-runtime-p3 \
   ./tests/smoke/gpu_wayland_harness.sh
 NAXUI_WAYLAND_SMOKE_ARTIFACT_DIR=docs/screenshots/linux \
@@ -124,6 +126,9 @@ NAXUI_WAYLAND_SMOKE_ARTIFACT_DIR=docs/screenshots/linux \
   `ibus-daemon`/libpinyin，并用 `xdotool` 输入 `nihao`、空格提交；
 - `atspi_smoke.sh` 在 Xvfb + D-Bus + `at-spi-bus-launcher` 中启动 native
   guest，用 `python3-pyatspi` 读取树并调用按钮 action；
+- `wayland_atspi_smoke.sh` 在 Xvfb 中启动 Weston 13，并用
+  `GDK_BACKEND=wayland`、`WAYLAND_DISPLAY` 和取消 `DISPLAY` 的 native guest
+  读取真实 AT-SPI 树，验证 `click`、`grabFocus` 和 `AtkText` 写侧；
 - `gpu_wayland_harness.sh` 先探测 `/dev/dri`、seat 和 EGL renderer；没有硬件
   时记录 blocker 并验证软件渲染仍可用，有 render node 时才运行 Weston
   `--renderer=gl` 并拒绝 llvmpipe/softpipe；
@@ -167,6 +172,7 @@ Chromium/Firefox/WebKit。完整矩阵见 [`docs/web-bringup.md`](web-bringup.md
 | `bash tests/smoke/gtk_ime_a11y_smoke.sh` | Xvfb + GTK3 | preedit/caret/commit marker 和 `_NAXUI_A11Y` JSON 均通过 | 运行（X11） |
 | `bash tests/smoke/real_ime_smoke.sh` | Ubuntu 24.04 容器 + Xvfb + D-Bus + IBus/libpinyin | 真实 engine 产生 preedit `年`→`你好`，空格 commit `你好` bytes=6；textbox value=`你好`；Left+ShiftRight+CtrlX 后 value=`你` | 运行（真实 IBus 引擎） |
 | `bash tests/smoke/atspi_smoke.sh` | Ubuntu 24.04 容器 + Xvfb + D-Bus + AT-SPI | AT-SPI tree 含 frame/panel/status/entry/button；entry name=`名字` value=`你好 42`；`click` action 使 status `你好 41`→`你好 42`；`AtkText::setCaretOffset`/`setSelection` 写侧、反向选区、clamp 和信号均 PASS | 运行（AT-SPI） |
+| `bash tests/smoke/wayland_atspi_smoke.sh` | Weston 13 + Wayland + D-Bus + AT-SPI | 客户端确认为 `wayland-*`；AT-SPI tree/action/`grabFocus`/`AtkText` 写侧和 compositor framebuffer 均 PASS | 运行（嵌套 Wayland + AT-SPI） |
 | `bash tests/smoke/gpu_wayland_harness.sh` | 主机 `/dev/dri` + Xvfb + EGL probe | `card0=bochs-drm`、无 `renderD*`、无 seat、EGL/native renderer=llvmpipe；`mode=blocked status=software` | 运行（硬件受阻，已记录） |
 | `bash scripts/build-headless.sh` | Linux x86_64 | headless 二进制构建成功 | 仅编译 |
 | `./headless_report` | 无显示 | 输出 `column` 树和 `0 @ 0,0 178x134` 布局盒 | 运行 |
@@ -307,9 +313,9 @@ text 为 `你`、caret 为 1 个字符，并通过真实 `GtkIMContext` 对象�
 
 限制必须明确：这条 smoke 使用 forced preedit hook，只能证明
 `GtkIMContext` signal 连接和 Nax 事件处理，不能当作真实输入法引擎。真实
-IBus/libpinyin 证据见 4.4，Fcitx 未验证。`_NAXUI_A11Y` 是 GTK3 X11 窗口上
-的语义 JSON property；真实 AT-SPI/ATK bridge 见 4.5，Wayland 无障碍树未在
-本轮单独验证。
+IBus/libpinyin 证据见 4.4，Fcitx5 本地解包证据见 4.4.1。`_NAXUI_A11Y` 是 GTK3 X11 窗口上
+的语义 JSON property；真实 AT-SPI/ATK bridge 见 4.5，Wayland 无障碍树由
+4.5.3 单独验证。
 
 ### 4.4 真实 IBus/libpinyin 中文输入法
 
@@ -365,8 +371,32 @@ real-ime: caret-selection=verified Left+ShiftRight+CtrlX value=你
 [`real-ime-engine.txt`](evidence/linux-runtime-p3/real-ime-engine.txt)。
 
 限制：这是真实 IBus/libpinyin engine，但仍在 Xvfb 的模拟 seat 上，不等于物理
-键盘/桌面 session；Fcitx5 未安装也未验证。截图只证明窗口和 preedit 的像素
+键盘/桌面 session；系统级 Fcitx5 安装状态未验证，本地解包环境见 4.4.1。截图只证明窗口和 preedit 的像素
 状态，不证明物理 seat 或屏幕阅读器语义。
+
+### 4.4.1 真实 Fcitx5/libpinyin 中文输入法
+
+命令：
+
+```bash
+NAXUI_FCITX5_PREFIX=/tmp/fcitx5-local/root \
+NAXUI_FCITX5_PATCHED_LIB_DIR=/tmp/fcitx5-local/patched-libime:/tmp/fcitx5-local/patched \
+NAXUI_FCITX5_ARTIFACT_DIR=docs/evidence/linux-fcitx5-ime-20261212 \
+  ./tests/smoke/fcitx5_ime_smoke.sh
+```
+
+在 `main` / `51cc266` 上，真实 Fcitx5 5.1.7 + libpinyin 驱动 GTK3
+`textbox`：preedit 依次为 `n` → `ni` → `ni h` → `ni ha` → `ni hao`，
+选择候选后 commit `你好`（UTF-8 `bytes=6`），AT-SPI value 读回 `你好`，
+进程在 commit 后继续存活，退出码 0。此前 `native/shim.c::gtk_commit_cb()`
+在 GTK commit 回调内同步 `gtk_im_context_reset()`，真实 Fcitx5 重入会导致
+重复提交和段错误；修复后不在回调内 reset。
+
+边界：本机没有系统 Fcitx5，本轮使用 Ubuntu noble 包解包到
+`/tmp/fcitx5-local/root`，并对 libime dictionary 绝对路径做本地修正；CI
+改为直接安装 `fcitx5 fcitx5-frontend-gtk3 fcitx5-chinese-addons`。因此这是
+真实引擎、真实 GTK 提交路径，但不是系统安装或物理 seat 证据。原始日志和
+截图见 [`linux-fcitx5-ime-20261212/`](evidence/linux-fcitx5-ime-20261212/README.md)。
 
 ### 4.5 AT-SPI/ATK 无障碍树与 action
 
@@ -413,7 +443,8 @@ atspi: PASS
 [`atspi-native.log`](evidence/linux-runtime-p3/atspi-native.log)。
 
 限制：这一节本身验证的是 AT-SPI client 读取树和调用 action。真实 Orca
-读屏器的端到端流程在 4.5.1/4.5.2 单独运行；Wayland 会话下的 AT-SPI 仍未验证。
+读屏器的端到端流程在 4.5.1/4.5.2 单独运行；Wayland 会话下的 AT-SPI
+见 4.5.3。
 
 ### 4.5.1 真实 Orca 屏幕阅读器端到端审计
 
@@ -498,8 +529,57 @@ role/focus。证据见
 [`docs/evidence/linux-orca-counter-form-20261212/`](evidence/linux-orca-counter-form-20261212/)
 和 [`docs/evidence/linux-overlay-ax/`](evidence/linux-overlay-ax/)。
 
-边界：仍是 Xvfb 模拟 seat，不是物理桌面或 Wayland；多选区写侧已在
-X11/Xvfb 验证，Wayland AT-SPI、Fcitx 和其他读屏器尚未验证，选区上限 16。
+边界：本节仍是 Xvfb 模拟 seat，不是物理桌面；多选区写侧只在 X11/Xvfb
+验证，系统级 Fcitx5 安装状态和其他读屏器未验证（本地解包 Fcitx5 见 4.4.1），选区上限 16。Wayland AT-SPI 由 4.5.3
+单独验证。
+
+### 4.5.3 2026-12-12 Wayland AT-SPI 树、action、焦点和 AtkText
+
+命令：
+
+```bash
+NAXUI_WAYLAND_ATSPI_ARTIFACT_DIR=docs/evidence/linux-wayland-atspi-20261212 \
+  ./tests/smoke/wayland_atspi_smoke.sh
+```
+
+脚本在 Xvfb 内启动 Weston 13（X11 backend + pixman + kiosk shell），然后
+取消客户端的 `DISPLAY`，设置 `WAYLAND_DISPLAY` 和 `GDK_BACKEND=wayland`，
+运行链接真实 ATK bridge 的 `native_a11y_guest`。因此这轮不是共享 core
+测试或 X11 property 检查，而是真实 Wayland 客户端的 AT-SPI D-Bus 路径。
+
+本轮在 main `51cc266a3aef78d3c4105c3e1038e9b5d390c14b`、pinned Nax
+`weekly.2026.50` / `f19737caacc3a7aa270a74ae79ff0cd67fe79bce` 上实际输出：
+
+```text
+atspi: app='native_a11y_guest' frame='NaxUI A11y Runtime Probe'
+atspi-tree:   panel name='NaxUI Linux a11y' text='NaxUI Linux a11y' value=0.0
+atspi-tree:     status bar name='你好 41' text='你好 41' value=0.0
+atspi-tree:     entry name='名字' text='你好 42' actions=['click'] value=0.0
+atspi-tree:     push button name='提交' text='提交' actions=['click'] value=0.0
+atspi: action-result before='你好 41' after='你好 42'
+atspi: PASS
+atspi-focus-action: PASS
+atspi-write: PASS
+native: GTK3 + GtkGLArea window backend (wayland-...)
+wayland-atspi-smoke compositor=weston backend=x11-renderer=pixman shell=kiosk client-backend=wayland
+```
+
+顶层 frame 下的 `Close` 等节点是 GTK 标准窗口装饰，不是 Nax 控件；Nax
+语义子树以 `panel name='NaxUI Linux a11y'` 为根。`click` 后 status 从
+`你好 41` 变成 `你好 42`，`AtkComponent.grabFocus()` 让 entry 进入
+`FOCUSED`，`setCaretOffset`/`setSelection`/`addSelection`/`removeSelection`
+都在真实 Wayland 客户端中返回并读回一致。截图
+[`wayland-atspi.png`](evidence/linux-wayland-atspi-20261212/wayland-atspi.png)
+是 Xvfb 根 drawable 中的 Weston compositor 输出（1000×800，distinct=864），
+不是直接读取 Wayland surface。
+
+限制：这一轮验证的是 AT-SPI action/Component/Text 路径，不是物理 Wayland
+seat 的键盘事件；Weston 的 X11 backend 也不提供可用于 `xdotool` 的客户端
+窗口，因此未声称真实键盘注入。`A connection to the bus can't be made`
+出现在进程 teardown、所有 PASS 之后，是 ATK bridge 在 D-Bus 会话结束时
+的清理噪声，不是断言失败。Fcitx5 仅本地解包环境通过；其他读屏器和物理
+seat 仍未验证。完整
+日志见 [`linux-wayland-atspi-20261212/README.md`](evidence/linux-wayland-atspi-20261212/README.md)。
 
 ### 4.6 硬件 GPU / Wayland 主机探针
 
@@ -605,6 +685,30 @@ GL 文本仍按原始字号生成 Pango 纹理，再由变换后的 quad 缩放/
 与未变换文本可能不同。这里验证的是 translate/rotate/uniform scale 的组合，
 不是任意矩阵、skew、3D 或跨后端逐像素 parity。
 
+### 4.8 物理 Wayland seat 与第二读屏器探针（2026-12-12）
+
+这一节记录的是真实 blocker，不是 PASS：
+
+- **物理 Wayland/DRM**：Weston 13 的 `--backend=drm` 在
+  `fatal: failed to create compositor backend` 处退出；libseat 同时报告
+  `seatd.sock` 缺失、logind 无 active session，`/dev/input/event1` 和
+  `/dev/dri/card0` 均 `Permission denied`。当前 uid=1000 不在
+  `video`/`input` 组，登录 session 为 `tty1` 且 `Active=no`，没有可转交的
+  active DRM/seat。原始日志、环境与复现命令见
+  [`linux-physical-wayland-20261212/`](evidence/linux-physical-wayland-20261212/README.md)。
+  因此物理 Wayland seat、物理键盘注入、真实桌面 Wayland session 和多显示器
+  仍未验证；Weston 嵌套 X11 backend 与 `xdotool` 只覆盖 Wayland 客户端
+  AT-SPI 路径和 X11/XTest，不是物理 seat 证据。
+- **第二读屏器**：本机只有 Orca 46.1；`accerciser`、`fenrir`、`brltty`、
+  `emacspeak` 均未安装，且当前 uid 没有 `sudo` 权限安装。Orca 的真实
+  counter/form/overlay/widgets 语音证据仍然有效，但不能外推到其他读屏器。
+  availability/blocker 和补齐条件见
+  [`linux-screen-readers-20261212/`](evidence/linux-screen-readers-20261212/README.md)。
+
+这两项都需要在具备 active logind seat、`video`/`input` 权限或 root/seatd、
+以及可安装第二个 GUI AT-SPI 消费者的物理桌面或 CI 镜像中重跑，才能转为
+运行时证据。
+
 ## 5. 后端状态
 
 | 后端 | 本轮构建 | 本轮运行时 | 说明 |
@@ -614,8 +718,8 @@ GL 文本仍按原始字号生成 Pango 纹理，再由变换后的 quad 缩放/
 | `naxui.gpu` | 是 | 通过 | EGL/GLES2 pbuffer + PNG |
 | `naxui.web` | 是 | HTTP + Chromium smoke 通过 | 本地 CDP smoke；Playwright 三引擎 E2E 在 `.github/workflows/web.yml` |
 | `naxui.webview` | 是 | Xvfb/X11 与 Weston Wayland 均通过旧 carrier；typed IPC/navigation 仅共享编译 | 真实 WebKitGTK 页面、JS eval、双向消息、非空截图；新增 typed GUI smoke 未在 Linux 主机运行 |
-| Native IME commit/preedit | 是 | GTK signal + 真实 IBus/libpinyin 通过 | forced signal smoke 与真实 engine smoke 分开记录；Fcitx 未验证 |
-| Native a11y / AT-SPI | 是 | X11 property + AT-SPI tree/action 与 caret/selection 多选区写侧通过；Xvfb/Openbox 中真实 Orca 语音捕获 | 真实 ATK bridge + Orca 46.1/speech-dispatcher；2026-12-12 counter/form/overlay/widgets 均 `status=pass`，Space/多选、隐藏 dialog/Popover、toast、widgets role/focus 和 combobox notification 已通过；`addSelection` 多选区、重叠合并和按索引删除已由真实 pyatspi 验证；Wayland AT-SPI、Fcitx 未验证，详见 [`a11y-audit.md`](a11y-audit.md) |
+| Native IME commit/preedit | 是 | GTK signal + 真实 IBus/libpinyin 与 Fcitx5/libpinyin 通过 | forced signal smoke 与真实 engine smoke 分开记录；Fcitx5 本地解包通过，系统安装未验证 |
+| Native a11y / AT-SPI | 是 | X11 property + AT-SPI tree/action 与 caret/selection 多选区写侧通过；Weston Wayland AT-SPI tree/action/focus/AtkText 通过；Xvfb/Openbox 中真实 Orca 语音捕获 | 真实 ATK bridge + Orca 46.1/speech-dispatcher；2026-12-12 counter/form/overlay/widgets 均 `status=pass`，Space/多选、隐藏 dialog/Popover、toast、widgets role/focus 和 combobox notification 已通过；`addSelection` 多选区、重叠合并和按索引删除已由真实 pyatspi 验证；Wayland AT-SPI 见 4.5.3，Fcitx5 仅本地解包环境通过，详见 [`a11y-audit.md`](a11y-audit.md) |
 | Native 事件传播 | 是 | GTK3+GtkGLArea 与 X11/EGL 真实点击通过 | `tests/smoke/event_linux_smoke.sh` 使用 `xdotool` 验证 capture → target → bubble、capture `stop()` 阻断 target/bubble；证据在 [`docs/evidence/linux-event-propagation-20261212/`](evidence/linux-event-propagation-20261212/README.md) |
 | Native color emoji | 是 | Xvfb + 本地解包 Noto Color Emoji 像素检查通过 | `state=color`、简单 😀 黄色连通域；空 fontconfig 对照 `state=monochrome`；ZWJ family 受该字体灰度占位限制 |
 | Native transform | 是 | Xvfb 中 GTK3+GL、X11/EGL、Cairo 均通过 | `tests/smoke/transform_linux_smoke.sh` 校验像素和两次真实点击；旋转 clip 为保守 AABB，GL 文本为纹理仿射 |
@@ -633,15 +737,16 @@ GL 文本仍按原始字号生成 Pango 纹理，再由变换后的 quad 缩放/
   WebView2 见 `docs/windows-bringup.md`，macOS WKWebView 见
   `docs/macos-bringup.md` 第 8 节。
 - `gtk_ime_a11y_smoke.sh` 的 marked text 由 test hook 强制；真实
-  IBus/libpinyin 证据在 4.4，但仍跑在 Xvfb 模拟 seat 上，Fcitx5 和物理键盘/
+  IBus/libpinyin 证据在 4.4，但仍跑在 Xvfb 模拟 seat 上，系统级 Fcitx5 和物理键盘/
   桌面 session 未验证。
 - AT-SPI 已能读取 frame/panel/status/entry/button、value 并调用 `click`
   action；4.5.1 记录 2026-12-08 的历史 partial 结果，4.5.2 的 2026-12-12
   复测已让 counter/form/overlay/widgets 全部 `status=pass`，包括
   Space/多选、隐藏 dialog/Popover、toast live region、widgets
   role/focus 和 combobox notification；`AtkText` 多选区写侧也已通过真实
-  pyatspi。剩余边界是 Wayland AT-SPI、Fcitx、其他读屏器和物理 seat；
-  仍不能用共享 core、静态检查或 macOS public AX 冒充 Linux 证据。
+  pyatspi。Wayland AT-SPI 树/action/focus/AtkText 已在 4.5.3 验证，剩余
+  边界是系统级 Fcitx5、其他读屏器、物理 Wayland seat 和真实键盘注入；仍不能用
+  共享 core、静态检查或 macOS public AX 冒充 Linux 证据。
 - 硬件 Wayland/GPU 没有本机证据；4.6 的 harness 是给 GPU 主机的可复现入口，
   只有 renderer 不含 llvmpipe/softpipe 且来自真实 render node 时才报告
   `status=hardware`。
@@ -650,9 +755,9 @@ GL 文本仍按原始字号生成 Pango 纹理，再由变换后的 quad 缩放/
 - Nax 编译器对单个测试闭包有 255 个 SSA 变量上限，因此测试拆成
   `tests/tests.n` 和 `tests/alignment/alignment.n` 两个文件运行。
 - Linux CI 工作流定义在 `.github/workflows/linux.yml`，已加入 WebView、
-  GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、GPU 主机探针和 Weston Wayland
-  smoke，并上传 `test-results/linux-runtime` 证据；CI 的最终状态以对应 PR
-  check 为准。
+  GTK IME/a11y、真实 IBus/libpinyin、AT-SPI、Wayland AT-SPI、GPU 主机探针
+  和 Weston Wayland smoke，并上传 `test-results/linux-runtime` 证据；CI 的
+  最终状态以对应 PR check 为准。
 - Playwright Chromium/Firefox/WebKit 浏览器 E2E 由独立的
   `.github/workflows/web.yml` 运行，不能与本文的 GTK/WebKitGTK 结果混为一谈。
 

@@ -23,6 +23,80 @@ fn notes_text(string value):string {
     return fmt.sprintf('notes length %d', value.len())
 }
 
+type keyed_state_t = struct {
+    [string] items
+}
+
+fn keyed_rotate(ref<keyed_state_t> state):fn() {
+    return fn() {
+        var items = state.items
+        var next = vec<string>.cap_of(items.len())
+        var i = 0
+        for item in items {
+            if i != 0 {
+                next.push(item)
+            }
+            i += 1
+        }
+        if items.len() > 0 {
+            next.push(items[0])
+        }
+        state.items = next
+    }
+}
+
+fn keyed_insert_middle(ref<keyed_state_t> state):fn() {
+    return fn() {
+        var items = state.items
+        var next = vec<string>.cap_of(items.len() + 1)
+        var i = 0
+        for item in items {
+            next.push(item)
+            if i == 1 {
+                next.push('inserted')
+            }
+            i += 1
+        }
+        state.items = next
+    }
+}
+
+fn keyed_remove_middle(ref<keyed_state_t> state):fn() {
+    return fn() {
+        var items = state.items
+        var next = vec<string>.cap_of(items.len())
+        var i = 0
+        for item in items {
+            if i != 3 {
+                next.push(item)
+            }
+            i += 1
+        }
+        state.items = next
+    }
+}
+
+fn keyed_move(ref<keyed_state_t> state, int index):fn() {
+    return fn() {
+        var items = state.items
+        if index > 0 && index < items.len() {
+            var moved = items[index]
+            var next = vec<string>.cap_of(items.len())
+            var i = 0
+            for item in items {
+                if i == index - 1 {
+                    next.push(moved)
+                    next.push(item)
+                } else if i != index {
+                    next.push(item)
+                }
+                i += 1
+            }
+            state.items = next
+        }
+    }
+}
+
 fn make_session():fn():ui.node_t {
     var count = ui.signal<int>(0)
     var disabled_clicks = ui.signal<int>(0)
@@ -30,6 +104,16 @@ fn make_session():fn():ui.node_t {
     var notes = ui.signal<string>('')
     var checked = ui.signal<bool>(false)
     var total = ui.signal<int>(0)
+    var keyed = new keyed_state_t()
+    keyed.items = vec<string>.cap_of(8)
+    keyed.items.push('alpha')
+    keyed.items.push('beta')
+    keyed.items.push('gamma')
+    keyed.items.push('delta')
+    keyed.items.push('epsilon')
+    keyed.items.push('zeta')
+    keyed.items.push('eta')
+    keyed.items.push('theta')
 
     return fn():ui.node_t {
         var rows = vec<ui.node_t>.cap_of(12)
@@ -37,6 +121,16 @@ fn make_session():fn():ui.node_t {
         for i < 12 {
             rows.push(ui.muted_text(fmt.sprintf('scroll row %d', i)))
             i += 1
+        }
+        var keyed_rows = vec<ui.node_t>.cap_of(keyed.items.len())
+        var keyed_index = 0
+        for item in keyed.items {
+            keyed_rows.push(ui.row().named(fmt.sprintf('keyed-item-%s', item)).pad(8).gap(8).align(ui.align_t.CENTER).bg(ui.white()).radius(8).border(ui.line_color(), 1).with_children([
+                ui.text(item).font(14),
+                ui.spacer(1).grow(1),
+                ui.button(fmt.sprintf('move %s', item)).on_click(keyed_move(keyed, keyed_index)),
+            ]))
+            keyed_index += 1
         }
         return ui.column().pad(28).gap(16).fill().with_children([
             ui.heading('NaxUI · Web E2E'),
@@ -86,6 +180,17 @@ fn make_session():fn():ui.node_t {
                 ui.row().w(300).h(60).center().with_children([
                     ui.button('Centered button'),
                 ]),
+            ]),
+            ui.card().named('keyed-list-card').with_children([
+                ui.text('Keyed DOM diff').bold(),
+                ui.text('reorder / insert / delete keyed rows').font(13).fg(ui.muted()),
+                ui.column().gap(6).with_children([
+                    ui.button('reorder keyed').on_click(keyed_rotate(keyed)),
+                    ui.button('insert keyed middle').on_click(keyed_insert_middle(keyed)),
+                    ui.button('remove keyed middle').on_click(keyed_remove_middle(keyed)),
+                ]),
+                ui.column().named('keyed-list').h(120).gap(6).scroll().with_children(keyed_rows),
+                ui.text(fmt.sprintf('keyed-count %d', keyed.items.len())),
             ]),
         ])
     }

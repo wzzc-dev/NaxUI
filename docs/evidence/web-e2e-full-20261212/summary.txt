@@ -1,0 +1,8 @@
+head=51cc266a3aef78d3c4105c3e1038e9b5d390c14b
+nax=nax v0.7.4 - release build 2026-12-12
+nax_tag=weekly.2026.50
+node=v26.13.0
+playwright=1.65.2
+result=223 passed, 2 skipped, 0 failed
+build_seconds=683
+test_seconds=8.0m

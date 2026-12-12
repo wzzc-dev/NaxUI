@@ -36,6 +36,734 @@ fn min_int(int a, int b):int {
     return b
 }
 
+// ---------------------------------------------------------------------------
+// Layout result cache
+//
+// NaxUI rebuilds a value-semantic node tree every frame. The cache therefore
+// keys on a structural subtree fingerprint (not object identity), the
+// constraints handed to measure/arrange, and the global viewport/clip context
+// that popover placement reads. Results are bounded: 256 whole-root layout
+// results, 256 root measurements, and 512 arranged subtree boxes (1024 result
+// slots in total). Paint has its own separate bounded display-list cache in
+// core/paint.n.
+// ---------------------------------------------------------------------------
+
+const LAYOUT_ROOT_CACHE_CAPACITY = 256
+const LAYOUT_MEASURE_CACHE_CAPACITY = 256
+const LAYOUT_SUBTREE_CACHE_CAPACITY = 512
+const LAYOUT_KEY_CAPACITY = 32768
+
+pub type layout_cache_stats_t = struct {
+    int root_hits
+    int root_misses
+    int root_evictions
+    int root_size
+    int root_capacity
+    int measure_hits
+    int measure_misses
+    int measure_calls
+    int measure_size
+    int measure_capacity
+    int subtree_hits
+    int subtree_misses
+    int subtree_evictions
+    int subtree_size
+    int subtree_capacity
+    int arrange_calls
+}
+
+// Two independent modular hashes make a collision between different subtrees
+// vanishingly unlikely without relying on a struct equality operator.
+type layout_hash_t = struct {
+    int a
+    int b
+}
+
+type layout_root_entry_t = struct {
+    bool valid
+    int revision
+    int fp_a
+    int fp_b
+    int mode
+    int x
+    int y
+    int w
+    int h
+    int extra
+    box_t box
+}
+
+type layout_measure_entry_t = struct {
+    bool valid
+    int revision
+    int fp_a
+    int fp_b
+    int avail
+    size_t measured
+}
+
+type layout_subtree_entry_t = struct {
+    bool valid
+    int revision
+    int fp_a
+    int fp_b
+    int ctx_a
+    int ctx_b
+    string path
+    int x
+    int y
+    int w
+    int h
+    box_t box
+}
+
+type layout_key_entry_t = struct {
+    int epoch
+    string path
+    int a
+    int b
+}
+
+type layout_key_table_t = struct {
+    [layout_key_entry_t] entries
+    int epoch
+}
+
+type layout_cache_t = struct {
+    [layout_root_entry_t] roots
+    [layout_measure_entry_t] measures
+    [layout_subtree_entry_t] subtrees
+    int root_hits
+    int root_misses
+    int root_evictions
+    int root_size
+    int measure_hits
+    int measure_misses
+    int measure_size
+    int subtree_hits
+    int subtree_misses
+    int subtree_evictions
+    int subtree_size
+}
+
+ref<layout_cache_t>? g_layout_cache = null
+ref<layout_key_table_t>? g_layout_key_table = null
+bool g_layout_keys_ready = false
+int g_layout_measure_calls = 0
+int g_layout_arrange_calls = 0
+
+fn layout_empty_box():box_t {
+    return box_t{
+        path: '',
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        rtl: false,
+        text_rtl: false,
+        padding_left: 0,
+        padding_right: 0,
+        padding_top: 0,
+        padding_bottom: 0,
+        children: vec<box_t>.cap_of(0),
+    }
+}
+
+fn layout_cache_new():ref<layout_cache_t> {
+    var cache = new layout_cache_t()
+    cache.roots = vec<layout_root_entry_t>.new(layout_root_entry_t{
+        valid: false,
+        revision: 0,
+        fp_a: 0,
+        fp_b: 0,
+        mode: 0,
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        extra: 0,
+        box: layout_empty_box(),
+    }, LAYOUT_ROOT_CACHE_CAPACITY)
+    cache.measures = vec<layout_measure_entry_t>.new(layout_measure_entry_t{
+        valid: false,
+        revision: 0,
+        fp_a: 0,
+        fp_b: 0,
+        avail: 0,
+        measured: size(0, 0),
+    }, LAYOUT_MEASURE_CACHE_CAPACITY)
+    cache.subtrees = vec<layout_subtree_entry_t>.new(layout_subtree_entry_t{
+        valid: false,
+        revision: 0,
+        fp_a: 0,
+        fp_b: 0,
+        ctx_a: 0,
+        ctx_b: 0,
+        path: '',
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        box: layout_empty_box(),
+    }, LAYOUT_SUBTREE_CACHE_CAPACITY)
+    return cache
+}
+
+fn layout_cache_state():ref<layout_cache_t> {
+    if g_layout_cache is null {
+        g_layout_cache = layout_cache_new()
+    }
+    return g_layout_cache as ref<layout_cache_t>
+}
+
+fn layout_key_table_state():ref<layout_key_table_t> {
+    if g_layout_key_table is null {
+        var table = new layout_key_table_t()
+        table.entries = vec<layout_key_entry_t>.new(layout_key_entry_t{
+            epoch: 0,
+            path: '',
+            a: 0,
+            b: 0,
+        }, LAYOUT_KEY_CAPACITY)
+        table.epoch = 0
+        g_layout_key_table = table
+    }
+    return g_layout_key_table as ref<layout_key_table_t>
+}
+
+pub fn reset_layout_cache() {
+    g_layout_cache = null
+    g_layout_key_table = null
+    g_layout_keys_ready = false
+    g_layout_measure_calls = 0
+    g_layout_arrange_calls = 0
+}
+
+pub fn layout_cache_stats():layout_cache_stats_t {
+    if g_layout_cache is null {
+        return layout_cache_stats_t{
+            root_hits: 0,
+            root_misses: 0,
+            root_evictions: 0,
+            root_size: 0,
+            root_capacity: LAYOUT_ROOT_CACHE_CAPACITY,
+            measure_hits: 0,
+            measure_misses: 0,
+            measure_calls: g_layout_measure_calls,
+            measure_size: 0,
+            measure_capacity: LAYOUT_MEASURE_CACHE_CAPACITY,
+            subtree_hits: 0,
+            subtree_misses: 0,
+            subtree_evictions: 0,
+            subtree_size: 0,
+            subtree_capacity: LAYOUT_SUBTREE_CACHE_CAPACITY,
+            arrange_calls: g_layout_arrange_calls,
+        }
+    }
+    var cache = g_layout_cache as ref<layout_cache_t>
+    return layout_cache_stats_t{
+        root_hits: cache.root_hits,
+        root_misses: cache.root_misses,
+        root_evictions: cache.root_evictions,
+        root_size: cache.root_size,
+        root_capacity: LAYOUT_ROOT_CACHE_CAPACITY,
+        measure_hits: cache.measure_hits,
+        measure_misses: cache.measure_misses,
+        measure_calls: g_layout_measure_calls,
+        measure_size: cache.measure_size,
+        measure_capacity: LAYOUT_MEASURE_CACHE_CAPACITY,
+        subtree_hits: cache.subtree_hits,
+        subtree_misses: cache.subtree_misses,
+        subtree_evictions: cache.subtree_evictions,
+        subtree_size: cache.subtree_size,
+        subtree_capacity: LAYOUT_SUBTREE_CACHE_CAPACITY,
+        arrange_calls: g_layout_arrange_calls,
+    }
+}
+
+fn layout_hash_norm(int value, int modulus):int {
+    var out = value % modulus
+    if out < 0 { out += modulus }
+    return out
+}
+
+fn layout_hash_new():layout_hash_t {
+    return layout_hash_t{a: 5381, b: 52711}
+}
+
+fn layout_hash_int(layout_hash_t h, int value):layout_hash_t {
+    var a = layout_hash_norm(value, 2147483647)
+    var b = layout_hash_norm(value, 1000000007)
+    return layout_hash_t{
+        a: (h.a * 131 + a) % 2147483647,
+        b: (h.b * 137 + b) % 1000000007,
+    }
+}
+
+fn layout_hash_string(layout_hash_t h, string s):layout_hash_t {
+    if s.len() == 0 {
+        return layout_hash_int(h, 0)
+    }
+    var out = layout_hash_int(h, s.len())
+    var i = 0
+    for i < s.len() {
+        out = layout_hash_int(out, s[i] as int)
+        i += 1
+    }
+    return out
+}
+
+fn layout_hash_float(layout_hash_t h, float value):layout_hash_t {
+    return layout_hash_int(h, (value * 1000.0) as int)
+}
+
+fn layout_hash_bool(layout_hash_t h, bool value):layout_hash_t {
+    if value {
+        return layout_hash_int(h, 1)
+    }
+    return layout_hash_int(h, 0)
+}
+
+fn layout_hash_color(layout_hash_t h, color_t c):layout_hash_t {
+    var out = layout_hash_int(h, c.r as int)
+    out = layout_hash_int(out, c.g as int)
+    out = layout_hash_int(out, c.b as int)
+    out = layout_hash_int(out, c.a as int)
+    return out
+}
+
+fn layout_hash_run(layout_hash_t h, text_run_t run):layout_hash_t {
+    var out = layout_hash_string(h, run.text)
+    out = layout_hash_bool(out, run.is_bold)
+    out = layout_hash_bool(out, run.is_italic)
+    out = layout_hash_int(out, run.font_size)
+    out = layout_hash_color(out, run.color_value)
+    out = layout_hash_int(out, run.token_value as int)
+    out = layout_hash_bool(out, run.color_set)
+    out = layout_hash_bool(out, run.is_code)
+    out = layout_hash_bool(out, run.link_set)
+    out = layout_hash_string(out, run.link_href)
+    return out
+}
+
+fn layout_hash_runs(layout_hash_t h, [text_run_t] runs):layout_hash_t {
+    var out = layout_hash_int(h, runs.len())
+    var i = 0
+    for i < runs.len() {
+        out = layout_hash_run(out, runs[i])
+        i += 1
+    }
+    return out
+}
+
+fn layout_hash_editor(layout_hash_t h, rich_editor_t editor):layout_hash_t {
+    var out = layout_hash_runs(h, editor.runs)
+    out = layout_hash_int(out, editor.anchor)
+    out = layout_hash_int(out, editor.caret)
+    return out
+}
+
+// Only measure/arrange inputs are hashed. Colors, transitions and animation
+// clocks are paint inputs; a theme revision invalidates them when the palette
+// or theme-derived font changes.
+fn layout_hash_style(layout_hash_t h, style_t s):layout_hash_t {
+    var out = h
+    out = layout_hash_int(out, s.padding_x)
+    out = layout_hash_int(out, s.padding_y)
+    out = layout_hash_int(out, s.padding_start)
+    out = layout_hash_int(out, s.padding_end)
+    out = layout_hash_bool(out, s.padding_start_set)
+    out = layout_hash_bool(out, s.padding_end_set)
+    out = layout_hash_int(out, s.margin_start)
+    out = layout_hash_int(out, s.margin_end)
+    out = layout_hash_bool(out, s.margin_start_set)
+    out = layout_hash_bool(out, s.margin_end_set)
+    out = layout_hash_int(out, s.gap)
+    out = layout_hash_int(out, s.width)
+    out = layout_hash_int(out, s.height)
+    out = layout_hash_int(out, s.aspect_w)
+    out = layout_hash_int(out, s.aspect_h)
+    out = layout_hash_int(out, s.basis)
+    out = layout_hash_int(out, s.grow)
+    out = layout_hash_int(out, s.shrink)
+    out = layout_hash_int(out, s.min_width)
+    out = layout_hash_int(out, s.min_height)
+    out = layout_hash_int(out, s.max_width)
+    out = layout_hash_int(out, s.max_height)
+    out = layout_hash_int(out, s.grid_columns)
+    out = layout_hash_int(out, s.scroll_y)
+    out = layout_hash_int(out, s.scroll_x)
+    out = layout_hash_int(out, s.font_size)
+    out = layout_hash_int(out, s.rows)
+    out = layout_hash_int(out, s.border_width)
+    out = layout_hash_bool(out, s.bold)
+    out = layout_hash_int(out, s.weight)
+    out = layout_hash_bool(out, s.fill_width)
+    out = layout_hash_bool(out, s.stretch)
+    out = layout_hash_bool(out, s.wrap)
+    out = layout_hash_bool(out, s.scroll)
+    out = layout_hash_bool(out, s.scroll_x_enabled)
+    out = layout_hash_bool(out, s.floating)
+    out = layout_hash_bool(out, s.absolute)
+    out = layout_hash_int(out, s.abs_x)
+    out = layout_hash_int(out, s.abs_y)
+    out = layout_hash_int(out, s.abs_top)
+    out = layout_hash_int(out, s.abs_right)
+    out = layout_hash_int(out, s.abs_bottom)
+    out = layout_hash_int(out, s.abs_left)
+    out = layout_hash_int(out, s.abs_inset_start)
+    out = layout_hash_int(out, s.abs_inset_end)
+    out = layout_hash_bool(out, s.abs_inset_start_set)
+    out = layout_hash_bool(out, s.abs_inset_end_set)
+    out = layout_hash_bool(out, s.abs_inset)
+    out = layout_hash_bool(out, s.sticky)
+    out = layout_hash_int(out, s.sticky_offset)
+    out = layout_hash_int(out, s.sticky_y_edge)
+    out = layout_hash_bool(out, s.sticky_x)
+    out = layout_hash_int(out, s.sticky_x_edge)
+    out = layout_hash_int(out, s.sticky_x_offset)
+    out = layout_hash_bool(out, s.align_set)
+    out = layout_hash_int(out, s.align as int)
+    return out
+}
+
+fn layout_node_hash(node_t n):layout_hash_t {
+    var h = layout_hash_new()
+    h = layout_hash_int(h, n.kind as int)
+    h = layout_hash_string(h, n.text)
+    h = layout_hash_string(h, n.placeholder_text)
+    h = layout_hash_string(h, n.icon_name)
+    h = layout_hash_int(h, n.value)
+    h = layout_hash_bool(h, n.expanded)
+    h = layout_hash_bool(h, n.open)
+    h = layout_hash_int(h, n.columns.len())
+    var i = 0
+    for i < n.columns.len() {
+        h = layout_hash_string(h, n.columns[i].title)
+        h = layout_hash_int(h, n.columns[i].width)
+        h = layout_hash_int(h, n.columns[i].align as int)
+        i += 1
+    }
+    h = layout_hash_int(h, n.item_height)
+    h = layout_hash_int(h, n.tree_depth)
+    h = layout_hash_string(h, n.description)
+    h = layout_hash_int(h, n.started_at)
+    h = layout_hash_int(h, n.toast_max_visible)
+    h = layout_hash_int(h, n.toast_overflow as int)
+    h = layout_hash_int(h, n.vertical_align as int)
+    h = layout_hash_bool(h, n.vertical_align_set)
+    h = layout_hash_bool(h, n.layout_direction_set)
+    h = layout_hash_int(h, n.layout_direction as int)
+    h = layout_hash_bool(h, n.explicit_text_direction_set)
+    h = layout_hash_int(h, n.explicit_text_direction as int)
+    h = layout_hash_int(h, n.overlay_gap)
+    h = layout_hash_int(h, n.popover_preference as int)
+    h = layout_hash_bool(h, n.popover_preference_set)
+    h = layout_hash_bool(h, n.popover_allow_flip)
+    h = layout_hash_int(h, n.popover_margin)
+    h = layout_hash_runs(h, n.runs)
+    h = layout_hash_editor(h, n.editor)
+    h = layout_hash_int(h, n.skeleton_variant as int)
+    h = layout_hash_bool(h, n.svg_doc.ok)
+    h = layout_hash_float(h, n.svg_doc.view_w)
+    h = layout_hash_float(h, n.svg_doc.view_h)
+    h = layout_hash_int(h, n.svg_doc.ratio_w)
+    h = layout_hash_int(h, n.svg_doc.ratio_h)
+    h = layout_hash_style(h, n.style)
+    return h
+}
+
+fn layout_hash_child(layout_hash_t h, int index, layout_hash_t child):layout_hash_t {
+    var out = layout_hash_int(h, index)
+    out = layout_hash_int(out, child.a)
+    out = layout_hash_int(out, child.b)
+    return out
+}
+
+fn layout_subtree_hash(node_t n):layout_hash_t {
+    var h = layout_node_hash(n)
+    h = layout_hash_int(h, n.children.len())
+    var i = 0
+    for i < n.children.len() {
+        h = layout_hash_child(h, i, layout_subtree_hash(n.children[i]))
+        i += 1
+    }
+    return h
+}
+
+fn layout_path_slot(string path):int {
+    var h = layout_hash_string(layout_hash_new(), path)
+    var v = layout_hash_norm(h.a + h.b * 31, LAYOUT_KEY_CAPACITY)
+    return v % LAYOUT_KEY_CAPACITY
+}
+
+fn layout_key_begin() {
+    var table = layout_key_table_state()
+    table.epoch += 1
+    if table.epoch < 0 || table.epoch > 2000000000 {
+        var i = 0
+        for i < table.entries.len() {
+            table.entries[i].epoch = 0
+            i += 1
+        }
+        table.epoch = 1
+    }
+    g_layout_keys_ready = true
+}
+
+fn layout_key_put(string path, layout_hash_t h) {
+    var table = layout_key_table_state()
+    var slot = layout_path_slot(path)
+    var step = 0
+    for step < LAYOUT_KEY_CAPACITY {
+        var entry = table.entries[slot]
+        if entry.epoch != table.epoch {
+            table.entries[slot] = layout_key_entry_t{
+                epoch: table.epoch,
+                path: path,
+                a: h.a,
+                b: h.b,
+            }
+            return
+        }
+        if entry.path == path {
+            entry.a = h.a
+            entry.b = h.b
+            table.entries[slot] = entry
+            return
+        }
+        slot = (slot + 1) % LAYOUT_KEY_CAPACITY
+        step += 1
+    }
+}
+
+fn layout_key_lookup(string path):layout_hash_t? {
+    if !g_layout_keys_ready {
+        return null
+    }
+    var table = layout_key_table_state()
+    var slot = layout_path_slot(path)
+    var step = 0
+    for step < LAYOUT_KEY_CAPACITY {
+        var entry = table.entries[slot]
+        if entry.epoch != table.epoch {
+            return null
+        }
+        if entry.path == path {
+            return layout_hash_t{a: entry.a, b: entry.b}
+        }
+        slot = (slot + 1) % LAYOUT_KEY_CAPACITY
+        step += 1
+    }
+    return null
+}
+
+fn layout_cache_prepare(node_t n, string path):layout_hash_t {
+    var h = layout_node_hash(n)
+    // Resolved direction can be inherited from an ancestor, so it belongs in
+    // the per-path subtree key rather than the raw root fingerprint.
+    h = layout_hash_int(h, n.resolved_direction as int)
+    h = layout_hash_int(h, n.resolved_text_direction as int)
+    h = layout_hash_int(h, n.children.len())
+    var i = 0
+    for i < n.children.len() {
+        var child_path = path + '.' + decimal(i)
+        h = layout_hash_child(h, i, layout_cache_prepare(n.children[i], child_path))
+        i += 1
+    }
+    layout_key_put(path, h)
+    return h
+}
+
+fn layout_root_slot(layout_hash_t fp, int mode, int x, int y, int w, int h, int extra):int {
+    var s = layout_hash_new()
+    s = layout_hash_int(s, fp.a)
+    s = layout_hash_int(s, fp.b)
+    s = layout_hash_int(s, mode)
+    s = layout_hash_int(s, x)
+    s = layout_hash_int(s, y)
+    s = layout_hash_int(s, w)
+    s = layout_hash_int(s, h)
+    s = layout_hash_int(s, extra)
+    var v = layout_hash_norm(s.a + s.b * 31, LAYOUT_ROOT_CACHE_CAPACITY)
+    return v % LAYOUT_ROOT_CACHE_CAPACITY
+}
+
+fn layout_root_cache_get(layout_hash_t fp, int mode, int x, int y, int w, int h,
+                         int extra):box_t? {
+    var cache = layout_cache_state()
+    var entry = cache.roots[layout_root_slot(fp, mode, x, y, w, h, extra)]
+    if entry.valid && entry.revision == g_layout_context_revision &&
+       entry.fp_a == fp.a && entry.fp_b == fp.b && entry.mode == mode &&
+       entry.x == x && entry.y == y && entry.w == w && entry.h == h &&
+       entry.extra == extra {
+        cache.root_hits += 1
+        return entry.box
+    }
+    cache.root_misses += 1
+    return null
+}
+
+fn layout_root_cache_put(layout_hash_t fp, int mode, int x, int y, int w, int h,
+                         int extra, box_t box) {
+    var cache = layout_cache_state()
+    var slot = layout_root_slot(fp, mode, x, y, w, h, extra)
+    var entry = cache.roots[slot]
+    if !entry.valid {
+        cache.root_size += 1
+    } else if entry.revision != g_layout_context_revision ||
+              entry.fp_a != fp.a || entry.fp_b != fp.b || entry.mode != mode ||
+              entry.x != x || entry.y != y || entry.w != w || entry.h != h ||
+              entry.extra != extra {
+        cache.root_evictions += 1
+    }
+    cache.roots[slot] = layout_root_entry_t{
+        valid: true,
+        revision: g_layout_context_revision,
+        fp_a: fp.a,
+        fp_b: fp.b,
+        mode: mode,
+        x: x,
+        y: y,
+        w: w,
+        h: h,
+        extra: extra,
+        box: box,
+    }
+}
+
+fn layout_measure_slot(layout_hash_t fp, int avail):int {
+    var s = layout_hash_new()
+    s = layout_hash_int(s, fp.a)
+    s = layout_hash_int(s, fp.b)
+    s = layout_hash_int(s, avail)
+    var v = layout_hash_norm(s.a + s.b * 31, LAYOUT_MEASURE_CACHE_CAPACITY)
+    return v % LAYOUT_MEASURE_CACHE_CAPACITY
+}
+
+fn layout_measure_cached(node_t n, int avail, layout_hash_t fp):size_t {
+    var cache = layout_cache_state()
+    var slot = layout_measure_slot(fp, avail)
+    var entry = cache.measures[slot]
+    if entry.valid && entry.revision == g_layout_context_revision &&
+       entry.fp_a == fp.a && entry.fp_b == fp.b && entry.avail == avail {
+        cache.measure_hits += 1
+        return entry.measured
+    }
+    cache.measure_misses += 1
+    var measured = n.measure(avail)
+    if !entry.valid {
+        cache.measure_size += 1
+    }
+    cache.measures[slot] = layout_measure_entry_t{
+        valid: true,
+        revision: g_layout_context_revision,
+        fp_a: fp.a,
+        fp_b: fp.b,
+        avail: avail,
+        measured: measured,
+    }
+    return measured
+}
+
+fn layout_arrange_context():layout_hash_t {
+    var h = layout_hash_new()
+    h = layout_hash_bool(h, g_layout_viewport_active)
+    h = layout_hash_int(h, g_layout_viewport_x)
+    h = layout_hash_int(h, g_layout_viewport_y)
+    h = layout_hash_int(h, g_layout_viewport_w)
+    h = layout_hash_int(h, g_layout_viewport_h)
+    h = layout_hash_bool(h, g_layout_clip_active)
+    h = layout_hash_int(h, g_layout_clip_x)
+    h = layout_hash_int(h, g_layout_clip_y)
+    h = layout_hash_int(h, g_layout_clip_w)
+    h = layout_hash_int(h, g_layout_clip_h)
+    return h
+}
+
+fn layout_subtree_slot(layout_hash_t fp, layout_hash_t ctx, string path,
+                       int x, int y, int w, int h):int {
+    var s = layout_hash_new()
+    s = layout_hash_int(s, fp.a)
+    s = layout_hash_int(s, fp.b)
+    s = layout_hash_int(s, ctx.a)
+    s = layout_hash_int(s, ctx.b)
+    s = layout_hash_string(s, path)
+    s = layout_hash_int(s, x)
+    s = layout_hash_int(s, y)
+    s = layout_hash_int(s, w)
+    s = layout_hash_int(s, h)
+    var v = layout_hash_norm(s.a + s.b * 31, LAYOUT_SUBTREE_CACHE_CAPACITY)
+    return v % LAYOUT_SUBTREE_CACHE_CAPACITY
+}
+
+fn layout_subtree_cache_get(layout_hash_t fp, layout_hash_t ctx, string path,
+                            int x, int y, int w, int h):box_t? {
+    var cache = layout_cache_state()
+    var entry = cache.subtrees[layout_subtree_slot(fp, ctx, path, x, y, w, h)]
+    if entry.valid && entry.revision == g_layout_context_revision &&
+       entry.fp_a == fp.a && entry.fp_b == fp.b &&
+       entry.ctx_a == ctx.a && entry.ctx_b == ctx.b &&
+       entry.path == path && entry.x == x && entry.y == y &&
+       entry.w == w && entry.h == h {
+        cache.subtree_hits += 1
+        return entry.box
+    }
+    cache.subtree_misses += 1
+    return null
+}
+
+fn layout_subtree_cache_lookup(string path, int x, int y, int w, int h):box_t? {
+    var key = layout_key_lookup(path)
+    match key {
+        is layout_hash_t found -> {
+            return layout_subtree_cache_get(found, layout_arrange_context(), path, x, y, w, h)
+        }
+        is null -> {
+            return null
+        }
+    }
+}
+
+fn layout_subtree_cache_put(layout_hash_t fp, layout_hash_t ctx, string path,
+                            int x, int y, int w, int h, box_t box) {
+    var cache = layout_cache_state()
+    var slot = layout_subtree_slot(fp, ctx, path, x, y, w, h)
+    var entry = cache.subtrees[slot]
+    if !entry.valid {
+        cache.subtree_size += 1
+    } else if entry.revision != g_layout_context_revision ||
+              entry.fp_a != fp.a || entry.fp_b != fp.b ||
+              entry.ctx_a != ctx.a || entry.ctx_b != ctx.b ||
+              entry.path != path || entry.x != x || entry.y != y ||
+              entry.w != w || entry.h != h {
+        cache.subtree_evictions += 1
+    }
+    cache.subtrees[slot] = layout_subtree_entry_t{
+        valid: true,
+        revision: g_layout_context_revision,
+        fp_a: fp.a,
+        fp_b: fp.b,
+        ctx_a: ctx.a,
+        ctx_b: ctx.b,
+        path: path,
+        x: x,
+        y: y,
+        w: w,
+        h: h,
+        box: box,
+    }
+}
+
+fn layout_cache_begin_layout() {
+    g_layout_keys_ready = false
+}
+
+fn layout_cache_prepare_root(node_t root) {
+    layout_key_begin()
+    layout_cache_prepare(root, '0')
+}
+
 // Popover collision is resolved against the real backend viewport. Layout is
 // single-threaded, so the top-level entry point publishes this context and
 // scroll containers publish their clip for dangling-panel suppression.
@@ -439,6 +1167,7 @@ fn active_tab_index(node_t n):int {
 }
 
 fn node_t.measure(self, int avail):size_t {
+    g_layout_measure_calls += 1
     if self.kind == kind_t.TEXT && self.style.width >= 0 && self.style.height >= 0 {
         return size(
             clamp_dim(self.style.width, self.style.min_width, self.style.max_width),
@@ -2472,6 +3201,15 @@ fn node_t.arrange_compact_row(self, string path, int x, int y, int w, int h):box
 }
 
 fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
+    var cached = layout_subtree_cache_lookup(path, x, y, w, h)
+    match cached {
+        is box_t value -> {
+            return value
+        }
+        is null -> {
+        }
+    }
+    g_layout_arrange_calls += 1
     var b = self.arrange_impl(path, x, y, w, h)
     b.rtl = self.resolved_direction == direction_t.RTL
     b.text_rtl = self.resolved_text_direction == direction_t.RTL
@@ -2480,6 +3218,14 @@ fn node_t.arrange(self, string path, int x, int y, int w, int h):box_t {
     b.padding_right = pad.right
     b.padding_top = pad.top
     b.padding_bottom = pad.bottom
+    var key = layout_key_lookup(path)
+    match key {
+        is layout_hash_t found -> {
+            layout_subtree_cache_put(found, layout_arrange_context(), path, x, y, w, h, b)
+        }
+        is null -> {
+        }
+    }
     return b
 }
 
@@ -2507,16 +3253,40 @@ fn node_t.arrange_impl(self, string path, int x, int y, int w, int h):box_t {
 
 pub fn layout(node_t root, int x, int y, int avail):box_t {
     layout_clear_viewport()
+    layout_cache_begin_layout()
+    var fp = layout_subtree_hash(root)
+    match layout_root_cache_get(fp, 0, x, y, avail, 0, 0) {
+        is box_t cached -> {
+            return cached
+        }
+        is null -> {
+        }
+    }
     var resolved = resolve_directions(root)
-    var ms = resolved.measure(avail)
-    return resolved.arrange('0', x, y, ms.w, ms.h)
+    var ms = layout_measure_cached(resolved, avail, fp)
+    layout_cache_prepare_root(resolved)
+    var b = resolved.arrange('0', x, y, ms.w, ms.h)
+    layout_root_cache_put(fp, 0, x, y, avail, 0, 0, b)
+    return b
 }
 
 pub fn layout_scrolled(node_t root, int x, int y, int avail, int scroll_y):box_t {
     layout_clear_viewport()
+    layout_cache_begin_layout()
+    var fp = layout_subtree_hash(root)
+    match layout_root_cache_get(fp, 1, x, y, avail, 0, scroll_y) {
+        is box_t cached -> {
+            return cached
+        }
+        is null -> {
+        }
+    }
     var resolved = resolve_directions(root)
-    var ms = resolved.measure(avail)
-    return resolved.arrange('0', x, y - scroll_y, ms.w, ms.h)
+    var ms = layout_measure_cached(resolved, avail, fp)
+    layout_cache_prepare_root(resolved)
+    var b = resolved.arrange('0', x, y - scroll_y, ms.w, ms.h)
+    layout_root_cache_put(fp, 1, x, y, avail, 0, scroll_y, b)
+    return b
 }
 
 pub fn layout_width(node_t root, int avail):box_t {
@@ -2526,12 +3296,24 @@ pub fn layout_width(node_t root, int avail):box_t {
 
 pub fn layout_viewport(node_t root, int x, int y, int w, int h):box_t {
     layout_set_viewport(x, y, w, h)
+    layout_cache_begin_layout()
+    var fp = layout_subtree_hash(root)
+    match layout_root_cache_get(fp, 2, x, y, w, h, 0) {
+        is box_t cached -> {
+            return cached
+        }
+        is null -> {
+        }
+    }
     var resolved = resolve_directions(root)
     var bh = h
     if aspect_on(resolved) && resolved.style.width < 0 && resolved.style.height < 0 {
         bh = aspect_height_for(resolved, w, h)
     }
-    return resolved.arrange('0', x, y, w, bh)
+    layout_cache_prepare_root(resolved)
+    var b = resolved.arrange('0', x, y, w, bh)
+    layout_root_cache_put(fp, 2, x, y, w, h, 0, b)
+    return b
 }
 
 pub fn layout_scrolled_in_viewport(node_t root, int x, int y, int avail, int scroll_y, int viewport_h):box_t {
@@ -2539,9 +3321,21 @@ pub fn layout_scrolled_in_viewport(node_t root, int x, int y, int avail, int scr
     if root.kind == kind_t.OVERLAY || root.kind == kind_t.LAYER {
         return layout_viewport(root, x, y, avail, viewport_h)
     }
+    layout_cache_begin_layout()
+    var fp = layout_subtree_hash(root)
+    match layout_root_cache_get(fp, 3, x, y, avail, viewport_h, scroll_y) {
+        is box_t cached -> {
+            return cached
+        }
+        is null -> {
+        }
+    }
     var resolved = resolve_directions(root)
-    var ms = resolved.measure(avail)
-    return resolved.arrange('0', x, y - scroll_y, ms.w, ms.h)
+    var ms = layout_measure_cached(resolved, avail, fp)
+    layout_cache_prepare_root(resolved)
+    var b = resolved.arrange('0', x, y - scroll_y, ms.w, ms.h)
+    layout_root_cache_put(fp, 3, x, y, avail, viewport_h, scroll_y, b)
+    return b
 }
 
 // ---------------------------------------------------------------------------

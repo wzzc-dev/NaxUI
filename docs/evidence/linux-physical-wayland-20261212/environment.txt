@@ -1,0 +1,69 @@
+## id
+uid=1000(chuang) gid=1000(chuang) groups=1000(chuang),4(adm),24(cdrom),27(sudo),30(dip),46(plugdev),101(lxd),988(docker)
+
+## /dev/dri
+total 0
+drwxr-xr-x  2 root root      60 Oct 29 21:52 by-path
+crw-rw----+ 1 root video 226, 0 Nov 25 15:02 card0
+
+## /dev/input
+total 0
+drwxr-xr-x 2 root root      80 Oct 29 21:52 by-id
+drwxr-xr-x 2 root root     180 Nov 25 15:02 by-path
+crw-rw---- 1 root input 13, 64 Nov 25 15:02 event0
+crw-rw---- 1 root input 13, 65 Nov 25 15:02 event1
+crw-rw---- 1 root input 13, 66 Nov 25 15:02 event2
+crw-rw---- 1 root input 13, 67 Nov 25 15:02 event3
+crw-rw---- 1 root input 13, 68 Nov 25 15:02 event4
+crw-rw---- 1 root input 13, 63 Nov 25 15:02 mice
+crw-rw---- 1 root input 13, 32 Nov 25 15:02 mouse0
+crw-rw---- 1 root input 13, 33 Nov 25 15:02 mouse1
+crw-rw---- 1 root input 13, 34 Nov 25 15:02 mouse2
+
+## session
+Id=1
+Seat=seat0
+TTY=tty1
+Active=no
+State=online
+
+## seat devices
+seat0
+Sessions: 1
+ Devices: n/a
+         ├─/sys/devices/LNXSYSTM:00/LNXPWRBN:00/input/input0
+         │ input:input0 "Power Button"
+         ├─/sys/devices/pci0000:00/0000:00:01.0/drm/card0
+         │ [MASTER] drm:card0
+         │ └─/sys/devices/pci0000:00/0000:00:01.0/drm/card0/card0-Virtual-1
+         │   [MASTER] drm:card0-Virtual-1
+         ├─/sys/devices/pci0000:00/0000:00:01.0/graphics/fb0
+         │ graphics:fb0 "bochs-drmdrmfb"
+         ├─/sys/devices/pci0000:00/0000:00:02.1/0000:02:00.0/usb1
+         │ usb:usb1
+         │ └─/sys/devices/pci0000:00/0000:00:02.1/0000:02:00.0/usb1/1-1
+         │   usb:1-1
+         │   └─/sys/devices/pci0000:00/0000:00:02.1/0000:02:00.0/usb1/1-1/1-1:1.0/0003:0627:0001.0001/input/input5
+         │     input:input5 "QEMU QEMU USB Tablet"
+         ├─/sys/devices/pci0000:00/0000:00:02.1/0000:02:00.0/usb2
+         │ usb:usb2
+         ├─/sys/devices/pci0000:00/0000:00:02.6/0000:07:00.0/virtio5/host0/target0:0:0/0:0:0:0/block/sr0
+         │ block:sr0
+         ├─/sys/devices/pci0000:00/0000:00:02.6/0000:07:00.0/virtio5/host0/target0:0:0/0:0:0:0/scsi_generic/sg0
+         │ scsi_generic:sg0
+         ├─/sys/devices/platform/i8042/serio0/input/input1
+         │ input:input1 "AT Translated Set 2 keyboard"
+         │ ├─/sys/devices/platform/i8042/serio0/input/input1/input1::capslock
+         │ │ leds:input1::capslock
+         │ ├─/sys/devices/platform/i8042/serio0/input/input1/input1::numlock
+         │ │ leds:input1::numlock
+         │ └─/sys/devices/platform/i8042/serio0/input/input1/input1::scrolllock
+         │   leds:input1::scrolllock
+         ├─/sys/devices/platform/i8042/serio1/input/input3
+         │ input:input3 "VirtualPS/2 VMware VMMouse"
+         ├─/sys/devices/platform/i8042/serio1/input/input4
+         │ input:input4 "VirtualPS/2 VMware VMMouse"
+         ├─/sys/devices/virtual/misc/kvm
+         │ misc:kvm
+         └─/sys/devices/virtual/misc/rfkill
+           misc:rfkill

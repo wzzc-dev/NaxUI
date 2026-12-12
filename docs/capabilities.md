@@ -347,6 +347,7 @@ ui.button('Hover for tooltip')
 - Linux 默认使用 GTK `GtkIMContext`；X11 回退路径保留 XIM/Xutf8LookupString；已验证真实 IBus/libpinyin 中文输入。
 - Windows 使用 IMM32 composition/result/spot/candidate，保留 MSAA `IAccessible` 回退/兼容路径，并提供真实 UIAutomationCore fragment provider。
 - macOS 使用 Cocoa `NSTextInputClient`/`NSTextInputContext`，并提供最小 `NSAccessibilityElement` 桥接。
+- **文本、布局与绘制缓存**：core 对 plain width、ascent/descent/cap height/cap offset 和 rich run metric 使用 512 槽直接映射缓存，键包含文本、字号、weight、selector 和 bold/italic；`set_text_measure`/`clear_text_measure`/`set_text_metrics`/`clear_text_metrics`/`set_rich_text_metrics`/`clear_rich_text_metrics` 会清空缓存，负值失败度量不入缓存。`core/layout.n` 另有 256 个 root 布局结果、256 个 measurement 和 512 个 arranged subtree 缓存，key 包含子树 fingerprint、约束、viewport、clip 和 direction；`core/paint.n` 有 64 槽根级有界 display-list 命令缓存，key 包含整树/盒/上下文 fingerprint，动画树 bypass，图像/SVG/rich/flush 以延迟命令重放。主题、字体和 hook revision 会整体失效；每帧仍需递归计算整树 fingerprint，尚未实现 signal 级路径脏标记。`ui.text_cache_stats()`、`ui.layout_cache_stats()` 和 `ui.paint_cache_stats()` 暴露命中/容量，`ui.reset_text_cache()`/`ui.reset_layout_cache()`/`ui.reset_paint_cache()` 可显式失效；所有缓存均为固定容量直接映射，冲突会覆盖旧项。
 - Pango/CoreText/DirectWrite 字体度量；Linux 窗口 GPU 路径按文本/字号/颜色缓存 per-string 纹理，Windows 文本优先走 DirectWrite/D2D color-glyph 到 32bpp DIB，失败回退 GDI，D3D11 仍是整帧 DIB 纹理上传；macOS Metal 窗口的普通字形按 `(font, size, weight, glyph)` 缓存到 R8 glyph atlas，CoreText 标记为 color glyph 的字形则单独缓存 RGBA Metal texture；离屏 GPU 路径仍将文字用 Cairo 合成到 EGL/GLES2 输出。
 
 ## 颜色 emoji 与缺字回退
@@ -664,7 +665,7 @@ smoke 会打包并 `lsregister` `.app`，检查 document type/UTI/URL scheme；�
 `duti`，因此没有修改或断言默认 `.naxdoc` handler，实际 blocker 写入 `summary.txt`。
 `NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 的纯 Nax 部分上次 macOS
 macOS 实测为 **259/259**；2026-12-12 Linux pinned 全量为
-`tests/tests.n` **43/43**、总计 **290/290**（新增事件传播 10/10、select popup 可访问菜单回归），
+`tests/tests.n` **62/62**、总计 **309/309**（含文本测量缓存 4 项、layout/arrange/paint 整树缓存 15 项、事件传播 10/10、select popup 可访问菜单回归），
 尚未在 macOS 复跑。overlay 场景还在干净的 `build-macos/smoke/overlays-clean-2`
 输出目录以独立 smoke 完成 full `SUMMARY PASS`，并生成了公开 AX 剪枝、
 dialog/popover state 和 toast live-region 断言。此次没有把完整 Aqua driver
@@ -678,7 +679,7 @@ Windows/Linux 的 CI 只做编译/静态检查，不冒充 GUI 运行时证据�
 ## 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、键盘、事件传播、rich text、markdown、rich editor、alignment、layout primitives、Web layout serializer、RTL/transform/transition、widgets、控件广度 wave 1、Web 控件语义、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell、desktop_lifecycle 和 SVG 测试；2026-12-12 Linux pinned 全量结果分别为 **43/43**、**8/8**、**10/10**、**15/15**、**14/14**、**16/16**、**9/9**、**21/21**、**2/2**、**13/13**、**26/26**、**13/13**、**8/8**、**20/20**、**10/10**、**12/12**、**1/1**、**4/4**、**7/7**、**7/7**、**14/14** 和 **17/17**（共 **290/290**）。
+- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、键盘、事件传播、rich text、markdown、rich editor、alignment、layout primitives、Web layout serializer、RTL/transform/transition、widgets、控件广度 wave 1、Web 控件语义、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell、desktop_lifecycle 和 SVG 测试；2026-12-12 Linux pinned 全量结果分别为 **62/62**、**8/8**、**10/10**、**15/15**、**14/14**、**16/16**、**9/9**、**21/21**、**2/2**、**13/13**、**26/26**、**13/13**、**8/8**、**20/20**、**10/10**、**12/12**、**1/1**、**4/4**、**7/7**、**7/7**、**14/14** 和 **17/17**（共 **309/309**）。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 - `scripts/package-macos-app.sh` 生成可运行 `NaxUI.app` 和带 Applications symlink 的 DMG；`scripts/package-linux-packages.sh` 生成 deb/rpm；`scripts/package-windows-installer.ps1` 生成 per-user NSIS 安装器。

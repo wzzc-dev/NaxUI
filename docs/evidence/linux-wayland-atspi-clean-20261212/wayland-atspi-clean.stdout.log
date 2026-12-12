@@ -1,0 +1,50 @@
+dbus-daemon[102014]: [session uid=1000 pid=102014] Activating service name='org.a11y.Bus' requested by ':1.1' (uid=1000 pid=102026 comm="/tmp/naxui-wayland-atspi-smoke.a6TqbQ/native_a11y_" label="unconfined")
+dbus-daemon[102014]: [session uid=1000 pid=102014] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[102014]: [session uid=1000 pid=102014] Activating service name='org.gtk.vfs.Daemon' requested by ':1.0' (uid=1000 pid=102026 comm="/tmp/naxui-wayland-atspi-smoke.a6TqbQ/native_a11y_" label="unconfined")
+dbus-daemon[102014]: [session uid=1000 pid=102014] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-daemon[102044]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=1000 pid=102026 comm="/tmp/naxui-wayland-atspi-smoke.a6TqbQ/native_a11y_" label="unconfined")
+dbus-daemon[102044]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+atspi: app='native_a11y_guest' frame='NaxUI A11y Runtime Probe'
+atspi-tree: frame name='NaxUI A11y Runtime Probe'
+atspi-tree:   panel name=''
+atspi-tree:     filler name=''
+atspi-tree:       separator name=''
+atspi-tree:       push button name='Close' actions=['click']
+atspi-tree:     filler name=''
+atspi-tree:       label name='NaxUI A11y Runtime Probe' text='NaxUI A11y Runtime Probe'
+atspi-tree:       label name=''
+atspi-tree:   panel name='NaxUI Linux a11y' text='NaxUI Linux a11y' value=0.0
+atspi-tree:     status bar name='你好 41' text='你好 41' value=0.0
+atspi-tree:     entry name='名字' text='你好 42' actions=['click'] value=0.0
+atspi-tree:     push button name='提交' text='提交' actions=['click'] value=0.0
+atspi: textbox role='entry' name='名字' value='你好 42'
+atspi: button role='push button' name='提交' actions=['click']
+atspi: invoke name='提交' returned=True
+atspi: action-result before='你好 41' after='你好 42'
+atspi: PASS
+atspi: PASS
+atspi: textbox role='entry' name='名字' value='你好 42'
+atspi: action-result before='你好 41' after='你好 42'
+atspi-focus-action: app='native_a11y_guest' frame='NaxUI A11y Runtime Probe' role='entry' name='名字'
+atspi-focus-action: PASS
+atspi-focus-action: PASS
+atspi-write: role='entry' name='名字' text='你好 42' chars=5
+atspi-write: setCaretOffset caret=2
+atspi-write: setSelection caret=3 n_selections=1 start=1 end=3 selected='好 '
+atspi-write: reverse caret=1 n_selections=1 start=1 end=3 selected='好 '
+atspi-write: multi-seed n_selections=1 ranges=[(0, 1)]
+atspi-write: addSelection n_selections=2 ranges=[(0, 1), (2, 3)] selected=['你', ' ']
+atspi-write: addSelection-overlap n_selections=1 ranges=[(0, 3)] selected=['你好 ']
+atspi-write: removeSelection n_selections=1 ranges=[(2, 3)] selected=[' ']
+atspi-write: addSelection-empty n_selections=1 ranges=[(2, 3)]
+atspi-write: clamped caret=5 n_selections=0
+atspi-write: PASS
+atspi-write: PASS
+native: GTK3 + GtkGLArea window backend (wayland-naxui-atspi-102015)
+wayland-atspi-smoke compositor=weston backend=x11-renderer=pixman shell=kiosk client-backend=wayland
+wayland-atspi-smoke tree=/tmp/naxui-wayland-atspi-clean-1797064685/wayland-atspi-tree.log
+wayland-atspi-smoke focus=/tmp/naxui-wayland-atspi-clean-1797064685/wayland-atspi-focus.log
+wayland-atspi-smoke text-write=/tmp/naxui-wayland-atspi-clean-1797064685/wayland-atspi-text-write.log
+wayland-atspi-smoke screenshot=capture=1000x800 distinct=864 bytes=9231 path=/tmp/naxui-wayland-atspi-clean-1797064685/wayland-atspi.png
+A connection to the bus can't be made

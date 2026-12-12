@@ -4,6 +4,13 @@ import fmt
 import naxui.core as ui
 import naxui.native as native
 
+fn flag(bool value):int {
+    if value {
+        return 1
+    }
+    return 0
+}
+
 fn main() {
     var downs = ui.signal<int>(0)
     var ups = ui.signal<int>(0)
@@ -29,16 +36,20 @@ fn main() {
                 last_key.set(k.key)
                 last_down.set(true)
                 println(fmt.sprintf(
-                    'keyboard-probe down=%d ups=%d clicks=%d last=%d direction=down',
+                    'keyboard-probe down=%d ups=%d clicks=%d last=%d direction=down shift=%d ctrl=%d alt=%d meta=%d repeat=%d',
                     downs.get(), ups.get(), clicks.get(), last_key.get(),
+                    flag(k.shift), flag(k.ctrl), flag(k.alt), flag(k.meta),
+                    flag(k.repeat),
                 ))
             }).on_key_up(fn(ui.key_ev_t k) {
                 ups.set(ups.get() + 1)
                 last_key.set(k.key)
                 last_down.set(false)
                 println(fmt.sprintf(
-                    'keyboard-probe down=%d ups=%d clicks=%d last=%d direction=up',
+                    'keyboard-probe down=%d ups=%d clicks=%d last=%d direction=up shift=%d ctrl=%d alt=%d meta=%d repeat=%d',
                     downs.get(), ups.get(), clicks.get(), last_key.get(),
+                    flag(k.shift), flag(k.ctrl), flag(k.alt), flag(k.meta),
+                    flag(k.repeat),
                 ))
             }),
             ui.text(fmt.sprintf(
