@@ -860,7 +860,11 @@ test("keyed reconciler fails closed for duplicate keys", async ({ page }) => {
       '<span data-key="duplicate">first</span>' +
       '<span data-key="duplicate">second</span>';
     const before = Array.from(oldRoot.children);
-    const patched = patchCompatibleNode(oldRoot, nextRoot, true);
+    const patched = window.__naxuiReconciler.patchCompatibleNode(
+      oldRoot,
+      nextRoot,
+      true,
+    );
     return {
       patched,
       sameNodes:
@@ -898,7 +902,11 @@ test("keyed reconciler reorders mixed keyed and unkeyed children in place", asyn
     beta.addEventListener("click", () => {
       clicks += 1;
     });
-    const patched = patchCompatibleNode(oldRoot, nextRoot, true);
+    const patched = window.__naxuiReconciler.patchCompatibleNode(
+      oldRoot,
+      nextRoot,
+      true,
+    );
     beta.click();
     return {
       patched,

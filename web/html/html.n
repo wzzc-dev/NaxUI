@@ -5246,6 +5246,9 @@ send(el.getAttribute("data-path"),"dismiss","");
 });
 }
 };
+window.__naxuiReconciler={
+patchCompatibleNode:patchCompatibleNode
+};
 })();`
 
 pub fn page(string title, ui.node_t root):string {
