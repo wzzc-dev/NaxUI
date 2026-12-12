@@ -1,0 +1,48 @@
+windows
+state-window 0 a-initial
+state-window 1 b-initial
+a11y-window 0 a-initial
+a11y-window 1 b-initial
+click-window 0 114 303
+a11y-window 0 a-click-model
+a11y-window 1 a-click-model
+click-window 1 114 303
+a11y-window 0 b-click-model
+a11y-window 1 b-click-model
+click-window 0 178 403
+type-window 0 alpha-note
+a11y-window 0 a-type-model
+a11y-window 1 a-type-model
+click-window 1 178 403
+type-window 1 beta-note
+a11y-window 0 b-type-model
+a11y-window 1 b-type-model
+focus-window 0
+focus-window 1
+a11y-window 0 a-before-scroll
+a11y-window 1 b-before-scroll
+state-window 0 a-scroll-before
+state-window 1 b-scroll-before
+scroll-window 0 40 480 -12
+state-window 0 a-scroll-after
+state-window 1 b-scroll-after
+a11y-window 0 a-after-scroll
+a11y-window 1 b-after-scroll
+click-window 0 105 435
+a11y-window 0 a-modal-open
+a11y-window 1 b-modal-open
+focus-window 0
+key-window 0 escape
+a11y-window 0 a-modal-closed
+a11y-window 1 b-modal-closed
+a11y-window 1 b-before-close
+close-window 0
+window-count
+window-info 0
+window-info 1
+windows
+a11y-window 1 b-after-close
+click-window 1 114 303
+a11y-window 1 b-after-close-click
+state-window 0 a-after-close
+close-window 1

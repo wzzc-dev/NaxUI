@@ -1,0 +1,13 @@
+date=2026-12-13 02:10:16 CST
+git.branch=wzzc-dev/macos-p0-runtime-fixes
+git.base=e4438f06771ce61f14bedaa17f5d1637110eef87
+git.origin.main=e4438f06771ce61f14bedaa17f5d1637110eef87
+host=macOS 26.3 build=25D125
+arch=arm64
+aqua=Aqua
+windowserver=running
+xcode=/Applications/Xcode.app/Contents/Developer
+clang=Apple clang version 17.0.0 (clang-1700.6.4.2)
+nax=nax v0.7.4 - release build 2026-12-10
+nax.pinned.commit=f19737caacc3a7aa270a74ae79ff0cd67fe79bce
+nax.tarball=ace4a973c21c4da4aa7fb7936f172cc9c17a7dd61217d46ba24436683aa01568

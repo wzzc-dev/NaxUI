@@ -1,0 +1,17 @@
+== compile key injector and Cocoa window probe ==
+key-inject-check accessibility=1 screen_capture=1 trusted=1
+== launch real Cocoa keyboard probe ==
+PASS window id=0 cocoa=54887 onscreen=1 window=54887 onscreen=1 pid=76093 layer=0 bounds=528,54,420,512 owner=keyboard_probe_smoke title=NaxUI Keyboard Probe
+PASS initial screenshot bytes=79259 width=840 height=1024 colors=270 hash=f5beccd867ac77b5b828621e3c8bfe509a8c205708cd42fcda99fc3585c5c8e4
+key-inject keycode=48 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=124 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+PASS Right down/up last=1002 clicks=0 bytes=79652 width=840 height=1024 colors=268 hash=13d546acf0aa70c035d7e79807cf5b59dd8489049a5aa6d6b1ae8b884e8c6c89
+key-inject keycode=124 flags=0x0 repeat=1 events=3 accessibility=1 screen_capture=1
+PASS autorepeat produced repeat=1 and final up bytes=80054 width=840 height=1024 colors=268 hash=136d726501218d9bd406bd38bddc0887d56dfe4b096419f8b2135fe6476d84a9
+key-inject keycode=0 flags=0x100000 repeat=0 events=2 accessibility=1 screen_capture=1
+PASS Command+A down/up meta=1 last=1010 clicks=0 bytes=79913 width=840 height=1024 colors=270 hash=4ac3d14bf2188161e1d470b4762732eb84ec20e15400e83e5f23bba33c113f1f
+key-inject keycode=0 flags=0x100000 repeat=1 events=3 accessibility=1 screen_capture=1
+PASS Command+A repeat down/up meta=1 repeat=0 clicks=0 bytes=79920 width=840 height=1024 colors=268 hash=11cffbd5b5ea464db67c551705c7badc9361bec8bde6e3c3c695f50c11534d68
+SUMMARY PASS
+keyboard-macos-smoke artifacts=/Volumes/Data/Code/NaxUI/docs/evidence/macos-p0-runtime-20261213-fixes/keyboard
+keyboard-macos-smoke screenshots: initial.png after-right.png after-repeat.png after-command.png after-command-repeat.png

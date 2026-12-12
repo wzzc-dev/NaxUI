@@ -1,0 +1,12 @@
+[NaxUI] wrote ./naxui-native.png
+[NaxUI] render candidate=metal device=Apple M4
+[NaxUI] macOS Cocoa present-candidates=metal,coregraphics candidate=metal reason=- window-id=0 window-count=1
+[NaxUI] macOS window id=0 cocoa-window=54584 title=NaxUI Native Counter content=480x620 scale=2
+[NaxUI] macOS test control file=/Volumes/Data/Code/NaxUI/build-macos/smoke/native_counter/controls.txt
+RENDER backend=metal first-frame=1 frames=1 drawable=960x1240 device=Apple M4 text=glyph-atlas+color-textures glyphs=12 quads=117 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=89
+SMOKE control=state initial
+SMOKE state label=initial window-id=0 content=480x620 pixels=960x1240 scale=2 framebuffer=4168bf464fddb25d framehash=a12fe9ff2ddb259c colors=13 render=metal present-frames=1 metal-frames=1 reason=-
+SMOKE control=scroll 240 300 -480
+SMOKE action=scroll x=240 y=300 amount=-480
+SMOKE control=state after-scroll
+SMOKE state label=after-scroll window-id=0 content=480x620 pixels=960x1240 scale=2 framebuffer=4168bf464fddb25d framehash=a12fe9ff2ddb259c colors=13 render=metal present-frames=2 metal-frames=2 reason=-

@@ -1,0 +1,6 @@
+key-inject-check accessibility=1 screen_capture=1 trusted=1
+key-inject keycode=48 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=124 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=124 flags=0x0 repeat=1 events=3 accessibility=1 screen_capture=1
+key-inject keycode=0 flags=0x100000 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=0 flags=0x100000 repeat=1 events=3 accessibility=1 screen_capture=1

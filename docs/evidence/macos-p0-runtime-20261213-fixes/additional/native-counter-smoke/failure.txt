@@ -1,0 +1,13 @@
+Observed when running the existing native_counter macos_smoke.sh:
+
+PASS initial screenshot ...
+FAIL wheel scroll did not move the tall window content
+
+The app log shows the real window and Metal frame:
+  RENDER backend=metal first-frame=1 ...
+  SMOKE control=scroll 240 300 -480
+  SMOKE action=scroll x=240 y=300 amount=-480
+  SMOKE state label=after-scroll ... framebuffer=4168bf... framehash=a12f...
+
+This wheel-scroll assertion is outside the borderless/minimize/Command-keyup
+change set; the scroll path was not modified in this PR.

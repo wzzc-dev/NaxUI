@@ -34,6 +34,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <dispatch/dispatch.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -224,6 +225,7 @@ typedef struct {
     int spot_x;
     int spot_y;
     int spot_set;
+    _Atomic int pending_mode;
     char title[512];
 }
 @property(nonatomic, assign) int windowId;
@@ -479,6 +481,7 @@ static char g_mtl_device_name[128];
 
 static NSApplication *g_app;
 static NaxUIDelegate *g_delegate;
+static id g_command_shortcut_monitor;
 
 static NSMenu *g_context_menu;
 static NSMenu *g_dock_menu;
@@ -613,6 +616,24 @@ int nu_preedit_caret(void);
 @end
 
 @implementation NaxUIWindowContext
+@end
+
+@interface NaxUIWindow : NSWindow
+@end
+
+@implementation NaxUIWindow
+
+// Borderless NSWindows report canBecomeKeyWindow=NO, which keeps real HID
+// keyboard input out of a borderless NaxUI window. NaxUI owns its responder
+// chain, so both key and main status are valid for every style mask.
+- (BOOL)canBecomeKeyWindow {
+    return YES;
+}
+
+- (BOOL)canBecomeMainWindow {
+    return YES;
+}
+
 @end
 
 static int nui_window_id_for_window(NSWindow *window) {
@@ -4994,6 +5015,18 @@ static void nui_publish_frame(void) {
                           (int) lround(NSHeight(bounds)));
 }
 
+- (void)windowDidMiniaturize:(NSNotification *)notification {
+    int window_id = nui_window_id_for_window(notification.object);
+    if (window_id < 0 || !g_windows[window_id]) return;
+    atomic_store(&g_windows[window_id]->pending_mode, -1);
+}
+
+- (void)windowDidDeminiaturize:(NSNotification *)notification {
+    int window_id = nui_window_id_for_window(notification.object);
+    if (window_id < 0 || !g_windows[window_id]) return;
+    atomic_store(&g_windows[window_id]->pending_mode, -1);
+}
+
 - (void)windowDidChangeBackingProperties:(NSNotification *)notification {
     nui_refresh_backing_scale(notification.object);
 }
@@ -5077,6 +5110,63 @@ static NSMenuItem *nui_standard_edit_menu_item(void) {
     return edit_item;
 }
 
+static int nui_command_edit_shortcut(NSEvent *event) {
+    NSString *plain;
+    if (!(event.modifierFlags & NSEventModifierFlagCommand)) return 0;
+    plain = [event.charactersIgnoringModifiers lowercaseString];
+    if (plain.length == 1) {
+        unichar key = [plain characterAtIndex:0];
+        if (key == 'a' || key == 'c' || key == 'v' || key == 'x') return 1;
+    }
+    switch (event.keyCode) {
+        case 0:
+        case 7:
+        case 8:
+        case 9:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static int nui_command_edit_up_key(unsigned short code) {
+    return code == 0 || code == 7 || code == 8 || code == 9;
+}
+
+static void nui_install_command_shortcut_monitor(void) {
+    if (g_command_shortcut_monitor) return;
+    g_command_shortcut_monitor = [NSEvent
+        addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown |
+                                             NSEventMaskKeyUp
+                                     handler:^NSEvent *(NSEvent *event) {
+        NSWindow *window = NSApp.keyWindow;
+        int window_id;
+        if (!window ||
+            ![window.contentView isKindOfClass:[NaxUIView class]])
+            return event;
+        window_id = nui_window_id_for_window(window);
+        if (window_id < 0) return event;
+        nu_select_window(window_id);
+        if (event.type == NSEventTypeKeyDown) {
+            if (!nui_command_edit_shortcut(event)) return event;
+            nui_handle_key_event(event, window_id);
+            return nil;
+        }
+        if (event.type == NSEventTypeKeyUp) {
+            int has_token;
+            unsigned short code = event.keyCode;
+            if (!nui_command_edit_up_key(code)) return event;
+            has_token = g_key_tokens[window_id][code] != 0;
+            if (!has_token &&
+                !(event.modifierFlags & NSEventModifierFlagCommand))
+                return event;
+            nui_handle_key_up_event(event, window_id);
+            return nil;
+        }
+        return event;
+    }];
+}
+
 static void nui_prepare_app(void) {
     NSMenu *main_menu;
 
@@ -5091,6 +5181,7 @@ static void nui_prepare_app(void) {
     [main_menu addItem:nui_standard_edit_menu_item()];
     [g_app setMainMenu:main_menu];
     [g_app finishLaunching];
+    nui_install_command_shortcut_monitor();
 }
 
 static void nui_copy_utf8_path(NSString *value) {
@@ -7809,6 +7900,7 @@ static void nui_window_teardown(int id) {
     ctx->spot_x = 0;
     ctx->spot_y = 0;
     ctx->spot_set = 0;
+    atomic_store(&ctx->pending_mode, -1);
     memset(g_key_tokens[id], 0, sizeof(g_key_tokens[id]));
     if (g_active_window == id) g_active_window = -1;
     if (g_active_window < 0) {
@@ -7861,10 +7953,10 @@ int nu_window_open(int id, int width, int height, const char *title) {
 
     view = [[NaxUIView alloc] initWithFrame:content_rect];
     [view setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
-    window = [[NSWindow alloc] initWithContentRect:content_rect
-                                        styleMask:style
-                                          backing:NSBackingStoreBuffered
-                                            defer:NO];
+    window = [[NaxUIWindow alloc] initWithContentRect:content_rect
+                                            styleMask:style
+                                              backing:NSBackingStoreBuffered
+                                                defer:NO];
     if (!window) {
         return 0;
     }
@@ -7880,6 +7972,7 @@ int nu_window_open(int id, int width, int height, const char *title) {
     [view updateTrackingAreas];
 
     ctx = nui_window_context(id);
+    atomic_init(&ctx->pending_mode, -1);
     ctx.window = window;
     ctx.view = view;
     ctx.delegate = g_delegate;
@@ -8067,8 +8160,18 @@ int nu_window_set_mode(int id, int mode) {
             [window toggleFullScreen:nil];
             return 1;
         }
-        if (window.isMiniaturized) [window deminiaturize:nil];
-        if (window.isZoomed) [window zoom:nil];
+        if (window.isMiniaturized) {
+            // deminiaturize: completes asynchronously; report the requested
+            // state until windowDidDeminiaturize: clears the pending mode.
+            atomic_store(&ctx->pending_mode, NU_WINDOW_MODE_RESTORED);
+            [window deminiaturize:nil];
+        } else {
+            atomic_store(&ctx->pending_mode, -1);
+        }
+        // AppKit reports isZoomed=1 for a borderless window even when its
+        // geometry is restored. Zooming it out would change a restored frame.
+        if (nu_window_borderless(id) == 0 && window.isZoomed)
+            [window zoom:nil];
         return 1;
     }
     if (mode == NU_WINDOW_MODE_MAXIMIZED) {
@@ -8097,6 +8200,14 @@ int nu_window_set_mode(int id, int mode) {
                     id);
             return 0;
         }
+        if (window.isMiniaturized) {
+            atomic_store(&ctx->pending_mode, -1);
+            return 1;
+        }
+        // miniaturize: succeeds immediately at the window-server level but
+        // isMiniaturized can stay stale for hundreds of milliseconds. Publish
+        // the requested mode until windowDidMiniaturize: clears it.
+        atomic_store(&ctx->pending_mode, NU_WINDOW_MODE_MINIMIZED);
         [window miniaturize:nil];
         return 1;
     }
@@ -8122,10 +8233,20 @@ int nu_window_set_mode(int id, int mode) {
 int nu_window_mode(int id) {
     NaxUIWindowContext *ctx = nui_live_window_context(id);
     NSWindow *window;
+    int pending;
     if (!ctx) return -1;
     window = ctx.window;
     if (nui_window_is_fullscreen(window)) return NU_WINDOW_MODE_FULLSCREEN;
+    pending = atomic_load(&ctx->pending_mode);
+    if (pending == NU_WINDOW_MODE_MINIMIZED) return NU_WINDOW_MODE_MINIMIZED;
+    if (pending == NU_WINDOW_MODE_RESTORED) return NU_WINDOW_MODE_RESTORED;
     if (window.isMiniaturized) return NU_WINDOW_MODE_MINIMIZED;
+    // AppKit reports isZoomed=1 for a borderless NSWindow even though it has
+    // no standard frame to maximize into. Borderless (and not fullscreen or
+    // minimized) is always restored; explicit maximize/fullscreen remain
+    // fail-closed in nu_window_set_mode.
+    if ((window.styleMask & NSWindowStyleMaskTitled) == 0)
+        return NU_WINDOW_MODE_RESTORED;
     if (window.isZoomed) return NU_WINDOW_MODE_MAXIMIZED;
     return NU_WINDOW_MODE_RESTORED;
 }
@@ -8225,6 +8346,11 @@ int nu_window_set_borderless(int id, int borderless) {
     [window setFrame:NSMakeRect(old_frame.origin.x, top - new_frame.size.height,
                                 new_frame.size.width, new_frame.size.height)
              display:YES];
+    // Changing styleMask can drop key status. NaxUIWindow allows key/main
+    // status for borderless windows, so re-key and restore the responder.
+    [window makeKeyAndOrderFront:nil];
+    if (ctx.view) [window makeFirstResponder:ctx.view];
+    [g_app activateIgnoringOtherApps:YES];
     return 1;
 }
 
@@ -9944,6 +10070,29 @@ static void nui_test_pump(void) {
                        ? 1
                        : 0);
             fflush(stdout);
+        } else if (strncmp(line, "key-state ", 10) == 0) {
+            int id = atoi(line + 10);
+            NaxUIWindowContext *ctx =
+                (id >= 0 && id < NU_MAX_WINDOWS) ? g_windows[id] : NULL;
+            NSWindow *window = ctx && ctx.used ? ctx.window : nil;
+            printf("SMOKE action=key-state id=%d can-key=%d key=%d "
+                   "can-main=%d main=%d responder=%d\n",
+                   id, window && window.canBecomeKeyWindow ? 1 : 0,
+                   window && window.isKeyWindow ? 1 : 0,
+                   window && window.canBecomeMainWindow ? 1 : 0,
+                   window && window.isMainWindow ? 1 : 0,
+                   window && ctx.view && window.firstResponder == ctx.view ? 1
+                                                                         : 0);
+            fflush(stdout);
+        } else if (strncmp(line, "set-mode ", 9) == 0) {
+            int id = 0;
+            int mode = -1;
+            sscanf(line + 9, "%d %d", &id, &mode);
+            printf("SMOKE action=set-mode id=%d requested=%d result=%d "
+                   "observed=%d\n",
+                   id, mode, nu_window_set_mode(id, mode),
+                   nu_window_mode(id));
+            fflush(stdout);
         } else if (strncmp(line, "dump ", 5) == 0) {
             const char *path = line + 5;
             int ok = g_back.ctx ? nui_write_png(g_back.ctx, path) : 0;
@@ -10556,9 +10705,12 @@ static void nui_test_pump(void) {
             return;
         } else if (strncmp(line, "key ", 4) == 0) {
             nui_test_post_named_key(line + 4, 0);
+            printf("SMOKE action=key name=%s\n", line + 4);
+            fflush(stdout);
+            return;
         } else if (strncmp(line, "key-up ", 7) == 0) {
             nui_test_post_named_key(line + 7, 1);
-            printf("SMOKE action=key name=%s\n", line + 4);
+            printf("SMOKE action=key-up name=%s\n", line + 7);
             fflush(stdout);
             return;
         } else if (strncmp(line, "resize-window ", 14) == 0) {
