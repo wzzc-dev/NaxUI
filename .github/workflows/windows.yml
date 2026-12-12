@@ -68,6 +68,7 @@ jobs:
             'tests/smoke/window_state_windows_smoke.ps1',
             'tests/smoke/desktop_windows_smoke.ps1',
             'tests/smoke/transform_windows_parity.ps1',
+            'tests/smoke/transform_windows_smoke.ps1',
             'scripts/build-native.ps1'
           )
           foreach ($file in $files) {

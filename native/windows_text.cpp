@@ -126,6 +126,16 @@ static int initialize(void) {
         0.0f, 0.0f, D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE);
     hr = g_d2d_factory->CreateDCRenderTarget(&properties, &g_target);
     if (FAILED(hr) || !g_target) {
+        // Wine and machines without a usable hardware DC target still support
+        // the software rasterizer, which keeps color-glyph text testable.
+        if (g_target) {
+            g_target->Release();
+            g_target = NULL;
+        }
+        properties.type = D2D1_RENDER_TARGET_TYPE_SOFTWARE;
+        hr = g_d2d_factory->CreateDCRenderTarget(&properties, &g_target);
+    }
+    if (FAILED(hr) || !g_target) {
         fprintf(stderr,
                 "native: D2D DC render target creation failed (hr=0x%08lx); using GDI text fallback\n",
                 (unsigned long) hr);

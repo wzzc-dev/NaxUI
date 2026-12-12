@@ -1184,12 +1184,38 @@ fn publish_a11y_popup(ui.node_t node, ui.box_t box, string focus,
 }
 
 // Render any tree to a PNG without opening a window. Works over SSH/CI.
+fn snapshot_diagnostics_enabled():bool {
+    var value = libc.getenv('NAXUI_SNAPSHOT_DIAGNOSTICS'.to_cstr())
+    if value == null {
+        return false
+    }
+    return value.to_string() == '1'
+}
+
+fn print_snapshot_diagnostics(ui.node_t node, int w, int h) {
+    var box = layout_tree(node, w, h)
+    var stats = ui.paint_cache_stats()
+    println(fmt.sprintf(
+        '[snapshot] backend=%s text=%s root x=%d y=%d w=%d h=%d',
+        backend_name(), color_emoji_state(), box.x, box.y, box.w, box.h,
+    ))
+    println(fmt.sprintf(
+        '[paint] hits=%d misses=%d evictions=%d size=%d capacity=%d recorded=%d replayed=%d animated_bypasses=%d',
+        stats.hits, stats.misses, stats.evictions, stats.size, stats.capacity,
+        stats.commands_recorded, stats.commands_replayed,
+        stats.animated_bypasses,
+    ))
+}
+
 pub fn snapshot(ui.node_t node, int w, int h, string path):bool {
     if nu_snapshot_begin(w, h) == 0 {
         return false
     }
     use_native_metrics()
     draw_plain(node, w, h, '')
+    if snapshot_diagnostics_enabled() {
+        print_snapshot_diagnostics(node, w, h)
+    }
     var status = nu_snapshot_end(path.to_cstr())
     ui.clear_text_measure()
     ui.clear_text_metrics()

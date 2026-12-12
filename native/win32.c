@@ -6747,8 +6747,10 @@ static int nui_draw_text(int x, int y, const char *text, int size, int bold,
     // Linux; real Windows takes the D2D path and could blank the frame. Draw
     // through the private scratch mask and composite it instead.
     if (nu_dw_init()) {
-        return nui_draw_text_transformed(x, y, text, size, bold, italic,
-                                         rgb, alpha);
+        if (nui_draw_text_transformed(x, y, text, size, bold, italic,
+                                      rgb, alpha)) {
+            return 1;
+        }
     }
     clip = current_clip();
     length = utf8_to_utf16(text, wide, 8192);
