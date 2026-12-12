@@ -1,0 +1,22 @@
+== compile Cocoa window probe ==
+== launch real Cocoa multi-window app ==
+PASS real Cocoa windows A=54898 B=54900
+PASS window A window=54898 onscreen=1 pid=76529 layer=0 bounds=528,54,420,552 owner=multiwindow_smoke title=NaxUI Multi-Window A
+PASS window B window=54900 onscreen=1 pid=76529 layer=0 bounds=972,54,420,552 owner=multiwindow_smoke title=NaxUI Multi-Window B
+PASS screenshot A bytes=96596 width=840 height=1104 colors=225 hash=8beba4dc85a978a8d35f08f08d5d2e925a18d74773a37df58b5c6b1ef1f3c2be
+PASS screenshot B bytes=98091 width=840 height=1104 colors=276 hash=995646bf69170c486b347ac71e029b1ab17118c44653717927ddcc83f75fa1e9
+PASS screenshot both bytes=186850 width=1728 height=1104 colors=442 hash=0db1fab6f43789ae217be662f62fdecd647aa029d13ad7d08e352c84da67a86d
+PASS window A state SMOKE state label=a-initial window-id=0 content=420x520 pixels=840x1040 scale=2 framebuffer=38424ad8969f5ac5 framehash=0914373d22fdb1f2 colors=30 render=metal present-frames=1 metal-frames=1 reason=-
+PASS window B state SMOKE state label=b-initial window-id=1 content=420x520 pixels=840x1040 scale=2 framebuffer=c0717cf52148d2f1 framehash=349150cbc152e4b6 colors=30 render=metal present-frames=1 metal-frames=1 reason=-
+PASS per-window accessibility models A count=0 flag=off B count=10 flag=on
+PASS A counter isolated
+PASS B counter isolated
+PASS independent note input A=alpha-note B=beta-note
+PASS focus switch controls both real windows
+PASS independent scroll A moved=12 B unchanged
+PASS A modal ownership open/close independent of B
+PASS close-one kept B responsive count=12
+PASS last close exited status=0 and removed both Cocoa windows
+SUMMARY PASS
+multiwindow-macos-smoke artifact-dir=/Volumes/Data/Code/NaxUI/docs/evidence/macos-p0-runtime-20261213-fixes/multiwindow
+multiwindow-macos-smoke screenshots: initial-a.png initial-b.png initial-both.png

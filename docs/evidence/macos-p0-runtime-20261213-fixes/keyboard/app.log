@@ -1,0 +1,21 @@
+[NaxUI] render candidate=metal device=Apple M4
+[NaxUI] macOS Cocoa present-candidates=metal,coregraphics candidate=metal reason=- window-id=0 window-count=1
+[NaxUI] macOS window id=0 cocoa-window=54887 title=NaxUI Keyboard Probe content=420x480 scale=2
+[NaxUI] macOS test control file=/Volumes/Data/Code/NaxUI/docs/evidence/macos-p0-runtime-20261213-fixes/keyboard/controls.txt
+RENDER backend=metal first-frame=1 frames=1 drawable=840x960 device=Apple M4 text=glyph-atlas+color-textures glyphs=8 quads=170 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=69
+SMOKE key-down chars=	 length=1
+SMOKE key-down chars= length=1
+keyboard-probe down=1 ups=0 clicks=0 last=1002 direction=down shift=0 ctrl=0 alt=0 meta=0 repeat=0
+keyboard-probe down=1 ups=1 clicks=0 last=1002 direction=up shift=0 ctrl=0 alt=0 meta=0 repeat=0
+SMOKE key-down chars= length=1
+keyboard-probe down=2 ups=1 clicks=0 last=1002 direction=down shift=0 ctrl=0 alt=0 meta=0 repeat=0
+SMOKE key-down chars= length=1
+keyboard-probe down=3 ups=1 clicks=0 last=1002 direction=down shift=0 ctrl=0 alt=0 meta=0 repeat=1
+keyboard-probe down=3 ups=2 clicks=0 last=1002 direction=up shift=0 ctrl=0 alt=0 meta=0 repeat=0
+keyboard-probe down=4 ups=2 clicks=0 last=1010 direction=down shift=0 ctrl=0 alt=0 meta=1 repeat=0
+keyboard-probe down=4 ups=3 clicks=0 last=1010 direction=up shift=0 ctrl=0 alt=0 meta=1 repeat=0
+keyboard-probe down=5 ups=3 clicks=0 last=1010 direction=down shift=0 ctrl=0 alt=0 meta=1 repeat=0
+keyboard-probe down=6 ups=3 clicks=0 last=1010 direction=down shift=0 ctrl=0 alt=0 meta=1 repeat=1
+keyboard-probe down=6 ups=4 clicks=0 last=1010 direction=up shift=0 ctrl=0 alt=0 meta=1 repeat=0
+SMOKE control=close
+SMOKE action=close requested

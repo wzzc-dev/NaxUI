@@ -1,0 +1,25 @@
+== compile Cocoa window probe ==
+== launch real Cocoa rich-editor window ==
+PASS render RENDER backend=metal first-frame=1 frames=1 drawable=1280x1440 device=Apple M4 text=glyph-atlas+color-textures glyphs=19 quads=395 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=117
+PASS window id=0 cocoa-window=54770 onscreen=1 window=54770 onscreen=1 pid=69031 layer=0 bounds=308,54,640,752 owner=rich_editor_smoke title=NaxUI Rich Editor
+PASS initial state SMOKE state label=initial window-id=0 content=640x720 pixels=1280x1440 scale=2 framebuffer=ab645fcf5d55912c framehash=4e30d1495fd520e7 colors=5 render=metal present-frames=1 metal-frames=1 reason=-
+PASS initial semantic textbox/multiline/value/hint and zero selection
+PASS initial screenshot bytes=123316 width=1280 height=1504 colors=231 hash=6d1eab2d325c48a5e803ac8ab870d86a65c42278e5c9fc1b71d3f617e36b245d saved=/Volumes/Data/Code/NaxUI/docs/evidence/macos-p0-runtime-20261213-fixes/ime-focus/native-rich-editor.png
+PASS reverse drag selected all 40 bytes across seven style runs
+PASS bold/italic/literal red/size 24 split and merged selection into one canonical run
+PASS styled screenshot bytes=122276 width=1280 height=1504 colors=285 hash=1dcab741e506a4bb3afd71c821a612ccfbe521f9a8bf4f0855704cd956f698d1
+PASS Clear produced empty value, zero runs, zero selection, and editor blur
+PASS real text/Enter/CJK typing produced Hi\n世界 with UTF-8 caret 9 and UTF-16 a11y caret 5
+PASS Left/Shift+Right/Backspace removed one UTF-8 codepoint across the CJK boundary
+PASS Home/Delete removed the first codepoint of the current line
+PASS IME preedit stayed uncommitted and commit 日本 appended at the caret
+PASS Cmd+A/Cmd+C/Backspace/Cmd+V round-tripped plain text with newline and CJK
+PASS Cmd+A/Cmd+X moved plain text to the clipboard and Cmd+V restored it
+PASS external plain-text paste preserved literal markup characters and Unicode
+PASS toolbar click blurred the textbox and clicking it restored a11y focus without losing value
+PASS select-all/backspace left a focused empty document with legal zero selection
+PASS empty/placeholder evidence screenshot bytes=110200 width=1280 height=1504 colors=199 hash=f21774d75f5b58d62172e3f6081f0cf03b1b195b0476ab932cba74629dad8c6a
+PASS close event-loop exit=0 window-removed
+SUMMARY PASS
+macos-rich-editor-smoke artifact-dir=/Volumes/Data/Code/NaxUI/docs/evidence/macos-p0-runtime-20261213-fixes/ime-focus
+macos-rich-editor-smoke screenshot=/Volumes/Data/Code/NaxUI/docs/evidence/macos-p0-runtime-20261213-fixes/ime-focus/native-rich-editor.png

@@ -1,0 +1,67 @@
+state initial
+a11y initial
+a11y-native initial
+drag 584 237 70 237
+a11y selection
+a11y-native selection
+click 77 174
+click 212 174
+click 349 174
+click 414 174
+a11y styled
+a11y-native styled
+click 484 174
+a11y cleared
+a11y-native cleared
+click 328 302
+a11y focused
+a11y-native focused
+type-exact Hi
+key enter
+type-exact 世界
+a11y typed
+a11y-native typed
+key left
+key shift-right
+a11y shift-selection
+a11y-native shift-selection
+key backspace
+a11y after-backspace
+a11y-native after-backspace
+key home
+key delete
+a11y after-delete
+a11y-native after-delete
+type-exact 世界
+a11y restored
+key end
+ime-mark 日本
+a11y ime-mark
+ime-commit 日本
+a11y ime-commit
+a11y-native ime-commit
+key cmd-a
+a11y all
+a11y-native all
+key cmd-c
+key backspace
+a11y copy-backspace
+key cmd-v
+a11y copy-paste
+key cmd-a
+key cmd-x
+a11y cut
+key cmd-v
+a11y cut-paste
+key cmd-a
+key cmd-v
+a11y plain-paste
+click 77 174
+a11y focus-out
+click 328 302
+a11y focus-back
+key cmd-a
+key backspace
+a11y final-empty
+a11y-native final-empty
+close

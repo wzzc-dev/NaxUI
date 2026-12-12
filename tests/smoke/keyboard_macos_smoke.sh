@@ -269,6 +269,21 @@ fi
 AFTER_COMMAND_SHOT="$(shot after-command)"
 echo "PASS Command+A down/up meta=1 last=1010 clicks=0 $AFTER_COMMAND_SHOT"
 
+MARK="$(log_mark)"
+key_inject key 0 flags=meta repeat=1
+wait_log_after "$MARK" \
+    "last=1010 direction=down shift=0 ctrl=0 alt=0 meta=1 repeat=1" 12
+wait_log_after "$MARK" \
+    "last=1010 direction=up shift=0 ctrl=0 alt=0 meta=1 repeat=0" 12
+LAST_COMMAND_REPEAT_LINE="$(last_keyboard_line)"
+if [[ "$LAST_COMMAND_REPEAT_LINE" != *"last=1010 direction=up"* ||
+      "$LAST_COMMAND_REPEAT_LINE" != *"meta=1 repeat=0"* ||
+      "$LAST_COMMAND_REPEAT_LINE" != *"clicks=0"* ]]; then
+    fail "Command+A repeat did not finish with meta=1 repeat=0 up: $LAST_COMMAND_REPEAT_LINE"
+fi
+AFTER_COMMAND_REPEAT_SHOT="$(shot after-command-repeat)"
+echo "PASS Command+A repeat down/up meta=1 repeat=0 clicks=0 $AFTER_COMMAND_REPEAT_SHOT"
+
 control close
 wait_log "SMOKE action=close requested" 15
 for ((i = 0; i < 100; i += 1)); do
@@ -291,4 +306,4 @@ fi
 
 echo "SUMMARY PASS"
 echo "keyboard-macos-smoke artifacts=$OUTDIR"
-echo "keyboard-macos-smoke screenshots: initial.png after-right.png after-repeat.png after-command.png"
+echo "keyboard-macos-smoke screenshots: initial.png after-right.png after-repeat.png after-command.png after-command-repeat.png"

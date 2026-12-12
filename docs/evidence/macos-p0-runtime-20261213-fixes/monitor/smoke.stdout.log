@@ -1,0 +1,3 @@
+monitor-probe: count=1 primary=0 window_monitor=0 window_scale_milli=2000
+monitor-probe: monitor=0 primary=1 x=0 y=0 width=1920 height=1080 work_x=0 work_y=30 work_width=1920 work_height=986 scale_milli=2000 valid=1
+RENDER backend=metal first-frame=1 frames=1 drawable=960x640 device=Apple M4 text=glyph-atlas+color-textures glyphs=4 quads=100 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=37

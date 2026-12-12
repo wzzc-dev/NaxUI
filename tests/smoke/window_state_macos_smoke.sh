@@ -549,10 +549,17 @@ if (( LAST_SHOT_H < CONTENT_H * SCALE - 4 * SCALE ||
       LAST_SHOT_H > CONTENT_H * SCALE + 4 * SCALE )); then
     fail "borderless screenshot height $LAST_SHOT_H, expected about $((CONTENT_H * SCALE))"
 fi
+control key-state 0
+wait_log "SMOKE action=key-state id=0" 10
+KEY_STATE_LINE="$(grep -F 'SMOKE action=key-state id=0' "$LOG" | tail -n 1)"
+assert_probe "$KEY_STATE_LINE" can-key 1
+assert_probe "$KEY_STATE_LINE" key 1
+assert_probe "$KEY_STATE_LINE" can-main 1
+assert_probe "$KEY_STATE_LINE" responder 1
 REPORT_LINE="$(report_state)"
 assert_probe "$REPORT_LINE" mode 0
 assert_probe "$REPORT_LINE" borderless 1
-echo "PASS borderless-on removed titlebar height=${LAST_SHOT_H}px"
+echo "PASS borderless-on mode=restored canBecomeKey=1 keyboard focus kept height=${LAST_SHOT_H}px"
 
 send_action 124 maximize 0.8 window
 assert_probe "$LAST_PROBE_LINE" result unsupported
@@ -594,6 +601,29 @@ REPORT_LINE="$(report_state)"
 assert_probe "$REPORT_LINE" mode 0
 assert_probe "$REPORT_LINE" borderless 0
 echo "PASS borderless-off restored titlebar"
+window_info
+BORDERLESS_OFF_BOUNDS="$(info_field bounds)"
+IFS=',' read -r POST_X POST_Y POST_W POST_H <<<"$BORDERLESS_OFF_BOUNDS"
+
+send_action 124 maximize 1.8 window
+assert_probe "$LAST_PROBE_LINE" result ok
+assert_probe "$LAST_PROBE_LINE" detail none
+assert_probe "$LAST_PROBE_LINE" mode 1
+assert_probe "$LAST_PROBE_LINE" mode_name maximized
+wait_bounds "$WORK_X" "$WORK_Y" "$WORK_W" "$WORK_H" 10 15 "maximized-after-borderless"
+REPORT_LINE="$(report_state)"
+assert_probe "$REPORT_LINE" mode 1
+echo "PASS maximize after borderless-off mode=1 work-area bounds"
+
+send_action 115 restore 1.2 window
+assert_probe "$LAST_PROBE_LINE" result ok
+assert_probe "$LAST_PROBE_LINE" detail none
+assert_probe "$LAST_PROBE_LINE" mode 0
+assert_probe "$LAST_PROBE_LINE" mode_name restored
+wait_bounds "$POST_X" "$POST_Y" "$POST_W" "$POST_H" 6 12 "restored-after-borderless"
+REPORT_LINE="$(report_state)"
+assert_probe "$REPORT_LINE" mode 0
+echo "PASS restore after borderless-off mode=0 bounds=$BORDERLESS_OFF_BOUNDS"
 
 send_action 126 minimize 0.9 desktop
 assert_probe "$LAST_PROBE_LINE" result ok
@@ -605,6 +635,16 @@ if (( LAST_SHOT_W <= 0 || LAST_SHOT_H <= 0 )); then
     fail "minimized desktop screenshot has invalid dimensions"
 fi
 echo "PASS minimize mode=2 onscreen=0 desktop shot"
+
+control set-mode 0 0
+wait_log "SMOKE action=set-mode id=0 requested=0 result=1" 10
+RESTORE_LINE="$(grep -F 'SMOKE action=set-mode id=0 requested=0 result=1' "$LOG" | tail -n 1)"
+assert_probe "$RESTORE_LINE" observed 0
+wait_onscreen 1 10 "restored-from-minimize"
+REPORT_LINE="$(report_state)"
+assert_probe "$REPORT_LINE" mode 0
+assert_probe "$REPORT_LINE" mode_name restored
+echo "PASS minimize restore observed=restored onscreen=1"
 
 control close
 wait_log "SMOKE action=close requested" 15
