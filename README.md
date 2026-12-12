@@ -128,13 +128,17 @@ NaxUI 的设计目标是让界面代码保持 Nax 的值语义：视图函数返
 
 一次交互的基本流程是：
 
-1. 事件（点击、输入、复选框/开关变化、select/range/toggle、滚动）通过 `event_t` union 到达；
+1. 事件（点击、输入、复选框/开关变化、select/range/toggle、滚动、pointer 生命周期、wheel、focus/blur）通过 `event_t` union 到达；
 2. 事件闭包更新 signal 或普通值；
 3. 重新执行视图函数，得到新的 `node_t` 树；
 4. 核心执行 `measure`/`arrange`，生成 `box_t` 布局树；
 5. 通过 `canvas_t` 接口按后端绘制。
 
 核心没有保留树 diff；输入焦点、光标和选区依靠稳定的下标路径恢复。`node_t.path`、signal 订阅和 `canvas_t` 是后续局部重绘和后端扩展的插入点；动画 v1 把补间参数放在 `node_t` 上，由 native paint 或 Web CSS 按当前时钟解析。
+
+### 事件模型
+
+`event_t` 统一表示点击、输入、表单变化、滚动以及新增的 `pointer_down`/`pointer_up`/`pointer_cancel`、`wheel`、`focus`/`blur`。`dispatch` 按稳定路径执行 capture → target → bubble；pointer 生命周期由值语义 `pointer_capture_t` 保存 press target，`dispatch_pointer` 只把匹配 pointer id 的 move/up/cancel 重路由到该目标，空路径、竞争指针和失效路径都 fail closed。Native 鼠标按下建立 capture，拖拽/抬起回到 press target，窗口失焦发 `pointer_cancel`；wheel 在滚动链之前按命中路径派发，焦点变化按 blur(old) → focus(new) 顺序派发。Web 通过 `data-pointer-down/up/cancel`、`data-wheel`、`data-focus`/`data-blur` marker 映射真实 DOM 事件；HTTP 请求无跨请求状态，因此 Web 不做服务端 pointer capture，press-A/release-B 只在浏览器侧 best effort 重路由。触控复用 `PointerEvent`，但当前只跟踪最近一次 press target。
 
 ### 后端契约与布局
 
@@ -971,7 +975,7 @@ macOS arm64 上的三框架 UI 性能基准、每轮原始测量、profile 和�
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | 本轮 Linux pinned 全量：`tests/tests.n` **62/62**（含文本测量缓存 4 项、layout/arrange/paint 整树缓存 15 项）；`tests/keyboard/keyboard.n` **8/8**；`tests/events/events.n` **10/10**；`tests/rich_text/rich_text.n` **15/15**；`tests/markdown/markdown.n` **14/14**；`tests/rich_editor/rich_editor.n` **18/18**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/web_layout_primitives/serializer/serializer.n` **2/2**；`tests/rtl_transform/rtl_transform.n` **13/13**；`tests/float_constants/float_constants.n` **2/2**；`tests/widgets/widgets.n` **26/26**；`tests/controls_wave1/controls_wave1.n` **13/13**；`tests/web_widgets/controls_wave1/controls_wave1.n` **8/8**；`tests/overlays/overlays.n` **20/20**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **12/12**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/desktop_lifecycle/desktop_lifecycle.n` **14/14**；`tests/svg/svg.n` **17/17**；`tests/fuzz/fuzz.n` **5/5**（共 318/318） |
+| Nax 核心测试 | `./scripts/test-nax.sh`（macOS 用 `test-nax-macos.sh`，Windows 用 `test-nax.ps1`） | 本轮 Linux pinned 全量：`tests/tests.n` **62/62**（含文本测量缓存 4 项、layout/arrange/paint 整树缓存 15 项）；`tests/keyboard/keyboard.n` **8/8**；`tests/events/events.n` **15/15**；`tests/rich_text/rich_text.n` **15/15**；`tests/markdown/markdown.n` **14/14**；`tests/rich_editor/rich_editor.n` **18/18**；`tests/alignment/alignment.n` **9/9**；`tests/layout_primitives/layout_primitives.n` **21/21**；`tests/web_layout_primitives/serializer/serializer.n` **2/2**；`tests/rtl_transform/rtl_transform.n` **13/13**；`tests/float_constants/float_constants.n` **2/2**；`tests/widgets/widgets.n` **26/26**；`tests/controls_wave1/controls_wave1.n` **13/13**；`tests/web_widgets/controls_wave1/controls_wave1.n` **8/8**；`tests/overlays/overlays.n` **20/20**；`tests/tooltip/tooltip.n` **10/10**；`tests/visuals/visuals.n` **12/12**；`tests/accessibility_labels/accessibility_labels.n` **1/1**；`tests/desktop/desktop.n` **4/4**；`tests/multiwindow/multiwindow.n` **7/7**；`tests/desktop_shell/desktop_shell.n` **7/7**；`tests/desktop_lifecycle/desktop_lifecycle.n` **14/14**；`tests/svg/svg.n` **17/17**；`tests/fuzz/fuzz.n` **5/5**（共 323/323） |
 | 开发者 CLI smoke | `./tests/cli/naxui_cli_smoke.sh --quick` 或 `--full` | quick：三个模板 init/doctor/test 发现与 fail-closed 负例，含 `screenshot --help` 与 `agent capabilities`（本轮 152 项全通过）；full：本轮 **210 项全通过**，含真实 native 构建、三模板 PNG snapshot、`screenshot` 按 PNG IHDR 的尺寸断言、`agent` 信封、失败测试和 watch 重建/清理；evidence 在 `test-results/cli/` |
 | macOS desktop services smoke | `./tests/smoke/macos_desktop_smoke.sh` | Aqua 真实 NSMenu/右键 popup、NSOpenPanel/NSSavePanel/NSAlert、Carbon hotkey 注册/注销、callback/repaint、截图与关闭 |
 | Web HTTP/滚动 smoke | `./tests/smoke/web_smoke.sh` | 真实 Nax HTTP server；同一 Cookie jar 的滚动状态 |
@@ -1064,7 +1068,7 @@ arm64 构建还会对 native 产物运行 `scripts/check-function-size.py`：任
 
 ### 其他未完成或范围外
 
-- 事件传播是 NaxUI 自己的命中路径语义，不是完整 DOM 事件系统：click 在 Native 指针、`tap_at` 和 Web `data-click` 上都走 capture → target → bubble，通用 `event_captures`/`event_bubbles` 由 `dispatch`/`dispatch_focused` 驱动，但 Web 还没有把 pointer/key/wheel 全量映射成通用传播事件；没有 once/passive/AbortSignal、事件优先级队列或跨窗口传播。禁用节点自身不执行回调，但其子节点仍可收到事件。
+- 事件传播是 NaxUI 自己的命中路径语义，不是完整 DOM 事件系统：click 在 Native 指针、`tap_at` 和 Web `data-click` 上都走 capture → target → bubble，通用 `event_captures`/`event_bubbles` 由 `dispatch`/`dispatch_focused` 驱动；Web 已把 pointer 生命周期/wheel/focus/blur 映射到通用传播事件，但 key 仍未全量映射，且 HTTP 无跨请求状态，Web pointer capture 只做浏览器侧 best effort，不提供多指/触控捕获或跨请求状态。没有 once/passive/AbortSignal、事件优先级队列或跨窗口传播。禁用节点自身不执行回调，但其子节点仍可收到事件。
 - 布局已支持 aspect、absolute、sibling z-index、四边 sticky、横向/双轴滚动、按轴 wheel/键盘嵌套滚动链、Native 横纵自定义 scrollbar 和 row baseline，但还不是完整 CSS flex/grid：`z()` 只排序同一父节点的兄弟，不是完整 CSS stacking context（不处理祖先 context、3D/transform 或跨祖先层级）；sticky 只作用于直接滚动子节点，嵌套 sticky 和任意 overflow 祖先的 CSS sticky 未实现；baseline 只覆盖 row/row wrap，column/grid 不高仿 CSS baseline；Web 仍使用浏览器原生 overflow scrollbar，没有通用 CSS scrollbar、惯性/回弹或原生主题；Native scrollbar 的真实交互证据只在 macOS arm64 Aqua，Linux/Windows 仅覆盖共享代码/CI 编译，不声明 GUI parity；嵌套滚动不改变 `scroll_to`、滚动恢复和虚拟列表物化契约；虚拟列表按可见窗口物化，不是惰性节点树。
 - 方向感知布局覆盖 LTR/RTL 最近祖先继承、start/end 逻辑边、row/row wrap/grid 主轴镜像、文本 start/end 对齐和同一几何上的命中/裁剪/焦点；它不是完整 Unicode BiDi 引擎，没有 bidi reordering、混合方向 run 的复杂 shaping 或完整 CSS `direction`/`unicode-bidi` 规则。受限 transform 只有 translate/centered scale/centered rotate，固定顺序且不改变布局占位；没有任意矩阵、skew、3D、独立 transform-origin、透视、祖先 transform context 或完整 stacking context。Transitions 只插值已存在的数值/颜色/token 和 transform，不动画布局尺寸；只有显式 `.transition()` 的节点参与。真实 RTL/transform/transition GUI 交互证据在 macOS arm64 Aqua/Metal、Playwright 三引擎和 Linux GTK3+GtkGLArea/X11-EGL/Cairo 上已捕获；Windows Win32/DIB 已接入同一 1e6 定点 affine、局部 clip 和 transformed 图元/文本，并有纯 C 数值测试与 DIB 离屏快照 smoke，但仍缺交互式 GUI 点击/窗口截图证据；portable 仍是 fail-closed identity，不声称 GUI parity。
 - 表单控件只实现常用单值/单选/受控多选语义：radio group 的 roving focus、select 搜索和多选已接通，但搜索只做大小写不敏感 substring、不提供异步/远程 options/fuzzy ranking 或逐 option disabled 多选；slider 只有整数步长，tree 只展开可见项且没有虚拟化/多选/拖放；这些控件也不提供平台原生主题渲染。

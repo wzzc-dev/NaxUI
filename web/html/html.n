@@ -855,6 +855,24 @@ fn data_attrs_base(ui.node_t n, string path):string {
         n.kind == ui.kind_t.TREE_ITEM) {
         out += ' data-click="1"'
     }
+    if n.pointer_downs.len() > 0 {
+        out += ' data-pointer-down="1"'
+    }
+    if n.pointer_ups.len() > 0 {
+        out += ' data-pointer-up="1"'
+    }
+    if n.pointer_cancels.len() > 0 {
+        out += ' data-pointer-cancel="1"'
+    }
+    if n.wheels.len() > 0 {
+        out += ' data-wheel="1"'
+    }
+    if n.focuses.len() > 0 {
+        out += ' data-focus="1"'
+    }
+    if n.blurs.len() > 0 {
+        out += ' data-blur="1"'
+    }
     if (n.changes.len() > 0 && n.kind != ui.kind_t.RADIO_GROUP &&
         n.kind != ui.kind_t.TREE) ||
        n.kind == ui.kind_t.RADIO || n.kind == ui.kind_t.SWITCH {
@@ -3023,6 +3041,16 @@ let focusTooltipToken=0;
 let focusTooltipSuppressed=false;
 let lastPointerDownAt=-1000000;
 let lastKeyAt=-1000000;
+let pointerPressPath="";
+let pointerPressX=0;
+let pointerPressY=0;
+let pointerPressButton=0;
+let pointerPressShift="0";
+let pointerPressCtrl="0";
+let pointerPressAlt="0";
+let pointerPressMeta="0";
+let focusMarkerPath="";
+let lastBlurPath="";
 let expectedScrolls={};
 function csrfToken(){
 const meta=document.querySelector('meta[name="naxui-csrf-token"]');
@@ -4663,6 +4691,132 @@ richSync(editor,{force:true,suppressRender:true});
 richPointerEditorPath="";
 }
 },true);
+function markerElement(target,marker){
+return target&&target.closest?target.closest("["+marker+"='1']"):null;
+}
+function markerPath(target,marker){
+const el=markerElement(target,marker);
+return el?el.getAttribute("data-path")||"":"";
+}
+function eventCoord(value){
+const n=Number(value);
+return isFinite(n)?Math.round(n):0;
+}
+function eventButton(e,fallback){
+const n=Number(e.button);
+if(!isFinite(n)||n<0){return fallback===undefined?0:fallback;}
+return Math.round(n);
+}
+function pointerFields(e,button,x,y){
+return {
+x:eventCoord(x),
+y:eventCoord(y),
+button:eventButton(e,button),
+shift:e.shiftKey?"1":"0",
+ctrl:e.ctrlKey?"1":"0",
+alt:e.altKey?"1":"0",
+meta:e.metaKey?"1":"0"
+};
+}
+function rememberPointerPress(e,path){
+pointerPressPath=path;
+pointerPressX=eventCoord(e.clientX);
+pointerPressY=eventCoord(e.clientY);
+pointerPressButton=eventButton(e,0);
+pointerPressShift=e.shiftKey?"1":"0";
+pointerPressCtrl=e.ctrlKey?"1":"0";
+pointerPressAlt=e.altKey?"1":"0";
+pointerPressMeta=e.metaKey?"1":"0";
+}
+function cancelPointerPress(){
+if(!pointerPressPath){return;}
+const path=pointerPressPath;
+const fields={
+x:pointerPressX,
+y:pointerPressY,
+button:pointerPressButton,
+shift:pointerPressShift,
+ctrl:pointerPressCtrl,
+alt:pointerPressAlt,
+meta:pointerPressMeta
+};
+pointerPressPath="";
+send(path,"pointercancel","",undefined,undefined,fields);
+}
+document.addEventListener("pointerdown",function(e){
+const path=markerPath(e.target,"data-pointer-down");
+if(!path){return;}
+rememberPointerPress(e,path);
+send(path,"pointerdown","",undefined,undefined,
+    pointerFields(e,eventButton(e,0),e.clientX,e.clientY));
+},true);
+document.addEventListener("pointerup",function(e){
+const releasePath=markerPath(e.target,"data-pointer-up");
+if(!pointerPressPath){
+if(releasePath){
+send(releasePath,"pointerup","",undefined,undefined,
+    pointerFields(e,eventButton(e,pointerPressButton),e.clientX,e.clientY));
+}
+} else if(releasePath===pointerPressPath){
+send(releasePath,"pointerup","",undefined,undefined,
+    pointerFields(e,eventButton(e,pointerPressButton),e.clientX,e.clientY));
+} else {
+send(pointerPressPath,"pointerup","",undefined,undefined,{
+x:pointerPressX,
+y:pointerPressY,
+button:pointerPressButton,
+shift:pointerPressShift,
+ctrl:pointerPressCtrl,
+alt:pointerPressAlt,
+meta:pointerPressMeta
+});
+}
+pointerPressPath="";
+},true);
+document.addEventListener("pointercancel",function(e){
+const directPath=markerPath(e.target,"data-pointer-cancel");
+const path=directPath||pointerPressPath;
+if(path){
+const x=directPath?e.clientX:pointerPressX;
+const y=directPath?e.clientY:pointerPressY;
+send(path,"pointercancel","",undefined,undefined,
+    pointerFields(e,eventButton(e,pointerPressButton),x,y));
+}
+pointerPressPath="";
+},true);
+function sendFocusPath(path){
+if(!path||path===focusMarkerPath){return;}
+focusMarkerPath=path;
+send(path,"focus","");
+}
+function sendBlurPath(path){
+if(!path){return;}
+lastBlurPath=path;
+send(path,"blur","");
+}
+function sendActiveFocusMarker(){
+sendFocusPath(markerPath(document.activeElement,"data-focus"));
+}
+document.addEventListener("focusin",function(e){
+lastBlurPath="";
+sendFocusPath(markerPath(e.target,"data-focus"));
+});
+document.addEventListener("focusout",function(e){
+const blurEl=markerElement(e.target,"data-blur");
+const oldFocusEl=markerElement(e.target,"data-focus");
+const nextFocusEl=e.relatedTarget&&e.relatedTarget.closest?
+    e.relatedTarget.closest("[data-focus='1']"):null;
+const staysWithin=oldFocusEl&&nextFocusEl&&oldFocusEl===nextFocusEl;
+if(staysWithin){return;}
+if(blurEl&&!(e.relatedTarget&&blurEl.contains(e.relatedTarget))){
+const path=blurEl.getAttribute("data-path")||"";
+if(path&&path!==lastBlurPath){sendBlurPath(path);}
+}
+if(focusMarkerPath){
+const oldPath=oldFocusEl?oldFocusEl.getAttribute("data-path")||"":"";
+if(!oldFocusEl||focusMarkerPath===oldPath){focusMarkerPath="";}
+}
+});
 document.addEventListener("pointermove",function(e){
 pointerInWindow=true;
 syncHoverFromPoint(e.clientX,e.clientY,true,true);
@@ -5212,6 +5366,18 @@ else if(Number(e.deltaMode)===2){
 dx*=(e.target&&e.target.clientWidth)||window.innerWidth||1;
 dy*=(e.target&&e.target.clientHeight)||window.innerHeight||1;
 }
+const wheelTarget=e.target&&e.target.closest?e.target.closest("[data-wheel='1']"):null;
+if(wheelTarget){
+const path=wheelTarget.getAttribute("data-path")||"";
+if(path){
+send(path,"wheel","",undefined,undefined,{
+x:eventCoord(e.clientX),
+y:eventCoord(e.clientY),
+delta_x:Math.round(dx),
+delta_y:Math.round(dy)
+});
+}
+}
 let applied=false;
 if(dx!==0){
 const xchain=scrollChainForElement(e.target,"x",false);
@@ -5228,6 +5394,16 @@ pointerInWindow=false;
 hideAllTooltips(true);
 hoveredChain=[];
 scheduleHoverTransition();
+cancelPointerPress();
+if(focusMarkerPath){
+const path=focusMarkerPath;
+focusMarkerPath="";
+if(path!==lastBlurPath){sendBlurPath(path);}
+}
+});
+window.addEventListener("focus",function(){
+lastBlurPath="";
+sendActiveFocusMarker();
 });
 window.addEventListener("resize",function(){
 renderTooltipState();
@@ -5239,6 +5415,15 @@ pointerInWindow=false;
 hideAllTooltips(true);
 hoveredChain=[];
 scheduleHoverTransition();
+cancelPointerPress();
+if(focusMarkerPath){
+const path=focusMarkerPath;
+focusMarkerPath="";
+if(path!==lastBlurPath){sendBlurPath(path);}
+}
+} else {
+lastBlurPath="";
+sendActiveFocusMarker();
 }
 });
 syncAllSelects();

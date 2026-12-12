@@ -192,6 +192,261 @@ test 'stopped native tap does not toggle the target' {
     testing.assert(bubbles.get() == 0)
 }
 
+test 'pointer lifecycle events carry fields and preserve propagation order' {
+    var order = ui.signal<string>('')
+    var button = ui.signal<int>(-1)
+    var flags = ui.signal<string>('')
+    var target_x = ui.signal<int>(0)
+    var target_y = ui.signal<int>(0)
+    var target_kind = ui.signal<string>('')
+    var root = ui.column()
+        .on_event_capture(fn(ui.event_t ev, ref<ui.propagation_t> p) {
+            match ev {
+                is ui.event_t.pointer_down d -> {
+                    order.set(order.get() + 'C')
+                }
+                is ui.event_t.pointer_up u -> {
+                    order.set(order.get() + 'C')
+                }
+                is ui.event_t.pointer_cancel c -> {
+                    order.set(order.get() + 'C')
+                }
+                _ -> {
+                }
+            }
+        })
+        .on_event_bubble(fn(ui.event_t ev, ref<ui.propagation_t> p) {
+            match ev {
+                is ui.event_t.pointer_down d -> {
+                    order.set(order.get() + 'B')
+                }
+                is ui.event_t.pointer_up u -> {
+                    order.set(order.get() + 'B')
+                }
+                is ui.event_t.pointer_cancel c -> {
+                    order.set(order.get() + 'B')
+                }
+                _ -> {
+                }
+            }
+        })
+        .with_children([
+            ui.button('target')
+                .on_pointer_down(fn(ui.pointer_lifecycle_ev_t p) {
+                    order.set(order.get() + 'd')
+                    button.set(p.button)
+                    target_x.set(p.x)
+                    target_y.set(p.y)
+                    target_kind.set('down')
+                    var next = ''
+                    if p.shift { next += 's' }
+                    if p.ctrl { next += 'c' }
+                    if p.alt { next += 'a' }
+                    if p.meta { next += 'm' }
+                    flags.set(next)
+                })
+                .on_pointer_up(fn(ui.pointer_lifecycle_ev_t p) {
+                    order.set(order.get() + 'u')
+                    target_kind.set('up')
+                })
+                .on_pointer_cancel(fn(ui.pointer_lifecycle_ev_t p) {
+                    order.set(order.get() + 'x')
+                    target_kind.set('cancel')
+                }),
+        ])
+
+    ui.dispatch(root, ui.pointer_down('0.0', 12, 18, 0, true, false, false, false))
+    ui.dispatch(root, ui.pointer_up('0.0', 13, 19, 0, false, true, false, false))
+    ui.dispatch(root, ui.pointer_cancel('0.0', 14, 20, 0, false, false, true, true))
+    testing.assert(order.get() == 'CdBCuBCxB')
+    testing.assert(button.get() == 0)
+    testing.assert(flags.get() == 's')
+    testing.assert(target_x.get() == 12)
+    testing.assert(target_y.get() == 18)
+    testing.assert(target_kind.get() == 'cancel')
+    testing.assert(ui.event_path(ui.pointer_down('0.0', 0, 0, 0, false, false, false, false)) == '0.0')
+    testing.assert(ui.event_path(ui.pointer_up('0.0', 0, 0, 0, false, false, false, false)) == '0.0')
+    testing.assert(ui.event_path(ui.pointer_cancel('0.0', 0, 0, 0, false, false, false, false)) == '0.0')
+}
+
+test 'wheel event carries deltas and coordinates through capture and target' {
+    var captures = ui.signal<int>(0)
+    var bubbles = ui.signal<int>(0)
+    var dx = ui.signal<int>(0)
+    var dy = ui.signal<int>(0)
+    var x = ui.signal<int>(0)
+    var y = ui.signal<int>(0)
+    var root = ui.column()
+        .on_event_capture(fn(ui.event_t ev, ref<ui.propagation_t> p) {
+            match ev {
+                is ui.event_t.wheel w -> {
+                    captures.set(captures.get() + 1)
+                }
+                _ -> {
+                }
+            }
+        })
+        .on_event_bubble(fn(ui.event_t ev, ref<ui.propagation_t> p) {
+            match ev {
+                is ui.event_t.wheel w -> {
+                    bubbles.set(bubbles.get() + 1)
+                }
+                _ -> {
+                }
+            }
+        })
+        .with_children([
+            ui.column().on_wheel(fn(ui.wheel_ev_t w) {
+                dx.set(w.delta_x)
+                dy.set(w.delta_y)
+                x.set(w.x)
+                y.set(w.y)
+            }),
+        ])
+
+    ui.dispatch(root, ui.wheel('0.0', 31, 47, -4, 9))
+    testing.assert(captures.get() == 1)
+    testing.assert(bubbles.get() == 1)
+    testing.assert(dx.get() == -4)
+    testing.assert(dy.get() == 9)
+    testing.assert(x.get() == 31)
+    testing.assert(y.get() == 47)
+    testing.assert(ui.event_path(ui.wheel('0.0', 0, 0, 1, 2)) == '0.0')
+}
+
+test 'value pointer capture routes gesture back to the press target' {
+    var a_moves = ui.signal<int>(0)
+    var b_moves = ui.signal<int>(0)
+    var a_ups = ui.signal<int>(0)
+    var b_ups = ui.signal<int>(0)
+    var a_cancels = ui.signal<int>(0)
+    var root = ui.column().with_children([
+        ui.button('a')
+            .on_pointer_move(fn(int x, int y) {
+                a_moves.set(a_moves.get() + 1)
+            })
+            .on_pointer_up(fn(ui.pointer_lifecycle_ev_t p) {
+                a_ups.set(a_ups.get() + 1)
+            })
+            .on_pointer_cancel(fn(ui.pointer_lifecycle_ev_t p) {
+                a_cancels.set(a_cancels.get() + 1)
+            }),
+        ui.button('b')
+            .on_pointer_move(fn(int x, int y) {
+                b_moves.set(b_moves.get() + 1)
+            })
+            .on_pointer_up(fn(ui.pointer_lifecycle_ev_t p) {
+                b_ups.set(b_ups.get() + 1)
+            }),
+    ])
+
+    var capture = ui.pointer_capture()
+    capture = ui.dispatch_pointer(
+        root, capture, 7,
+        ui.pointer_down('0.0', 3, 4, 0, false, false, false, false),
+    )
+    testing.assert(capture.active)
+    testing.assert(capture.path == '0.0')
+    testing.assert(capture.pointer_id == 7)
+
+    capture = ui.dispatch_pointer(root, capture, 7, ui.pointer_move('0.1', 20, 30))
+    testing.assert(a_moves.get() == 1)
+    testing.assert(b_moves.get() == 0)
+
+    capture = ui.dispatch_pointer(
+        root, capture, 7,
+        ui.pointer_up('0.1', 21, 31, 0, false, false, false, false),
+    )
+    testing.assert(a_ups.get() == 1)
+    testing.assert(b_ups.get() == 0)
+    testing.assert(!capture.active)
+
+    capture = ui.dispatch_pointer(
+        root, capture, 7,
+        ui.pointer_cancel('0.1', 22, 32, 0, false, false, false, false),
+    )
+    testing.assert(a_cancels.get() == 0)
+    testing.assert(!capture.active)
+}
+
+test 'pointer capture fails closed for empty and competing pointers' {
+    var a_moves = ui.signal<int>(0)
+    var b_moves = ui.signal<int>(0)
+    var root = ui.column().with_children([
+        ui.button('a').on_pointer_move(fn(int x, int y) {
+            a_moves.set(a_moves.get() + 1)
+        }),
+        ui.button('b').on_pointer_move(fn(int x, int y) {
+            b_moves.set(b_moves.get() + 1)
+        }),
+    ])
+
+    var capture = ui.pointer_capture()
+    capture = ui.dispatch_pointer(
+        root, capture, 1,
+        ui.pointer_down('', 0, 0, 0, false, false, false, false),
+    )
+    testing.assert(!capture.active)
+
+    capture = ui.dispatch_pointer(
+        root, capture, 1,
+        ui.pointer_down('0.0', 0, 0, 0, false, false, false, false),
+    )
+    var competing = ui.dispatch_pointer(
+        root, capture, 2,
+        ui.pointer_down('0.1', 0, 0, 0, false, false, false, false),
+    )
+    testing.assert(competing.active)
+    testing.assert(competing.pointer_id == 1)
+    testing.assert(competing.path == '0.0')
+
+    ui.dispatch_pointer(root, competing, 2, ui.pointer_move('0.1', 1, 2))
+    testing.assert(a_moves.get() == 0)
+    testing.assert(b_moves.get() == 1)
+}
+
+test 'focus transition dispatches blur then focus against both trees' {
+    var order = ui.signal<string>('')
+    var old_root = ui.column().with_children([
+        ui.button('old')
+            .on_blur(fn() {
+                order.set(order.get() + 'b')
+            })
+            .on_event_capture(fn(ui.event_t ev, ref<ui.propagation_t> p) {
+                match ev {
+                    is ui.event_t.blur b -> {
+                        order.set(order.get() + 'C')
+                    }
+                    _ -> {
+                    }
+                }
+            }),
+    ])
+    var new_root = ui.column().with_children([
+        ui.button('new')
+            .on_focus(fn() {
+                order.set(order.get() + 'f')
+            })
+            .on_event_bubble(fn(ui.event_t ev, ref<ui.propagation_t> p) {
+                match ev {
+                    is ui.event_t.focus f -> {
+                        order.set(order.get() + 'B')
+                    }
+                    _ -> {
+                    }
+                }
+            }),
+    ])
+
+    ui.dispatch_focus_change(old_root, '0.0', new_root, '0.0')
+    testing.assert(order.get() == 'CbfB')
+    testing.assert(ui.focus_transition('0.0', '0.0').len() == 0)
+    testing.assert(ui.focus_transition('', '0.0').len() == 1)
+    testing.assert(ui.focus_transition('0.0', '').len() == 1)
+    testing.assert(ui.event_path(ui.focus('0.0')) == '0.0')
+    testing.assert(ui.event_path(ui.blur('0.0')) == '0.0')
+}
+
 test 'disabled ancestors skip their handlers but keep the child chain' {
     var captures = ui.signal<int>(0)
     var locals = ui.signal<int>(0)
