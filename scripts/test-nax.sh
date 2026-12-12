@@ -34,6 +34,7 @@ NAX_TESTS=(
     tests/desktop_shell/desktop_shell.n
     tests/desktop_lifecycle/desktop_lifecycle.n
     tests/svg/svg.n
+    tests/fuzz/fuzz.n
 )
 
 if [[ $# -gt 0 ]]; then
