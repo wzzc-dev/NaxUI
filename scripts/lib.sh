@@ -32,6 +32,47 @@ naxui_target_fresh() {
     [[ -z "${newer}" ]]
 }
 
+# naxui_run_nax_test_suite <path>
+#
+# The pinned compiler exits 0 even when a test assertion fails, so checking the
+# process status alone lets a red suite pass CI. Capture the combined output,
+# fail on both the process status and Nax's failure markers, and leave the log
+# on disk when a suite fails so CI diagnostics still retain the exact lines.
+naxui_run_nax_test_suite() {
+    if [[ $# -ne 1 ]]; then
+        echo "error: naxui_run_nax_test_suite requires one test path" >&2
+        return 2
+    fi
+    local path="$1"
+    local output status
+    output="$(mktemp "${TMPDIR:-/tmp}/naxui-nax-test.XXXXXX")"
+
+    echo "== $path =="
+    set +e
+    NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test "$path" 2>&1 | tee "$output"
+    status=${PIPESTATUS[0]}
+    set -e
+
+    if [[ "$status" -ne 0 ]]; then
+        echo "error: nax test exited ${status} for ${path}" >&2
+        echo "       captured output: ${output}" >&2
+        return 1
+    fi
+
+    if grep -Eq \
+        'FAILED[[:space:]]*$|testing\.ASSERTION_FAILED|[1-9][0-9]* failed\.[[:space:]]*$' \
+        "$output"; then
+        echo "error: nax test reported assertion failures for ${path}" >&2
+        grep -En \
+            'FAILED[[:space:]]*$|testing\.ASSERTION_FAILED|[1-9][0-9]* failed\.[[:space:]]*$' \
+            "$output" >&2 || true
+        echo "       captured output: ${output}" >&2
+        return 1
+    fi
+
+    rm -f "$output"
+}
+
 naxui_require_linux_x86_64() {
     local host_os host_arch
     host_os="$(uname -s)"

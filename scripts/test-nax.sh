@@ -45,6 +45,5 @@ for path in "${NAX_TESTS[@]}"; do
         echo "error: test file not found: $path" >&2
         exit 2
     fi
-    echo "== $path =="
-    NAX_ROOT="$NAX_ROOT" "$NAX_BIN" test "$path"
+    naxui_run_nax_test_suite "$path"
 done

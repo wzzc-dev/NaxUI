@@ -33,7 +33,23 @@ $suites = @('tests/tests.n', 'tests/keyboard/keyboard.n', 'tests/events/events.n
 if ($Suite.Count -gt 0) { $suites = $Suite }
 foreach ($suite in $suites) {
     Write-Host "== $suite =="
-    & $nax test $suite
-    if ($LASTEXITCODE -ne 0) { throw "nax test failed for $suite" }
+    $log = Join-Path ([IO.Path]::GetTempPath()) ("naxui-nax-test-" + [guid]::NewGuid().ToString('N') + '.log')
+    & $nax test $suite 2>&1 | Tee-Object -FilePath $log
+    $status = $LASTEXITCODE
+    if ($status -ne 0) {
+        throw "nax test failed for $suite (exit $status); captured output: $log"
+    }
+
+    $lines = ([IO.File]::ReadAllText($log)) -split "\r?\n"
+    $assertionFailures = @($lines | Where-Object {
+        $_ -match 'FAILED\s*$' -or
+        $_ -match 'testing\.ASSERTION_FAILED' -or
+        $_ -match '[1-9][0-9]* failed\.'
+    })
+    if ($assertionFailures.Count -gt 0) {
+        $assertionFailures | ForEach-Object { Write-Host $_ }
+        throw "nax test reported assertion failures for $suite; captured output: $log"
+    }
+    Remove-Item -LiteralPath $log -Force
 }
 Write-Host 'all Nax suites passed'
