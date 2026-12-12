@@ -42,6 +42,32 @@ function Fail([string]$message) {
     $script:failures += $message
 }
 function Pass([string]$message) { Write-Host "PASS $message" }
+function Assert-ResourceHeaders([object[]]$Lines, [string]$Label, [string]$CacheControl) {
+    $expectations = @(
+        @{ Pattern = '^X-Content-Type-Options:\s*nosniff\s*$'; Description = 'X-Content-Type-Options: nosniff' },
+        @{ Pattern = '^Referrer-Policy:\s*same-origin\s*$'; Description = 'Referrer-Policy: same-origin' },
+        @{ Pattern = '^X-Frame-Options:\s*DENY\s*$'; Description = 'X-Frame-Options: DENY' },
+        @{ Pattern = '^Permissions-Policy:\s*camera=\(\), microphone=\(\), geolocation=\(\)\s*$'; Description = 'Permissions-Policy: camera=(), microphone=(), geolocation=()' }
+    )
+    foreach ($expectation in $expectations) {
+        if ($Lines | Where-Object { $_ -match $expectation.Pattern }) {
+            Pass "${Label} header present: $($expectation.Description)"
+        } else {
+            Fail "${Label} header missing: $($expectation.Description)"
+        }
+    }
+    $cachePattern = "^Cache-Control:\s*$([regex]::Escape($CacheControl))\s*$"
+    if ($Lines | Where-Object { $_ -match $cachePattern }) {
+        Pass "${Label} cache policy: $CacheControl"
+    } else {
+        Fail "${Label} cache policy missing: $CacheControl"
+    }
+    if ($Lines | Where-Object { $_ -match '^Content-Security-Policy:' }) {
+        Fail "${Label} must not emit an HTML Content-Security-Policy"
+    } else {
+        Pass "${Label} has no HTML Content-Security-Policy"
+    }
+}
 
 try {
     $healthy = $false
@@ -58,6 +84,19 @@ try {
         exit 1
     }
     Pass "health 200 on http://127.0.0.1:$Port"
+
+    $healthHeaders = Join-Path $OutDir 'health.headers'
+    $healthBody = Join-Path $OutDir 'health.body'
+    $healthCode = & $curl -s -D $healthHeaders -o $healthBody -w '%{http_code}' `
+        "http://127.0.0.1:$Port/health"
+    if ($healthCode -eq '200') {
+        Pass 'health route 200'
+    } else {
+        Fail "health route returned $healthCode"
+    }
+    if (Test-Path -LiteralPath $healthHeaders) {
+        Assert-ResourceHeaders (Get-Content -LiteralPath $healthHeaders) 'health route' 'no-store'
+    }
 
     $headers = Join-Path $OutDir 'headers.txt'
     $page = Join-Path $OutDir 'page.html'
@@ -113,16 +152,12 @@ try {
     } else {
         Fail "manifest Content-Type was $manifestType"
     }
-    if ($manifestHeaderLines | Where-Object { $_ -match '^Cache-Control:\s*public, max-age=3600' }) {
-        Pass 'manifest cache policy'
-    } else {
-        Fail 'manifest cache policy missing'
-    }
     if ($manifestHeaderLines | Where-Object { $_ -match '^Set-Cookie:' }) {
         Fail 'manifest route must not set a session cookie'
     } else {
         Pass 'manifest route is session-neutral'
     }
+    Assert-ResourceHeaders $manifestHeaderLines 'manifest route' 'public, max-age=3600'
     $manifest = [System.IO.File]::ReadAllText($manifestBody, [System.Text.Encoding]::UTF8)
     foreach ($marker in @('"display": "standalone"', '"theme_color": "#101828"', 'naxui-192.png', 'naxui-512.png')) {
         if ($manifest.Contains($marker)) { Pass "manifest marker present: $marker" } else { Fail "manifest marker missing: $marker" }
@@ -140,7 +175,8 @@ try {
     } else {
         Fail "service-worker Content-Type was $workerType"
     }
-    foreach ($header in @('^Cache-Control:\s*no-cache', '^Service-Worker-Allowed:\s*/', '^X-Content-Type-Options:\s*nosniff')) {
+    Assert-ResourceHeaders $workerHeaderLines 'service-worker route' 'no-cache'
+    foreach ($header in @('^Service-Worker-Allowed:\s*/')) {
         if ($workerHeaderLines | Where-Object { $_ -match $header }) {
             Pass "service-worker header present: $header"
         } else {
@@ -177,6 +213,7 @@ try {
             }
         }
         if ($magicOk) { Pass "icon PNG magic: $iconPath" } else { Fail "icon $iconPath did not return a PNG" }
+        Assert-ResourceHeaders (Get-Content -LiteralPath $iconHeaders) "asset $iconPath" 'public, max-age=3600'
     }
 
     $csrfMatch = [regex]::Match($html, '<meta name="naxui-csrf-token" content="([0-9a-f]{64})">')
@@ -195,6 +232,28 @@ try {
         --data 'path=0.1&event=scroll&value=-10' "http://127.0.0.1:$Port/event" -o $after50
     $html50 = [System.IO.File]::ReadAllText($after50, [System.Text.Encoding]::UTF8)
     if ($html50.Contains('scroll-total 50')) { Pass 'negative scroll delta 40 -> 50' } else { Fail 'negative scroll delta did not reach on_scroll' }
+
+    $missingRouteHeaders = Join-Path $OutDir 'missing-route.headers'
+    $missingRouteBody = Join-Path $OutDir 'missing-route.body'
+    $missingRouteCode = & $curl -s -D $missingRouteHeaders -o $missingRouteBody -w '%{http_code}' `
+        "http://127.0.0.1:$Port/definitely-missing"
+    if ($missingRouteCode -eq '404') {
+        Pass 'unmatched route returned 404'
+        Assert-ResourceHeaders (Get-Content -LiteralPath $missingRouteHeaders) 'unmatched route 404' 'no-store'
+    } else {
+        Fail "unmatched route returned $missingRouteCode, expected 404"
+    }
+
+    $invalidAssetHeaders = Join-Path $OutDir 'invalid-asset.headers'
+    $invalidAssetBody = Join-Path $OutDir 'invalid-asset.body'
+    $invalidAssetCode = & $curl -s -D $invalidAssetHeaders -o $invalidAssetBody -w '%{http_code}' `
+        "http://127.0.0.1:$Port/asset?path=../README.md"
+    if ($invalidAssetCode -eq '404') {
+        Pass 'invalid asset returned 404'
+        Assert-ResourceHeaders (Get-Content -LiteralPath $invalidAssetHeaders) 'invalid asset 404' 'no-store'
+    } else {
+        Fail "invalid asset returned $invalidAssetCode, expected 404"
+    }
 } finally {
     if ($server -and -not $server.HasExited) {
         Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue

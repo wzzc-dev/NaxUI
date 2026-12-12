@@ -1,0 +1,8 @@
+cwd=/home/chuang/Code/NaxUI
+command=NAXUI_FORCE_REBUILD=1 bash scripts/build-web.sh tests/web_events/web_events.n /tmp/naxui-web-events/build-evidence/web_events
+toolchain=nax v0.7.4 - release build 2026-12-12
+head=0fa6e7efedf12d96ab5b1895b71caac0fc8a173d
+branch=main
+date=2026-12-12T07:52:17+08:00
+build_exit=0
+080826443a9b4a1ba4e8fdd9c4e1b71a1f5e1b2c0cc6667c2fa83967f4b8a985  /tmp/naxui-web-events/build-evidence/web_events

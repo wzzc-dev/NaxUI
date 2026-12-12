@@ -11,6 +11,7 @@ NAXUI_WEB_TARGETS=(
     "examples/todo/todo.n:todo"
     "tests/web_scroll/web_scroll.n:web_scroll"
     "tests/web_e2e/web_e2e.n:web_e2e"
+    "tests/web_events/web_events.n:web_events"
     "tests/web_rtl_transform/web_rtl_transform.n:web_rtl_transform"
     "tests/web_layout_primitives/web_layout_primitives.n:web_layout_primitives"
     "tests/web_svg/web_svg.n:web_svg"

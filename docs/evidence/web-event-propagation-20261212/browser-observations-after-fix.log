@@ -1,0 +1,75 @@
+{
+  "engine": "chromium",
+  "browserVersion": "159.0.8154.6",
+  "rootDataClick": null,
+  "normalAncestorDataClick": null,
+  "blockedAncestorDataClick": null,
+  "normalButtonDataClick": "1",
+  "blockedButtonDataClick": "1",
+  "normalPath": "0.5.1.1",
+  "blockedPath": "0.6.1.0",
+  "normalAncestorPath": "0.5.1",
+  "blockedAncestorPath": "0.6.1",
+  "initialBodyText": "NaxUI · Web Click Propagation\nReal browser clicks enter core from the nearest data-click target path.\nnormal C=0 T=0 B=0 order=\nblocked C=0 T=0 B=0 order=\nobserved path=none\nNormal: ancestor capture, target click, ancestor bubble\nblank descendant\nNormal target\nBlocked: ancestor capture stops the event\nBlocked target",
+  "postsAfterNormal": [
+    "path=0.5.1.1&event=click&value="
+  ],
+  "postsAfterBlank": [
+    "path=0.5.1.1&event=click&value="
+  ],
+  "postsAfterBlocked": [
+    "path=0.5.1.1&event=click&value=",
+    "path=0.6.1.0&event=click&value="
+  ],
+  "finalBodyText": "NaxUI · Web Click Propagation\nReal browser clicks enter core from the nearest data-click target path.\nnormal C=1 T=1 B=1 order=CTB\nblocked C=1 T=0 B=0 order=C\nobserved path=0.6.1.0\nNormal: ancestor capture, target click, ancestor bubble\nblank descendant\nNormal target\nBlocked: ancestor capture stops the event\nBlocked target"
+}
+{
+  "engine": "firefox",
+  "browserVersion": "159.0",
+  "rootDataClick": null,
+  "normalAncestorDataClick": null,
+  "blockedAncestorDataClick": null,
+  "normalButtonDataClick": "1",
+  "blockedButtonDataClick": "1",
+  "normalPath": "0.5.1.1",
+  "blockedPath": "0.6.1.0",
+  "normalAncestorPath": "0.5.1",
+  "blockedAncestorPath": "0.6.1",
+  "initialBodyText": "NaxUI · Web Click Propagation\nReal browser clicks enter core from the nearest data-click target path.\nnormal C=0 T=0 B=0 order=\nblocked C=0 T=0 B=0 order=\nobserved path=none\nNormal: ancestor capture, target click, ancestor bubble\nblank descendant\nNormal target\nBlocked: ancestor capture stops the event\nBlocked target",
+  "postsAfterNormal": [
+    "path=0.5.1.1&event=click&value="
+  ],
+  "postsAfterBlank": [
+    "path=0.5.1.1&event=click&value="
+  ],
+  "postsAfterBlocked": [
+    "path=0.5.1.1&event=click&value=",
+    "path=0.6.1.0&event=click&value="
+  ],
+  "finalBodyText": "NaxUI · Web Click Propagation\nReal browser clicks enter core from the nearest data-click target path.\nnormal C=1 T=1 B=1 order=CTB\nblocked C=1 T=0 B=0 order=C\nobserved path=0.6.1.0\nNormal: ancestor capture, target click, ancestor bubble\nblank descendant\nNormal target\nBlocked: ancestor capture stops the event\nBlocked target"
+}
+{
+  "engine": "webkit",
+  "browserVersion": "27.2",
+  "rootDataClick": null,
+  "normalAncestorDataClick": null,
+  "blockedAncestorDataClick": null,
+  "normalButtonDataClick": "1",
+  "blockedButtonDataClick": "1",
+  "normalPath": "0.5.1.1",
+  "blockedPath": "0.6.1.0",
+  "normalAncestorPath": "0.5.1",
+  "blockedAncestorPath": "0.6.1",
+  "initialBodyText": "NaxUI · Web Click Propagation\nReal browser clicks enter core from the nearest data-click target path.\nnormal C=0 T=0 B=0 order=\nblocked C=0 T=0 B=0 order=\nobserved path=none\nNormal: ancestor capture, target click, ancestor bubble\nblank descendant\nNormal target\nBlocked: ancestor capture stops the event\nBlocked target",
+  "postsAfterNormal": [
+    "path=0.5.1.1&event=click&value="
+  ],
+  "postsAfterBlank": [
+    "path=0.5.1.1&event=click&value="
+  ],
+  "postsAfterBlocked": [
+    "path=0.5.1.1&event=click&value=",
+    "path=0.6.1.0&event=click&value="
+  ],
+  "finalBodyText": "NaxUI · Web Click Propagation\nReal browser clicks enter core from the nearest data-click target path.\nnormal C=1 T=1 B=1 order=CTB\nblocked C=1 T=0 B=0 order=C\nobserved path=0.6.1.0\nNormal: ancestor capture, target click, ancestor bubble\nblank descendant\nNormal target\nBlocked: ancestor capture stops the event\nBlocked target"
+}

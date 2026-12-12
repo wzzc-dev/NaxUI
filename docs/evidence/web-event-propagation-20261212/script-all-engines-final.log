@@ -1,0 +1,21 @@
+== reusing Web binaries in /tmp/naxui-web-events-current3.QcsiXx (NAXUI_WEB_E2E_SKIP_BUILD=1) ==
+== native iOS/Android target blocker ==
+mobile-native-blocker target=ios_arm64 exit=1 diagnostic=Invalid-target
+mobile-native-blocker target=android_arm64 exit=1 diagnostic=Invalid-target
+mobile-native-blocker env-os=ios exit=134 diagnostic=linux/darwin/windows-only
+mobile-native-blocker sysroots=none-under-/home/chuang/Code/NaxUI/.toolchain/nax-src/lib/{ios,android}_*
+mobile-native-blocker: pinned nax has no native iOS/Android target, runtime, or linker sysroot
+
+Running 3 tests using 1 worker
+
+(node:4120068) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [chromium] › tests/web/e2e/events.spec.js:78:1 › click propagation: capture target bubble and stop (1.1s)
+(node:4120186) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  2 [firefox] › tests/web/e2e/events.spec.js:78:1 › click propagation: capture target bubble and stop (2.6s)
+(node:4120444) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  3 [webkit] › tests/web/e2e/events.spec.js:78:1 › click propagation: capture target bubble and stop (2.6s)
+
+  3 passed (9.8s)

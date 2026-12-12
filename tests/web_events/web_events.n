@@ -1,0 +1,110 @@
+mod web_events
+
+import fmt
+import os
+import naxui.core as ui
+import naxui.web
+
+fn make_session():fn():ui.node_t {
+    var normal_capture = ui.signal<int>(0)
+    var normal_target = ui.signal<int>(0)
+    var normal_bubble = ui.signal<int>(0)
+    var normal_order = ui.signal<string>('')
+    var blocked_capture = ui.signal<int>(0)
+    var blocked_target = ui.signal<int>(0)
+    var blocked_bubble = ui.signal<int>(0)
+    var blocked_order = ui.signal<string>('')
+    var observed_path = ui.signal<string>('none')
+
+    return fn():ui.node_t {
+        return ui.column()
+            .named('event-root')
+            .pad(28)
+            .gap(16)
+            .fill()
+            .on_event_capture(fn(ui.event_t ev, ref<ui.propagation_t> p) {
+                match ev {
+                    is ui.event_t.click c -> {
+                        observed_path.set(c.path)
+                    }
+                    _ -> {
+                    }
+                }
+            })
+            .with_children([
+                ui.heading('NaxUI · Web Click Propagation'),
+                ui.muted_text('Real browser clicks enter core from the nearest data-click target path.'),
+                ui.text(fmt.sprintf(
+                    'normal C=%d T=%d B=%d order=%s',
+                    normal_capture.get(),
+                    normal_target.get(),
+                    normal_bubble.get(),
+                    normal_order.get(),
+                )).named('normal-state'),
+                ui.text(fmt.sprintf(
+                    'blocked C=%d T=%d B=%d order=%s',
+                    blocked_capture.get(),
+                    blocked_target.get(),
+                    blocked_bubble.get(),
+                    blocked_order.get(),
+                )).named('blocked-state'),
+                ui.text(fmt.sprintf('observed path=%s', observed_path.get()))
+                    .named('observed-path'),
+                ui.card().named('normal-card').with_children([
+                    ui.text('Normal: ancestor capture, target click, ancestor bubble').bold(),
+                    ui.column()
+                        .named('normal-ancestor')
+                        .pad(16)
+                        .on_click_capture(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+                            normal_capture.set(normal_capture.get() + 1)
+                            normal_order.set(normal_order.get() + 'C')
+                        })
+                        .on_click_bubble(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+                            normal_bubble.set(normal_bubble.get() + 1)
+                            normal_order.set(normal_order.get() + 'B')
+                        })
+                        .with_children([
+                            ui.text('blank descendant').named('normal-blank'),
+                            ui.primary_button('Normal target')
+                                .named('normal-target')
+                                .on_click(fn() {
+                                    normal_target.set(normal_target.get() + 1)
+                                    normal_order.set(normal_order.get() + 'T')
+                                }),
+                        ]),
+                ]),
+                ui.card().named('blocked-card').with_children([
+                    ui.text('Blocked: ancestor capture stops the event').bold(),
+                    ui.column()
+                        .named('blocked-ancestor')
+                        .pad(16)
+                        .on_click_capture(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+                            blocked_capture.set(blocked_capture.get() + 1)
+                            blocked_order.set(blocked_order.get() + 'C')
+                            p.stop()
+                        })
+                        .on_click_bubble(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+                            blocked_bubble.set(blocked_bubble.get() + 1)
+                            blocked_order.set(blocked_order.get() + 'B')
+                        })
+                        .with_children([
+                            ui.primary_button('Blocked target')
+                                .named('blocked-target')
+                                .on_click(fn() {
+                                    blocked_target.set(blocked_target.get() + 1)
+                                    blocked_order.set(blocked_order.get() + 'T')
+                                }),
+                        ]),
+                ]),
+            ])
+    }
+}
+
+fn main() {
+    var port = 8096
+    var args = os.args()
+    if args.len() > 1 {
+        port = ui.int_value(args[1])
+    }
+    web.serve_sessions(make_session, port, 'NaxUI Web Click Propagation')
+}

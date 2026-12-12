@@ -103,6 +103,7 @@ async function openSession(server) {
     cookie: sessionCookieFromHeaders(response),
     csrf: csrfTokenFromHtml(html),
     setCookie: response.headers.get("set-cookie") || "",
+    headers: response.headers,
   };
 }
 
@@ -145,6 +146,7 @@ async function postEvent(server, cookie, csrf, options = {}) {
     status: response.status,
     body: await response.text(),
     setCookie: response.headers.get("set-cookie") || "",
+    headers: response.headers,
   };
 }
 
@@ -158,7 +160,39 @@ async function resetSession(server, cookie, csrf, { origin, referer } = {}) {
     body: await response.text(),
     setCookie: response.headers.get("set-cookie") || "",
     cookie: sessionCookieFromHeaders(response),
+    headers: response.headers,
   };
+}
+
+function expectSecurityHeaders(headers, label) {
+  expect(headers.get("x-frame-options"), label).toBe("DENY");
+  expect(headers.get("referrer-policy"), label).toBe("same-origin");
+  expect(headers.get("permissions-policy"), label).toBe(
+    "camera=(), microphone=(), geolocation=()",
+  );
+  const csp = headers.get("content-security-policy") || "";
+  expect(csp, label).toContain("default-src 'self'");
+  expect(csp, label).toContain("frame-ancestors 'none'");
+}
+
+function headerValue(headers, name) {
+  if (headers && typeof headers.get === "function") {
+    return headers.get(name);
+  }
+  return headers?.[name.toLowerCase()] ?? null;
+}
+
+function expectResourceHeaders(headers, label, expectedCache) {
+  expect(headerValue(headers, "x-content-type-options"), label).toBe(
+    "nosniff",
+  );
+  expect(headerValue(headers, "referrer-policy"), label).toBe("same-origin");
+  expect(headerValue(headers, "x-frame-options"), label).toBe("DENY");
+  expect(headerValue(headers, "permissions-policy"), label).toBe(
+    "camera=(), microphone=(), geolocation=()",
+  );
+  expect(headerValue(headers, "cache-control"), label).toBe(expectedCache);
+  expect(headerValue(headers, "content-security-policy"), label).toBeNull();
 }
 
 async function expectRendered(page, title) {
@@ -179,11 +213,33 @@ test("security: CSRF, same-origin checks, rotation, secure cookie", async () => 
   expect(defaults.setCookie).toContain("SameSite=Lax");
   expect(defaults.setCookie).not.toContain("Secure");
   expect(defaults.setCookie).toContain("Max-Age=1800");
+  expectSecurityHeaders(defaults.headers, "default GET /");
 
   const health = await fetch(new URL("/health", servers.fixture.url));
   expect(health.status).toBe(200);
   expect(await health.text()).toBe("ok");
   expect(health.headers.get("set-cookie")).toBeNull();
+  expectResourceHeaders(health.headers, "GET /health", "no-store");
+
+  const missingRoute = await fetch(
+    new URL("/definitely-missing", servers.fixture.url),
+  );
+  expect(missingRoute.status).toBe(404);
+  expectResourceHeaders(
+    missingRoute.headers,
+    "unmatched route 404",
+    "no-store",
+  );
+
+  const invalidAsset = await fetch(
+    new URL("/asset?path=../README.md", servers.fixture.url),
+  );
+  expect(invalidAsset.status).toBe(404);
+  expectResourceHeaders(
+    invalidAsset.headers,
+    "invalid asset 404",
+    "no-store",
+  );
 
   const legal = await openSession(servers.fixture);
   const legalResponse = await postEvent(
@@ -195,7 +251,20 @@ test("security: CSRF, same-origin checks, rotation, secure cookie", async () => 
   expect(legalResponse.status).toBe(200);
   expect(legalResponse.body).toContain("count 1");
   expect(legalResponse.setCookie).toBe("");
+  expectSecurityHeaders(legalResponse.headers, "POST /event");
   expect(await sessionCount(servers.fixture, legal.cookie)).toBe(1);
+
+  const emptyPathSession = await openSession(servers.fixture);
+  const emptyPath = await postEvent(
+    servers.fixture,
+    emptyPathSession.cookie,
+    emptyPathSession.csrf,
+    { origin, body: "event=click&value=" },
+  );
+  expect(emptyPath.status).toBe(400);
+  expect(emptyPath.body).toBe("missing path");
+  expect(emptyPath.setCookie).toBe("");
+  expectSecurityHeaders(emptyPath.headers, "POST /event missing path");
 
   const missingSession = await openSession(servers.fixture);
   const missing = await postEvent(
@@ -207,6 +276,7 @@ test("security: CSRF, same-origin checks, rotation, secure cookie", async () => 
   expect(missing.status).toBe(403);
   expect(missing.body).toBe("forbidden: missing CSRF token");
   expect(missing.setCookie).toBe("");
+  expectSecurityHeaders(missing.headers, "rejected POST /event");
   expect(await sessionCount(servers.fixture, missingSession.cookie)).toBe(0);
 
   const missingResetSession = await openSession(servers.fixture);
@@ -325,6 +395,7 @@ test("security: CSRF, same-origin checks, rotation, secure cookie", async () => 
   expect(reset.body).toContain("count 0");
   expect(reset.cookie).toMatch(/^[0-9a-f]{64}$/);
   expect(reset.cookie).not.toBe(beforeReset.cookie);
+  expectSecurityHeaders(reset.headers, "POST /session/reset");
   const rotated = await sessionPage(servers.fixture, reset.cookie);
   expect(rotated.csrf).toMatch(/^[0-9a-f]{64}$/);
   expect(rotated.csrf).not.toBe(beforeReset.csrf);
@@ -353,6 +424,7 @@ test("security: CSRF, same-origin checks, rotation, secure cookie", async () => 
   const secure = await openSession(servers.secure);
   expect(secure.cookie).toMatch(/^[0-9a-f]{64}$/);
   expect(secure.csrf).toMatch(/^[0-9a-f]{64}$/);
+  expectSecurityHeaders(secure.headers, "secure GET /");
   expect(secure.setCookie).toMatch(
     /^naxui_session=[0-9a-f]{64}; Path=\/; HttpOnly; SameSite=Lax; Secure; Max-Age=1800$/,
   );
@@ -365,6 +437,7 @@ test("security: CSRF, same-origin checks, rotation, secure cookie", async () => 
   );
   expect(securePost.status).toBe(200);
   expect(securePost.body).toContain("count 1");
+  expectSecurityHeaders(securePost.headers, "secure POST /event");
 
   const secureReset = await resetSession(
     servers.secure,
@@ -1383,11 +1456,10 @@ test.describe("mobile viewport 390x844", () => {
     expect(manifestResponse.headers()["content-type"]).toContain(
       "application/manifest+json",
     );
-    expect(manifestResponse.headers()["cache-control"]).toBe(
+    expectResourceHeaders(
+      manifestResponse.headers(),
+      "manifest route",
       "public, max-age=3600",
-    );
-    expect(manifestResponse.headers()["x-content-type-options"]).toBe(
-      "nosniff",
     );
     const manifest = await manifestResponse.json();
     expect(manifest.name).toBe("NaxUI Web");
@@ -1421,7 +1493,9 @@ test.describe("mobile viewport 390x844", () => {
       expect(iconResponse.headers()["content-type"], iconPath).toContain(
         "image/png",
       );
-      expect(iconResponse.headers()["cache-control"], iconPath).toBe(
+      expectResourceHeaders(
+        iconResponse.headers(),
+        `asset ${iconPath}`,
         "public, max-age=3600",
       );
       const bytes = await iconResponse.body();
@@ -1437,11 +1511,12 @@ test.describe("mobile viewport 390x844", () => {
     expect(workerResponse.headers()["content-type"]).toContain(
       "application/javascript",
     );
-    expect(workerResponse.headers()["cache-control"]).toBe("no-cache");
-    expect(workerResponse.headers()["service-worker-allowed"]).toBe("/");
-    expect(workerResponse.headers()["x-content-type-options"]).toBe(
-      "nosniff",
+    expectResourceHeaders(
+      workerResponse.headers(),
+      "service-worker route",
+      "no-cache",
     );
+    expect(workerResponse.headers()["service-worker-allowed"]).toBe("/");
     const workerBody = await workerResponse.text();
     expect(workerBody).toContain('self.addEventListener("install"');
     expect(workerBody).toContain('self.addEventListener("fetch"');
