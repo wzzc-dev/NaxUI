@@ -1,0 +1,12 @@
+== tests/keyboard/keyboard.n ==
+Test [1/8] key events carry typed key modifiers repeat and path ... OK
+Test [2/8] focused dispatch reaches the focus path for key down and key up ... OK
+Test [3/8] non-focused and mismatched key targets do not fire ... OK
+Test [4/8] explicit key target works when focus is not supplied ... OK
+Test [5/8] callback receives modifier and repeat state ... OK
+Test [6/8] shortcut matching requires exact key and modifiers ... OK
+Test [7/8] disabled nodes ignore key events ... OK
+Test [8/8] native hosts can detect a registered key handler ... OK
+All 8 tests passed.
+
+EXIT_STATUS=0

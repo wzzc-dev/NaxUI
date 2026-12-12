@@ -1,0 +1,18 @@
+== build capacity smoke ==
+== run capacity smoke ==
+gl capacities shapes=8192 texts=4096 images=128 clips=64
+gl drops shapes=3 texts=2 images=2 clips=2
+gpu capacities shapes=4096 texts=2048 images=128 clips=32
+gpu drops shapes=3 texts=2 images=2 clips=2
+native: GL capacity exceeded: resource=shapes capacity=8192 dropped=1
+native: GL capacity exceeded: resource=texts capacity=4096 dropped=1
+native: GL capacity exceeded: resource=images capacity=128 dropped=1
+native: GL capacity exceeded: resource=clips capacity=64 dropped=1
+native: GPU capacity exceeded: resource=shapes capacity=4096 dropped=1
+native: GPU capacity exceeded: resource=texts capacity=2048 dropped=1
+native: GPU capacity exceeded: resource=images capacity=128 dropped=1
+native: GPU capacity exceeded: resource=clips capacity=32 dropped=1
+native: GPU dropped primitives: shapes=3 texts=2 images=2 clips=2
+native: GL dropped primitives: shapes=3 texts=2 images=2 clips=2
+PASS: GL/GPU capacity overflow is counted, diagnosed once, and summarized
+artifacts=/tmp/naxui-gpu-capacity.s4BKjP

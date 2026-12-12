@@ -166,7 +166,7 @@ Chromium/Firefox/WebKit。完整矩阵见 [`docs/web-bringup.md`](web-bringup.md
 | `bash tests/smoke/wayland_smoke.sh` | Weston 13 + Wayland clients | native 和 WebView 均报告 `wayland-*` 后端；framebuffer 非空且与空 compositor 不同 | 运行（嵌套 Wayland） |
 | `bash tests/smoke/gtk_ime_a11y_smoke.sh` | Xvfb + GTK3 | preedit/caret/commit marker 和 `_NAXUI_A11Y` JSON 均通过 | 运行（X11） |
 | `bash tests/smoke/real_ime_smoke.sh` | Ubuntu 24.04 容器 + Xvfb + D-Bus + IBus/libpinyin | 真实 engine 产生 preedit `年`→`你好`，空格 commit `你好` bytes=6；textbox value=`你好`；Left+ShiftRight+CtrlX 后 value=`你` | 运行（真实 IBus 引擎） |
-| `bash tests/smoke/atspi_smoke.sh` | Ubuntu 24.04 容器 + Xvfb + D-Bus + AT-SPI | AT-SPI tree 含 frame/panel/status/entry/button；entry name=`名字` value=`你好 42`；`click` action 使 status `你好 41`→`你好 42` | 运行（AT-SPI） |
+| `bash tests/smoke/atspi_smoke.sh` | Ubuntu 24.04 容器 + Xvfb + D-Bus + AT-SPI | AT-SPI tree 含 frame/panel/status/entry/button；entry name=`名字` value=`你好 42`；`click` action 使 status `你好 41`→`你好 42`；`AtkText::setCaretOffset`/`setSelection` 写侧、反向选区、clamp 和信号均 PASS | 运行（AT-SPI） |
 | `bash tests/smoke/gpu_wayland_harness.sh` | 主机 `/dev/dri` + Xvfb + EGL probe | `card0=bochs-drm`、无 `renderD*`、无 seat、EGL/native renderer=llvmpipe；`mode=blocked status=software` | 运行（硬件受阻，已记录） |
 | `bash scripts/build-headless.sh` | Linux x86_64 | headless 二进制构建成功 | 仅编译 |
 | `./headless_report` | 无显示 | 输出 `column` 树和 `0 @ 0,0 178x134` 布局盒 | 运行 |
@@ -413,7 +413,7 @@ atspi: PASS
 [`atspi-native.log`](evidence/linux-runtime-p3/atspi-native.log)。
 
 限制：这一节本身验证的是 AT-SPI client 读取树和调用 action。真实 Orca
-读屏器的端到端流程在 4.5.1 单独运行；Wayland 会话下的 AT-SPI 仍未验证。
+读屏器的端到端流程在 4.5.1/4.5.2 单独运行；Wayland 会话下的 AT-SPI 仍未验证。
 
 ### 4.5.1 真实 Orca 屏幕阅读器端到端审计
 
@@ -462,6 +462,45 @@ dialog 仍留在 AT-SPI 树，`Popover`/弹出面板映射为
 Orca 把大树拼成一段朗读。因此 counter/form/overlay 是 partial，widgets
 是明确的边界失败，不能把本轮叫作完整屏幕阅读器通过。
 
+### 4.5.2 2026-12-12 复测：输入、select 崩溃与 AT-SPI 写侧
+
+本轮在同一 Ubuntu 24.04 x86_64、pinned Nax `weekly.2026.49` /
+`ec02d4607d78cb9099b9c92d40aa69c2ace251dc` 环境复跑真实 GTK/AT-SPI/Orca
+路径，没有用共享 core 测试代替平台证据。
+
+- `Space` 现在会激活非编辑焦点的 button/checkbox/switch；编辑焦点仍保留
+  空格输入语义。多选 `Fruit picks` 的 Space 会把 `0,2` toggle 成
+  `0,1,2`，普通单选 Space 选择并关闭。
+- select popup 的 SIGSEGV 根因是 pinned Nax 对大结构体返回值的隐藏返回
+  缓冲区 ABI 缺陷；`core/core.n::a11y_node_t.with_select_popup` 已改为直接
+  构造 menuitem，删除 `a11y_popup_item`，真实 Down+Enter 选择 Banana 不再
+  崩溃，`tests/tests.n` 新增可访问菜单回归。
+- `native/atspi.c` 已实现 `AtkText::setCaretOffset`、`setSelection`、
+  `addSelection`、`removeSelection`、`getNSelections` 和 `getSelection`：
+  UTF-8 字节偏移转为 ATK Unicode 字符偏移，反向选区保留方向，越界 clamp，
+  空/全选/inactive 和 `text-caret-moved`/`text-selection-changed` 信号均由
+  真实 pyatspi 验证；多选区支持最多 16 个范围、重叠合并、按索引替换/删除，
+  空范围和容量耗尽 fail-closed。证据见
+  `docs/evidence/linux-atspi-multiselect-20261212/`。
+- combobox 值变化新增 `ATK_LIVE_POLITE` `notification`，Orca 会朗读
+  `Banana` 和 `3 selected`；审计脚本同时断言真实 `object:announcement`
+  事件，避免只用语音前缀造成假阳性。
+
+真实结果：counter **29/29 PASS**，form **63/63 PASS**（61 条功能/语音
+断言 + 2 条 select Banana / multi value change notification 事件断言）；
+overlay 和 widgets 在 2026-12-12 同一 Xvfb/Openbox 审计中均为
+`status=pass`，包括隐藏 dialog/toast 剪枝、popover/menu role、dialog
+open/focus/Escape、toast `Draft saved` 一次朗读和 widgets semantic
+role/focus。证据见
+[`docs/evidence/linux-atspi-write-20261212/`](evidence/linux-atspi-write-20261212/)、
+[`docs/evidence/linux-atspi-multiselect-20261212/`](evidence/linux-atspi-multiselect-20261212/)、
+[`docs/evidence/linux-select-popup-20261212/`](evidence/linux-select-popup-20261212/)、
+[`docs/evidence/linux-orca-counter-form-20261212/`](evidence/linux-orca-counter-form-20261212/)
+和 [`docs/evidence/linux-overlay-ax/`](evidence/linux-overlay-ax/)。
+
+边界：仍是 Xvfb 模拟 seat，不是物理桌面或 Wayland；多选区写侧已在
+X11/Xvfb 验证，Wayland AT-SPI、Fcitx 和其他读屏器尚未验证，选区上限 16。
+
 ### 4.6 硬件 GPU / Wayland 主机探针
 
 命令：
@@ -503,6 +542,69 @@ Wayland。完整探测记录见
 驱动后运行同一脚本即可得到 `status=hardware` 证据，CI 无 GPU 时记录
 `status=software`。
 
+### 4.7 Linux native transform（2026-12-12）
+
+命令：
+
+```bash
+NAXUI_SMOKE_OUTDIR=build-linux/smoke/transform \
+  ./tests/smoke/transform_linux_smoke.sh
+```
+
+`examples/transform_probe/transform_probe.n` 在 640×560 窗口中绘制 translate、
+90° rotate、0.5× scale、父/子嵌套 scale 和 translate 后的真实按钮；脚本在
+同一个 Xvfb 中依次强制 `NAXUI_NATIVE=gtk`、`x11`、`cairo`，用
+`x11_capture --sample` 校验变换后/原位置/变换外区域的像素，并用 `xdotool`
+在按钮变换后的屏幕坐标真实点击两次，要求 stdout 依次出现 `click=1` 和
+`click=2`。本地 2026-12-12 的关键输出：
+
+```text
+== backend gtk ==
+PASS: gtk backend marker: native: GTK3 + GtkGLArea window backend
+PASS: gtk translate target at 184,94 rgb=#ff4040 (expected #ff4040)
+PASS: gtk rotate target at 374,94 rgb=#4080ff (expected #4080ff)
+PASS: gtk translate original position at 94,94 rgb=#141820 (expected #141820)
+PASS: gtk rotate original orientation at 334,64 rgb=#141820 (expected #141820)
+PASS: gtk scale target at 114,264 rgb=#40dc60 (expected #40dc60)
+PASS: gtk scale original outside fill at 64,234 rgb=#141820 (expected #141820)
+PASS: gtk scale outside transformed bounds at 134,294 rgb=#141820 (expected #141820)
+PASS: gtk nested child transform center at 144,384 rgb=#ffa020 (expected #ffa020)
+PASS: gtk nested child outside bounds at 84,364 rgb=#141820 (expected #141820)
+PASS: gtk translated button fill at 440,410 rgb=#c040e0 (expected #c040e0)
+PASS: gtk transformed button click=1
+PASS: gtk transformed button click=2
+== backend x11 ==
+PASS: x11 backend marker: native: EGL/GLES2 window backend
+PASS: x11 transformed button click=1
+PASS: x11 transformed button click=2
+== backend cairo ==
+PASS: cairo backend marker: native: Cairo window backend
+PASS: cairo transformed button click=1
+PASS: cairo transformed button click=2
+gtk=PASS
+x11=PASS
+cairo=PASS
+transform-linux-smoke PASS
+```
+
+像素坐标包含布局根默认的 `(24,24)` 内边距；脚本用颜色容差而不是逐字节
+相等来吸收 Cairo/GL 的抗锯齿差异。原始 stdout/stderr、采样和窗口 PNG
+保存在 `build-linux/smoke/transform/{gtk,x11,cairo}/`；CI 对应证据在
+`test-results/linux-runtime/transform/`。
+
+实现上，`native/transform.h` 复用 core hit 测试的 1e6 定点 affine 和同一
+cosine 表；`native/gl.c` 为每个窗口维护 CTM 栈，在入队时记录 shape/text/image
+的 affine，绘制实心图元与文字/图片 quad 时统一变换；`native/shim.c` 的
+Cairo 路径使用 `cairo_save` + `cairo_transform`，并让 snapshot 始终走
+Cairo。`nu_transform_supported()` 在 Linux 返回 1，因此 native 事件路径
+会把真实点击转换到节点局部坐标后命中变换后的按钮。
+
+限制：GL 的旋转 clip 当前是变换后保守 AABB，不是精确的旋转矩形；
+GL 文本仍按原始字号生成 Pango 纹理，再由变换后的 quad 缩放/旋转采样，
+放大时可能模糊且不会重新 shaping/hinting。Cairo 文本直接走 CTM，hinting
+与未变换文本可能不同。这里验证的是 translate/rotate/uniform scale 的组合，
+不是任意矩阵、skew、3D 或跨后端逐像素 parity。
+
 ## 5. 后端状态
 
 | 后端 | 本轮构建 | 本轮运行时 | 说明 |
@@ -513,8 +615,10 @@ Wayland。完整探测记录见
 | `naxui.web` | 是 | HTTP + Chromium smoke 通过 | 本地 CDP smoke；Playwright 三引擎 E2E 在 `.github/workflows/web.yml` |
 | `naxui.webview` | 是 | Xvfb/X11 与 Weston Wayland 均通过旧 carrier；typed IPC/navigation 仅共享编译 | 真实 WebKitGTK 页面、JS eval、双向消息、非空截图；新增 typed GUI smoke 未在 Linux 主机运行 |
 | Native IME commit/preedit | 是 | GTK signal + 真实 IBus/libpinyin 通过 | forced signal smoke 与真实 engine smoke 分开记录；Fcitx 未验证 |
-| Native a11y / AT-SPI | 是 | X11 property + AT-SPI tree/action 通过；Xvfb/Openbox 中真实 Orca 语音捕获 | 真实 ATK bridge + Orca 46.1/speech-dispatcher；counter/form/overlay partial，widgets role/focus 失败；Space/多选、隐藏 dialog/Popover、toast 仍是缺口，详见 [`a11y-audit.md`](a11y-audit.md) |
+| Native a11y / AT-SPI | 是 | X11 property + AT-SPI tree/action 与 caret/selection 多选区写侧通过；Xvfb/Openbox 中真实 Orca 语音捕获 | 真实 ATK bridge + Orca 46.1/speech-dispatcher；2026-12-12 counter/form/overlay/widgets 均 `status=pass`，Space/多选、隐藏 dialog/Popover、toast、widgets role/focus 和 combobox notification 已通过；`addSelection` 多选区、重叠合并和按索引删除已由真实 pyatspi 验证；Wayland AT-SPI、Fcitx 未验证，详见 [`a11y-audit.md`](a11y-audit.md) |
+| Native 事件传播 | 是 | GTK3+GtkGLArea 与 X11/EGL 真实点击通过 | `tests/smoke/event_linux_smoke.sh` 使用 `xdotool` 验证 capture → target → bubble、capture `stop()` 阻断 target/bubble；证据在 [`docs/evidence/linux-event-propagation-20261212/`](evidence/linux-event-propagation-20261212/README.md) |
 | Native color emoji | 是 | Xvfb + 本地解包 Noto Color Emoji 像素检查通过 | `state=color`、简单 😀 黄色连通域；空 fontconfig 对照 `state=monochrome`；ZWJ family 受该字体灰度占位限制 |
+| Native transform | 是 | Xvfb 中 GTK3+GL、X11/EGL、Cairo 均通过 | `tests/smoke/transform_linux_smoke.sh` 校验像素和两次真实点击；旋转 clip 为保守 AABB，GL 文本为纹理仿射 |
 | 硬件 GPU / DRM Wayland | 探针可用 | 本机受阻 | `card0=bochs-drm`、无 `renderD*`、无 seat、renderer=llvmpipe；不声称硬件证据 |
 | portable ABI | 是 | 启动输出 scaffold | 不是窗口后端 |
 | macOS（独立验证） | 见 `docs/macos-bringup.md` | 已在 macOS 26.3 arm64 验证 Cocoa + CoreGraphics 窗口、截图、点击/键盘、resize 和 WKWebView 载体 | 非本轮 Linux 结果 |
@@ -532,15 +636,12 @@ Wayland。完整探测记录见
   IBus/libpinyin 证据在 4.4，但仍跑在 Xvfb 模拟 seat 上，Fcitx5 和物理键盘/
   桌面 session 未验证。
 - AT-SPI 已能读取 frame/panel/status/entry/button、value 并调用 `click`
-  action；4.5.1 又在 Xvfb/Openbox 中运行了真实 Orca 46.1 并捕获语音，
-  slider 标签+值和 select Banana 朗读已通过，但 counter/form/overlay
-  仍有 Space/多选、隐藏 dialog、Popover ATK role 和 toast 朗读失败，
-  widgets 的 ATK role/focus 失败；Wayland 会话下仍未重复验证。2026-12-09
-  代码核对的精确 blocker 是 `native/atspi.c::role_for_name` 缺少
-  `dialog`/`menu`/`menuitem`/`alert` 映射且节点解析忽略 `liveRegion`；
-  当前 HEAD 的隐藏 modal 剪枝、toast 朗读和焦点行为仍需真实 Linux
-  GUI/Orca 复测，交给 NaxUI Bot/Linux host，不用共享 core、静态检查或
-  macOS public AX 冒充 Linux 证据。
+  action；4.5.1 记录 2026-12-08 的历史 partial 结果，4.5.2 的 2026-12-12
+  复测已让 counter/form/overlay/widgets 全部 `status=pass`，包括
+  Space/多选、隐藏 dialog/Popover、toast live region、widgets
+  role/focus 和 combobox notification；`AtkText` 多选区写侧也已通过真实
+  pyatspi。剩余边界是 Wayland AT-SPI、Fcitx、其他读屏器和物理 seat；
+  仍不能用共享 core、静态检查或 macOS public AX 冒充 Linux 证据。
 - 硬件 Wayland/GPU 没有本机证据；4.6 的 harness 是给 GPU 主机的可复现入口，
   只有 renderer 不含 llvmpipe/softpipe 且来自真实 render node 时才报告
   `status=hardware`。
@@ -614,17 +715,17 @@ status, not Linux runtime proof.
 - Wayland global shortcuts remain blocked until an XDG Desktop Portal
   GlobalShortcuts client is implemented; X11 `XGrabKey` must not be presented
   as a Wayland solution.
-- The GTK/X11 runtime remains single-window at id 0. The multi-window ABI is
-  present, but id > 0 fails closed because `native/gl.c` still owns one global
-  GLCanvas/EGL surface and texture cache; tray, deep links, recent documents
-  and start-at-login are also fail-closed in this backend; see section 9 for
-  the exact blockers and evidence boundary.
+- The GTK3 + `GtkGLArea` runtime creates real windows `0..15` with independent
+  GL surfaces, command queues, texture caches, VBO/program state and event
+  routing. The X11/EGL and Cairo fallbacks remain single-window at id 0 and
+  fail closed for id > 0 with an explicit backend diagnostic. Tray, deep
+  links, recent documents and start-at-login remain fail-closed in this
+  backend; see sections 8 and 9 for the runtime evidence and exact blockers.
 
-## 8. Linux multi-window status (2026-12-08)
+## 8. Linux multi-window status (2026-12-12)
 
 This addendum records the Linux disposition for `naxui.native` multi-window.
-The branch is based on `main` at
-`f179a33352b20fe53f2fa562b277218bd5544771`. The public Nax API is
+The working tree is based on `main` at `0fa6e7e`. The public Nax API is
 `window_spec_t` + `run_windows`/`run_all`, `close_window(id)`,
 `focus_window(id)`, `window_count()`, `window_exists/title/width/height(id)` and
 `quit()`; ids are input indices in `[0,15]`, and `native.run` remains the id-0
@@ -632,22 +733,18 @@ compatibility wrapper.
 
 ### 8.1 Implementation boundary
 
-`native/shim.c` keeps the existing GTK3/X11 single-window implementation for
-id 0. `nu_window_open(0, ...)` delegates to the established `nu_open` path;
-`nu_window_count`, `nu_window_exists(0)`, title/size queries, focus, select,
-poll window id 0, and close/quit work through that path. This is a real GTK or
-X11 window, not a descriptor.
+`native/shim.c` owns `g_windows[16]`, one GTK window/`GtkGLArea`/IM context per
+id. GTK signal `user_data` encodes `id + 1`, so a NULL user_data never
+implicitly selects window 0. `native/gl.c` mirrors that with per-window GLES
+surfaces, contexts, command queues, texture caches, VBOs and programs behind
+`ng_select_window(id)`. Context-not-ready draws retain their queue and retry
+on the next frame instead of poisoning the GL state.
 
-For id > 0, `nu_window_open` returns 0 and prints the exact blocker:
-`native/gl.c owns one global GtkGLArea/EGL surface and one global texture
-cache; only window id 0 is created`. `native/gl.c` has not been refactored to
-allocate per-window EGL surfaces or texture caches, so creating extra OS
-windows would risk rendering both windows into the same target. The backend
-therefore fails closed instead of claiming a synthetic multi-window path.
-
-`native/portable.c` mirrors the same ABI and fails closed with a precise
-no-window-backend diagnostic. The Nax event loop still uses one `nu_poll` and
-the shared pure routing model; on Linux only id 0 can be present.
+`nu_window_open` accepts ids `0..15` on GTK + GL. `nu_window_close` destroys
+only the selected window and the process exits after the last window closes.
+The X11/EGL and Cairo fallbacks remain single-window and print an exact
+backend diagnostic for id > 0; `native/portable.c` mirrors the ABI with a
+no-window-backend diagnostic.
 
 ### 8.2 Build, tests, and CI evidence
 
@@ -655,13 +752,17 @@ the shared pure routing model; on Linux only id 0 can be present.
 `examples/multiwindow/multiwindow.n` into `build-linux/multiwindow` (override
 with `NAXUI_LINUX_MULTIWINDOW_OUTPUT`) in addition to the selected primary
 source. The Linux workflow requires that output to be an ELF 64-bit executable
-and checks the `Linux GTK multi-window is fail-closed` marker. The Nax suite
-`tests/multiwindow/multiwindow.n` is wired into `scripts/test-nax.sh` and
-`scripts/test-nax-macos.sh`; its pure model currently passes **7/7**.
+and checks the positive `Linux GTK multi-window enabled for window id` marker.
+The Nax suite `tests/multiwindow/multiwindow.n` is wired into
+`scripts/test-nax.sh` and `scripts/test-nax-macos.sh`; its pure model passes
+**7/7**.
 
-These checks prove the API model, compilation, and explicit fail-closed
-diagnostic. They do not open two GTK windows, and this PR makes no Linux
-multi-window GUI runtime claim.
+`tests/smoke/multiwindow_linux_smoke.sh` adds real Xvfb evidence without
+Openbox or xdotool. It creates two 420x520 GTK windows, moves them to separate
+positions, captures both framebuffers, sends `WM_DELETE_WINDOW` to A,
+re-captures B with identical pixel distribution, closes B and requires process
+exit 0 with no GL/GTK/`BadWindow` error. The Linux workflow runs this smoke in
+`test-results/linux-runtime/multiwindow/`.
 
 ## 9. Linux desktop shell services (2026-12-08)
 

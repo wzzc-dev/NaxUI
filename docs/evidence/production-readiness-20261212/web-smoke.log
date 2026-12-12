@@ -1,0 +1,6 @@
+web-smoke port=8090 content-type=text/html; charset=utf-8 headers=1
+web-smoke scroll=0->40->50 listener=present
+web-smoke mobile-pwa viewport-fit=cover manifest=200 sw=no-cache icons=3
+web-smoke security missing=403 forged=403 cross-origin=403 secure-cookie=present
+web-smoke bind default=127.0.0.1 opt-in=0.0.0.0 security-headers=all
+web-smoke all-paths health/asset/manifest/service-worker/404 headers=common html-csp=present

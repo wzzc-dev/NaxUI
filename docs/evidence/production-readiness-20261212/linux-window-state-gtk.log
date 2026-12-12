@@ -1,0 +1,26 @@
+window=4194307
+backend=gtk
+window-state initial-position geometry= 121, 110 420x360
+window-state maximize state=_NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_MAXIMIZED_HORZ,
+window-state maximize probe=window-state-probe action=maximize mode=1 known=1 x=120 y=90 borderless=0 width=420 height=360
+window-state maximize-geometry geometry= 0, 19 1024x749
+window-state restore state=,
+window-state restore probe=window-state-probe action=restore mode=0 known=1 x=0 y=0 borderless=0 width=1024 height=749
+window-state restore-geometry geometry= 121, 110 420x360
+window-state fullscreen state=_NET_WM_STATE_FULLSCREEN,
+window-state fullscreen probe=window-state-probe action=fullscreen mode=3 known=1 x=120 y=90 borderless=0 width=420 height=360
+window-state fullscreen-geometry geometry= 0, 0 1024x768
+window-state restore-after-fullscreen state=,
+window-state restore-after-fullscreen probe=window-state-probe action=restore mode=0 known=1 x=0 y=0 borderless=0 width=1024 height=749
+window-state-probe action=restore mode=0 known=1 x=0 y=0 borderless=0 width=1024 height=768
+window-state move probe=window-state-probe action=move mode=0 known=1 x=120 y=90 borderless=0 width=420 height=360
+window-state move-geometry geometry= 41, 80 420x360
+window-state borderless-on probe=window-state-probe action=borderless-on mode=0 known=1 x=40 y=60 borderless=1 width=420 height=360
+window-state borderless-on motif=_MOTIF_WM_HINTS(_MOTIF_WM_HINTS) = 0x2, 0x0, 0x0, 0x0, 0x0 
+window-state borderless-off probe=window-state-probe action=borderless-off mode=0 known=1 x=40 y=60 borderless=0 width=420 height=360
+window-state borderless-off motif=_MOTIF_WM_HINTS(_MOTIF_WM_HINTS) = 0x2, 0x0, 0x1, 0x0, 0x0 
+window-state report-left probe=window-state-probe action=report-left mode=0 known=1 x=40 y=60 borderless=0 width=420 height=360
+window-state minimize state=_NET_WM_STATE_HIDDEN,
+window-state minimize probe=window-state-probe action=minimize mode=2 known=1 x=40 y=60 borderless=0 width=420 height=360
+window-state-linux-smoke PASS
+artifacts=/tmp/naxui-window-state-smoke.tjaXo9

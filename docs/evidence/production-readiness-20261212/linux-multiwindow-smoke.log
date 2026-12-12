@@ -1,0 +1,11 @@
+window-a=0x200003
+window-b=0x20000e
+colors=2117 samples=109200 width=420 height=520
+colors=2130 samples=109200 width=420 height=520
+capture=420x520 distinct=3624 bytes=29598 path=/home/chuang/Code/NaxUI/build-linux/smoke/multiwindow/window-a.png
+capture=420x520 distinct=3589 bytes=29345 path=/home/chuang/Code/NaxUI/build-linux/smoke/multiwindow/window-b.png
+colors=2130 samples=109200 width=420 height=520
+capture=420x520 distinct=3589 bytes=29345 path=/home/chuang/Code/NaxUI/build-linux/smoke/multiwindow/window-b-after-a-close.png
+app_exit=0
+multiwindow-linux-smoke PASS
+artifacts=/home/chuang/Code/NaxUI/build-linux/smoke/multiwindow

@@ -1,0 +1,6 @@
+gtk-window=2097155
+gtk-key-bridge=PASS
+x11-window=4194305
+x11-key-bridge=PASS
+keyboard-linux-smoke PASS
+artifacts=/home/chuang/Code/NaxUI/build-linux/smoke/keyboard

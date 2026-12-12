@@ -280,6 +280,13 @@ revision 来自该版本，安装命令为 `npx playwright install --with-deps c
 firefox webkit`。CI 不上传真实 Safari 结果，因为 GitHub macOS runner 不能
 可靠打开 Safari GUI 并启用远程自动化。
 
+Linux 本机如果只运行了 `npx playwright install`，WebKit 首次真正启动时可能报
+宿主库缺失：需要 `libevent-2.1-7t64`、`libgstreamer-plugins-bad1.0-0` 和
+`libavif16`；`libjxl.so.0.8`/`libbacktrace.so.0` 由 Playwright 的 WebKit bundle
+自带。用 `sudo npx playwright install-deps webkit` 或等价的发行版包安装后重跑，
+不要把宿主库缺失误判为页面断言回归。2026-12-12 本机补齐后，Playwright WebKit
+（`webkit-2388`）73 passed / 1 skipped / 0 failed。
+
 真实 Safari 的本机前置条件：
 
 1. Safari → Settings → Developer → 勾选 “Allow Remote Automation”；

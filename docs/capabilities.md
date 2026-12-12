@@ -8,7 +8,8 @@
 ## 核心与布局
 
 - 值语义节点树、链式修饰符、泛型 `signal<T>`、`ref` 状态和闭包事件。
-- `event_t` 覆盖点击、逐键输入、复选框变化、纵向 `scroll` 和独立横向 `scroll_x` 事件，`ui.dispatch` 按稳定路径分发。
+- `event_t` 覆盖点击、逐键输入、复选框变化、纵向 `scroll` 和独立横向 `scroll_x` 事件；`ui.dispatch`/`dispatch_focused`/`tap_at` 按稳定命中路径执行 capture → target → bubble，`on_click_capture`/`on_click_bubble` 与通用 `on_event_capture`/`on_event_bubble` 共享 `propagation_t.stop()` 拦截语义；无效路径 fail-closed，禁用节点自身不执行回调但仍可把事件送到子节点。
+- 事件传播在 `tests/events/events.n` 覆盖顺序、target/ancestor 拦截、无效路径、禁用祖先、原生 tap 与 Web `data-click`；Linux GTK 与 X11 在 Xvfb 中用真实 `xdotool` 点击验证同一 capture/target/bubble 路径，证据见 [`evidence/linux-event-propagation-20261212/`](evidence/linux-event-propagation-20261212/README.md)。
 - column/row、`grow`/`shrink`/`basis`、`min_*`/`max_*`、`stretch`、row wrap、grid、tabs/table、滚动容器、裁剪和命中测试。
 - `ui.tabs` 的 tab strip 与活动 panel、`ui.table` 的 header/rows/columns、固定列宽/对齐和 row-click；虚拟列表按 `scroll_y` 只物化可见窗口加 overscan。
 - 表单/交互控件：`ui.radio`/`ui.radio_group`、`ui.switch`、`ui.slider`、`ui.select_menu`/`ui.multi_select_menu` 和可组合的 `ui.tree_node`/`ui.tree`。它们共享 `value` 语义、禁用状态、焦点路径、原生命中/键盘路径和 Web ARIA；select 支持可搜索过滤和多选，radio group 使用 roving focus。
@@ -39,7 +40,7 @@ ui.column().w(420).direction(ui.direction_t.RTL).with_children([
 - **逻辑对齐与镜像**：`.align_start()`/`.align_end()` 是 `align_t.START/END` 的便捷入口；column、row 的交叉轴、row/row wrap/grid 的主轴和列顺序按解析后的方向解析。row wrap 的换行顺序和 grid 的列填充顺序也在 RTL 下镜像，absolute inset、溢出裁剪、滚动跟随、命中矩形和焦点链读取同一几何。显式 `.align(ui.align_t.LEFT/RIGHT)` 仍是物理语义；显式 center 不随方向变化。
 - **受限 2D transform**：`.translate(int x, int y)`、`.scale_centered(float factor)`、`.rotate_centered(float degrees)` 只建立视觉层，不改变布局占位。组合顺序固定为 translate → centered scale → centered rotate；不支持任意矩阵、skew、3D、独立 transform-origin 或透视。`scale_centered` 只接受正的有限值，稳定夹紧到 `[0.01, 100.0]`，非法/NaN 为 identity；`rotate_centered` 将有限值夹紧到 `[-3600, 3600]` 度，NaN 为 0。绘制、裁剪、命中、hover/tooltip 锚点和 Native a11y bounds 使用变换后的几何；Web 用同一顺序的 CSS `transform`，macOS 用 CoreGraphics CTM。布局树和 sibling `.z()` 顺序不被 transform 改写，也不是完整 CSS stacking context。
 - **显式 transition**：`.transition(ui.transition(duration_ms, easing))` 只为显式 opt-in 的节点启用 background、foreground、border、opacity 和 transform 的数值/颜色/token 插值。transition 从上一棵树的当前视觉值开始，状态树中的目标值仍是唯一真源；快速切换会从当前插值值重新出发，不使用不可释放的宿主计时器。Native 使用既有 `ui.clock`/motion clock，Web 输出 CSS transition 并在 `prefers-reduced-motion: reduce` 下关闭；Native 的共享 reduced-motion setting 下立即落到终态。动效不参与布局/命中/键盘/焦点语义，输入事件始终按当前逻辑状态处理。
-- **平台边界**：Linux GTK/X11、Windows DIB 和 portable 当前没有共享的可变换绘制路径，`nu_transform_supported()==0`，draw transform 为 identity/no-op，hit 保持同一坐标空间；这些平台不声明 transform GUI parity，也不声称 macOS 的 CoreGraphics transform 与浏览器逐像素一致。Web 与 macOS 的文本 shaping、断行、字体和抗锯齿仍由各自真实后端决定。
+- **平台边界**：Linux GTK3+GtkGLArea、X11/EGL 和 Cairo 现在都使用与 hit 测试相同的 1e6 定点 affine，`nu_transform_supported()==1`；`tests/smoke/transform_linux_smoke.sh` 在 Xvfb 下对三种后端验证 translate、rotate、scale、嵌套 transform 和真实点击。Windows Win32/DIB 也已接入同一 1e6 定点 affine：`nu_transform_supported()==1`，rect/stroke/line/image/text 在非 identity CTM 下按逆变换逐像素采样，`push_clip` 保存局部矩形与当时 CTM；`tests/smoke/win_transform_smoke.c` 覆盖数值、嵌套与逆变换，`tests/smoke/transform_windows_smoke.ps1` 在 Windows CI 对 DIB 离屏快照做像素断言。Windows 仍没有交互式 GUI 点击/窗口截图证据，不声明完整 GUI parity；portable 仍是 identity/no-op，`nu_transform_supported()==0`。Linux GL 的旋转裁剪使用变换后的保守 AABB，不是精确旋转 clip；GL 文本仍按原字号光栅化成纹理，再由变换后的 quad 缩放/旋转，因此是纹理仿射采样而不是重新 shaping/hinting；Cairo 文本走 CTM，hinting 可能与未变换文本不同。Web 与 macOS 的文本 shaping、断行、字体和抗锯齿仍由各自真实后端决定。
 
 ## 布局原语（z-index / 四边 sticky / 横向与双轴滚动 / baseline）
 
@@ -338,7 +339,7 @@ ui.button('Hover for tooltip')
 | macOS arm64 | `NSTrackingArea` + `mouseMoved/Entered/Exited`、真实 Aqua/Metal 窗口 smoke 和截图 |
 | Web | `pointerenter/leave/move` 经 Web 事件通道；Playwright Chromium/Firefox/WebKit 验证 |
 | Windows x86_64 | button-independent `WM_MOUSEMOVE`、`TrackMouseEvent(TME_LEAVE)`/`WM_MOUSELEAVE`、每窗口队列合并；仅编译/static 与共享 core 测试，未声称交互式 GUI 证据 |
-| Linux x86_64 | GTK `motion-notify-event`/`leave-notify-event` 和 X11 PointerMotion/Enter/Leave；id 0 单窗口路径，id>0 GL 明确 fail-closed，CI 只证明编译/static 与共享 core，未声称交互式 GUI 证据 |
+| Linux x86_64 | GTK `motion-notify-event`/`leave-notify-event` 在 GTK 多窗口 `0..15` 的每窗口事件路由上真实接通；X11 PointerMotion/Enter/Leave 保留 id 0 单窗口路径，X11/EGL 与 Cairo 对 id>0 精确 fail-closed；GTK 双窗口已有 Xvfb 运行证据，但 hover/tooltip 的独立交互式 Linux 证据仍未捕获 |
 
 ## 文本、输入与平台服务
 
@@ -387,7 +388,7 @@ var root = ui.card()
 - `naxui.native`：Linux GTK3 + `GtkGLArea`、Windows Win32 + D3D11/DXGI（GDI/DIB 回退，文本优先 DirectWrite/D2D color-glyph）、macOS Cocoa + Metal present（CoreText R8 glyph atlas 普通文本 + 独立 RGBA color-glyph texture path；CoreGraphics 非文字图元与回退）。
 - `naxui.gpu`：EGL/GLES2 pbuffer 离屏渲染和 PNG 快照；缺少 EGL 时回退 Cairo。
 - `naxui.headless`：不创建窗口或 DOM，直接输出节点树和布局盒，适合无头 CI 和界面审查。
-- `naxui.web`：Nax `std/http` 服务端 HTML、逐键 input、滚动事件、焦点/光标恢复、独立会话、CSRF 与同源校验、PBKDF2 认证和磁盘持久化。
+- `naxui.web`：Nax `std/http` 服务端 HTML、逐键 input、滚动事件、焦点/光标恢复、独立会话、CSRF 与同源校验、PBKDF2 认证和磁盘持久化。普通与认证 session 默认监听 `127.0.0.1`，非 loopback 需显式设置 `NAXUI_WEB_BIND_ADDR` 并在启动日志中标注；HTML/session 响应带 CSP、`no-store`、XFO、Referrer-Policy、Permissions-Policy 和 `nosniff`。
 - `naxui.webview`：Linux GTK3/WebKitGTK 4.1、Windows Win32/WebView2、macOS arm64 Cocoa/WKWebView；支持 HTML 注入、JS 执行、page ↔ native 双向消息，以及 schema 生成的 typed request/response、事件订阅和受控导航/下载/打印/权限/协议/拖放 host boundary。
 - `naxui.portable`：保留全部 `nu_*` 符号的编译期脚手架；它不创建窗口，也不是可用的 native 后端。
 - `naxui.desktop` / `naxui.desktop.model`：`menu_item_t`、菜单栏/右键菜单、native 文件/消息对话框、通知和全局快捷键 facade；菜单回调经事件码 `11` 回到同一个 immediate-mode 视图函数。
@@ -395,12 +396,30 @@ var root = ui.card()
 ## 多窗口原生窗口
 
 `naxui.native` 提供真实的多窗口生命周期，不只是描述性配置。窗口规格是值语义的
-`window_spec_t { title, width, height, view: fn(): ui.node_t }`；`run_windows(specs)`
+`window_spec_t { title, width, height, x, y, mode, borderless, view: fn(): ui.node_t }`；
+`run_windows(specs)`
 按输入顺序创建真实 OS 窗口，窗口 id 就是数组下标，范围为 `[0, 15]`，本次运行内稳定。
 `run_all` 与 `run_windows` 等价；查询和生命周期 API 为
 `close_window(id)`、`focus_window(id)`、`window_count()`、`window_exists(id)`、
 `window_title(id)`、`window_width(id)`、`window_height(id)` 和显式 `quit()`。
 `native.run(title, w, h, view)` 保留为单窗口兼容包装，始终使用 id 0。
+
+窗口状态 API 为 `set_window_mode(id, window_mode_t)`、`window_mode(id)`、
+`set_window_position(id, x, y)`、`window_position_known(id)`、`window_x(id)`、
+`window_y(id)`、`set_window_borderless(id, bool)` 和 `window_borderless(id)`；
+`window_mode_t` 为 `RESTORED`/`MAXIMIZED`/`MINIMIZED`/`FULLSCREEN`。
+`window_spec_t` 的 `x/y/mode/borderless` 在创建后立即应用；任一项应用失败会关闭
+已创建的窗口并让 `run_windows` 返回 `false`，不会静默忽略。`window_x/y` 返回
+窗口管理器 frame 的根坐标（减去 `_NET_FRAME_EXTENTS`），在 X11 下与
+`set_window_position` 的 frame 语义一致；位置更新是异步的，同一按键回调内读取
+可能还是上一个窗口管理器坐标。
+
+| 平台 | 窗口状态/位置/边框实现与证据 |
+| --- | --- |
+| **Linux GTK3** | `gtk_window_maximize/unmaximize/iconify/deiconify/fullscreen/unfullscreen/move/set_decorated`；`tests/smoke/window_state_linux_smoke.sh` 在 Xvfb + openbox 下真实发送 Home/Right/End/Up/Down/PageUp/PageDown，断言 `_NET_WM_STATE_MAXIMIZED_*`、`_NET_WM_STATE_FULLSCREEN`、`_NET_WM_STATE_HIDDEN`、几何 420x360/1024x749/1024x768、`_MOTIF_WM_HINTS` decorations 0/1，CI 运行该 smoke |
+| **Linux X11/EGL** | `_NET_WM_STATE` ClientMessage、`XIconifyWindow`、`XMoveWindow`、`override_redirect`；同一 smoke 以 `NAXUI_SMOKE_BACKEND=x11` 运行并通过，X11 位置读取使用 `XTranslateCoordinates` + `_NET_FRAME_EXTENTS` |
+| **macOS arm64** | `native/macos.m` 已实现 `nu_window_set_mode`（`zoom:`/`miniaturize:`/`toggleFullScreen:`）、`nu_window_set_position`（主屏幕 top-left 逻辑坐标 `setFrameOrigin:`）、`nu_window_set_borderless`（`NSWindowStyleMaskBorderless` 切换）与状态读取；全屏期间移动、borderless↔fullscreen 冲突组合显式返回失败。Linux 主机无 macOS 工具链，尚无 CI 编译或真实 Aqua smoke 证据 |
+| **Windows x86_64** | `native/win32.c` 已实现 `ShowWindow(SW_RESTORE/SW_MAXIMIZE/SW_MINIMIZE)`、fullscreen 保存/恢复 `WINDOWPLACEMENT` 并 `WS_POPUP` + monitor rect、`SetWindowPos` 位置、`WS_POPUP`/`WS_OVERLAPPEDWINDOW` borderless 和 `WM_GETMINMAXINFO` 最小 client 尺寸；已用 Zig `x86_64-windows-gnu` 交叉编译到对象且 0 警告（2026-12-12），尚无 Windows 真机 GUI smoke |
 
 ```nax
 var specs = vec<native.window_spec_t>.cap_of(2)
@@ -434,11 +453,73 @@ range/select/desktop/deep-link/drag 到事件所属窗口，quit 事件没有窗
 | --- | --- |
 | **macOS arm64** | 真实 `NSWindow`/`NSView`/delegate 表和每窗口 Cocoa/Metal 层；`tests/smoke/multiwindow_macos_smoke.sh` 在 Aqua 会话打开两个真实窗口，验证独立计数/输入/焦点/滚动/modal、截图、关闭一个后另一个仍响应、最后关闭退出 0 |
 | **Windows x86_64** | 每窗口 `HWND`、DIB/D3D11 swap chain 和显式事件 window id；构建与 PE/static marker 已验证，当前没有交互式 Windows 主机运行证据 |
-| **Linux x86_64** | 仅 id 0 保留真实 GTK/X11 单窗口路径；id > 0 因 `native/gl.c` 的全局 EGL surface/texture cache 明确 fail-closed，不创建伪窗口；CI 只覆盖构建和 blocker marker |
+| **Linux x86_64** | GTK3 + `GtkGLArea` 真实创建 id `0..15` 多窗口：`native/shim.c` 每窗口独立 window/GL area/IM context 与事件路由，`native/gl.c` 每窗口独立 GL surface/context、command queue、texture cache、VBO/program。`tests/smoke/multiwindow_linux_smoke.sh` 在 Xvfb 下打开两窗口、截图、关闭 A 后 B 像素分布不变、关闭 B 后进程退出 0；CI 断言正向 marker 并运行该 smoke。X11/EGL 与 Cairo 回退仍仅 id 0，id>0 打印精确后端诊断并 fail-closed |
 | **portable/Web** | portable 的同名 ABI 全部 fail-closed 并打印精确原因；Web 不使用 native 窗口 API |
+
+键盘事件在 `core/core.n` 的 `key_ev_t` 中携带 `shift/ctrl/alt/meta/repeat`。
+Native 宿主只在焦点节点存在对应方向的 handler 时派发；keyup 必须匹配同一
+keydown token，因此 IME 文本提交不会伪造 keyup。`meta` 表示平台 Meta 修饰键：
+Linux 为 Super/Mod4，macOS 为 Command，Windows 为 Win 键；`ctrl` 只表示
+Control。当前证据边界如下：
+
+| 平台 | keydown/keyup | repeat | 运行时证据 |
+| --- | --- | --- | --- |
+| **Linux GTK/X11** | 两者均已接线 | 比较同一 keysym 的连续按下 | `tests/smoke/keyboard_linux_smoke.sh` 在 GTK 与 X11 下真实通过 |
+| **macOS arm64** | `keyDown:`/`keyUp:` 已接线，物理键到逻辑 token 有匹配表 | `NSEvent.isARepeat` | 源码与 CI 编译检查；尚无独立 Aqua 键盘 smoke |
+| **Windows x86_64** | `WM_KEYDOWN`/`WM_KEYUP` 已接线，虚拟键到逻辑 token 有匹配表 | `lParam` bit 30 | 源码与 CI 编译检查；尚无真实 GUI 键盘 smoke |
 
 托盘、深链接、最近文档和 start-at-login 在下一节的桌面 shell 服务中提供；它们与
 多窗口生命周期共用 window id 和桌面事件通道。
+
+## Monitor、工作区与 DPI 枚举
+
+`naxui.native` 暴露值语义的 monitor 查询，不把多屏信息硬编码进布局：
+
+```nax
+var count = native.monitor_count()
+var primary = native.primary_monitor()
+var home = native.window_monitor(0)
+var scale = native.window_scale_milli(0)
+for int index = 0; index < count; index += 1 {
+    var info = native.monitor_info(index)
+    if info.valid {
+        println(fmt.sprintf(
+            'monitor %d: %d,%d %dx%d work=%d,%d %dx%d scale=%d primary=%d',
+            index, info.x, info.y, info.width, info.height,
+            info.work_x, info.work_y, info.work_width, info.work_height,
+            info.scale_milli, info.primary,
+        ))
+    }
+}
+```
+
+契约：
+
+- `monitor_count()` 返回可枚举的 monitor 数，最多 16；后端无法枚举时返回 `0`，
+  调用方应 fail closed，而不是假设存在一块默认屏幕。
+- `monitor_info(index)` 的几何是 top-left 坐标；GTK/macOS 当前是逻辑点，
+  Win32 当前是 DPI-aware 物理像素，调用方用 `scale_milli` 换算。`work_*` 是
+  排除平台可用 dock/taskbar 后的工作区；X11/XRandR 不暴露工作区 inset 时显式
+  等于 monitor 矩形，不伪造任务栏。Windows per-monitor V2 与统一逻辑坐标仍是
+  待完成项。
+- `scale_milli` 是 scale × 1000（`1000`=1x、`1500`=1.5x、`2000`=2x）；
+  `window_scale_milli(id)` 优先返回窗口实际 DPI/backing scale。
+- 非法索引返回无效值；`primary_monitor()` 在无 monitor 时为 `-1`。窗口查询
+  `window_monitor(id)` 在窗口不存在时为 `-1`。
+- 该 API 只描述 monitor，不改变已有窗口布局；真正的 mixed-DPI 重排仍由视图
+  根据 scale 自行处理。
+
+| 平台 | 实现与证据 |
+| --- | --- |
+| **Linux GTK3** | 优先 `GdkDisplay/GdkMonitor`：逻辑 geometry、`gdk_monitor_get_workarea`、`gdk_monitor_get_scale_factor`、primary 和 `gdk_display_get_monitor_at_window`。`tests/smoke/monitor_linux_smoke.sh` 在 Xvfb 下真实通过 1x 与 `GDK_SCALE=2`：后者 geometry `640x512`、`scale_milli=2000`，换算回 `1280x1024` 物理屏幕 |
+| **Linux X11/EGL/Cairo** | 通过 `dlopen("libXrandr.so.2")` lazy 加载 XRandR 1.5 `XRRGetMonitors`，没有硬链接依赖；窗口所属 monitor 用 root 坐标命中。同一 smoke 的 `x11-1x` 通过；工作区等于 monitor rectangle |
+| **Windows x86_64** | `EnumDisplayMonitors`/`GetMonitorInfoW` 提供 geometry、work area、primary；lazy `Shcore!GetDpiForMonitor` 与 `user32!GetDpiForWindow` 提供 scale；`MonitorFromWindow` 定位窗口。已通过 Zig `x86_64-windows-gnu -std=c11 -Wall -Wextra -Werror` COFF 编译，尚无 Windows GUI 运行时证据；当前坐标仍为 DPI-aware 物理像素，per-monitor V2 与逻辑坐标转换未完成 |
+| **macOS arm64** | `[NSScreen screens]` 枚举、`visibleFrame` 工作区、`backingScaleFactor`、`window.screen` 定位；坐标系转换成 primary 左上 origin。源码已写入，但当前 Linux 主机无 macOS 工具链与 Aqua，未编译、未运行 |
+| **portable/Web** | portable 全部返回 `0/-1` fail-closed；Web 不使用 native monitor API |
+
+证据：`docs/evidence/linux-monitor-20261212/`。边界是 Xvfb 只有一块屏幕，
+`GDK_SCALE=2` 是模拟 scale 而非物理 HiDPI；真实多屏 hotplug、mixed-DPI 和
+Windows/macOS 运行时仍未验证。
 
 ## 桌面服务
 
@@ -581,8 +662,10 @@ Relaunch 和 Quit；动作与按钮/菜单走同一 Nax callback 路径，不替
 [`docs/screenshots/readme/native-desktop-lifecycle.png`](../docs/screenshots/readme/native-desktop-lifecycle.png)。
 smoke 会打包并 `lsregister` `.app`，检查 document type/UTI/URL scheme；本机未安装
 `duti`，因此没有修改或断言默认 `.naxdoc` handler，实际 blocker 写入 `summary.txt`。
-`NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 的纯 Nax 部分为
-**259/259**；overlay 场景还在干净的 `build-macos/smoke/overlays-clean-2`
+`NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 的纯 Nax 部分上次 macOS
+macOS 实测为 **259/259**；2026-12-12 Linux pinned 全量为
+`tests/tests.n` **43/43**、总计 **290/290**（新增事件传播 10/10、select popup 可访问菜单回归），
+尚未在 macOS 复跑。overlay 场景还在干净的 `build-macos/smoke/overlays-clean-2`
 输出目录以独立 smoke 完成 full `SUMMARY PASS`，并生成了公开 AX 剪枝、
 dialog/popover state 和 toast live-region 断言。此次没有把完整 Aqua driver
 序列作为一个命令重新全绿，因此 lifecycle 证据仍以独立 smoke 为准。
@@ -595,7 +678,7 @@ Windows/Linux 的 CI 只做编译/静态检查，不冒充 GUI 运行时证据�
 ## 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、rich text、markdown、rich editor、alignment、layout primitives、Web layout serializer、RTL/transform/transition、widgets、控件广度 wave 1、Web 控件语义、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell、desktop_lifecycle 和 SVG 测试；当前结果分别为 **42/42**、**15/15**、**14/14**、**16/16**、**9/9**、**21/21**、**2/2**、**13/13**、**26/26**、**9/9**、**4/4**、**19/19**、**10/10**、**9/9**、**1/1**、**4/4**、**7/7**、**7/7**、**14/14** 和 **17/17**（共 **259/259**）。
+- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、键盘、事件传播、rich text、markdown、rich editor、alignment、layout primitives、Web layout serializer、RTL/transform/transition、widgets、控件广度 wave 1、Web 控件语义、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell、desktop_lifecycle 和 SVG 测试；2026-12-12 Linux pinned 全量结果分别为 **43/43**、**8/8**、**10/10**、**15/15**、**14/14**、**16/16**、**9/9**、**21/21**、**2/2**、**13/13**、**26/26**、**13/13**、**8/8**、**20/20**、**10/10**、**12/12**、**1/1**、**4/4**、**7/7**、**7/7**、**14/14** 和 **17/17**（共 **290/290**）。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 - `scripts/package-macos-app.sh` 生成可运行 `NaxUI.app` 和带 Applications symlink 的 DMG；`scripts/package-linux-packages.sh` 生成 deb/rpm；`scripts/package-windows-installer.ps1` 生成 per-user NSIS 安装器。

@@ -1,0 +1,25 @@
+suite	result	tests
+tests/tests.n	PASS	42/42
+tests/keyboard/keyboard.n	PASS	8/8
+tests/rich_text/rich_text.n	PASS	15/15
+tests/markdown/markdown.n	PASS	14/14
+tests/rich_editor/rich_editor.n	PASS	16/16
+tests/alignment/alignment.n	PASS	9/9
+tests/layout_primitives/layout_primitives.n	PASS	21/21
+tests/web_layout_primitives/serializer/serializer.n	PASS	2/2
+tests/rtl_transform/rtl_transform.n	PASS	13/13
+tests/widgets/widgets.n	PASS	26/26
+tests/controls_wave1/controls_wave1.n	PASS	13/13
+tests/web_widgets/controls_wave1/controls_wave1.n	PASS	8/8
+tests/overlays/overlays.n	PASS	20/20
+tests/tooltip/tooltip.n	PASS	10/10
+tests/visuals/visuals.n	PASS	12/12
+tests/accessibility_labels/accessibility_labels.n	PASS	1/1
+tests/desktop/desktop.n	PASS	4/4
+tests/multiwindow/multiwindow.n	PASS	7/7
+tests/desktop_shell/desktop_shell.n	PASS	7/7
+tests/desktop_lifecycle/desktop_lifecycle.n	PASS	14/14
+tests/svg/svg.n	PASS	17/17
+TOTAL	PASS	279/279
+FAILED_TEST_NAMES	(none)
+STANDALONE_KEYBOARD	PASS	8/8

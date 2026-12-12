@@ -402,6 +402,45 @@ widgets: samples=1125355 duration=51.037s min=-30308 max=30308 nonzero=915610
 - `widgets-atspi-tree.log`, `widgets-tab-probe.log`
 - 四张 `linux-orca-*.png` 截图
 
+## 10. 2026-12-12 后续复测
+
+2026-12-08 的四个场景和 2026-12-09 的代码 blocker 作为历史基线保留。
+2026-12-12 在同一 Ubuntu 24.04 x86_64、Xvfb + Openbox + D-Bus、
+pinned Nax `weekly.2026.49` / `ec02d4607d78cb9099b9c92d40aa69c2ace251dc`
+环境完成修复后复测，以下结论均来自真实 native 窗口、XTest 键盘事件、
+pyatspi/AT-SPI 和 Orca 46.1 `SPEECH OUTPUT`，没有用共享 core 测试冒充
+GUI 证据。
+
+| 场景 | 结果 | 关键证据 |
+|---|---|---|
+| counter | 29/29 PASS | Space 激活 Reset/checkbox；entry/多行输入；真实 Orca 朗读与音频 |
+| form | 63/63 PASS（61 条功能/语音 + 2 条 notification 事件断言） | radio roving focus、switch、slider、普通/搜索/多选 select、tree；Space 多选 `0,2`→`0,1,2`；Orca `Banana`、`3 selected` |
+| overlay | 全部断言 PASS | 关闭 modal/toast 不在 AT-SPI 树；popover/menu role 正确；dialog open/focus/Tab/Escape；toast `Draft saved` 一次；真实语音/音频 |
+| widgets | 全部断言 PASS | 完整 AT-SPI 树、Tab focused control、tablist/table/list semantic roles；frame 语音 |
+
+同一轮还完成了：
+
+- `AtkText::setCaretOffset`/`setSelection`/`addSelection`/`removeSelection`
+  写侧及 `getNSelections`/`getSelection` 读回，真实 pyatspi 验证多字节/emoji
+  偏移、反向选区、越界 clamp、空/全选、inactive、
+  `text-caret-moved`/`text-selection-changed` 信号，以及两选区追加、
+  重叠合并、按索引删除、空范围拒绝和 16 选区容量 fail-closed。
+- 删除 pinned Nax 大结构体返回 helper `a11y_popup_item`，修复 select
+  popup SIGSEGV；真实 Down+Enter 选择 Banana 不再崩溃。
+- combobox value 变化发 `ATK_LIVE_POLITE` `notification`；审计同时断言
+  `object:announcement` 事件，避免语音前缀误匹配。
+
+证据目录：
+
+- [`docs/evidence/linux-atspi-write-20261212/`](evidence/linux-atspi-write-20261212/)
+- [`docs/evidence/linux-atspi-multiselect-20261212/`](evidence/linux-atspi-multiselect-20261212/)
+- [`docs/evidence/linux-select-popup-20261212/`](evidence/linux-select-popup-20261212/)
+- [`docs/evidence/linux-orca-counter-form-20261212/`](evidence/linux-orca-counter-form-20261212/)
+- [`docs/evidence/linux-overlay-ax/`](evidence/linux-overlay-ax/)
+
+剩余边界：仍是 Xvfb 模拟 seat，不是物理桌面或 Wayland；Wayland AT-SPI、
+Fcitx 和其他读屏器/发行版未验证，多选区上限为 16。
+
 ---
 
 # macOS VoiceOver 审计（基线 2026-12-08，修复后复测 2026-12-09）

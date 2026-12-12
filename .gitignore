@@ -32,6 +32,9 @@
 # Local Windows build output
 /build-win/
 
+# Local Linux build output
+/build-linux/
+
 # Local macOS build output
 /build-macos/
 /build-web/
@@ -51,6 +54,25 @@ __pycache__/
 !/docs/a11y-evidence/*.log
 !/docs/evidence/macos-voiceover/**/*.log
 !/docs/evidence/webview-ipc/**/*.log
+!/docs/evidence/linux-atspi-*/**/*.log
+!/docs/evidence/linux-event-propagation-*/**/*.log
+!/docs/evidence/linux-monitor-*/**/*.log
+!/docs/evidence/linux-orca-*/**/*.log
+!/docs/evidence/linux-overlay-ax/**/*.log
+!/docs/evidence/linux-select-popup-*/**/*.log
+!/docs/evidence/linux-transform/**/*.log
+!/docs/evidence/production-readiness-*/**/*.log
+!/docs/evidence/web-event-propagation-*/**/*.log
+
+# Keep evidence reviewable without committing multi-megabyte raw captures,
+# runtime caches, duplicate trees, or chatty debug traces.
+/docs/evidence/linux-orca-counter-form/
+/docs/evidence/linux-overlay-ax/raw/
+/docs/evidence/**/home/
+/docs/evidence/**/speech.raw
+/docs/evidence/**/speech.wav
+/docs/evidence/**/orca-debug.log
+/docs/evidence/**/log/speech-dispatcher.log
 
 # Browser E2E output
 /node_modules/
