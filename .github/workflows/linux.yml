@@ -420,8 +420,9 @@ jobs:
         run: ./tests/smoke/native_smoke.sh
 
       - name: Build Linux multiwindow example
-        run: NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
-          examples/multiwindow/multiwindow.n build-linux/multiwindow
+        run: |
+          NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
+            examples/multiwindow/multiwindow.n build-linux/multiwindow
 
       - name: Linux multi-window Xvfb smoke
         env:
@@ -429,8 +430,9 @@ jobs:
         run: ./tests/smoke/multiwindow_linux_smoke.sh
 
       - name: Build Linux keyboard bridge example
-        run: NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
-          examples/keyboard_probe/keyboard_probe.n build-linux/keyboard-probe
+        run: |
+          NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
+            examples/keyboard_probe/keyboard_probe.n build-linux/keyboard-probe
 
       - name: Linux keyboard bridge Xvfb smoke
         env:
@@ -438,8 +440,9 @@ jobs:
         run: ./tests/smoke/keyboard_linux_smoke.sh
 
       - name: Build Linux event propagation probe
-        run: NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
-          examples/event_probe/event_probe.n build-linux/event-probe
+        run: |
+          NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
+            examples/event_probe/event_probe.n build-linux/event-probe
 
       - name: Linux event propagation Xvfb smoke
         env:
@@ -447,8 +450,9 @@ jobs:
         run: ./tests/smoke/event_linux_smoke.sh
 
       - name: Build Linux window-state probe
-        run: NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
-          examples/window_state_probe/window_state_probe.n build-linux/window-state-probe
+        run: |
+          NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
+            examples/window_state_probe/window_state_probe.n build-linux/window-state-probe
 
       - name: Linux window-state Xvfb smoke
         env:
@@ -462,8 +466,9 @@ jobs:
         run: ./tests/smoke/window_state_linux_smoke.sh
 
       - name: Build Linux monitor/DPI probe
-        run: NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
-          examples/monitor_probe/monitor_probe.n build-linux/monitor-probe
+        run: |
+          NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
+            examples/monitor_probe/monitor_probe.n build-linux/monitor-probe
 
       - name: Linux monitor/DPI Xvfb smoke
         env:
@@ -472,8 +477,9 @@ jobs:
         run: ./tests/smoke/monitor_linux_smoke.sh
 
       - name: Build Linux transform probe
-        run: NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
-          examples/transform_probe/transform_probe.n build-linux/transform-probe
+        run: |
+          NAXUI_BUILD_SUPPORT_BINARIES=0 ./scripts/build-native.sh \
+            examples/transform_probe/transform_probe.n build-linux/transform-probe
 
       - name: Linux transformed paint and hit-test Xvfb smoke
         env:

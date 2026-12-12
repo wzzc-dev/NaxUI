@@ -172,7 +172,7 @@ fi
 "$CAPTURE" "$WINDOW_ID" "$PREEDIT_PNG"
 "$CAPTURE" root "$PREEDIT_SCREEN_PNG"
 
-xdotool key --clearmodifiers 2
+xdotool key --clearmodifiers space
 commit=""
 for _ in $(seq 1 150); do
     commit="$(grep 'naxui-ime: commit text=你好' "$APP_LOG" | tail -n 1 || true)"
@@ -183,7 +183,7 @@ for _ in $(seq 1 150); do
 done
 if [[ -z "$commit" ]]; then
     cat "$APP_LOG" >&2
-    echo "error: Fcitx5 candidate 2 did not commit 你好" >&2
+    echo "error: Fcitx5 space did not commit 你好" >&2
     exit 1
 fi
 if ! kill -0 "$APP_PID" 2>/dev/null; then

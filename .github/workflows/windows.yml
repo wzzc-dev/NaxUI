@@ -90,7 +90,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .toolchain
-          key: ${{ runner.os }}-nax-toolchain-${{ hashFiles('scripts/bootstrap-nax.ps1', 'scripts/bootstrap-nax.sh') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-nax-toolchain-v2-${{ hashFiles('scripts/bootstrap-nax.ps1', 'scripts/bootstrap-nax.sh') }}
       - name: Bootstrap pinned Nax
         run: pwsh -NoProfile -File scripts/bootstrap-nax.ps1
       - name: WebView typed client and generator checks
@@ -151,7 +151,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .toolchain
-          key: ${{ runner.os }}-nax-toolchain-${{ hashFiles('scripts/bootstrap-nax.ps1', 'scripts/bootstrap-nax.sh') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-nax-toolchain-v2-${{ hashFiles('scripts/bootstrap-nax.ps1', 'scripts/bootstrap-nax.sh') }}
       - name: Bootstrap pinned Nax
         run: pwsh -NoProfile -File scripts/bootstrap-nax.ps1
       - name: Build native Windows target
@@ -429,7 +429,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .toolchain
-          key: ${{ runner.os }}-nax-toolchain-${{ hashFiles('scripts/bootstrap-nax.ps1', 'scripts/bootstrap-nax.sh') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-nax-toolchain-v2-${{ hashFiles('scripts/bootstrap-nax.ps1', 'scripts/bootstrap-nax.sh') }}
       - name: Bootstrap pinned Nax
         run: pwsh -NoProfile -File scripts/bootstrap-nax.ps1
       - name: Web HTTP smoke (Windows)

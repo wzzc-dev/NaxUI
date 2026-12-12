@@ -8079,7 +8079,7 @@ int nu_window_set_mode(int id, int mode) {
                     id);
             return 0;
         }
-        if (nui_window_borderless(id) == 1) {
+        if (nu_window_borderless(id) == 1) {
             fprintf(stderr,
                     "[NaxUI] macOS cannot maximize borderless window id=%d\n",
                     id);
@@ -8102,7 +8102,7 @@ int nu_window_set_mode(int id, int mode) {
     }
     if (mode == NU_WINDOW_MODE_FULLSCREEN) {
         if (nui_window_is_fullscreen(window)) return 1;
-        if (nui_window_borderless(id) == 1) {
+        if (nu_window_borderless(id) == 1) {
             fprintf(stderr,
                     "[NaxUI] macOS cannot enter fullscreen from borderless "
                     "window id=%d; enable the standard frame first\n",

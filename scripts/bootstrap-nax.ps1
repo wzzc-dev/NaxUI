@@ -155,6 +155,21 @@ Write-Host "== toolchain =="
 
 $toolchainFile = Join-Path $NaxSrc 'cmake\windows-amd64-toolchain.cmake'
 if (-not (Test-Path $toolchainFile)) { throw "missing $toolchainFile" }
+
+# GitHub Actions restores .toolchain from a previous runner.  CMake stores the
+# absolute path of the Zig executable in CMakeCache.txt, and setup-zig uses a
+# different temporary directory on every run, so a cached build directory makes
+# CMake reject the now-missing compiler path.  Build products are intentionally
+# not part of the reusable toolchain state.
+foreach ($buildDir in @(
+    (Join-Path $NaxSrc 'build-runtime'),
+    (Join-Path $NaxSrc 'build-release')
+)) {
+    if (Test-Path -LiteralPath $buildDir) {
+        Remove-Item -LiteralPath $buildDir -Recurse -Force
+    }
+}
+
 Push-Location $NaxSrc
 try {
     Write-Host '== configure runtime =='
