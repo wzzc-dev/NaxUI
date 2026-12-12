@@ -1,0 +1,3 @@
+titled canBecomeKey=1 isKey=0 style=15
+borderless canBecomeKey=0 isKey=0 style=0
+titled-again canBecomeKey=1 isKey=0 style=15

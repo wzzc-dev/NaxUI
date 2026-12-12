@@ -205,7 +205,7 @@ APP_PID=$!
 wait_log "macOS window id=" 20
 wait_log "RENDER backend=metal first-frame=1" 20
 WINDOW_LINE="$(grep '^\[NaxUI\] macOS window id=' "$LOG" | tail -n 1)"
-WINDOW_ID="$(sed -n 's/.*window-id=\([0-9][0-9]*\).*/\1/p' <<<"$WINDOW_LINE")"
+WINDOW_ID="$(sed -n -E 's/.*window[ -]id=([0-9][0-9]*).*/\1/p' <<<"$WINDOW_LINE")"
 COCOA_WINDOW="$(sed -n 's/.*cocoa-window=\([0-9][0-9]*\).*/\1/p' <<<"$WINDOW_LINE")"
 if [[ -z "$WINDOW_ID" || -z "$COCOA_WINDOW" ]]; then
     fail "backend did not report window-id/cocoa-window: $WINDOW_LINE"
