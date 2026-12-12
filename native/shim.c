@@ -1483,6 +1483,7 @@ static gboolean gtk_button_cb(void *widget, void *event, void *data) {
     g_event_shift = (state & 1) ? 1 : 0;
     g_event_ctrl = (state & 4) ? 1 : 0;
     g_event_alt = (state & 8) ? 1 : 0;
+    g_event_meta = (state & ((1u << 26) | (1u << 27) | (1u << 28))) ? 1 : 0;
     if (button == 1) {
         nax_emit_signal_event(data, 1);
         return 1;
@@ -1493,6 +1494,27 @@ static gboolean gtk_button_cb(void *widget, void *event, void *data) {
         return 1;
     }
     return 0;
+}
+
+static gboolean gtk_button_release_cb(void *widget, void *event, void *data) {
+    (void) widget;
+    nax_enter_signal_window(data);
+    if (!event) return 0;
+    guint button = 0;
+    double x = 0, y = 0;
+    GdkModifierType state = 0;
+    if (!gdk_event_get_button(event, &button)) return 0;
+    if (button != 1) return 0;
+    if (gdk_event_get_coords) gdk_event_get_coords(event, &x, &y);
+    if (gdk_event_get_state) gdk_event_get_state(event, &state);
+    g_event_x = (int) x;
+    g_event_y = (int) y;
+    g_event_shift = (state & 1) ? 1 : 0;
+    g_event_ctrl = (state & 4) ? 1 : 0;
+    g_event_alt = (state & 8) ? 1 : 0;
+    g_event_meta = (state & ((1u << 26) | (1u << 27) | (1u << 28))) ? 1 : 0;
+    nax_emit_signal_event(data, 12);
+    return 1;
 }
 
 static gboolean gtk_scroll_cb(void *widget, void *event, void *data) {
@@ -1644,6 +1666,7 @@ static int gtk_open(int w, int h, const char *title) {
     g_signal_connect_data(g_gtk_area, "key-release-event", (void *) gtk_key_release_cb,
                           window_data, NULL, 0);
     g_signal_connect_data(g_gtk_area, "button-press-event", (void *) gtk_button_cb, window_data, NULL, 0);
+    g_signal_connect_data(g_gtk_area, "button-release-event", (void *) gtk_button_release_cb, window_data, NULL, 0);
     g_signal_connect_data(g_gtk_area, "scroll-event", (void *) gtk_scroll_cb, window_data, NULL, 0);
     g_signal_connect_data(g_gtk_area, "motion-notify-event", (void *) gtk_motion_cb, window_data, NULL, 0);
     g_signal_connect_data(g_gtk_area, "enter-notify-event", (void *) gtk_enter_cb, window_data, NULL, 0);
@@ -2196,7 +2219,8 @@ int nu_open(int w, int h, const char *title) {
     XStoreName(g_dpy, g_win, title ? title : "NaxUI");
     Atom wm_delete = XInternAtom(g_dpy, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(g_dpy, g_win, &wm_delete, 1);
-    XSelectInput(g_dpy, g_win, ExposureMask | ButtonPressMask | StructureNotifyMask |
+    XSelectInput(g_dpy, g_win, ExposureMask | ButtonPressMask | ButtonReleaseMask |
+                   StructureNotifyMask |
                    KeyPressMask | KeyReleaseMask | FocusChangeMask | PointerMotionMask |
                    EnterWindowMask | LeaveWindowMask);
     a_clipboard = XInternAtom(g_dpy, "CLIPBOARD", False);
@@ -3388,6 +3412,17 @@ int nu_poll(void) {
             g_event_shift = (e.xbutton.state & ShiftMask) ? 1 : 0;
             g_event_ctrl = (e.xbutton.state & ControlMask) ? 1 : 0;
             g_event_alt = (e.xbutton.state & Mod1Mask) ? 1 : 0;
+            g_event_meta = (e.xbutton.state & Mod4Mask) ? 1 : 0;
+            return g_event;
+        }
+        if (e.type == ButtonRelease && e.xbutton.button == Button1) {
+            g_event = 12;
+            g_event_x = e.xbutton.x;
+            g_event_y = e.xbutton.y;
+            g_event_shift = (e.xbutton.state & ShiftMask) ? 1 : 0;
+            g_event_ctrl = (e.xbutton.state & ControlMask) ? 1 : 0;
+            g_event_alt = (e.xbutton.state & Mod1Mask) ? 1 : 0;
+            g_event_meta = (e.xbutton.state & Mod4Mask) ? 1 : 0;
             return g_event;
         }
         if (e.type == MotionNotify) {

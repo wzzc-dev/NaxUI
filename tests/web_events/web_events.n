@@ -15,6 +15,48 @@ fn make_session():fn():ui.node_t {
     var blocked_bubble = ui.signal<int>(0)
     var blocked_order = ui.signal<string>('')
     var observed_path = ui.signal<string>('none')
+    var pointer_down_count = ui.signal<int>(0)
+    var pointer_up_count = ui.signal<int>(0)
+    var pointer_cancel_count = ui.signal<int>(0)
+    var pointer_down_only = ui.signal<int>(0)
+    var pointer_up_only = ui.signal<int>(0)
+    var pointer_kind = ui.signal<string>('none')
+    var pointer_button = ui.signal<int>(0)
+    var pointer_shift = ui.signal<int>(0)
+    var pointer_ctrl = ui.signal<int>(0)
+    var pointer_alt = ui.signal<int>(0)
+    var pointer_meta = ui.signal<int>(0)
+    var pointer_x = ui.signal<int>(0)
+    var pointer_y = ui.signal<int>(0)
+    var wheel_count = ui.signal<int>(0)
+    var wheel_dx = ui.signal<int>(0)
+    var wheel_dy = ui.signal<int>(0)
+    var wheel_x = ui.signal<int>(0)
+    var wheel_y = ui.signal<int>(0)
+    var focus_count = ui.signal<int>(0)
+    var blur_count = ui.signal<int>(0)
+
+    var record_pointer = fn(string kind, ui.pointer_lifecycle_ev_t p) {
+        pointer_kind.set(kind)
+        pointer_button.set(p.button)
+        pointer_shift.set(0)
+        if p.shift { pointer_shift.set(1) }
+        pointer_ctrl.set(0)
+        if p.ctrl { pointer_ctrl.set(1) }
+        pointer_alt.set(0)
+        if p.alt { pointer_alt.set(1) }
+        pointer_meta.set(0)
+        if p.meta { pointer_meta.set(1) }
+        pointer_x.set(p.x)
+        pointer_y.set(p.y)
+        if kind == 'down' {
+            pointer_down_count.set(pointer_down_count.get() + 1)
+        } else if kind == 'up' {
+            pointer_up_count.set(pointer_up_count.get() + 1)
+        } else if kind == 'cancel' {
+            pointer_cancel_count.set(pointer_cancel_count.get() + 1)
+        }
+    }
 
     return fn():ui.node_t {
         return ui.column()
@@ -50,6 +92,74 @@ fn make_session():fn():ui.node_t {
                 )).named('blocked-state'),
                 ui.text(fmt.sprintf('observed path=%s', observed_path.get()))
                     .named('observed-path'),
+                ui.text(fmt.sprintf(
+                    'pointer D=%d U=%d X=%d last=%s b=%d mods=%d%d%d%d x=%d y=%d',
+                    pointer_down_count.get(),
+                    pointer_up_count.get(),
+                    pointer_cancel_count.get(),
+                    pointer_kind.get(),
+                    pointer_button.get(),
+                    pointer_shift.get(),
+                    pointer_ctrl.get(),
+                    pointer_alt.get(),
+                    pointer_meta.get(),
+                    pointer_x.get(),
+                    pointer_y.get(),
+                )).named('pointer-state'),
+                ui.text(fmt.sprintf('pointer down-only=%d', pointer_down_only.get()))
+                    .named('pointer-down-only-state'),
+                ui.text(fmt.sprintf('pointer release-only=%d', pointer_up_only.get()))
+                    .named('pointer-up-only-state'),
+                ui.text(fmt.sprintf(
+                    'wheel n=%d dx=%d dy=%d x=%d y=%d',
+                    wheel_count.get(),
+                    wheel_dx.get(),
+                    wheel_dy.get(),
+                    wheel_x.get(),
+                    wheel_y.get(),
+                )).named('wheel-state'),
+                ui.text(fmt.sprintf('focus F=%d B=%d', focus_count.get(), blur_count.get()))
+                    .named('focus-state'),
+                ui.primary_button('Pointer target')
+                    .named('pointer-target')
+                    .on_pointer_down(fn(ui.pointer_lifecycle_ev_t p) {
+                        record_pointer('down', p)
+                    })
+                    .on_pointer_up(fn(ui.pointer_lifecycle_ev_t p) {
+                        record_pointer('up', p)
+                    })
+                    .on_pointer_cancel(fn(ui.pointer_lifecycle_ev_t p) {
+                        record_pointer('cancel', p)
+                    }),
+                ui.primary_button('Pointer down only')
+                    .named('pointer-down-only')
+                    .on_pointer_down(fn(ui.pointer_lifecycle_ev_t p) {
+                        pointer_down_only.set(pointer_down_only.get() + 1)
+                    }),
+                ui.primary_button('Pointer release only')
+                    .named('pointer-release-only')
+                    .on_pointer_up(fn(ui.pointer_lifecycle_ev_t p) {
+                        pointer_up_only.set(pointer_up_only.get() + 1)
+                    }),
+                ui.card().named('wheel-target').with_children([
+                    ui.text('Wheel target'),
+                ]).on_wheel(fn(ui.wheel_ev_t w) {
+                    wheel_count.set(wheel_count.get() + 1)
+                    wheel_dx.set(w.delta_x)
+                    wheel_dy.set(w.delta_y)
+                    wheel_x.set(w.x)
+                    wheel_y.set(w.y)
+                }),
+                ui.primary_button('Focus target')
+                    .named('focus-target')
+                    .on_focus(fn() {
+                        focus_count.set(focus_count.get() + 1)
+                    }),
+                ui.primary_button('Blur target')
+                    .named('blur-target')
+                    .on_blur(fn() {
+                        blur_count.set(blur_count.get() + 1)
+                    }),
                 ui.card().named('normal-card').with_children([
                     ui.text('Normal: ancestor capture, target click, ancestor bubble').bold(),
                     ui.column()
