@@ -1,0 +1,29 @@
+== compile Cocoa window probe ==
+/Users/zc/orca/workspaces/NaxUI/narwhal/tests/smoke/macos_window_ctl.m:140:21: warning: 'NSApplicationActivateIgnoringOtherApps' is deprecated: first deprecated in macOS 14.0 - ignoringOtherApps is deprecated in macOS 14 and will have no effect. [-Wdeprecated-declarations]
+  140 |                     NSApplicationActivateIgnoringOtherApps]) {
+      |                     ^
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSRunningApplication.h:27:5: note: 'NSApplicationActivateIgnoringOtherApps' has been explicitly marked deprecated here
+   27 |     NSApplicationActivateIgnoringOtherApps API_DEPRECATED("ignoringOtherApps is deprecated in macOS 14 and will have no effect.", macos(10.6, 14.0)) = 1 << 1
+      |     ^
+1 warning generated.
+== launch real Cocoa multi-window app ==
+PASS real Cocoa windows A=54102 B=54104
+PASS window A window=54102 onscreen=1 pid=15251 layer=0 bounds=528,54,420,552 owner=multiwindow_smoke title=NaxUI Multi-Window A
+PASS window B window=54104 onscreen=1 pid=15251 layer=0 bounds=972,54,420,552 owner=multiwindow_smoke title=NaxUI Multi-Window B
+PASS screenshot A bytes=96596 width=840 height=1104 colors=225 hash=8beba4dc85a978a8d35f08f08d5d2e925a18d74773a37df58b5c6b1ef1f3c2be
+PASS screenshot B bytes=98091 width=840 height=1104 colors=276 hash=995646bf69170c486b347ac71e029b1ab17118c44653717927ddcc83f75fa1e9
+PASS screenshot both bytes=177278 width=1728 height=1104 colors=388 hash=93db50cffddc2a02ac7daf174e6127a05375602478632c816a7b6e2c9369264d
+PASS window A state SMOKE state label=a-initial window-id=0 content=420x520 pixels=840x1040 scale=2 framebuffer=38424ad8969f5ac5 framehash=0914373d22fdb1f2 colors=30 render=metal present-frames=1 metal-frames=1 reason=-
+PASS window B state SMOKE state label=b-initial window-id=1 content=420x520 pixels=840x1040 scale=2 framebuffer=c0717cf52148d2f1 framehash=349150cbc152e4b6 colors=30 render=metal present-frames=1 metal-frames=1 reason=-
+PASS per-window accessibility models A count=0 flag=off B count=10 flag=on
+PASS A counter isolated
+PASS B counter isolated
+PASS independent note input A=alpha-note B=beta-note
+PASS focus switch controls both real windows
+PASS independent scroll A moved=12 B unchanged
+PASS A modal ownership open/close independent of B
+PASS close-one kept B responsive count=12
+PASS last close exited status=0 and removed both Cocoa windows
+SUMMARY PASS
+multiwindow-macos-smoke artifact-dir=/Users/zc/orca/workspaces/NaxUI/narwhal/build-macos/smoke/multiwindow
+multiwindow-macos-smoke screenshots: initial-a.png initial-b.png initial-both.png

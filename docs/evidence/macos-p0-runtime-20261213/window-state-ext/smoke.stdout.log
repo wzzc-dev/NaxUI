@@ -1,0 +1,257 @@
+== compile key injector and Cocoa window probe ==
+/Users/zc/orca/workspaces/NaxUI/narwhal/tests/smoke/macos_window_ctl.m:140:21: warning: 'NSApplicationActivateIgnoringOtherApps' is deprecated: first deprecated in macOS 14.0 - ignoringOtherApps is deprecated in macOS 14 and will have no effect. [-Wdeprecated-declarations]
+  140 |                     NSApplicationActivateIgnoringOtherApps]) {
+      |                     ^
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSRunningApplication.h:27:5: note: 'NSApplicationActivateIgnoringOtherApps' has been explicitly marked deprecated here
+   27 |     NSApplicationActivateIgnoringOtherApps API_DEPRECATED("ignoringOtherApps is deprecated in macOS 14 and will have no effect.", macos(10.6, 14.0)) = 1 << 1
+      |     ^
+1 warning generated.
+key-inject-check accessibility=1 screen_capture=1 trusted=1
+== launch real Cocoa window-state probe ==
+PASS window id=0 cocoa=54139 onscreen=1 bounds=120,90,420,392
+PASS primary screen frame=0,0,1920,1080 visible=0,30,1920,986 scale=2
+shot=initial bytes=82137 width=840 height=784 colors=266 hash=0c4ca6e5581a26d69361955fd43445af866dbe44386a75c6c420f4db672c55f6
+initial bounds=120,90,420,392 screen=screen frame=0,0,1920,1080 visible=0,30,1920,986 scale=2 shot=initial
+key-inject keycode=48 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=01-report-left bytes=80264 width=840 height=784 colors=266 hash=45d316a3db62ff9969367d989498aaf410c496cce295fe9ec0c99f20f19fe24c
+01-report-left probe=window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=120,90,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=01-report-left
+PASS initial probe window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360
+key-inject keycode=124 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=02-maximize bytes=203644 width=3840 height=1972 colors=126 hash=9fe6c32cefd1455cafed15ccc933287ce1b08d0d852ce012a70dc199939ff6f7
+02-maximize probe=window-state-probe action=maximize result=ok detail=none mode=1 mode_name=maximized known=1 x=0 y=30 borderless=0 width=1920 height=954 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=0,30,1920,986 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=02-maximize
+PASS maximize mode=1 work-area bounds
+key-inject keycode=115 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=03-restore bytes=79827 width=840 height=784 colors=266 hash=03d8bede117b5bb3e6f3cfaad6451fbc73cce4322ef86fe3998a8ec11c58195e
+03-restore probe=window-state-probe action=restore result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=120,90,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=03-restore
+PASS restore mode=0 initial bounds
+key-inject keycode=119 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=04-fullscreen bytes=214041 width=3840 height=2160 colors=97 hash=98bd3ee869fd6697ac6e58ca64478350faca3c26072ce59536339755bb8ca843
+04-fullscreen probe=window-state-probe action=fullscreen result=ok detail=none mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=0,0,1920,1080 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=04-fullscreen
+PASS fullscreen mode=3 screen bounds
+key-inject keycode=125 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=05-move bytes=214927 width=3840 height=2160 colors=103 hash=83386c6701f1b57660b64cf8c87899a7c63019e0bc5e3a453edce29c5ea95bc6
+05-move probe=window-state-probe action=move result=unsupported detail=fullscreen-move-conflict mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=0,0,1920,1080 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=05-move
+PASS fullscreen move conflict stayed fullscreen
+key-inject keycode=116 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=06-borderless-on bytes=215743 width=3840 height=2160 colors=102 hash=b8ba4f2142298f6952ac2ac57734b2d41b8584bf7738867d56d53050bca10091
+06-borderless-on probe=window-state-probe action=borderless-on result=unsupported detail=fullscreen-borderless-conflict mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=0,0,1920,1080 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=06-borderless-on
+PASS fullscreen borderless conflict stayed fullscreen
+key-inject keycode=115 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=07-restore bytes=79870 width=840 height=784 colors=265 hash=7cbe0ac68b5ff33daac2b4fecd49bc601a1f1d599429d052b4e67901002e68c6
+07-restore probe=window-state-probe action=restore result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=120,90,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=07-restore
+PASS restore from fullscreen
+key-inject keycode=125 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=08-move bytes=79685 width=840 height=784 colors=265 hash=a1032f9a4619a50918f45874c26a365c4c76a7ad7f0cc36ecb058e1bb96c3998
+08-move probe=window-state-probe action=move result=ok detail=none mode=0 mode_name=restored known=1 x=40 y=60 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=08-move
+PASS move x=40 y=60
+key-inject keycode=116 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=09-borderless-on bytes=69340 width=840 height=720 colors=222 hash=c0a0434cfd48d67bb4ba79e86cdf62ac0d52cede6cd331039557293eb657bb2b
+09-borderless-on probe=window-state-probe action=borderless-on result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=09-borderless-on
+DEVIATION borderless-mode-reports-maximized: window-state-probe action=borderless-on result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+DEVIATION borderless-mode-reports-maximized: key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=10-report-left bytes=68709 width=840 height=720 colors=221 hash=fb99ec7c90816e43b7b8111ac881afb948fd317e454210ebea64be1dda50117b
+10-report-left probe=window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=10-report-left
+window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+PASS borderless-on removed titlebar height=720px
+key-inject keycode=124 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=10-maximize bytes=70566 width=840 height=720 colors=221 hash=de727a75cff5119a09d5722b199315a1878d17d90bf130013eb83348608e929f
+10-maximize probe=window-state-probe action=maximize result=unsupported detail=borderless-maximize-conflict mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=10-maximize
+DEVIATION borderless-mode-reports-maximized: window-state-probe action=maximize result=unsupported detail=borderless-maximize-conflict mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+DEVIATION borderless-mode-reports-maximized: key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=11-report-left bytes=68709 width=840 height=720 colors=221 hash=fb99ec7c90816e43b7b8111ac881afb948fd317e454210ebea64be1dda50117b
+11-report-left probe=window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=11-report-left
+window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+PASS borderless maximize conflict
+key-inject keycode=119 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=11-fullscreen bytes=70230 width=840 height=720 colors=222 hash=02299ac1304482a6255c22c29ee1e5c70bd1c115fc57f6920fa37b61807a0414
+11-fullscreen probe=window-state-probe action=fullscreen result=unsupported detail=borderless-fullscreen-conflict mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=11-fullscreen
+DEVIATION borderless-mode-reports-maximized: window-state-probe action=fullscreen result=unsupported detail=borderless-fullscreen-conflict mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+DEVIATION borderless-mode-reports-maximized: key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=12-report-left bytes=68709 width=840 height=720 colors=221 hash=fb99ec7c90816e43b7b8111ac881afb948fd317e454210ebea64be1dda50117b
+12-report-left probe=window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=12-report-left
+window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+PASS borderless fullscreen conflict
+key-inject keycode=121 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=12-borderless-off bytes=80870 width=840 height=784 colors=266 hash=11381e8d54686c5ec6aa57116ea3440063644c3f8e2dc29572f2a05f05b6ef89
+12-borderless-off probe=window-state-probe action=borderless-off result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=122 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=120,122,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=12-borderless-off
+PASS borderless-off restored titlebar
+key-inject keycode=126 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=13-minimize bytes=2236237 width=3840 height=2160 colors=4942 hash=b1222558262e7974c22dbc3a7500be49a6e08fd0a0c15afc929e584570ac6b66
+13-minimize probe=window-state-probe action=minimize result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=122 borderless=0 width=420 height=360 info=window=54139 onscreen=0 pid=16921 layer=0 bounds=120,122,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=13-minimize
+FAIL probe mode=0, expected 2 in: window-state-probe action=minimize result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=122 borderless=0 width=420 height=360
+---- app.log (tail) ----
+[NaxUI] render candidate=metal device=Apple M4
+[NaxUI] macOS Cocoa present-candidates=metal,coregraphics candidate=metal reason=- window-id=0 window-count=1
+[NaxUI] macOS window id=0 cocoa-window=54139 title=NaxUI Window State Probe content=420x360 scale=2
+[NaxUI] macOS test control file=/Users/zc/orca/workspaces/NaxUI/narwhal/build-macos/smoke/window_state_ext/controls.txt
+RENDER backend=metal first-frame=1 frames=1 drawable=840x720 device=Apple M4 text=glyph-atlas+color-textures glyphs=8 quads=221 color-glyphs=0 color-quads=0 atlas=1024x1024 atlas-glyphs=81
+SMOKE key-down chars=	 length=1
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=maximize result=ok detail=none mode=1 mode_name=maximized known=1 x=0 y=30 borderless=0 width=1920 height=954
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=0 y=30 borderless=0 width=1920 height=954
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=restore result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=fullscreen result=ok detail=none mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+[NaxUI] macOS cannot move window id=0 while it is fullscreen
+window-state-probe action=move result=unsupported detail=fullscreen-move-conflict mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+[NaxUI] macOS cannot change borderless state for window id=0 while it is fullscreen
+window-state-probe action=borderless-on result=unsupported detail=fullscreen-borderless-conflict mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=restore result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=move result=ok detail=none mode=0 mode_name=restored known=1 x=40 y=60 borderless=0 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=40 y=60 borderless=0 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=borderless-on result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+[NaxUI] macOS cannot maximize borderless window id=0
+window-state-probe action=maximize result=unsupported detail=borderless-maximize-conflict mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+[NaxUI] macOS cannot enter fullscreen from borderless window id=0; enable the standard frame first
+window-state-probe action=fullscreen result=unsupported detail=borderless-fullscreen-conflict mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=borderless-off result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=122 borderless=0 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=122 borderless=0 width=420 height=360
+SMOKE control=focus-window 0
+SMOKE action=focus-window id=0 focused=1 key=1
+SMOKE key-down chars= length=1
+window-state-probe action=minimize result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=122 borderless=0 width=420 height=360
+---- actions.log ----
+initial bounds=120,90,420,392 screen=screen frame=0,0,1920,1080 visible=0,30,1920,986 scale=2 shot=initial
+01-report-left probe=window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=120,90,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=01-report-left
+02-maximize probe=window-state-probe action=maximize result=ok detail=none mode=1 mode_name=maximized known=1 x=0 y=30 borderless=0 width=1920 height=954 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=0,30,1920,986 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=02-maximize
+03-report-left probe=window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=0 y=30 borderless=0 width=1920 height=954 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=0,30,1920,986 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=03-report-left
+03-restore probe=window-state-probe action=restore result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=120,90,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=03-restore
+04-report-left probe=window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=120,90,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=04-report-left
+04-fullscreen probe=window-state-probe action=fullscreen result=ok detail=none mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=0,0,1920,1080 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=04-fullscreen
+05-report-left probe=window-state-probe action=report-left result=ok detail=none mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=0,0,1920,1080 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=05-report-left
+05-move probe=window-state-probe action=move result=unsupported detail=fullscreen-move-conflict mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=0,0,1920,1080 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=05-move
+06-report-left probe=window-state-probe action=report-left result=ok detail=none mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=0,0,1920,1080 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=06-report-left
+06-borderless-on probe=window-state-probe action=borderless-on result=unsupported detail=fullscreen-borderless-conflict mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=0,0,1920,1080 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=06-borderless-on
+07-report-left probe=window-state-probe action=report-left result=ok detail=none mode=3 mode_name=fullscreen known=1 x=0 y=0 borderless=0 width=1920 height=1080 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=0,0,1920,1080 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=07-report-left
+07-restore probe=window-state-probe action=restore result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=120,90,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=07-restore
+08-report-left probe=window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=90 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=120,90,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=08-report-left
+08-move probe=window-state-probe action=move result=ok detail=none mode=0 mode_name=restored known=1 x=40 y=60 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=08-move
+09-report-left probe=window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=40 y=60 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=09-report-left
+09-borderless-on probe=window-state-probe action=borderless-on result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=09-borderless-on
+DEVIATION borderless-mode-reports-maximized: window-state-probe action=borderless-on result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+10-report-left probe=window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=10-report-left
+DEVIATION borderless-mode-reports-maximized: key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=10-report-left bytes=68709 width=840 height=720 colors=221 hash=fb99ec7c90816e43b7b8111ac881afb948fd317e454210ebea64be1dda50117b
+10-report-left probe=window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=10-report-left
+window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+10-maximize probe=window-state-probe action=maximize result=unsupported detail=borderless-maximize-conflict mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=10-maximize
+DEVIATION borderless-mode-reports-maximized: window-state-probe action=maximize result=unsupported detail=borderless-maximize-conflict mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+11-report-left probe=window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=11-report-left
+DEVIATION borderless-mode-reports-maximized: key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=11-report-left bytes=68709 width=840 height=720 colors=221 hash=fb99ec7c90816e43b7b8111ac881afb948fd317e454210ebea64be1dda50117b
+11-report-left probe=window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=11-report-left
+window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+11-fullscreen probe=window-state-probe action=fullscreen result=unsupported detail=borderless-fullscreen-conflict mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=11-fullscreen
+DEVIATION borderless-mode-reports-maximized: window-state-probe action=fullscreen result=unsupported detail=borderless-fullscreen-conflict mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+12-report-left probe=window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=12-report-left
+DEVIATION borderless-mode-reports-maximized: key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+shot=12-report-left bytes=68709 width=840 height=720 colors=221 hash=fb99ec7c90816e43b7b8111ac881afb948fd317e454210ebea64be1dda50117b
+12-report-left probe=window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=40,60,420,360 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=12-report-left
+window-state-probe action=report-left result=ok detail=none mode=1 mode_name=maximized known=1 x=40 y=60 borderless=1 width=420 height=360
+12-borderless-off probe=window-state-probe action=borderless-off result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=122 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=120,122,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=12-borderless-off
+13-report-left probe=window-state-probe action=report-left result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=122 borderless=0 width=420 height=360 info=window=54139 onscreen=1 pid=16921 layer=0 bounds=120,122,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=13-report-left
+13-minimize probe=window-state-probe action=minimize result=ok detail=none mode=0 mode_name=restored known=1 x=120 y=122 borderless=0 width=420 height=360 info=window=54139 onscreen=0 pid=16921 layer=0 bounds=120,122,420,392 owner=window_state_probe_smoke title=NaxUI Window State Probe shot=13-minimize
+---- keyinject.log ----
+key-inject-check accessibility=1 screen_capture=1 trusted=1
+key-inject keycode=48 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=124 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=115 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=119 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=125 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=116 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=115 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=125 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=116 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=124 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=119 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=121 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=123 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1
+key-inject keycode=126 flags=0x0 repeat=0 events=2 accessibility=1 screen_capture=1

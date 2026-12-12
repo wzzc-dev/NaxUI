@@ -1,0 +1,12 @@
+key-inject-check accessibility=1 screen_capture=1 trusted=1
+frontmost-before: frontmost=12877 name=window_state_probe_smoke
+borderless-on: window-state-probe action=borderless-on result=ok detail=none mode=1 mode_name=maximized known=1 x=120 y=90 borderless=1 width=420 height=360
+frontmost-after: frontmost=12877 name=window_state_probe_smoke
+focus-window: SMOKE action=focus-window id=0 focused=1 key=1
+-- inject key 123 (report-left) while borderless --
+report-left-after-borderless: 1
+control-state-logged: 1
+-- last 6 key-down log lines --
+SMOKE key-down chars=	 length=1
+SMOKE key-down chars= length=1
+SMOKE key-down chars= length=1

@@ -225,10 +225,14 @@ wait_bounds() {
     local timeout="$6"
     local label="$7"
     local limit=$((timeout * 10))
-    local i x y w h
+    local i x y w h bounds
     for ((i = 0; i < limit; i += 1)); do
         window_info
-        IFS=',' read -r x y w h <<<"$(info_field bounds)"
+        # macOS ships bash 3.2: an IFS=, prefix on read leaks into the command
+        # substitution, so the helper would no longer split on whitespace.
+        # Resolve bounds first, then split it.
+        bounds="$(info_field bounds)"
+        IFS=',' read -r x y w h <<<"$bounds"
         if (( x >= want_x - tolerance && x <= want_x + tolerance &&
               y >= want_y - tolerance && y <= want_y + tolerance &&
               w >= want_w - tolerance && w <= want_w + tolerance &&
@@ -388,7 +392,7 @@ APP_PID=$!
 wait_log "macOS window id=" 20
 wait_log "RENDER backend=metal first-frame=1" 20
 WINDOW_LINE="$(grep '^\[NaxUI\] macOS window id=' "$LOG" | tail -n 1)"
-WINDOW_ID="$(sed -n 's/.*window-id=\([0-9][0-9]*\).*/\1/p' <<<"$WINDOW_LINE")"
+WINDOW_ID="$(sed -n -E 's/.*window[ -]id=([0-9][0-9]*).*/\1/p' <<<"$WINDOW_LINE")"
 COCOA_WINDOW="$(sed -n 's/.*cocoa-window=\([0-9][0-9]*\).*/\1/p' <<<"$WINDOW_LINE")"
 SCALE="$(field scale "$WINDOW_LINE")"
 CONTENT="$(field content "$WINDOW_LINE")"

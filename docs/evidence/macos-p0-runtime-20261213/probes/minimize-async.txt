@@ -1,0 +1,4 @@
+before-mini isMini=0 isZoom=0 isKey=0 onscreen=1
+immediate isMini=0 isZoom=0 isKey=0 onscreen=1
+after-800ms isMini=1 isZoom=0 isKey=0 onscreen=0
+after-1.5s isMini=1 isZoom=0 isKey=0 onscreen=0
