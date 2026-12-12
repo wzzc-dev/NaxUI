@@ -10,6 +10,7 @@ NAX_COMMIT="f19737caacc3a7aa270a74ae79ff0cd67fe79bce"
 NAX_TARBALL_SHA256="ace4a973c21c4da4aa7fb7936f172cc9c17a7dd61217d46ba24436683aa01568"
 NAX_TARBALL_URL="https://codeload.github.com/naxlang/nax/tar.gz/refs/tags/${NAX_TAG}"
 FLOAT_CONSTANT_KEY_PATCH="scripts/patches/nax-float-constant-key.patch"
+WINDOWS_RENAME_REPLACE_PATCH="scripts/patches/nax-windows-rename-replace.patch"
 
 case "${HOST_OS}:${HOST_ARCH}" in
     Linux:x86_64)
@@ -24,7 +25,8 @@ case "${HOST_OS}:${HOST_ARCH}" in
         exit 2
         ;;
 esac
-PATCHES="${FLOAT_CONSTANT_KEY_PATCH}"
+PATCHES=("${FLOAT_CONSTANT_KEY_PATCH}" "${WINDOWS_RENAME_REPLACE_PATCH}")
+PATCH_SIGNATURE="${FLOAT_CONSTANT_KEY_PATCH}+${WINDOWS_RENAME_REPLACE_PATCH}"
 
 TOOLCHAIN_DIR="${NAX_TOOLCHAIN_DIR:-${ROOT}/.toolchain}"
 NAX_SRC="${TOOLCHAIN_DIR}/nax-src"
@@ -55,7 +57,7 @@ sha256_file() {
 if [[ "${FORCE}" != "--force" && -x "${NAX_BIN}" && -f "${PIN_FILE}" ]] &&
         grep -qx "commit=${NAX_COMMIT}" "${PIN_FILE}" &&
         grep -qx "platform=${NAX_PLATFORM}" "${PIN_FILE}" &&
-        grep -qxF "patch=${PATCHES}" "${PIN_FILE}"; then
+        grep -qxF "patches=${PATCH_SIGNATURE}" "${PIN_FILE}"; then
     echo "Nax is already bootstrapped at ${NAX_BIN}"
     NAX_ROOT="${NAX_SRC}" "${NAX_BIN}" --version
     exit 0
@@ -83,8 +85,10 @@ rm -rf "${NAX_SRC}"
 mkdir -p "${NAX_SRC}"
 tar -xzf "${NAX_TARBALL}" --strip-components=1 -C "${NAX_SRC}"
 
-echo "Applying the pinned float constant dedup fix"
-patch -p1 -d "${NAX_SRC}" < "${ROOT}/${FLOAT_CONSTANT_KEY_PATCH}"
+for patch_file in "${PATCHES[@]}"; do
+    echo "Applying ${patch_file}"
+    patch -p1 -d "${NAX_SRC}" < "${ROOT}/${patch_file}"
+done
 
 cat > "${PIN_FILE}" <<EOF
 tag=${NAX_TAG}
@@ -92,7 +96,7 @@ commit=${NAX_COMMIT}
 platform=${NAX_PLATFORM}
 tarball=${NAX_TARBALL_URL}
 sha256=${NAX_TARBALL_SHA256}
-patch=${PATCHES}
+patches=${PATCH_SIGNATURE}
 EOF
 
 if [[ "${HOST_OS}" == "Darwin" ]]; then

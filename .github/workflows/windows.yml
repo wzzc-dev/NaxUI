@@ -91,7 +91,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .toolchain
-          key: ${{ runner.os }}-${{ runner.arch }}-nax-toolchain-v3-${{ hashFiles('scripts/bootstrap-nax.ps1', 'scripts/bootstrap-nax.sh', 'scripts/patches/nax-float-constant-key.patch') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-nax-toolchain-v4-${{ hashFiles('scripts/bootstrap-nax.ps1', 'scripts/bootstrap-nax.sh', 'scripts/patches/nax-float-constant-key.patch', 'scripts/patches/nax-windows-rename-replace.patch') }}
       - name: Bootstrap pinned Nax
         run: pwsh -NoProfile -File scripts/bootstrap-nax.ps1
       - name: WebView typed client and generator checks

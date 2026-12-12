@@ -133,6 +133,66 @@ function Repair-NaxFloatConstantKey {
     Write-Host 'patched Nax float constant dedup key'
 }
 
+function Repair-NaxWindowsRenameReplace {
+    # Mirrors scripts/patches/nax-windows-rename-replace.patch. The UCRT
+    # _wrename used by the pinned runtime fails when the destination exists,
+    # so atomic document saves cannot replace an existing file on Windows.
+    $windowsUtf8C = Join-Path $NaxSrc 'runtime\nutils\windows_utf8.c'
+    $source = [System.IO.File]::ReadAllText($windowsUtf8C, [System.Text.Encoding]::UTF8)
+    if ($source.Contains('MOVEFILE_REPLACE_EXISTING')) {
+        Write-Host 'Nax Windows rename replace fix already applied'
+        return
+    }
+
+    $broken = '    int status = _wrename(wide_old, wide_new);'
+    if (([regex]::Matches($source, [regex]::Escape($broken))).Count -ne 1) {
+        throw "could not apply the Nax Windows rename replace fix to $windowsUtf8C"
+    }
+
+    $fixed = @'
+    int status = 0;
+    SetLastError(ERROR_SUCCESS);
+    if (MoveFileExW(wide_old, wide_new,
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+        DWORD error = GetLastError();
+        switch (error) {
+            case ERROR_FILE_NOT_FOUND:
+            case ERROR_PATH_NOT_FOUND:
+                errno = ENOENT;
+                break;
+            case ERROR_ACCESS_DENIED:
+            case ERROR_SHARING_VIOLATION:
+            case ERROR_LOCK_VIOLATION:
+                errno = EACCES;
+                break;
+            case ERROR_ALREADY_EXISTS:
+            case ERROR_FILE_EXISTS:
+                errno = EEXIST;
+                break;
+            case ERROR_NOT_SAME_DEVICE:
+                errno = EXDEV;
+                break;
+            case ERROR_DISK_FULL:
+            case ERROR_HANDLE_DISK_FULL:
+                errno = ENOSPC;
+                break;
+            case ERROR_NOT_ENOUGH_MEMORY:
+            case ERROR_OUTOFMEMORY:
+                errno = ENOMEM;
+                break;
+            default:
+                errno = EIO;
+                break;
+        }
+        status = -1;
+    }
+'@
+    $source = $source.Replace($broken, $fixed)
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($windowsUtf8C, $source, $utf8)
+    Write-Host 'patched Nax Windows rename to replace existing files'
+}
+
 function Resolve-Zig {
     $candidates = @($env:ZIG, (Join-Path $ToolchainDir 'zigwheel\ziglang\zig.exe'), (Join-Path $ToolchainDir 'zig\zig.exe'))
     foreach ($candidate in $candidates) {
@@ -159,6 +219,7 @@ function Resolve-Zig {
 
 $NaxSrc = Get-NaxSource
 Repair-NaxFloatConstantKey
+Repair-NaxWindowsRenameReplace
 
 $zig = Resolve-Zig
 $gcc = Get-Command gcc -ErrorAction SilentlyContinue
