@@ -218,19 +218,25 @@ naxui_cli_agent_validate() {
 
 naxui_cli_agent_test() {
     local project="$1"
-    local output status=0
-    output="$("$NAXUI_CLI_ROOT/bin/naxui-cli" test --project "$project" 2>&1)" || status=$?
-    local passed=""
-    passed="$(printf '%s\n' "$output" | sed -n 's/^All \([0-9][0-9]*\) tests passed\.$/\1/p' | tail -n 1)"
+    local output status=0 passed="" skipped="" failed=""
+    output="$("$NAXUI_CLI_ROOT/bin/naxui-cli" test --project "$project" --json 2>&1)" || status=$?
+    passed="$(printf '%s\n' "$output" | grep -o '"tests_passed":[0-9][0-9]*' | tail -n 1 | cut -d: -f2 || true)"
+    skipped="$(printf '%s\n' "$output" | grep -o '"tests_skipped":[0-9][0-9]*' | tail -n 1 | cut -d: -f2 || true)"
+    failed="$(printf '%s\n' "$output" | grep -o '"tests_failed":[0-9][0-9]*' | tail -n 1 | cut -d: -f2 || true)"
     [[ -n "$passed" ]] || passed=0
+    [[ -n "$skipped" ]] || skipped=0
+    [[ -n "$failed" ]] || failed=0
+    if [[ "$status" -ne 0 && "$failed" -eq 0 ]]; then
+        failed=1
+    fi
     if [[ "$status" -ne 0 ]]; then
         naxui_cli_agent_envelope "agent test" false \
-            "{\"passed\":$passed,\"failed\":1}" \
+            "{\"passed\":$passed,\"skipped\":$skipped,\"failed\":$failed}" \
             "$(naxui_cli_agent_diagnostic error "$output")"
         exit 1
     fi
     naxui_cli_agent_envelope "agent test" true \
-        "{\"passed\":$passed,\"failed\":0}"
+        "{\"passed\":$passed,\"skipped\":$skipped,\"failed\":$failed}"
 }
 
 naxui_cli_cmd_agent() {

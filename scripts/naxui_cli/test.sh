@@ -67,7 +67,7 @@ naxui_cli_test_json() {
     local tests_failed="${10}"
     local entries="${11}"
     local blockers="${12}"
-    printf '{"ok":%s,"mode":"%s","project":"%s","list":%s,"summary":{"files":%s,"passed_files":%s,"failed_files":%s,"tests_passed":%s,"tests_skipped":%s,"tests_failed":%s},"tests":[%s],"blockers":[%s]}\n' \
+    printf '{"schemaVersion":1,"ok":%s,"mode":"%s","project":"%s","list":%s,"summary":{"files":%s,"passed_files":%s,"failed_files":%s,"tests_passed":%s,"tests_skipped":%s,"tests_failed":%s},"tests":[%s],"blockers":[%s]}\n' \
         "$ok" "$(naxui_cli_json_escape "$mode")" "$(naxui_cli_json_escape "$project")" \
         "$list_only" "$file_count" "$passed_files" "$failed_files" "$tests_passed" \
         "$tests_skipped" "$tests_failed" "$entries" "$blockers"
@@ -297,9 +297,9 @@ naxui_cli_cmd_test() {
             entries+="\"$(naxui_cli_json_escape "$file")\""
         done
         if [[ "$json" -eq 1 ]]; then
-            printf '{"ok":true,"mode":"%s","project":"%s","list":true,"files":[%s],"tests":[],"blockers":[]}\n' \
+            printf '{"schemaVersion":1,"ok":true,"mode":"%s","project":"%s","list":true,"files":[%s],"summary":{"files":%s,"passed_files":0,"failed_files":0,"tests_passed":0,"tests_skipped":0,"tests_failed":0},"tests":[],"blockers":[]}\n' \
                 "$([[ "$checkout" -eq 1 ]] && printf checkout || printf project)" \
-                "$(naxui_cli_json_escape "$project")" "$entries"
+                "$(naxui_cli_json_escape "$project")" "$entries" "${#files[@]}"
         else
             for file in "${files[@]}"; do
                 printf '%s\n' "$file"

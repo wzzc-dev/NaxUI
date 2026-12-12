@@ -922,7 +922,7 @@ naxui-cli test --filter core --json
 项目中发现 `tests.n` 和 `tests/**/*.n`，逐个运行并输出
 `files/passed/failed/tests_passed/tests_skipped/tests_failed`；没有匹配测试
 时明确报错并非零退出，而不是静默成功。`--list` 只列文件不执行；`--json`
-包含 `ok`、`mode`、`summary`、`tests[]`、`blockers[]`。
+包含 `schemaVersion`、`ok`、`mode`、`summary`、`tests[]`、`blockers[]`。
 
 在 NaxUI checkout 根运行且未使用 `--filter` 时，CLI 调用现有
 `scripts/test-nax.sh`（Linux）、`scripts/test-nax-macos.sh`（macOS）或
@@ -1020,7 +1020,7 @@ arm64 构建还会对 native 产物运行 `scripts/check-function-size.py`：任
 | [`windows.yml`](.github/workflows/windows.yml) | `windows-latest` | MSYS2 UCRT64 + Zig + Node、开发者 CLI PowerShell smoke（init/doctor/test/native PE 构建，上传 `test-results/cli/`；不声称交互式 GUI/snapshot/watch）、Nax 测试（含 SVG 17/17、rich text 15/15、markdown 14/14、rich editor 18/18、core emoji cluster 用例）、native/desktop/desktop_shell/multiwindow/rich-editor/markdown/color-emoji 构建、SVG unsupported placeholder marker、desktop PE/菜单/对话框/hotkey marker、desktop_shell `Shell_NotifyIconW` 与精确 deep-link/recent/login blocker marker、multiwindow PE/D3D11/GDI marker、rich_editor.exe PE 与共享 textbox/multiline marker、markdown.exe PE 与 shared safe-subset/`windows-win32-gdi` marker、DirectWrite/D2D color-emoji 像素 smoke 与 PE marker、signtool 自签测试、NSIS 安装器构建、静默安装/hash/版本/native smoke/卸载、无桌面快照、Web HTTP、已安装 Edge E2E（含 `web_svg.exe`、`rich_text.exe`、`rich_editor.exe`、`markdown.exe` 与 `web_color_emoji.exe` spec）、WebView2 构建与 unverified-runtime probe、PE/后端/静态 marker 校验 |
 | [`web.yml`](.github/workflows/web.yml) | `ubuntu-24.04` | Node 22、pinned Playwright、Web HTTP smoke、Chromium/Firefox/WebKit E2E（含 Markdown 12/12 semantic HTML/escaped XSS/危险 scheme fail-closed、SVG 6/6、rich-text 6/6、rich-editor 15/15、emoji 9/9、overlay 焦点/ARIA/dismissal 和 tooltip hover/focus/clamp/dismissal）、HTTPS 终止与 curl/Chromium E2E、artifact 上传 |
 
-`.github/workflows/release.yml` 由 `workflow_dispatch` 或 `v*` tag 触发，在 Ubuntu/macOS/Windows 上构建原有 tar.gz/zip，并新增 DMG、deb/rpm 和 NSIS 安装器；汇总 job 重新下载全部 artifacts，校验 native 归档、deb/rpm 元数据、DMG trailer、app/PE 布局，生成并验证 unsigned 或可选 Ed25519 签名的更新清单。它不是普通 PR 的阻断项，也不会自动创建 GitHub Release。
+`.github/workflows/release.yml` 由 `workflow_dispatch` 或 `v*` tag 触发，在 Ubuntu/macOS/Windows 上构建原有 tar.gz/zip，并新增 DMG、deb/rpm 和 NSIS 安装器；汇总 job 重新下载全部 artifacts，校验 native 归档、deb/rpm 元数据、DMG trailer、app/PE 布局，生成并验证 unsigned 或可选 Ed25519 签名的更新清单。它不是普通 PR 的阻断项；推 `v*` tag 时汇总 job 会在校验通过后创建或更新 GitHub Release 并上传全部产物，`workflow_dispatch` 只上传 Actions artifacts。
 
 **CI 不等于 GUI 运行时证据。** macOS CI 不打开 Aqua 窗口、不执行 LaunchServices URL delivery、tray 菜单选择、recent-document store 或 start-at-login toggle，也不执行 WKWebView JS 或 VoiceOver；Windows CI 不运行交互式 D3D11/UIA/NVDA、Win32 菜单/对话框/hotkey 或 `Shell_NotifyIconW` 托盘；Linux CI 不打开 GTK desktop dialog/tray，也不写 XDG autostart/recent store，且没有硬件 Wayland/GPU；Web CI 的 WebKit 是 Playwright WebKit，不是 Safari。上述运行时证据来自对应 bring-up 文档记录的真实主机。
 
