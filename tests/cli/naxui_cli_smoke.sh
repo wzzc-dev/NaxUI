@@ -373,6 +373,13 @@ if [[ "$MODE" == "full" ]]; then
         '"root":{"kind":"column"'
     assert_contains "agent describe width" "$EVIDENCE/agent-describe.log" \
         '{"width":480,"height":620'
+    printf "import testing\ntest 'extra smoke test' {\n    testing.assert(1 == 1)\n}\n" \
+        >"$counter_project/tests/extra_test.n"
+    run_ok agent-test "$CLI" agent test --project "$counter_project"
+    assert_contains "agent test aggregates all files" \
+        "$EVIDENCE/agent-test.log" '"passed":3'
+    assert_contains "agent test reports no failures" \
+        "$EVIDENCE/agent-test.log" '"failed":0'
 
     mkdir -p "$EVIDENCE/snapshots"
     run_ok screenshot-counter "$CLI" screenshot "$counter_project" \
@@ -412,7 +419,10 @@ assert_contains "doctor JSON checks field" "$EVIDENCE/doctor-json.log" '"checks"
 assert_contains "doctor JSON blockers field" "$EVIDENCE/doctor-json.log" '"blockers":'
 run_ok test-json "$CLI" test --project "$WORK/projects/counter" --list --json
 assert_contains "test JSON ok field" "$EVIDENCE/test-json.log" '"ok":true'
+assert_contains "test JSON schema field" "$EVIDENCE/test-json.log" '"schemaVersion":1'
 assert_contains "test JSON files field" "$EVIDENCE/test-json.log" '"files":'
+assert_contains "test JSON list summary field" "$EVIDENCE/test-json.log" \
+    '"summary":{"files":'
 assert_contains "test JSON blockers field" "$EVIDENCE/test-json.log" '"blockers":'
 if [[ "$MODE" == "full" ]]; then
     run_ok test-json-execute "$CLI" test --project "$WORK/projects/counter" --json

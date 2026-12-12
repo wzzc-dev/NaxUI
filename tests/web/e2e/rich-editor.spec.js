@@ -2,7 +2,7 @@ const { test, expect } = require("@playwright/test");
 const { startServer } = require("./server");
 
 const BIN_DIR = process.env.NAXUI_WEB_BIN_DIR;
-const INITIAL = "Hello bold and italic plus primary text.";
+const INITIAL = "Hello bold and italic plus primary text. code link";
 
 let server;
 
@@ -142,6 +142,38 @@ test("italic, color, and size apply to real selected ranges", async ({ page }) =
   await expect(rich.locator("span", { hasText: "plus" }).first()).toHaveCSS(
     "font-size",
     "24px",
+  );
+});
+
+test("code and link runs keep rte2 metadata through client sync", async ({
+  page,
+}) => {
+  const rich = editor(page);
+  const code = rich.locator("span", { hasText: "code" }).first();
+  const link = rich.locator("span", { hasText: "link" }).first();
+  await expect(code).toHaveAttribute("data-code", "1");
+  await expect(code).toHaveAttribute("data-link-set", "0");
+  await expect(code).toHaveCSS("font-family", /monospace/);
+  await expect(link).toHaveAttribute("data-code", "0");
+  await expect(link).toHaveAttribute("data-link-set", "1");
+  await expect(link).toHaveAttribute(
+    "data-link-href",
+    "https://example.com/doc?x=1&y=2",
+  );
+  await expect(link).toHaveCSS("text-decoration-line", "underline");
+
+  await collapseToEnd(page);
+  const requestPromise = page.waitForRequest(
+    (request) => request.method() === "POST",
+  );
+  await page.keyboard.type("!");
+  const request = await requestPromise;
+  const payload = decodeURIComponent(
+    (request.postData() || "").replace(/\+/g, " "),
+  );
+  expect(payload).toContain("rte2|");
+  expect(payload).toContain(
+    "|0|1|68747470733a2f2f6578616d706c652e636f6d2f646f633f783d3126793d32|",
   );
 });
 

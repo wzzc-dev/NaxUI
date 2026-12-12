@@ -385,13 +385,14 @@ ad-hoc 或 unsigned 写成 Developer ID/公证。
 
 ## 9. Release workflow
 
-`.github/workflows/release.yml` 仍然只由 `workflow_dispatch` 或 `v*` tag
-触发，不会在普通 PR 自动运行，也不会自行创建 GitHub Release。三个平台 job
-继续构建并校验原有 tar.gz/zip；新增步骤构建并上传 DMG、deb/rpm、NSIS
-安装器和外部 BUILD_INFO/INFO。`verify` job 下载全部 artifacts，重新校验
-checksum、原有 native 归档、deb/rpm 元数据、DMG trailer、app 布局和 PE
-安装器，然后生成并验证每类产物的更新清单，最后上传
-`update-manifests` artifact。
+`.github/workflows/release.yml` 只由 `workflow_dispatch` 或 `v*` tag
+触发，不会在普通 PR 自动运行。三个平台 job 继续构建并校验原有
+tar.gz/zip；新增步骤构建并上传 DMG、deb/rpm、NSIS 安装器和外部
+BUILD_INFO/INFO。`verify` job 下载全部 artifacts，重新校验 checksum、原有
+native 归档、deb/rpm 元数据、DMG trailer、app 布局和 PE 安装器，然后生成
+并验证每类产物的更新清单，最后上传 `update-manifests` artifact。推
+`v*` tag 时，校验通过后同一 job 使用 `gh release` 创建或更新 GitHub
+Release 并上传全部产物；`workflow_dispatch` 只上传 Actions artifacts。
 
 release 签名 secrets：
 

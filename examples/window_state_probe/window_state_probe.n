@@ -47,6 +47,10 @@ fn report(string label, bool ok) {
     if native.window_borderless(0) {
         borderless = 1
     }
+    var verified = 0
+    if native.backend_verified() {
+        verified = 1
+    }
     var result = 'unsupported'
     var detail = failure_detail(label)
     if ok {
@@ -55,7 +59,7 @@ fn report(string label, bool ok) {
     }
     var mode = native.window_mode(0) as int
     println(fmt.sprintf(
-        'window-state-probe action=%s result=%s detail=%s mode=%d mode_name=%s known=%d x=%d y=%d borderless=%d width=%d height=%d',
+        'window-state-probe action=%s result=%s detail=%s mode=%d mode_name=%s known=%d x=%d y=%d borderless=%d width=%d height=%d backend=%s present=%s verified=%d',
         label,
         result,
         detail,
@@ -67,6 +71,9 @@ fn report(string label, bool ok) {
         borderless,
         native.window_width(0),
         native.window_height(0),
+        native.backend_name(),
+        native.present_backend_name(),
+        verified,
     ))
 }
 

@@ -96,7 +96,7 @@ var logo = ui.svg_file('assets/logo.svg').w(160).label('Company logo')
 
 ## 富文本 runs（rich text）
 
-`ui.rich_text([text_run_t])` 把同一段落中的多个 run 保存为普通值，`text_run_t` 也是普通 struct；`.bold()`、`.italic()`、`.size()`、`.fg()` 和 `.token()` 都返回新的 run，不修改原值。`ui.text` 仍是原来的单字符串文本节点，rich text 不新增 `canvas_t` 方法；在 SVG 之后 `canvas_t` 仍保持既有的九个原语，现有 plain text 调用和 C ABI 不改变。
+`ui.rich_text([text_run_t])` 把同一段落中的多个 run 保存为普通值，`text_run_t` 也是普通 struct；`.bold()`、`.italic()`、`.size()`、`.fg()` 和 `.token()` 都返回新的 run，不修改原值。`ui.text` 仍是原来的单字符串文本节点，rich text 不新增 `canvas_t` 方法；`canvas_t` 保持既有的十三个原语（基础绘制、clip、transform 和 affine），现有 plain text 调用和 C ABI 不改变。
 
 ```nax
 ui.rich_text([
@@ -147,12 +147,12 @@ ui.rich_editor(editor.get())
 - **编辑操作**：纯函数覆盖替换选区插入、Backspace/Delete、跨 run 删除、Enter（包括 trailing empty line）、左右移动（UTF-8 codepoint boundary）、Shift+方向扩展选择、Home/End、上下行、全选、copy/cut/paste plain text。无选区时 Backspace/Delete 删除 caret 前后的一个 UTF-8 codepoint；有选区时两者都先替换/删除整个方向无关的选区。
 - **样式操作**：`ui.rich_editor_set_bold`/`set_italic`/`set_size`/`set_color`/`set_token`/`clear_color` 和对应 toggle 先在 selection 两端按 run 拆分，再对相交 run 应用样式，最后合并相邻同 style run。选中范围的 anchor/caret 保持不变；输入文本继承插入点之前的 run style，替换选区时继承 selection start 所在的 run style。
 - **caret-only 规则**：没有选区时，样式操作确定性地应用到“当前 run”：`caret > 0` 时是包含 `caret - 1` 的那个 run，`caret == 0` 时是第一个 run；在文档末尾时是最后一个 run。空文档没有 run，样式操作保持空值不变；不保存“待输入 style”这种隐藏状态。这样工具栏按钮和键盘输入始终从同一个受控值重建。
-- **序列化**：`ui.rich_editor_serialize` 先规范化，再输出 ASCII-only canonical form `rte1|anchor|caret|count|bold,italic,size,color_set,token,r,g,b,a,hex...`；text 按 UTF-8 byte 编码为 hex。`ui.rich_editor_deserialize` 校验字段数量、整数范围、颜色/token 和合法 UTF-8；格式错误、负 size/count 或越界颜色返回空编辑器 fail closed。round-trip 保留 style 边界及合法范围内的 caret/anchor。
+- **序列化**：`ui.rich_editor_serialize` 先规范化，再输出 ASCII-only canonical form `rte2|anchor|caret|count|bold,italic,size,color_set,token,r,g,b,a,code,link_set,link_hex,text_hex...`；link 与 text 都按 UTF-8 byte 编码为 hex，因此 `|` 不会破坏字段边界。`ui.rich_editor_deserialize` 同时接受 legacy `rte1`（不含 code/link，默认 false/空）和 `rte2`，校验字段数量、整数范围、颜色/token/code/link 标志以及 link hex 一致性；格式错误、负 size/count、token 越界（仅 0–18 合法）或颜色越界返回空编辑器 fail closed。round-trip 保留 style 边界、code、link href 及合法范围内的 caret/anchor。
 - **布局与命中**：`ui.rich_editor_layout` 复用 styled metrics，记录每条视觉行的 plain byte start/end；`ui.rich_editor_caret_point` 和 `ui.rich_editor_caret_at` 把 caret、点击和选区映射到同一组 UTF-8 codepoint boundary。显式 `\n` 产生空行，长行按真实 advance 贪心换行；`node_t` 的 `.font/.fg/.w/.h/.fill/.label/.placeholder/.hint` 沿用既有修饰符。
 - **Web 真实编辑路径**：`.nax-rich-editor` 输出 `role="textbox"`、`aria-multiline="true"`、`aria-label`、`aria-placeholder`/`aria-description` 和 `contenteditable="true"`，每个 run 是转义后的 semantic `<span>`。浏览器原生 typing、方向键、Shift+方向、Home/End、全选、Backspace/Delete 和 Enter 都进入真实编辑路径；每次 input/selection 变化把 canonical value 和 UTF-8 anchor/caret 回传服务端。服务器重渲染后按 `data-path` 快照恢复 selection；页面不保存另一份正文模型。paste 只读取 `text/plain`，先 `preventDefault`，再插入已转义文本，不会把粘贴内容当 HTML 解析。
 - **Native 真实编辑路径**：复用现有 input 的焦点、anchor/caret、键盘、鼠标和 IME preedit/commit 路径。Cocoa/Metal 真实窗口 smoke 覆盖输入、跨 run 选择和样式、方向/Home/End/Shift、Backspace/Delete/Enter、全选、copy/cut/paste plain text、IME commit、空文本、focus/blur 和 screenshot；点击/拖动以同一 styled layout 的 caret hit-test 更新 selection。
 - **无障碍**：Native 将 editor 发布为 `AXTextArea`/textbox，带 label、multiline、value 和 UTF-16 selection start/length；Web 输出 textbox/multiline/label/placeholder/value DOM 语义。两者都没有 VoiceOver/NVDA 实机读屏通过声明，Web 只验证 Playwright DOM/ARIA，Native 只验证 Cocoa accessibility tree。
-- **证据与边界**：核心 `tests/rich_editor/rich_editor.n` **16/16**；Playwright 三引擎 `tests/web/e2e/rich-editor.spec.js` **12/12**，覆盖 typed text、跨 run 选择、bold/italic/color/size computed style、空文本、换行和 label/ARIA；macOS arm64 `tests/smoke/rich_editor_macos_smoke.sh` 生成 [真实窗口截图](../docs/screenshots/readme/native-rich-editor.png)，日志/controls/PNG/BMP stats 在 `build-macos/smoke/rich_editor/`。Linux/Windows 只有共享 core + CI 编译/static marker 证据，没有独立 GUI parity 或截图。editor 本身不解析 Markdown/HTML（显示 Markdown 见下一节「安全 Markdown 显示」），也不接受富 HTML paste、图片/表格嵌入、collaboration、完整 bidi、远程字体、arbitrary CSS 或 per-run paragraph alignment；纯文本 paste 是刻意边界。`ui.rich_text` 仍是只读 paragraph primitive，上述 editor 能力不会改变它的行为或 ABI。
+- **证据与边界**：核心 `tests/rich_editor/rich_editor.n` **18/18**；Playwright 三引擎 `tests/web/e2e/rich-editor.spec.js` **15/15**，覆盖 typed text、跨 run 选择、bold/italic/color/size computed style、空文本、换行和 label/ARIA；macOS arm64 `tests/smoke/rich_editor_macos_smoke.sh` 生成 [真实窗口截图](../docs/screenshots/readme/native-rich-editor.png)，日志/controls/PNG/BMP stats 在 `build-macos/smoke/rich_editor/`。Linux/Windows 只有共享 core + CI 编译/static marker 证据，没有独立 GUI parity 或截图。editor 本身不解析 Markdown/HTML（显示 Markdown 见下一节「安全 Markdown 显示」），也不接受富 HTML paste、图片/表格嵌入、collaboration、完整 bidi、远程字体、arbitrary CSS 或 per-run paragraph alignment；纯文本 paste 是刻意边界。`ui.rich_text` 仍是只读 paragraph primitive，上述 editor 能力不会改变它的行为或 ABI。
 
 ## 安全 Markdown 显示（display-only）
 
@@ -167,7 +167,7 @@ ui.markdown('# Notes\n\nA **bold** and *italic* `code` [link](https://example.co
 - **链接是 fail-closed 白名单**：只允许 `https://`、`http://`（scheme 大小写不敏感）、非空 `mailto:`、`/` 开头的绝对路径、`./`、`../` 和 `#` fragment；拒绝 `//` protocol-relative、空或超过 4096 字节、含控制字符/空白/反斜杠、未知或畸形 scheme，以及 `javascript:`、`data:`、`vbscript:`、`file:` 等危险目标。危险链接只保留 label 文本；Web 端还会在序列化时再次校验，手工构造的 unsafe run 也不会变成 `<a href>`。
 - **Web semantic HTML 与转义**：文档输出 `<article class="nax-markdown">`，标题/段落/引用/列表/code 分别输出 `<h1>`–`<h6>`、`<p>`、`<blockquote>`、`<ul>/<ol>/<li>`、`<pre><code>`，行内样式输出 `<code>/<strong>/<em>` 和安全 `<a rel="noopener noreferrer">`。所有文本、code block 与链接属性都经过 escape；raw HTML 只作为文本显示，不保留任意标签、脚本、事件属性或外部资源。链接 href 仅由白名单校验后的值写出。
 - **Native 路径**：macOS arm64 使用真实 Aqua 窗口渲染，复用现有 rich text 布局、滚动、主题和 Metal 文本路径；截图见 [`docs/screenshots/readme/native-markdown.png`](../docs/screenshots/readme/native-markdown.png)，日志/controls、`initial.png` 与 `initial.stats.txt` 在 `docs/evidence/markdown/`。Native 链接是 display-only，不提供点击/导航；富文本 editor、文本布局、滚动和主题行为不变。
-- **证据**：核心 `tests/markdown/markdown.n` **13/13** 覆盖空文本、标题级别、列表/引用嵌套、未闭合 fence、畸形标记、长文本、raw HTML/XSS、危险 scheme 和 plain/rich/editor 契约；Playwright `tests/web/e2e/markdown.spec.js` 在 Chromium/Firefox/WebKit **12/12**（4 个用例 × 3 引擎）验证 semantic DOM、转义、URL 白名单和长文本；`tests/smoke/markdown_macos_smoke.sh` 生成真实 Aqua/Metal 截图。
+- **证据**：核心 `tests/markdown/markdown.n` **14/14** 覆盖空文本、标题级别、列表/引用嵌套、未闭合 fence、畸形标记、长文本、raw HTML/XSS、危险 scheme 和 plain/rich/editor 契约；Playwright `tests/web/e2e/markdown.spec.js` 在 Chromium/Firefox/WebKit **12/12**（4 个用例 × 3 引擎）验证 semantic DOM、转义、URL 白名单和长文本；`tests/smoke/markdown_macos_smoke.sh` 生成真实 Aqua/Metal 截图。
 - **明确不支持**：raw HTML、HTML entity 解码、tables、images、autolinks、reference links、task lists、setext headings、horizontal rules、CommonMark soft/hard line-break 语义（段落内换行按字面换行保留）、syntax highlighting、footnotes、math、arbitrary CSS/scripts、native 链接激活/导航和 grapheme-cluster 重构。Linux/Windows 只有共享 core + CI 编译/static marker 证据，不声称 GUI parity 或链接运行。
 
 ## 表单与交互控件（第二波）
@@ -347,7 +347,7 @@ ui.button('Hover for tooltip')
 - Linux 默认使用 GTK `GtkIMContext`；X11 回退路径保留 XIM/Xutf8LookupString；已验证真实 IBus/libpinyin 中文输入。
 - Windows 使用 IMM32 composition/result/spot/candidate，保留 MSAA `IAccessible` 回退/兼容路径，并提供真实 UIAutomationCore fragment provider。
 - macOS 使用 Cocoa `NSTextInputClient`/`NSTextInputContext`，并提供最小 `NSAccessibilityElement` 桥接。
-- **文本、布局与绘制缓存**：core 对 plain width、ascent/descent/cap height/cap offset 和 rich run metric 使用 512 槽直接映射缓存，键包含文本、字号、weight、selector 和 bold/italic；`set_text_measure`/`clear_text_measure`/`set_text_metrics`/`clear_text_metrics`/`set_rich_text_metrics`/`clear_rich_text_metrics` 会清空缓存，负值失败度量不入缓存。`core/layout.n` 另有 256 个 root 布局结果、256 个 measurement 和 512 个 arranged subtree 缓存，key 包含子树 fingerprint、约束、viewport、clip 和 direction；`core/paint.n` 有 64 槽根级有界 display-list 命令缓存，key 包含整树/盒/上下文 fingerprint，动画树 bypass，图像/SVG/rich/flush 以延迟命令重放。主题、字体和 hook revision 会整体失效；每帧仍需递归计算整树 fingerprint，尚未实现 signal 级路径脏标记。`ui.text_cache_stats()`、`ui.layout_cache_stats()` 和 `ui.paint_cache_stats()` 暴露命中/容量，`ui.reset_text_cache()`/`ui.reset_layout_cache()`/`ui.reset_paint_cache()` 可显式失效；所有缓存均为固定容量直接映射，冲突会覆盖旧项。
+- **文本、布局与绘制缓存**：core 对 plain width、ascent/descent/cap height/cap offset 和 rich run metric 使用 512 槽直接映射缓存，键包含文本、字号、weight、selector 和 bold/italic；`set_text_measure`/`clear_text_measure`/`set_text_metrics`/`clear_text_metrics`/`set_rich_text_metrics`/`clear_rich_text_metrics` 会清空缓存，负值失败度量不入缓存。`core/layout.n` 另有 256 个 root 布局结果、256 个 measurement 和 512 个 arranged subtree 缓存，key 包含子树 fingerprint、约束、viewport、clip 和 direction；`core/paint.n` 有 128 槽根级有界 display-list 命令缓存，key 包含整树/盒/上下文 fingerprint，动画树 bypass，图像/SVG/rich/flush 以延迟命令重放；`layout_box_signature` 在 arrange 后固化子树签名，paint 直接复用而不再逐帧重建同一几何哈希。主题、字体和 hook revision 会整体失效；每帧仍需递归计算整树 fingerprint，尚未实现 signal 级路径脏标记。`ui.text_cache_stats()`、`ui.layout_cache_stats()` 和 `ui.paint_cache_stats()` 暴露命中/容量，`ui.reset_text_cache()`/`ui.reset_layout_cache()`/`ui.reset_paint_cache()` 可显式失效；所有缓存均为固定容量直接映射，冲突会覆盖旧项。
 - Pango/CoreText/DirectWrite 字体度量；Linux 窗口 GPU 路径按文本/字号/颜色缓存 per-string 纹理，Windows 文本优先走 DirectWrite/D2D color-glyph 到 32bpp DIB，失败回退 GDI，D3D11 仍是整帧 DIB 纹理上传；macOS Metal 窗口的普通字形按 `(font, size, weight, glyph)` 缓存到 R8 glyph atlas，CoreText 标记为 color glyph 的字形则单独缓存 RGBA Metal texture；离屏 GPU 路径仍将文字用 Cairo 合成到 EGL/GLES2 输出。
 
 ## 颜色 emoji 与缺字回退
@@ -665,7 +665,7 @@ smoke 会打包并 `lsregister` `.app`，检查 document type/UTI/URL scheme；�
 `duti`，因此没有修改或断言默认 `.naxdoc` handler，实际 blocker 写入 `summary.txt`。
 `NAXUI_MACOS_AQUA_SMOKE=1 ./scripts/test-nax-macos.sh` 的纯 Nax 部分上次 macOS
 macOS 实测为 **259/259**；2026-12-12 Linux pinned 全量为
-`tests/tests.n` **62/62**、总计 **309/309**（含文本测量缓存 4 项、layout/arrange/paint 整树缓存 15 项、事件传播 10/10、select popup 可访问菜单回归），
+`tests/tests.n` **67/67**、总计 **328/328**（含文本测量缓存 4 项、layout/arrange/paint 整树缓存 20 项、float 常量 2/2、fuzz 5/5、事件传播 15/15、select popup 可访问菜单回归），
 尚未在 macOS 复跑。overlay 场景还在干净的 `build-macos/smoke/overlays-clean-2`
 输出目录以独立 smoke 完成 full `SUMMARY PASS`，并生成了公开 AX 剪枝、
 dialog/popover state 和 toast live-region 断言。此次没有把完整 Aqua driver
@@ -679,7 +679,7 @@ Windows/Linux 的 CI 只做编译/静态检查，不冒充 GUI 运行时证据�
 ## 工具链与交付
 
 - `scripts/bootstrap-nax.sh` / `bootstrap-nax.ps1` 下载并校验固定 Nax tarball，生成运行时和编译器。
-- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、键盘、事件传播、rich text、markdown、rich editor、alignment、layout primitives、Web layout serializer、RTL/transform/transition、widgets、控件广度 wave 1、Web 控件语义、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell、desktop_lifecycle 和 SVG 测试；2026-12-12 Linux pinned 全量结果分别为 **62/62**、**8/8**、**10/10**、**15/15**、**14/14**、**16/16**、**9/9**、**21/21**、**2/2**、**13/13**、**26/26**、**13/13**、**8/8**、**20/20**、**10/10**、**12/12**、**1/1**、**4/4**、**7/7**、**7/7**、**14/14** 和 **17/17**（共 **309/309**）。
+- `scripts/test-nax.sh` / `test-nax.ps1` / `test-nax-macos.sh` 运行核心、键盘、事件传播、rich text、markdown、rich editor、alignment、layout primitives、Web layout serializer、RTL/transform/transition、float 常量、widgets、控件广度 wave 1、Web 控件语义、overlays、tooltip、visuals、accessibility labels、desktop、multiwindow、desktop_shell、desktop_lifecycle、SVG 和 fuzz 测试；2026-12-13 Linux pinned 全量结果分别为 **67/67**、**8/8**、**15/15**、**15/15**、**14/14**、**18/18**、**9/9**、**21/21**、**2/2**、**13/13**、**2/2**、**26/26**、**13/13**、**8/8**、**20/20**、**10/10**、**12/12**、**1/1**、**4/4**、**7/7**、**7/7**、**14/14**、**17/17** 和 **5/5**（共 **328/328**）。
 - `scripts/package-native.sh` / `package-native.ps1` 生成含 `naxui-native`、README、DESIGN、`package.toml` 和 `BUILD_INFO` 的归档，并写出 SHA-256。
 - macOS 默认 ad-hoc `codesign`；只有提供 Developer ID/公证凭据时才执行真实签名和 `notarytool --wait`。Windows `signtool` 签名带 RFC 3161 时间戳。
 - `scripts/package-macos-app.sh` 生成可运行 `NaxUI.app` 和带 Applications symlink 的 DMG；`scripts/package-linux-packages.sh` 生成 deb/rpm；`scripts/package-windows-installer.ps1` 生成 per-user NSIS 安装器。

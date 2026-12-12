@@ -28,10 +28,12 @@ gcc -O2 -Wall -Wextra -fPIC -c "${ROOT}/native/gl.c" -o "${TMPDIR_SMOKE}/gl.o"
 gcc -O2 -Wall -Wextra -fPIC -c "${ROOT}/native/image.c" -o "${TMPDIR_SMOKE}/image.o"
 gcc -O2 -Wall -Wextra -fPIC -c "${ROOT}/native/text.c" -o "${TMPDIR_SMOKE}/text.o"
 gcc -O2 -Wall -Wextra -fPIC -c "${ROOT}/native/platform.c" -o "${TMPDIR_SMOKE}/platform.o"
+gcc -O2 -Wall -Wextra -fPIC -c "${ROOT}/native/diagnostics.c" -o "${TMPDIR_SMOKE}/diagnostics.o"
 gcc -O2 -Wall -Wextra \
     "${TMPDIR_SMOKE}/shim-test.o" "${TMPDIR_SMOKE}/gl.o" \
     "${TMPDIR_SMOKE}/image.o" \
     "${TMPDIR_SMOKE}/text.o" "${TMPDIR_SMOKE}/platform.o" \
+    "${TMPDIR_SMOKE}/diagnostics.o" \
     "${ROOT}/tests/smoke/gtk_ime_a11y_probe.c" \
     -o "${PROBE}" -ldl -lm -lX11 -lxcb "${LIBX11_XCB}" "${LIBCAIRO}"
 

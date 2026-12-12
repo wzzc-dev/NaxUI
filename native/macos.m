@@ -547,7 +547,8 @@ static void nui_event_push_click(int window_id, int x, int y, int shift, int ctr
                                  int alt, int meta);
 static void nui_event_push_drag(int window_id, int x, int y, int shift, int ctrl,
                                 int alt, int meta);
-static void nui_event_push_drag_end(int window_id);
+static void nui_event_push_drag_end(int window_id, int x, int y, int shift,
+                                    int ctrl, int alt, int meta);
 static void nui_event_push_key(int window_id, int key, int shift, int ctrl, int alt);
 static void nui_event_push_key_ex(int window_id, int code, int key, int shift,
                                   int ctrl, int alt, int meta, int repeat);
@@ -1901,11 +1902,18 @@ static void nui_event_push_drag(int window_id, int x, int y, int shift, int ctrl
     nui_event_push(&event);
 }
 
-static void nui_event_push_drag_end(int window_id) {
+static void nui_event_push_drag_end(int window_id, int x, int y, int shift,
+                                    int ctrl, int alt, int meta) {
     nu_event_t event;
     nui_event_clear(&event);
     event.code = 12;
     event.window_id = window_id;
+    event.x = x;
+    event.y = y;
+    event.shift = shift ? 1 : 0;
+    event.ctrl = ctrl ? 1 : 0;
+    event.alt = alt ? 1 : 0;
+    event.meta = meta ? 1 : 0;
     nui_event_push(&event);
 }
 
@@ -4526,8 +4534,17 @@ static void nui_publish_frame(void) {
 }
 
 - (void)mouseUp:(NSEvent *)event {
-    (void) event;
-    nui_event_push_drag_end(nui_window_id_for_view(self));
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    NSUInteger flags = event.modifierFlags;
+    nui_event_push_drag_end(
+        nui_window_id_for_view(self),
+        (int) floor(point.x),
+        (int) floor(point.y),
+        (flags & NSEventModifierFlagShift) ? 1 : 0,
+        (flags & NSEventModifierFlagControl) ? 1 : 0,
+        (flags & NSEventModifierFlagOption) ? 1 : 0,
+        (flags & NSEventModifierFlagCommand) ? 1 : 0
+    );
 }
 
 - (void)rightMouseDown:(NSEvent *)event {

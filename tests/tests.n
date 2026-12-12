@@ -754,6 +754,35 @@ test 'layout cache reuses measure and arrange for identical trees' {
     testing.assert(second.children[0].y == first.children[0].y)
 }
 
+test 'layout cache invalidates a single subtree edit' {
+    ui.reset_layout_cache()
+    ui.reset_text_cache()
+    var root = ui.column().w(300).with_children([
+        ui.text('left').w(80).h(20),
+        ui.row().with_children([
+            ui.text('nested').w(70).h(20),
+            ui.text('tail').w(70).h(20),
+        ]),
+        ui.text('right').w(80).h(20),
+    ])
+    var first = ui.layout(root, 0, 0, 300)
+    var before = ui.layout_cache_stats()
+    ui.layout(root, 0, 0, 300)
+    var cached = ui.layout_cache_stats()
+    testing.assert(cached.root_hits == 1)
+    testing.assert(cached.arrange_calls == before.arrange_calls)
+
+    var edited = root
+    edited.children[1].children[0].text = 'nested edited'
+    var second = ui.layout(edited, 0, 0, 300)
+    var stats = ui.layout_cache_stats()
+    testing.assert(stats.root_misses == 2)
+    testing.assert(stats.root_hits == 1)
+    testing.assert(stats.subtree_hits > 0)
+    testing.assert(second.children[0].x == first.children[0].x)
+    testing.assert(second.children[2].x == first.children[2].x)
+}
+
 test 'layout cache invalidates content, width, theme, font and measure hooks' {
     ui.reset_layout_cache()
     ui.reset_text_cache()
@@ -882,6 +911,25 @@ test 'layout cache invalidates when a child becomes floating' {
     testing.assert(floated.children[1].h == 100)
 }
 
+test 'layout cache invalidates a single child style edit' {
+    ui.reset_layout_cache()
+    ui.reset_text_cache()
+    var child = ui.text('styleable').w(80).h(20)
+    var root = ui.column().with_children([child, ui.text('sibling').w(60).h(20)])
+    var first = ui.layout(root, 0, 0, 240)
+    ui.layout(root, 0, 0, 240)
+    var stats = ui.layout_cache_stats()
+    testing.assert(stats.root_hits == 1)
+
+    var edited = root
+    edited.children[0].style.width = 140
+    var second = ui.layout(edited, 0, 0, 240)
+    stats = ui.layout_cache_stats()
+    testing.assert(stats.root_misses == 2)
+    testing.assert(second.children[0].w == 140)
+    testing.assert(second.children[1].x == first.children[1].x)
+}
+
 test 'text cache reset invalidates dependent layout results' {
     ui.reset_layout_cache()
     ui.reset_text_cache()
@@ -931,6 +979,10 @@ test 'repeated 20k-node layout benchmark reuses the cached root' {
     testing.assert(stats.root_misses == 1)
     testing.assert(stats.measure_calls == after_first.measure_calls)
     testing.assert(stats.arrange_calls == after_first.arrange_calls)
+    // Regression gate: with a working cache, repeated layouts stay below the
+    // initial layout cost. The pre-cache baseline was roughly 2.9x first_ms;
+    // allow 2x for slower CI hosts while still rejecting a full-tree rebuild.
+    testing.assert(repeat_ms * 100 <= first_ms * 200)
     println(fmt.sprintf(
         '[layout-cache-benchmark] nodes=%d first_ms=%d repeat_layouts=%d repeat_ms=%d root_hits=%d root_misses=%d measure_calls=%d arrange_calls=%d',
         20000,
@@ -1011,6 +1063,86 @@ test 'paint cache invalidates text, style and arranged box changes' {
     stats = ui.paint_cache_stats()
     testing.assert(stats.misses == 5)
     testing.assert(fake.last_text_x == 20)
+}
+
+test 'paint cache invalidates a single subtree edit' {
+    ui.reset_paint_cache()
+    var root = ui.column().w(240).with_children([
+        ui.text('left'),
+        ui.row().with_children([
+            ui.text('nested'),
+            ui.text('tail'),
+        ]),
+    ])
+    var box = ui.layout(root, 0, 0, 240)
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+    ui.paint_root(root, box, canvas, 240, 80)
+    ui.paint_root(root, box, canvas, 240, 80)
+    var stats = ui.paint_cache_stats()
+    testing.assert(stats.hits == 1)
+
+    var edited = root
+    edited.children[1].children[1].text = 'zz'
+    ui.paint_root(edited, box, canvas, 240, 80)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 2)
+    testing.assert(fake.last_text == 'zz')
+}
+
+test 'signal-driven tree changes invalidate layout and paint caches' {
+    ui.reset_layout_cache()
+    ui.reset_paint_cache()
+    ui.reset_text_cache()
+    var invalidations = 0
+    ui.set_view_invalidation(fn() {
+        invalidations += 1
+    })
+    var state = ui.signal<string>('alpha')
+    var root = ui.column().with_children([ui.text(state.get())])
+    var box = ui.layout(root, 0, 0, 200)
+    ui.layout(root, 0, 0, 200)
+    var layout_stats = ui.layout_cache_stats()
+    testing.assert(layout_stats.root_hits == 1)
+
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+    ui.paint_root(root, box, canvas, 200, 40)
+    ui.paint_root(root, box, canvas, 200, 40)
+    var paint_stats = ui.paint_cache_stats()
+    testing.assert(paint_stats.hits == 1)
+
+    state.set('bravo')
+    testing.assert(invalidations == 1)
+    var rebuilt = ui.column().with_children([ui.text(state.get())])
+    var rebuilt_box = ui.layout(rebuilt, 0, 0, 200)
+    layout_stats = ui.layout_cache_stats()
+    testing.assert(layout_stats.root_misses == 2)
+    ui.paint_root(rebuilt, rebuilt_box, canvas, 200, 40)
+    paint_stats = ui.paint_cache_stats()
+    testing.assert(paint_stats.misses == 2)
+    testing.assert(fake.last_text == 'bravo')
+    ui.clear_view_invalidation()
+}
+
+test 'paint cache invalidates theme revisions' {
+    ui.reset_paint_cache()
+    ui.reset_theme()
+    var node = ui.text('themed')
+    node.style.fg_token = ui.color_token_t.INK
+    var box = ui.layout(node, 0, 0, 160)
+    var fake = new fake_canvas_t()
+    ui.canvas_t canvas = fake
+    ui.paint_root(node, box, canvas, 160, 40)
+    ui.paint_root(node, box, canvas, 160, 40)
+    var stats = ui.paint_cache_stats()
+    testing.assert(stats.hits == 1)
+
+    ui.set_theme(ui.astryx_light_theme())
+    ui.paint_root(node, box, canvas, 160, 40)
+    stats = ui.paint_cache_stats()
+    testing.assert(stats.misses == 2)
+    ui.reset_theme()
 }
 
 test 'paint cache keys floating layers and sibling z order' {
@@ -1111,8 +1243,8 @@ test 'paint cache stays bounded under unique keys' {
         i += 1
     }
     var stats = ui.paint_cache_stats()
-    testing.assert(stats.capacity == 64)
-    testing.assert(stats.size <= 64)
+    testing.assert(stats.capacity == 128)
+    testing.assert(stats.size <= 128)
     testing.assert(stats.size > 0)
     testing.assert(stats.misses == 300)
     testing.assert(stats.hits == 0)
@@ -1178,6 +1310,9 @@ test 'repeated 20k-node paint benchmark replays cached commands' {
     testing.assert(stats.commands_recorded == after_first.commands_recorded)
     testing.assert(stats.commands_replayed > after_first.commands_replayed)
     testing.assert(fake.texts == first_texts * 21)
+    // Regression gate: command replay is still backend work, but an uncached
+    // paint was about 8x first_ms. Keep a generous 6x host-relative bound.
+    testing.assert(repeat_ms * 100 <= first_ms * 600)
     println(fmt.sprintf(
         '[paint-cache-benchmark] nodes=%d first_ms=%d repeat_paints=%d repeat_ms=%d hits=%d misses=%d commands_recorded=%d commands_replayed=%d',
         20000,

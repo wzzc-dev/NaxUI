@@ -298,9 +298,11 @@ type surface_t:ui.canvas_t = struct {}
 
 pub type window_view_fn_t = fn():ui.node_t
 
-// Compile-time backend family for this binary. Linux resolves to linux-gtk3,
-// Windows to windows-win32-gdi, and macOS to
-// macos-cocoa-metal-coregraphics; portable remains an explicit scaffold.
+// Runtime backend identity. Linux reports the backend that actually opened
+// (linux-gtk3-opengl, linux-x11-egl or linux-x11-cairo); Windows reports its
+// active GDI/D3D path and macOS reports macos-cocoa-metal-coregraphics.
+// `backend_verified()` is false before/after a native window and true only
+// while a runtime-probed backend is active. Portable remains an explicit stub.
 pub fn backend_name():string {
     return nu_backend_name().to_string()
 }
@@ -1779,6 +1781,7 @@ type run_window_t = struct {
     bool space_key_seen
     string visible_tooltip
     [ui.scroll_offset_t] scroll_offsets
+    ui.pointer_capture_t pointer_capture = ui.pointer_capture()
 }
 
 fn apply_saved_scroll_offsets(ui.node_t root, [ui.scroll_offset_t] offsets):ui.node_t {
@@ -2088,6 +2091,7 @@ fn settle_window(ref<run_window_t> w) {
         return
     }
     var previous_focus = w.state.focus
+    var previous_root = w.root
     var target = apply_saved_scroll_offsets(eval_window_view(w), w.scroll_offsets)
     if w.target_revision != w.view_revision {
         install_window_target(w, target)
@@ -2115,6 +2119,7 @@ fn settle_window(ref<run_window_t> w) {
         nu_preedit_reset()
         w.state.caret = -1
         w.state.anchor = 0
+        ui.dispatch_focus_change(previous_root, previous_focus, w.root, w.state.focus)
     }
     w.state.dirty = true
 }
@@ -2123,6 +2128,64 @@ fn settle_window_event(ref<run_window_t> w) {
     w.view_epoch_ms = ui.now_ms()
     w.view_revision = w.view_revision + 1
     settle_window(w)
+}
+
+fn window_pointer_down(ref<run_window_t> w, string path, int x, int y) {
+    w.pointer_capture = ui.dispatch_pointer(
+        w.root,
+        w.pointer_capture,
+        1,
+        ui.pointer_down(
+            path,
+            x,
+            y,
+            0,
+            nu_event_shift() == 1,
+            nu_event_ctrl() == 1,
+            nu_event_alt() == 1,
+            nu_event_meta() == 1,
+        ),
+    )
+}
+
+fn window_pointer_move(ref<run_window_t> w, string path, int x, int y) {
+    w.pointer_capture = ui.dispatch_pointer(
+        w.root, w.pointer_capture, 1, ui.pointer_move(path, x, y),
+    )
+}
+
+fn window_pointer_up(ref<run_window_t> w, string path, int x, int y) {
+    w.pointer_capture = ui.dispatch_pointer(
+        w.root,
+        w.pointer_capture,
+        1,
+        ui.pointer_up(
+            path,
+            x,
+            y,
+            0,
+            nu_event_shift() == 1,
+            nu_event_ctrl() == 1,
+            nu_event_alt() == 1,
+            nu_event_meta() == 1,
+        ),
+    )
+}
+
+fn window_pointer_cancel(ref<run_window_t> w, string path, int x, int y) {
+    w.pointer_capture = ui.dispatch_pointer(
+        w.root,
+        w.pointer_capture,
+        1,
+        ui.pointer_cancel(path, x, y, -1, false, false, false, false),
+    )
+}
+
+fn window_wheel(ref<run_window_t> w, int x, int y, int delta_x, int delta_y) {
+    var path = ui.hit_at(w.hits, x, y)
+    if path.len() > 0 {
+        ui.dispatch(w.root, ui.wheel(path, x, y, delta_x, delta_y))
+    }
 }
 
 fn window_index([ref<run_window_t>] windows, int id):int {
@@ -2204,6 +2267,9 @@ fn make_run_window(int id, window_spec_t spec):ref<run_window_t> {
         ensure_window_hits(w)
         w.state.focus = ui.first_focusable_in(w.hits, w.state.active_modal)
         w.state.focus_editable = focus_is_editable(w.hits, w.state.focus)
+        if w.state.focus.len() > 0 {
+            ui.dispatch(w.root, ui.focus(w.state.focus))
+        }
     }
     return w
 }
@@ -2803,10 +2869,16 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         w.pointer_tip = ui.tooltip_session_clear()
         w.focus_tip = ui.tooltip_session_clear()
         w.state.dirty = true
+        window_wheel(w, px, py, delta_x, delta_y)
         apply_scroll_chain(w, px, py, delta_x, delta_y)
         return
     }
     if ev == 13 {
+        if w.pointer_capture.active {
+            window_pointer_move(
+                w, w.pointer_capture.path, nu_event_x(), nu_event_y(),
+            )
+        }
         if drag_scrollbar(w, nu_event_x(), nu_event_y()) {
             return
         }
@@ -2873,6 +2945,14 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         return
     }
     if ev == 12 {
+        if w.pointer_capture.active {
+            window_pointer_up(
+                w,
+                w.pointer_capture.path,
+                nu_event_x(),
+                nu_event_y(),
+            )
+        }
         w.state.drag_slider = ''
         w.scrollbar_drag = ''
         w.scrollbar_drag_x = false
@@ -2914,8 +2994,10 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         if !same_chain(w.hover, next_chain) {
             dispatch_hover_transition(w.root, w.hover, next_chain, px, py)
         }
-        for path in next_chain {
-            ui.dispatch(w.root, ui.pointer_move(path, px, py))
+        if !w.pointer_capture.active {
+            for path in next_chain {
+                ui.dispatch(w.root, ui.pointer_move(path, px, py))
+            }
         }
         w.hover = next_chain
         if next_tooltip != w.pointer_tip.path {
@@ -2947,6 +3029,14 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         return
     }
     if ev == 18 {
+        if w.pointer_capture.active {
+            window_pointer_cancel(
+                w,
+                w.pointer_capture.path,
+                w.pointer_x,
+                w.pointer_y,
+            )
+        }
         ui.toast_pause_hover(w.root, [], ui.now_ms())
         dispatch_hover_transition(w.root, w.hover, [], w.pointer_x, w.pointer_y)
         w.hover = []
@@ -2959,6 +3049,9 @@ fn handle_window_event(ref<run_window_t> w, int ev) {
         w.pointer_tip = ui.tooltip_session_clear()
         w.focus_tip = ui.tooltip_session_clear()
         w.focus_from_keyboard = false
+        w.state.drag_slider = ''
+        w.scrollbar_drag = ''
+        w.scrollbar_drag_x = false
         rebuild_window(w)
         return
     }
@@ -3245,6 +3338,7 @@ fn handle_window_pointer_press(ref<run_window_t> w) {
     }
     match ui.hit_node_at(w.hits, px, py) {
         is ui.hit_t hit -> {
+            window_pointer_down(w, hit.path, px, py)
             if hit.editable {
                 var same = w.state.focus == hit.path
                 if !same {

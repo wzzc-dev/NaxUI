@@ -1,5 +1,6 @@
 #include "image.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,12 +31,27 @@ static naxui_image_cache_t g_cache[NAXUI_IMAGE_CACHE];
 static int g_cache_count;
 static int g_cache_next;
 
+static void image_cache_store(const char *path, unsigned char *pixels,
+                              int width, int height) {
+    naxui_image_cache_t *entry;
+    if (g_cache_count < NAXUI_IMAGE_CACHE) {
+        entry = &g_cache[g_cache_count++];
+    } else {
+        entry = &g_cache[g_cache_next];
+        g_cache_next = (g_cache_next + 1) % NAXUI_IMAGE_CACHE;
+        free(entry->rgba);
+    }
+    snprintf(entry->path, sizeof(entry->path), "%s", path);
+    entry->rgba = pixels;
+    entry->width = width;
+    entry->height = height;
+}
+
 int naxui_image_decode(const char *path, naxui_image_t *out) {
     int width = 0;
     int height = 0;
     int channels = 0;
     unsigned char *pixels;
-    naxui_image_cache_t *entry;
 
     if (!out) return 0;
     out->width = 0;
@@ -58,20 +74,42 @@ int naxui_image_decode(const char *path, naxui_image_t *out) {
         return 0;
     }
 
-    if (g_cache_count < NAXUI_IMAGE_CACHE) {
-        entry = &g_cache[g_cache_count++];
-    } else {
-        entry = &g_cache[g_cache_next];
-        g_cache_next = (g_cache_next + 1) % NAXUI_IMAGE_CACHE;
-        free(entry->rgba);
-    }
-    snprintf(entry->path, sizeof(entry->path), "%s", path);
-    entry->rgba = pixels;
-    entry->width = width;
-    entry->height = height;
-
+    image_cache_store(path, pixels, width, height);
     out->width = width;
     out->height = height;
     out->rgba = pixels;
     return 1;
+}
+
+int naxui_image_decode_memory(const unsigned char *data, size_t length,
+                              naxui_image_t *out) {
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    unsigned char *pixels;
+
+    if (!out) return 0;
+    out->width = 0;
+    out->height = 0;
+    out->rgba = NULL;
+    if (!data || length == 0 || length > (size_t) INT_MAX) return 0;
+
+    pixels = stbi_load_from_memory(data, (int) length, &width, &height,
+                                   &channels, 4);
+    if (!pixels || width < 1 || height < 1) {
+        stbi_image_free(pixels);
+        return 0;
+    }
+    out->width = width;
+    out->height = height;
+    out->rgba = pixels;
+    return 1;
+}
+
+void naxui_image_decode_memory_free(naxui_image_t *image) {
+    if (!image) return;
+    stbi_image_free((void *) image->rgba);
+    image->rgba = NULL;
+    image->width = 0;
+    image->height = 0;
 }

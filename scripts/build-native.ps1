@@ -131,7 +131,8 @@ $cxxFlags = $flags + @('-fno-exceptions', '-fno-rtti')
 
 Write-Host "== zig =="
 & $zig version
-foreach ($shimSource in @('native\win32.c', 'native\image.c', 'native\platform.c')) {
+foreach ($shimSource in @('native\win32.c', 'native\image.c', 'native\platform.c',
+                          'native\diagnostics.c')) {
     $name = [System.IO.Path]::GetFileNameWithoutExtension($shimSource)
     $obj = Join-Path $objDir "$name.obj"
     Write-Host "== compile $shimSource =="
@@ -154,6 +155,7 @@ $ldflags = @(
     (Join-Path $objDir 'win32.obj'),
     (Join-Path $objDir 'image.obj'),
     (Join-Path $objDir 'platform.obj'),
+    (Join-Path $objDir 'diagnostics.obj'),
     (Join-Path $objDir 'windows_text.obj'),
     (Join-Path $sdkDir 'gdi32.lib'),
     (Join-Path $sdkDir 'comdlg32.lib'),

@@ -10,6 +10,8 @@ fn initial_editor():ui.rich_editor_t {
         ui.text_run(' plus '),
         ui.text_run('primary').token(ui.color_token_t.PRIMARY),
         ui.text_run(' text.'),
+        ui.text_run(' code').code(),
+        ui.text_run(' link').link('https://example.com/doc?x=1&y=2'),
     ], 0, 0)
 }
 

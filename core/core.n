@@ -1326,6 +1326,21 @@ fn rich_hex_decode(string text):string {
     return out as string
 }
 
+fn rich_hex_valid(string text):bool {
+    if text.len() % 2 != 0 {
+        return false
+    }
+    var i = 0
+    for i < text.len() {
+        if rich_hex_char_value(text[i]) < 0 ||
+           rich_hex_char_value(text[i + 1]) < 0 {
+            return false
+        }
+        i += 2
+    }
+    return true
+}
+
 pub fn color_token_code(color_token_t token):int {
     return match token {
         color_token_t.NONE -> 0
@@ -1375,7 +1390,9 @@ pub fn color_token_from_code(int code):color_token_t {
 }
 
 // Canonical serialization is ASCII-only and independent of DOM or backend
-// state: rte1|anchor|caret|count|bold,italic,size,color_set,token,r,g,b,a,hex.
+// state: rte2|anchor|caret|count|bold,italic,size,color_set,token,r,g,b,a,
+// code,link_set,link_hex,text_hex. rte1 remains readable for persisted values;
+// it carries the original ten fields per run and defaults code/link to empty.
 // Runs are normalized before writing so equal values produce equal strings.
 type rich_editor_int_t = struct {
     int value
@@ -1412,7 +1429,7 @@ fn rich_editor_parse_int(string text):rich_editor_int_t {
 
 pub fn rich_editor_serialize(rich_editor_t editor):string {
     var value = rich_editor_normalize(editor)
-    var out = 'rte1|' + fmt.sprintf('%d', value.anchor)
+    var out = 'rte2|' + fmt.sprintf('%d', value.anchor)
     out += '|' + fmt.sprintf('%d', value.caret)
     out += '|' + fmt.sprintf('%d', value.runs.len())
     for run in value.runs {
@@ -1428,6 +1445,11 @@ pub fn rich_editor_serialize(rich_editor_t editor):string {
         out += '|' + fmt.sprintf('%d', run.color_value.g as int)
         out += '|' + fmt.sprintf('%d', run.color_value.b as int)
         out += '|' + fmt.sprintf('%d', run.color_value.a as int)
+        out += '|'
+        if run.is_code { out += '1' } else { out += '0' }
+        out += '|'
+        if run.link_set { out += '1' } else { out += '0' }
+        out += '|' + rich_hex_text(run.link_href)
         out += '|' + rich_hex_text(run.text)
     }
     return out
@@ -1435,14 +1457,18 @@ pub fn rich_editor_serialize(rich_editor_t editor):string {
 
 pub fn rich_editor_deserialize(string text):rich_editor_t {
     var parts = text.split('|')
-    if parts.len() < 4 || parts[0] != 'rte1' {
+    if parts.len() < 4 || (parts[0] != 'rte1' && parts[0] != 'rte2') {
         return rich_editor_empty()
+    }
+    var fields_per_run = 10
+    if parts[0] == 'rte2' {
+        fields_per_run = 13
     }
     var anchor = rich_editor_parse_int(parts[1])
     var caret = rich_editor_parse_int(parts[2])
     var count = rich_editor_parse_int(parts[3])
     if !anchor.ok || !caret.ok || !count.ok ||
-       count.value < 0 || parts.len() != 4 + count.value * 10 {
+       count.value < 0 || parts.len() != 4 + count.value * fields_per_run {
         return rich_editor_empty()
     }
     var runs = vec<text_run_t>.cap_of(count.value)
@@ -1455,18 +1481,37 @@ pub fn rich_editor_deserialize(string text):rich_editor_t {
         var green = rich_editor_parse_int(parts[at + 6])
         var blue = rich_editor_parse_int(parts[at + 7])
         var alpha = rich_editor_parse_int(parts[at + 8])
+        var code = false
+        var link_set = false
+        var link_href = ''
+        var text_at = at + 9
+        if fields_per_run == 13 {
+            if (parts[at + 9] != '0' && parts[at + 9] != '1') ||
+               (parts[at + 10] != '0' && parts[at + 10] != '1') ||
+               !rich_hex_valid(parts[at + 11]) {
+                return rich_editor_empty()
+            }
+            code = parts[at + 9] == '1'
+            link_set = parts[at + 10] == '1'
+            link_href = rich_hex_decode(parts[at + 11])
+            if !link_set && parts[at + 11] != '' {
+                return rich_editor_empty()
+            }
+            text_at = at + 12
+        }
         if (parts[at] != '0' && parts[at] != '1') ||
            (parts[at + 1] != '0' && parts[at + 1] != '1') ||
            !size.ok || size.value < 0 ||
            (parts[at + 3] != '0' && parts[at + 3] != '1') ||
-           !token_code.ok || token_code.value < 0 || token_code.value > 14 ||
+           !token_code.ok || token_code.value < 0 || token_code.value > 18 ||
            !red.ok || red.value < 0 || red.value > 255 ||
            !green.ok || green.value < 0 || green.value > 255 ||
            !blue.ok || blue.value < 0 || blue.value > 255 ||
-           !alpha.ok || alpha.value < 0 || alpha.value > 255 {
+           !alpha.ok || alpha.value < 0 || alpha.value > 255 ||
+           !rich_hex_valid(parts[text_at]) {
             return rich_editor_empty()
         }
-        var run = text_run(rich_hex_decode(parts[at + 9]))
+        var run = text_run(rich_hex_decode(parts[text_at]))
         run.is_bold = parts[at] == '1'
         run.is_italic = parts[at + 1] == '1'
         run.font_size = size.value
@@ -1478,8 +1523,11 @@ pub fn rich_editor_deserialize(string text):rich_editor_t {
             blue.value as u8,
             alpha.value as u8,
         )
+        run.is_code = code
+        run.link_set = link_set
+        run.link_href = link_href
         runs.push(run)
-        at += 10
+        at += fields_per_run
         i += 1
     }
     return rich_editor_value(runs, anchor.value, caret.value)
@@ -2286,6 +2334,38 @@ pub type pointer_ev_t = struct {
     int y
 }
 
+// Pointer lifecycle events use the platform button convention: -1 none,
+// 0 primary, 1 middle, 2 secondary. Modifier flags describe the state at
+// event time. A host may reuse the same value for press, move and release.
+pub type pointer_lifecycle_ev_t = struct {
+    string path
+    int x
+    int y
+    int button
+    bool shift
+    bool ctrl
+    bool alt
+    bool meta
+}
+
+// Wheel deltas use the scroll convention: positive x moves right and
+// positive y moves down. Coordinates are window-local.
+pub type wheel_ev_t = struct {
+    string path
+    int x
+    int y
+    int delta_x
+    int delta_y
+}
+
+pub type focus_ev_t = struct {
+    string path
+}
+
+pub type blur_ev_t = struct {
+    string path
+}
+
 pub type input_ev_t = struct {
     string path
     string value
@@ -2351,6 +2431,12 @@ pub type event_t = union {
     pointer_ev_t pointer_move
     pointer_ev_t hover_enter
     pointer_ev_t hover_leave
+    pointer_lifecycle_ev_t pointer_down
+    pointer_lifecycle_ev_t pointer_up
+    pointer_lifecycle_ev_t pointer_cancel
+    wheel_ev_t wheel
+    focus_ev_t focus
+    blur_ev_t blur
     key_ev_t key_down
     key_ev_t key_up
     input_ev_t input
@@ -2382,6 +2468,44 @@ pub type shortcut_t = struct {
 // default action for native taps.
 pub type propagation_t = struct {
     bool stopped = false
+}
+
+// A host-owned, value-semantic pointer capture. begin() rejects empty paths
+// and a second simultaneous pointer; end() only releases the matching
+// pointer. dispatch_pointer() returns the next value instead of mutating
+// hidden global state.
+pub type pointer_capture_t = struct {
+    string path
+    int pointer_id
+    bool active
+}
+
+pub fn pointer_capture():pointer_capture_t {
+    return pointer_capture_t{path: '', pointer_id: 0, active: false}
+}
+
+pub fn pointer_capture_t.begin(self, string path, int pointer_id):pointer_capture_t {
+    if path.len() == 0 {
+        return self
+    }
+    if self.active && self.pointer_id != pointer_id {
+        return self
+    }
+    return pointer_capture_t{path: path, pointer_id: pointer_id, active: true}
+}
+
+pub fn pointer_capture_t.end(self, int pointer_id):pointer_capture_t {
+    if self.active && self.pointer_id == pointer_id {
+        return pointer_capture()
+    }
+    return self
+}
+
+pub fn pointer_capture_t.route(self, int pointer_id, string fallback):string {
+    if self.active && self.pointer_id == pointer_id {
+        return self.path
+    }
+    return fallback
 }
 
 pub fn propagation_t.stop(&self) {
@@ -2462,6 +2586,12 @@ pub type node_t = struct {
     vec<fn()> hovers
     vec<fn()> leaves
     vec<fn(int, int)> pointer_moves
+    vec<fn(pointer_lifecycle_ev_t)> pointer_downs
+    vec<fn(pointer_lifecycle_ev_t)> pointer_ups
+    vec<fn(pointer_lifecycle_ev_t)> pointer_cancels
+    vec<fn(wheel_ev_t)> wheels
+    vec<fn()> focuses
+    vec<fn()> blurs
     vec<fn(key_ev_t)> key_downs
     vec<fn(key_ev_t)> key_ups
     vec<fn(click_ev_t, ref<propagation_t>)> click_captures
@@ -2552,6 +2682,12 @@ fn new_node(kind_t kind):node_t {
         hovers: vec<fn()>.cap_of(0),
         leaves: vec<fn()>.cap_of(0),
         pointer_moves: vec<fn(int, int)>.cap_of(0),
+        pointer_downs: vec<fn(pointer_lifecycle_ev_t)>.cap_of(0),
+        pointer_ups: vec<fn(pointer_lifecycle_ev_t)>.cap_of(0),
+        pointer_cancels: vec<fn(pointer_lifecycle_ev_t)>.cap_of(0),
+        wheels: vec<fn(wheel_ev_t)>.cap_of(0),
+        focuses: vec<fn()>.cap_of(0),
+        blurs: vec<fn()>.cap_of(0),
         key_downs: vec<fn(key_ev_t)>.cap_of(0),
         key_ups: vec<fn(key_ev_t)>.cap_of(0),
         click_captures: vec<fn(click_ev_t, ref<propagation_t>)>.cap_of(0),
@@ -6176,6 +6312,48 @@ pub fn node_t.on_pointer_move(self, fn(int, int) f):node_t {
     return self
 }
 
+pub fn node_t.on_pointer_down(self, fn(pointer_lifecycle_ev_t) f):node_t {
+    var fs = self.pointer_downs
+    fs.push(f)
+    self.pointer_downs = fs
+    return self
+}
+
+pub fn node_t.on_pointer_up(self, fn(pointer_lifecycle_ev_t) f):node_t {
+    var fs = self.pointer_ups
+    fs.push(f)
+    self.pointer_ups = fs
+    return self
+}
+
+pub fn node_t.on_pointer_cancel(self, fn(pointer_lifecycle_ev_t) f):node_t {
+    var fs = self.pointer_cancels
+    fs.push(f)
+    self.pointer_cancels = fs
+    return self
+}
+
+pub fn node_t.on_wheel(self, fn(wheel_ev_t) f):node_t {
+    var fs = self.wheels
+    fs.push(f)
+    self.wheels = fs
+    return self
+}
+
+pub fn node_t.on_focus(self, fn() f):node_t {
+    var fs = self.focuses
+    fs.push(f)
+    self.focuses = fs
+    return self
+}
+
+pub fn node_t.on_blur(self, fn() f):node_t {
+    var fs = self.blurs
+    fs.push(f)
+    self.blurs = fs
+    return self
+}
+
 pub fn node_t.on_key_down(self, fn(key_ev_t) f):node_t {
     var fs = self.key_downs
     fs.push(f)
@@ -6519,6 +6697,12 @@ pub fn event_path(event_t ev):string {
         is event_t.pointer_move p -> p.path
         is event_t.hover_enter p -> p.path
         is event_t.hover_leave p -> p.path
+        is event_t.pointer_down p -> p.path
+        is event_t.pointer_up p -> p.path
+        is event_t.pointer_cancel p -> p.path
+        is event_t.wheel w -> w.path
+        is event_t.focus f -> f.path
+        is event_t.blur b -> b.path
         is event_t.key_down k -> k.path
         is event_t.key_up k -> k.path
         is event_t.input i -> i.path
@@ -7189,6 +7373,42 @@ fn node_t.fire(self, event_t ev) {
                 f()
             }
         }
+        is event_t.pointer_down p -> {
+            if self.disabled { return }
+            for f in self.pointer_downs {
+                f(p)
+            }
+        }
+        is event_t.pointer_up p -> {
+            if self.disabled { return }
+            for f in self.pointer_ups {
+                f(p)
+            }
+        }
+        is event_t.pointer_cancel p -> {
+            if self.disabled { return }
+            for f in self.pointer_cancels {
+                f(p)
+            }
+        }
+        is event_t.wheel w -> {
+            if self.disabled { return }
+            for f in self.wheels {
+                f(w)
+            }
+        }
+        is event_t.focus f -> {
+            if self.disabled { return }
+            for handler in self.focuses {
+                handler()
+            }
+        }
+        is event_t.blur b -> {
+            if self.disabled { return }
+            for handler in self.blurs {
+                handler()
+            }
+        }
         is event_t.key_down k -> {
             if self.disabled { return }
             for f in self.key_downs {
@@ -7379,6 +7599,97 @@ pub fn dispatch(node_t root, event_t ev) {
     var path = parse_path(target)
     if path.len() > 0 && path[0] == 0 {
         dispatch_path(root, path, ev)
+    }
+}
+
+// Dispatch a pointer lifecycle event while maintaining an explicit capture
+// value. pointer_down starts (or updates) capture at the event target. A
+// matching pointer_move/up/cancel is rerouted to the captured path, so the
+// press target keeps receiving the gesture even when the pointer leaves it.
+// A second simultaneous pointer is rejected by begin() and follows its own
+// uncaptured path. Invalid or vanished capture paths fail closed in dispatch.
+pub fn dispatch_pointer(node_t root, pointer_capture_t capture, int pointer_id,
+                        event_t ev):pointer_capture_t {
+    match ev {
+        is event_t.pointer_down d -> {
+            if node_at_path(root, d.path) is null {
+                dispatch(root, ev)
+                return capture
+            }
+            var next = capture.begin(d.path, pointer_id)
+            dispatch(root, ev)
+            return next
+        }
+        is event_t.pointer_move m -> {
+            var path = capture.route(pointer_id, m.path)
+            dispatch(root, event_t.pointer_move(pointer_ev_t{
+                path: path,
+                x: m.x,
+                y: m.y,
+            }))
+            return capture
+        }
+        is event_t.pointer_up u -> {
+            var path = capture.route(pointer_id, u.path)
+            var next = capture.end(pointer_id)
+            dispatch(root, event_t.pointer_up(pointer_lifecycle_ev_t{
+                path: path,
+                x: u.x,
+                y: u.y,
+                button: u.button,
+                shift: u.shift,
+                ctrl: u.ctrl,
+                alt: u.alt,
+                meta: u.meta,
+            }))
+            return next
+        }
+        is event_t.pointer_cancel c -> {
+            var path = capture.route(pointer_id, c.path)
+            var next = capture.end(pointer_id)
+            dispatch(root, event_t.pointer_cancel(pointer_lifecycle_ev_t{
+                path: path,
+                x: c.x,
+                y: c.y,
+                button: c.button,
+                shift: c.shift,
+                ctrl: c.ctrl,
+                alt: c.alt,
+                meta: c.meta,
+            }))
+            return next
+        }
+        _ -> {
+            dispatch(root, ev)
+            return capture
+        }
+    }
+}
+
+// A focus transition is ordered blur(old) then focus(new). The blur is
+// dispatched against the previous tree so cleanup still runs when the old
+// target disappeared during the update.
+pub fn focus_transition(string previous, string next):[event_t] {
+    var events = vec<event_t>.cap_of(2)
+    if previous.len() > 0 && previous != next {
+        events.push(event_t.blur(blur_ev_t{path: previous}))
+    }
+    if next.len() > 0 && next != previous {
+        events.push(event_t.focus(focus_ev_t{path: next}))
+    }
+    return events
+}
+
+pub fn dispatch_focus_change(node_t previous_root, string previous_path,
+                             node_t next_root, string next_path) {
+    // This entry point is only called for a declared transition. Paths alone
+    // cannot tell whether focus moved: two roots can both hold '0.0', so the
+    // caller's transition must fire blur and focus even when paths match.
+    if previous_path.len() > 0 {
+        dispatch(previous_root, event_t.blur(blur_ev_t{path: previous_path}))
+    }
+    if next_path.len() > 0 {
+        dispatch(next_root, event_t.focus(focus_ev_t{path: next_path}))
     }
 }
 
@@ -7658,6 +7969,66 @@ pub fn click(string path, int x, int y):event_t {
 
 pub fn pointer_move(string path, int x, int y):event_t {
     return event_t.pointer_move(pointer_ev_t{path: path, x: x, y: y})
+}
+
+pub fn pointer_down(string path, int x, int y, int button, bool shift,
+                    bool ctrl, bool alt, bool meta):event_t {
+    return event_t.pointer_down(pointer_lifecycle_ev_t{
+        path: path,
+        x: x,
+        y: y,
+        button: button,
+        shift: shift,
+        ctrl: ctrl,
+        alt: alt,
+        meta: meta,
+    })
+}
+
+pub fn pointer_up(string path, int x, int y, int button, bool shift,
+                  bool ctrl, bool alt, bool meta):event_t {
+    return event_t.pointer_up(pointer_lifecycle_ev_t{
+        path: path,
+        x: x,
+        y: y,
+        button: button,
+        shift: shift,
+        ctrl: ctrl,
+        alt: alt,
+        meta: meta,
+    })
+}
+
+pub fn pointer_cancel(string path, int x, int y, int button, bool shift,
+                      bool ctrl, bool alt, bool meta):event_t {
+    return event_t.pointer_cancel(pointer_lifecycle_ev_t{
+        path: path,
+        x: x,
+        y: y,
+        button: button,
+        shift: shift,
+        ctrl: ctrl,
+        alt: alt,
+        meta: meta,
+    })
+}
+
+pub fn wheel(string path, int x, int y, int delta_x, int delta_y):event_t {
+    return event_t.wheel(wheel_ev_t{
+        path: path,
+        x: x,
+        y: y,
+        delta_x: delta_x,
+        delta_y: delta_y,
+    })
+}
+
+pub fn focus(string path):event_t {
+    return event_t.focus(focus_ev_t{path: path})
+}
+
+pub fn blur(string path):event_t {
+    return event_t.blur(blur_ev_t{path: path})
 }
 
 pub fn key_down(string path, int key, bool shift, bool ctrl, bool alt,

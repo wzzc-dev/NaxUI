@@ -21,6 +21,7 @@ NAX_TESTS=(
     tests/layout_primitives/layout_primitives.n
     tests/web_layout_primitives/serializer/serializer.n
     tests/rtl_transform/rtl_transform.n
+    tests/float_constants/float_constants.n
     tests/widgets/widgets.n
     tests/controls_wave1/controls_wave1.n
     tests/web_widgets/controls_wave1/controls_wave1.n
@@ -33,6 +34,7 @@ NAX_TESTS=(
     tests/desktop_shell/desktop_shell.n
     tests/desktop_lifecycle/desktop_lifecycle.n
     tests/svg/svg.n
+    tests/fuzz/fuzz.n
 )
 
 if [[ $# -gt 0 ]]; then

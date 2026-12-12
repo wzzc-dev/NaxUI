@@ -2,6 +2,7 @@ mod rich_editor
 
 import fmt
 import naxui.core as ui
+import naxui.web.html
 import testing
 
 fn check(bool cond, string label):void! {
@@ -62,7 +63,7 @@ test 'empty editor is a stable value with legal selection' {
     testing.assert(editor.anchor == 0)
     testing.assert(editor.caret == 0)
     testing.assert(ui.rich_editor_plain(editor) == '')
-    testing.assert(ui.rich_editor_serialize(editor) == 'rte1|0|0|0')
+    testing.assert(ui.rich_editor_serialize(editor) == 'rte2|0|0|0')
     var node = ui.rich_editor(editor)
     node = node.placeholder('Start writing')
     testing.assert(node.kind == ui.kind_t.RICH_EDITOR)
@@ -280,7 +281,7 @@ test 'serialization round-trips canonical runs and selection' {
         ui.text_run('😀').fg(ui.rgba(1, 2, 3, 4)),
     ], 8, 1)
     var serialized = ui.rich_editor_serialize(editor)
-    testing.assert(serialized.starts_with('rte1|8|1|3|'))
+    testing.assert(serialized.starts_with('rte2|8|1|3|'))
     var restored = ui.rich_editor_deserialize(serialized)
     check_text(ui.rich_editor_plain(restored), 'A你😀', 'roundtrip plain')
     check_int(restored.anchor, 8, 'roundtrip anchor')
@@ -299,19 +300,63 @@ test 'serialization round-trips canonical runs and selection' {
         ui.text_run('d'),
     ], 99, -4)
     var canonical_serialized = ui.rich_editor_serialize(canonical)
-    check_text(canonical_serialized, 'rte1|4|0|2|1|0|0|0|0|0|0|0|0|6162|0|0|0|0|0|0|0|0|0|6364', 'canonical serialization')
+    check_text(canonical_serialized, 'rte2|4|0|2|1|0|0|0|0|0|0|0|0|0|0||6162|0|0|0|0|0|0|0|0|0|0|0||6364', 'canonical serialization')
+}
+
+test 'serialization round-trips code links and every color token' {
+    var editor = ui.rich_editor_value([
+        ui.text_run('code').code(),
+        ui.text_run('link').link('https://example.com/a?x=1&y=2'),
+        ui.text_run('warn').token(ui.color_token_t.WARNING),
+        ui.text_run('disabled').token(ui.color_token_t.TEXT_DISABLED),
+    ], 1, 7)
+    var serialized = ui.rich_editor_serialize(editor)
+    testing.assert(serialized.starts_with('rte2|1|7|4|'))
+    var restored = ui.rich_editor_deserialize(serialized)
+    check_int(restored.runs.len(), 4, 'code/link roundtrip run count')
+    testing.assert(restored.runs[0].is_code == true)
+    testing.assert(restored.runs[1].is_code == false)
+    testing.assert(restored.runs[1].link_set == true)
+    check_text(restored.runs[1].link_href, 'https://example.com/a?x=1&y=2', 'link href roundtrip')
+    testing.assert(restored.runs[2].token_value == ui.color_token_t.WARNING)
+    testing.assert(restored.runs[3].token_value == ui.color_token_t.TEXT_DISABLED)
+    check_text(ui.rich_editor_serialize(restored), serialized, 'code/link roundtrip canonical')
+}
+
+test 'web editor exposes rte2 code and link metadata to client sync' {
+    var node = ui.rich_editor(ui.rich_editor_value([
+        ui.text_run('code').code(),
+        ui.text_run('link').link('https://example.com/a?x=1&y=2'),
+    ], 0, 0))
+    var out = html.render_root(node)
+    testing.assert(out.contains('data-code="1"'))
+    testing.assert(out.contains('data-link-set="1"'))
+    testing.assert(out.contains('data-link-href="https://example.com/a?x=1&amp;y=2"'))
+    testing.assert(out.contains('data-code="0"'))
+    testing.assert(out.contains('data-link-set="0"'))
+    testing.assert(out.contains('font-family:ui-monospace'))
+    testing.assert(out.contains('text-decoration:underline'))
 }
 
 test 'malformed serialization fails closed and legal ranges are restored' {
     testing.assert(ui.rich_editor_deserialize('').runs.len() == 0)
     testing.assert(ui.rich_editor_deserialize('nope').runs.len() == 0)
     testing.assert(ui.rich_editor_deserialize('rte1|0|0|2|1').runs.len() == 0)
+    testing.assert(ui.rich_editor_deserialize(
+        'rte2|0|0|1|0|0|0|0|0|0|0|0|0|0|0|61|00',
+    ).runs.len() == 0)
+    testing.assert(ui.rich_editor_deserialize(
+        'rte1|0|0|1|0|0|0|0|19|0|0|0|0|61',
+    ).runs.len() == 0)
     var overlong = ui.rich_editor_deserialize(
         'rte1|99|-8|1|0|0|0|0|0|0|0|0|0|61',
     )
     check_text(ui.rich_editor_plain(overlong), 'a', 'overlong plain')
     check_int(overlong.anchor, 1, 'overlong anchor')
     check_int(overlong.caret, 0, 'overlong caret')
+    testing.assert(overlong.runs[0].is_code == false)
+    testing.assert(overlong.runs[0].link_set == false)
+    check_text(overlong.runs[0].link_href, '', 'legacy link default')
 }
 
 test 'accessibility publishes textbox value multiline and selection' {
