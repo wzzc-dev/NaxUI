@@ -12,6 +12,8 @@ cd "$ROOT"
 # that shard owns. With no arguments every suite runs, as documented locally.
 NAX_TESTS=(
     tests/tests.n
+    tests/keyboard/keyboard.n
+    tests/events/events.n
     tests/rich_text/rich_text.n
     tests/markdown/markdown.n
     tests/rich_editor/rich_editor.n

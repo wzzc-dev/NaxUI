@@ -1,0 +1,60 @@
+mod event_probe
+
+import fmt
+import naxui.core as ui
+import naxui.native as native
+
+fn main() {
+    var captures = ui.signal<int>(0)
+    var locals = ui.signal<int>(0)
+    var bubbles = ui.signal<int>(0)
+    var view = fn():ui.node_t {
+        return ui.column().w(520).h(360).bg(ui.rgb(18, 21, 28)).with_children([
+            ui.column()
+                .absolute(40, 40)
+                .w(440)
+                .h(260)
+                .pad(20)
+                .gap(20)
+                .bg(ui.rgb(31, 37, 48))
+                .on_click_capture(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+                    captures.set(captures.get() + 1)
+                    println(fmt.sprintf(
+                        '[event-probe] capture path=%s x=%d y=%d',
+                        c.path, c.x, c.y,
+                    ))
+                    if c.path == '0.0.1' {
+                        p.stop()
+                    }
+                })
+                .on_click_bubble(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+                    bubbles.set(bubbles.get() + 1)
+                    println(fmt.sprintf('[event-probe] bubble path=%s', c.path))
+                })
+                .with_children([
+                    ui.primary_button('Normal')
+                        .w(180)
+                        .h(48)
+                        .on_click(fn() {
+                            locals.set(locals.get() + 1)
+                            println('[event-probe] local normal')
+                        }),
+                    ui.primary_button('Blocked')
+                        .w(180)
+                        .h(48)
+                        .on_click(fn() {
+                            locals.set(locals.get() + 1)
+                            println('[event-probe] local blocked')
+                        }),
+                ]),
+        ])
+    }
+    println('[event-probe] ready')
+    var ok = native.run('NaxUI Event Probe', 520, 360, view)
+    var status = 0
+    if ok { status = 1 }
+    println(fmt.sprintf(
+        '[event-probe] exit ok=%d captures=%d locals=%d bubbles=%d',
+        status, captures.get(), locals.get(), bubbles.get(),
+    ))
+}

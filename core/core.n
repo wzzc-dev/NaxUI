@@ -2246,6 +2246,137 @@ pub type skeleton_variant_t = enum {
     RECT,
 }
 
+// Keyboard events carry the same explicit path contract as pointer events.
+// Modifier flags describe the state at event time; repeat is true for
+// auto-repeat key-down events and always false for key-up.
+pub type key_ev_t = struct {
+    string path
+    int key
+    bool shift
+    bool ctrl
+    bool alt
+    bool meta
+    bool repeat
+}
+
+pub type click_ev_t = struct {
+    string path
+    int x
+    int y
+}
+
+pub type pointer_ev_t = struct {
+    string path
+    int x
+    int y
+}
+
+pub type input_ev_t = struct {
+    string path
+    string value
+}
+
+pub type change_ev_t = struct {
+    string path
+    bool checked
+}
+
+pub type scroll_ev_t = struct {
+    string path
+    int delta
+}
+
+pub type scroll_x_ev_t = struct {
+    string path
+    int delta
+}
+
+pub type range_value_ev_t = struct {
+    string path
+    int value
+}
+
+pub type select_value_ev_t = struct {
+    string path
+    int value
+}
+
+pub type multi_toggle_ev_t = struct {
+    string path
+    int value
+}
+
+pub type toggle_ev_t = struct {
+    string path
+    int value
+    bool expanded
+}
+
+pub type dismiss_ev_t = struct {
+    string path
+}
+
+pub type editor_ev_t = struct {
+    string path
+    rich_editor_t value
+}
+
+pub type editor_style_ev_t = struct {
+    string path
+    rich_editor_t value
+    string op
+    bool enabled
+    int value_int
+    color_t color
+    color_token_t token
+}
+
+pub type event_t = union {
+    click_ev_t click
+    pointer_ev_t pointer_move
+    pointer_ev_t hover_enter
+    pointer_ev_t hover_leave
+    key_ev_t key_down
+    key_ev_t key_up
+    input_ev_t input
+    change_ev_t change
+    range_value_ev_t range_value
+    scroll_ev_t scroll
+    scroll_x_ev_t scroll_x_event
+    select_value_ev_t select_value
+    multi_toggle_ev_t multi_toggle
+    toggle_ev_t toggle
+    dismiss_ev_t dismiss
+    editor_ev_t editor_input
+    editor_style_ev_t editor_style
+}
+
+// A platform-neutral shortcut description. Matching is exact on key and
+// modifiers so callers can use the same helper for native and web bindings.
+pub type shortcut_t = struct {
+    int key
+    bool shift
+    bool ctrl
+    bool alt
+    bool meta
+}
+
+// Mutable event propagation state. Capture handlers run root-to-target before
+// the target's own handler; bubble handlers run target-to-root afterwards.
+// Calling stop() suppresses every remaining phase, including the target's
+// default action for native taps.
+pub type propagation_t = struct {
+    bool stopped = false
+}
+
+pub fn propagation_t.stop(&self) {
+    self.stopped = true
+}
+
+pub fn propagation_t.is_stopped(&self):bool {
+    return self.stopped
+}
+
 pub type node_t = struct {
     kind_t kind
     string text
@@ -2316,6 +2447,12 @@ pub type node_t = struct {
     vec<fn()> hovers
     vec<fn()> leaves
     vec<fn(int, int)> pointer_moves
+    vec<fn(key_ev_t)> key_downs
+    vec<fn(key_ev_t)> key_ups
+    vec<fn(click_ev_t, ref<propagation_t>)> click_captures
+    vec<fn(click_ev_t, ref<propagation_t>)> click_bubbles
+    vec<fn(event_t, ref<propagation_t>)> event_captures
+    vec<fn(event_t, ref<propagation_t>)> event_bubbles
     string tooltip_text
     int tooltip_delay_ms
     [text_run_t] runs
@@ -2400,6 +2537,12 @@ fn new_node(kind_t kind):node_t {
         hovers: vec<fn()>.cap_of(0),
         leaves: vec<fn()>.cap_of(0),
         pointer_moves: vec<fn(int, int)>.cap_of(0),
+        key_downs: vec<fn(key_ev_t)>.cap_of(0),
+        key_ups: vec<fn(key_ev_t)>.cap_of(0),
+        click_captures: vec<fn(click_ev_t, ref<propagation_t>)>.cap_of(0),
+        click_bubbles: vec<fn(click_ev_t, ref<propagation_t>)>.cap_of(0),
+        event_captures: vec<fn(event_t, ref<propagation_t>)>.cap_of(0),
+        event_bubbles: vec<fn(event_t, ref<propagation_t>)>.cap_of(0),
         tooltip_text: '',
         tooltip_delay_ms: 500,
         runs: vec<text_run_t>.cap_of(0),
@@ -5964,6 +6107,39 @@ pub fn node_t.on_click(self, fn() f):node_t {
     return self
 }
 
+// Capture runs before the target's own click handler; bubble runs after it.
+// Both receive a shared propagation state and can stop the remaining chain.
+pub fn node_t.on_click_capture(self, fn(click_ev_t, ref<propagation_t>) f):node_t {
+    var fs = self.click_captures
+    fs.push(f)
+    self.click_captures = fs
+    return self
+}
+
+pub fn node_t.on_click_bubble(self, fn(click_ev_t, ref<propagation_t>) f):node_t {
+    var fs = self.click_bubbles
+    fs.push(f)
+    self.click_bubbles = fs
+    return self
+}
+
+// Generic propagation hooks cover every event_t variant. Click helpers above
+// stay separate so Web serialization can mark a node as clickable without
+// treating key-only hooks as pointer targets.
+pub fn node_t.on_event_capture(self, fn(event_t, ref<propagation_t>) f):node_t {
+    var fs = self.event_captures
+    fs.push(f)
+    self.event_captures = fs
+    return self
+}
+
+pub fn node_t.on_event_bubble(self, fn(event_t, ref<propagation_t>) f):node_t {
+    var fs = self.event_bubbles
+    fs.push(f)
+    self.event_bubbles = fs
+    return self
+}
+
 pub fn node_t.on_hover(self, fn() f):node_t {
     var fs = self.hovers
     fs.push(f)
@@ -5982,6 +6158,20 @@ pub fn node_t.on_pointer_move(self, fn(int, int) f):node_t {
     var fs = self.pointer_moves
     fs.push(f)
     self.pointer_moves = fs
+    return self
+}
+
+pub fn node_t.on_key_down(self, fn(key_ev_t) f):node_t {
+    var fs = self.key_downs
+    fs.push(f)
+    self.key_downs = fs
+    return self
+}
+
+pub fn node_t.on_key_up(self, fn(key_ev_t) f):node_t {
+    var fs = self.key_ups
+    fs.push(f)
+    self.key_ups = fs
     return self
 }
 
@@ -6308,102 +6498,14 @@ pub fn signal_t<T>.notify(&self) {
 // Events and dispatch
 // ---------------------------------------------------------------------------
 
-pub type click_ev_t = struct {
-    string path
-    int x
-    int y
-}
-
-pub type pointer_ev_t = struct {
-    string path
-    int x
-    int y
-}
-
-pub type input_ev_t = struct {
-    string path
-    string value
-}
-
-pub type change_ev_t = struct {
-    string path
-    bool checked
-}
-
-pub type scroll_ev_t = struct {
-    string path
-    int delta
-}
-
-pub type scroll_x_ev_t = struct {
-    string path
-    int delta
-}
-
-pub type range_value_ev_t = struct {
-    string path
-    int value
-}
-
-pub type select_value_ev_t = struct {
-    string path
-    int value
-}
-
-pub type multi_toggle_ev_t = struct {
-    string path
-    int value
-}
-
-pub type toggle_ev_t = struct {
-    string path
-    int value
-    bool expanded
-}
-
-pub type dismiss_ev_t = struct {
-    string path
-}
-
-pub type editor_ev_t = struct {
-    string path
-    rich_editor_t value
-}
-
-pub type editor_style_ev_t = struct {
-    string path
-    rich_editor_t value
-    string op
-    bool enabled
-    int value_int
-    color_t color
-    color_token_t token
-}
-
-pub type event_t = union {
-    click_ev_t click
-    pointer_ev_t pointer_move
-    pointer_ev_t hover_enter
-    pointer_ev_t hover_leave
-    input_ev_t input
-    change_ev_t change
-    range_value_ev_t range_value
-    scroll_ev_t scroll
-    scroll_x_ev_t scroll_x_event
-    select_value_ev_t select_value
-    multi_toggle_ev_t multi_toggle
-    toggle_ev_t toggle
-    dismiss_ev_t dismiss
-    editor_ev_t editor_input
-    editor_style_ev_t editor_style
-}
-
 pub fn event_path(event_t ev):string {
     return match ev {
         is event_t.click c -> c.path
         is event_t.pointer_move p -> p.path
         is event_t.hover_enter p -> p.path
         is event_t.hover_leave p -> p.path
+        is event_t.key_down k -> k.path
+        is event_t.key_up k -> k.path
         is event_t.input i -> i.path
         is event_t.change c -> c.path
         is event_t.range_value r -> r.path
@@ -7072,6 +7174,18 @@ fn node_t.fire(self, event_t ev) {
                 f()
             }
         }
+        is event_t.key_down k -> {
+            if self.disabled { return }
+            for f in self.key_downs {
+                f(k)
+            }
+        }
+        is event_t.key_up k -> {
+            if self.disabled { return }
+            for f in self.key_ups {
+                f(k)
+            }
+        }
         is event_t.input i -> {
             for f in self.inputs {
                 f(i.value)
@@ -7171,14 +7285,151 @@ fn node_t.dispatch_at(self, [int] path, int depth, event_t ev) {
     }
 }
 
-pub fn dispatch(node_t root, event_t ev) {
-    var path = parse_path(event_path(ev))
-    if path.len() > 0 && path[0] == 0 {
-        root.dispatch_at(path, 1, ev)
+fn node_t.capture_at(self, [int] path, int depth, event_t ev,
+                     ref<propagation_t> propagation) {
+    if propagation.stopped {
+        return
+    }
+    if !self.disabled {
+        match ev {
+            is event_t.click c -> {
+                for f in self.click_captures {
+                    f(c, propagation)
+                    if propagation.stopped { return }
+                }
+            }
+            _ -> {
+            }
+        }
+        for f in self.event_captures {
+            f(ev, propagation)
+            if propagation.stopped { return }
+        }
+    }
+    if depth >= path.len() {
+        return
+    }
+    var idx = path[depth]
+    if idx >= 0 && idx < self.children.len() {
+        self.children[idx].capture_at(path, depth + 1, ev, propagation)
     }
 }
 
-fn node_t.tap_at(self, [int] path, int depth) {
+fn node_t.bubble_at(self, [int] path, int depth, event_t ev,
+                    ref<propagation_t> propagation) {
+    if propagation.stopped {
+        return
+    }
+    if depth < path.len() {
+        var idx = path[depth]
+        if idx >= 0 && idx < self.children.len() {
+            self.children[idx].bubble_at(path, depth + 1, ev, propagation)
+        }
+    }
+    if propagation.stopped || self.disabled {
+        return
+    }
+    match ev {
+        is event_t.click c -> {
+            for f in self.click_bubbles {
+                f(c, propagation)
+                if propagation.stopped { return }
+            }
+        }
+        _ -> {
+        }
+    }
+    for f in self.event_bubbles {
+        f(ev, propagation)
+        if propagation.stopped { return }
+    }
+}
+
+fn dispatch_path(node_t root, [int] path, event_t ev) {
+    var propagation = new propagation_t()
+    propagation.stopped = false
+    root.capture_at(path, 1, ev, propagation)
+    if !propagation.stopped {
+        root.dispatch_at(path, 1, ev)
+    }
+    if !propagation.stopped {
+        root.bubble_at(path, 1, ev, propagation)
+    }
+}
+
+pub fn dispatch(node_t root, event_t ev) {
+    var target = event_path(ev)
+    if target.len() == 0 { return }
+    if node_at_path(root, target) is null { return }
+    var path = parse_path(target)
+    if path.len() > 0 && path[0] == 0 {
+        dispatch_path(root, path, ev)
+    }
+}
+
+fn dispatch_key_target(node_t root, string focus_path, string explicit_path,
+                       event_t ev) {
+    var target = explicit_path
+    if target.len() == 0 {
+        target = focus_path
+    }
+    if target.len() == 0 {
+        return
+    }
+    // A focused dispatch never leaks a key event to a different node. An
+    // empty focus path keeps the explicit-target escape hatch for headless
+    // tests and hosts that have not adopted focus management yet.
+    if focus_path.len() > 0 && target != focus_path {
+        return
+    }
+    if node_at_path(root, target) is null { return }
+    var path = parse_path(target)
+    if path.len() > 0 && path[0] == 0 {
+        dispatch_path(root, path, ev)
+    }
+}
+
+// Focus-aware dispatch. Key events without an explicit path go to focus_path;
+// an explicit path is accepted only when it matches the active focus path.
+// Pointer/editor events retain their existing explicit-path behaviour.
+pub fn dispatch_focused(node_t root, string focus_path, event_t ev) {
+    match ev {
+        is event_t.key_down k -> {
+            dispatch_key_target(root, focus_path, k.path, ev)
+        }
+        is event_t.key_up k -> {
+            dispatch_key_target(root, focus_path, k.path, ev)
+        }
+        _ -> {
+            dispatch(root, ev)
+        }
+    }
+}
+
+// Native hosts use this to decide whether the focused node owns a key
+// direction. A registered handler suppresses the platform's legacy default
+// for that direction, so a key is never handled twice.
+pub fn key_handler_present(node_t root, string path, bool down):bool {
+    if path.len() == 0 {
+        return false
+    }
+    match node_at_path(root, path) {
+        is node_t node -> {
+            if node.disabled {
+                return false
+            }
+            if down {
+                return node.key_downs.len() > 0
+            }
+            return node.key_ups.len() > 0
+        }
+        is null -> {
+            return false
+        }
+    }
+}
+
+fn node_t.tap_local_at(self, [int] path, int depth) {
     if depth >= path.len() {
         if self.disabled { return }
         if self.kind == kind_t.ACCORDION_HEADER {
@@ -7272,16 +7523,33 @@ fn node_t.tap_at(self, [int] path, int depth) {
     }
     var idx = path[depth]
     if idx >= 0 && idx < self.children.len() {
-        self.children[idx].tap_at(path, depth + 1)
+        self.children[idx].tap_local_at(path, depth + 1)
     }
 }
 
 // A native click without an explicit event payload: checkboxes toggle,
 // everything else fires its click handlers.
 pub fn tap(node_t root, string path) {
+    tap_at(root, path, 0, 0)
+}
+
+// Native click with a known pointer location. Capture and bubble handlers see
+// the same click_ev_t before/after the target's default click behaviour.
+pub fn tap_at(node_t root, string path, int x, int y) {
+    if path.len() == 0 { return }
+    if node_at_path(root, path) is null { return }
     var parts = parse_path(path)
     if parts.len() > 0 && parts[0] == 0 {
-        root.tap_at(parts, 1)
+        var propagation = new propagation_t()
+        propagation.stopped = false
+        var ev = event_t.click(click_ev_t{path: path, x: x, y: y})
+        root.capture_at(parts, 1, ev, propagation)
+        if !propagation.stopped {
+            root.tap_local_at(parts, 1)
+        }
+        if !propagation.stopped {
+            root.bubble_at(parts, 1, ev, propagation)
+        }
     }
 }
 
@@ -7377,6 +7645,40 @@ pub fn pointer_move(string path, int x, int y):event_t {
     return event_t.pointer_move(pointer_ev_t{path: path, x: x, y: y})
 }
 
+pub fn key_down(string path, int key, bool shift, bool ctrl, bool alt,
+                bool meta, bool repeat):event_t {
+    return event_t.key_down(key_ev_t{
+        path: path,
+        key: key,
+        shift: shift,
+        ctrl: ctrl,
+        alt: alt,
+        meta: meta,
+        repeat: repeat,
+    })
+}
+
+pub fn key_down_plain(string path, int key):event_t {
+    return key_down(path, key, false, false, false, false, false)
+}
+
+pub fn key_up(string path, int key, bool shift, bool ctrl, bool alt,
+              bool meta):event_t {
+    return event_t.key_up(key_ev_t{
+        path: path,
+        key: key,
+        shift: shift,
+        ctrl: ctrl,
+        alt: alt,
+        meta: meta,
+        repeat: false,
+    })
+}
+
+pub fn key_up_plain(string path, int key):event_t {
+    return key_up(path, key, false, false, false, false)
+}
+
 pub fn hover_enter(string path, int x, int y):event_t {
     return event_t.hover_enter(pointer_ev_t{path: path, x: x, y: y})
 }
@@ -7437,6 +7739,18 @@ pub fn editor_style_event(string path, rich_editor_t value, string op,
         color: color,
         token: token,
     })
+}
+
+pub fn shortcut(int key, bool shift, bool ctrl, bool alt, bool meta):shortcut_t {
+    return shortcut_t{key: key, shift: shift, ctrl: ctrl, alt: alt, meta: meta}
+}
+
+pub fn shortcut_matches(shortcut_t s, key_ev_t ev):bool {
+    return ev.key == s.key &&
+        ev.shift == s.shift &&
+        ev.ctrl == s.ctrl &&
+        ev.alt == s.alt &&
+        ev.meta == s.meta
 }
 
 pub fn path_within(string path, string ancestor):bool {
@@ -8469,44 +8783,6 @@ pub fn a11y_tree_focused(node_t root, string focus):a11y_node_t {
     return root.a11y_build_focused('0', focus)
 }
 
-fn a11y_popup_item(node_t select_node, string select_path, int option_index,
-                   int position, int cursor, int item_x, int item_y,
-                   int item_w, int row_height):a11y_node_t {
-    var selected = false
-    if select_node.multi {
-        selected = multi_selected(select_node, option_index)
-    } else {
-        selected = option_index == select_node.value
-    }
-    return a11y_node_t{
-        path: select_path + '.popup.' + fmt.sprintf('%d', option_index),
-        role: 'menuitem',
-        label: select_node.options[option_index],
-        hint: '',
-        value: '',
-        checked: false,
-        expanded: false,
-        expanded_relevant: false,
-        selected: selected,
-        focused: option_index == cursor,
-        live_region: false,
-        range_value: false,
-        min: 0,
-        max: 0,
-        multiline: false,
-        selection_start: 0,
-        selection_end: 0,
-        actionable: true,
-        enabled: !select_node.disabled,
-        children: [],
-        explicit_bounds: true,
-        bounds_x: item_x,
-        bounds_y: item_y + position * row_height,
-        bounds_w: item_w,
-        bounds_h: row_height,
-    }
-}
-
 fn a11y_node_t.with_select_popup(self, node_t select_node, string select_path,
                                  string query, int cursor, int item_x,
                                  int item_y, int item_w,
@@ -8532,17 +8808,40 @@ fn a11y_node_t.with_select_popup(self, node_t select_node, string select_path,
         var items = vec<a11y_node_t>.cap_of(matches.len())
         var position = 0
         for option_index in matches {
-            items.push(a11y_popup_item(
-                select_node,
-                select_path,
-                option_index,
-                position,
-                cursor,
-                item_x,
-                item_y,
-                item_w,
-                row_height,
-            ))
+            var selected = false
+            if select_node.multi {
+                selected = multi_selected(select_node, option_index)
+            } else {
+                selected = option_index == select_node.value
+            }
+            var item = a11y_node_t{
+                path: select_path + '.popup.' + fmt.sprintf('%d', option_index),
+                role: 'menuitem',
+                label: select_node.options[option_index],
+                hint: '',
+                value: '',
+                checked: false,
+                expanded: false,
+                expanded_relevant: false,
+                selected: selected,
+                focused: option_index == cursor,
+                live_region: false,
+                range_value: false,
+                min: 0,
+                max: 0,
+                multiline: false,
+                selection_start: 0,
+                selection_end: 0,
+                actionable: true,
+                enabled: !select_node.disabled,
+                children: [],
+                explicit_bounds: true,
+                bounds_x: item_x,
+                bounds_y: item_y + position * row_height,
+                bounds_w: item_w,
+                bounds_h: row_height,
+            }
+            items.push(item)
             position += 1
         }
         kids.push(a11y_node_t{

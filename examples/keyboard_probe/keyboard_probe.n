@@ -1,0 +1,58 @@
+mod keyboard_probe
+
+import fmt
+import naxui.core as ui
+import naxui.native as native
+
+fn main() {
+    var downs = ui.signal<int>(0)
+    var ups = ui.signal<int>(0)
+    var clicks = ui.signal<int>(0)
+    var last_key = ui.signal<int>(0)
+    var last_down = ui.signal<bool>(true)
+
+    var view = fn():ui.node_t {
+        var direction = 'up'
+        if last_down.get() {
+            direction = 'down'
+        }
+        return ui.column().pad(24).gap(12).fill().with_children([
+            ui.heading('NaxUI keyboard probe'),
+            ui.muted_text(
+                'Press Tab to focus the target, then Enter. The key handler ' +
+                'owns Enter, so the button click counter must stay at zero.',
+            ),
+            ui.primary_button('Focused key target').on_click(fn() {
+                clicks.set(clicks.get() + 1)
+            }).on_key_down(fn(ui.key_ev_t k) {
+                downs.set(downs.get() + 1)
+                last_key.set(k.key)
+                last_down.set(true)
+                println(fmt.sprintf(
+                    'keyboard-probe down=%d ups=%d clicks=%d last=%d direction=down',
+                    downs.get(), ups.get(), clicks.get(), last_key.get(),
+                ))
+            }).on_key_up(fn(ui.key_ev_t k) {
+                ups.set(ups.get() + 1)
+                last_key.set(k.key)
+                last_down.set(false)
+                println(fmt.sprintf(
+                    'keyboard-probe down=%d ups=%d clicks=%d last=%d direction=up',
+                    downs.get(), ups.get(), clicks.get(), last_key.get(),
+                ))
+            }),
+            ui.text(fmt.sprintf(
+                'downs=%d ups=%d clicks=%d last=%d direction=%s',
+                downs.get(),
+                ups.get(),
+                clicks.get(),
+                last_key.get(),
+                direction,
+            )).font(14).bold(),
+        ])
+    }
+
+    if !native.run('NaxUI Keyboard Probe', 420, 480, view) {
+        println('[NaxUI] native backend unavailable on this host')
+    }
+}

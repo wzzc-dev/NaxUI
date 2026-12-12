@@ -1,0 +1,6 @@
+gtk-window=2097155
+gtk-event-propagation=PASS
+x11-window=4194305
+x11-event-propagation=PASS
+event-linux-smoke PASS
+artifacts=/home/chuang/Code/NaxUI/build-linux/smoke/events

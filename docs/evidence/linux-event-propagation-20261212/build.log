@@ -1,0 +1,8 @@
+compiled shim.o
+compiled gl.o
+compiled image.o
+compiled text.o
+compiled platform.o
+== link event-probe ==
+/usr/bin/ld: warning: acosw.S.o: missing .note.GNU-stack section implies executable stack
+/usr/bin/ld: NOTE: This behaviour is deprecated and will be removed in a future version of the linker

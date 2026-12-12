@@ -1,0 +1,4 @@
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+native: EGL/GLES2 window backend
+native: color-emoji state=monochrome font="" file=""

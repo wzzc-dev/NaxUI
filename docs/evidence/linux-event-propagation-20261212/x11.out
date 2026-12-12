@@ -1,0 +1,6 @@
+[event-probe] ready
+[event-probe] preview hit-normal=0.0.0 hit-blocked=0.0.1 hits=3
+[event-probe] capture path=0.0.0 x=120 y=100
+[event-probe] local normal
+[event-probe] bubble path=0.0.0
+[event-probe] capture path=0.0.1 x=120 y=170

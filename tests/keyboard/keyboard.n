@@ -1,0 +1,154 @@
+mod keyboard
+
+import naxui.core as ui
+import testing
+
+test 'key events carry typed key modifiers repeat and path' {
+    var down = ui.key_down('0.1', 75, true, false, true, false, true)
+    match down {
+        is ui.event_t.key_down k -> {
+            testing.assert(k.path == '0.1')
+            testing.assert(k.key == 75)
+            testing.assert(k.shift)
+            testing.assert(!k.ctrl)
+            testing.assert(k.alt)
+            testing.assert(!k.meta)
+            testing.assert(k.repeat)
+        }
+        _ -> {
+            testing.assert(false)
+        }
+    }
+    testing.assert(ui.event_path(down) == '0.1')
+
+    var up = ui.key_up('0.0', 75, false, true, false, true)
+    match up {
+        is ui.event_t.key_up k -> {
+            testing.assert(k.path == '0.0')
+            testing.assert(k.key == 75)
+            testing.assert(!k.shift)
+            testing.assert(k.ctrl)
+            testing.assert(!k.alt)
+            testing.assert(k.meta)
+            testing.assert(!k.repeat)
+        }
+        _ -> {
+            testing.assert(false)
+        }
+    }
+}
+
+test 'focused dispatch reaches the focus path for key down and key up' {
+    var downs = ui.signal<int>(0)
+    var ups = ui.signal<int>(0)
+    var root = ui.column().with_children([
+        ui.text('unfocused'),
+        ui.button('focused').on_key_down(fn(ui.key_ev_t k) {
+            downs.set(downs.get() + 1)
+        }).on_key_up(fn(ui.key_ev_t k) {
+            ups.set(ups.get() + 1)
+        }),
+    ])
+
+    ui.dispatch_focused(root, '0.1', ui.key_down_plain('', 75))
+    ui.dispatch_focused(root, '0.1', ui.key_up_plain('', 75))
+    testing.assert(downs.get() == 1)
+    testing.assert(ups.get() == 1)
+}
+
+test 'non-focused and mismatched key targets do not fire' {
+    var downs = ui.signal<int>(0)
+    var ups = ui.signal<int>(0)
+    var root = ui.column().with_children([
+        ui.text('focused'),
+        ui.button('other').on_key_down(fn(ui.key_ev_t k) {
+            downs.set(downs.get() + 1)
+        }).on_key_up(fn(ui.key_ev_t k) {
+            ups.set(ups.get() + 1)
+        }),
+    ])
+
+    // Empty event path follows focus, but focus is on the text node.
+    ui.dispatch_focused(root, '0.0', ui.key_down_plain('', 75))
+    // An explicit target is still rejected when it disagrees with focus.
+    ui.dispatch_focused(root, '0.0', ui.key_down_plain('0.1', 75))
+    ui.dispatch_focused(root, '0.0', ui.key_up_plain('0.1', 75))
+    ui.dispatch_focused(root, '0.0', ui.key_up_plain('', 75))
+    // The legacy dispatch entry point never guesses focus from an empty path.
+    ui.dispatch(root, ui.key_down_plain('', 75))
+    ui.dispatch(root, ui.key_up_plain('', 75))
+    testing.assert(downs.get() == 0)
+    testing.assert(ups.get() == 0)
+}
+
+test 'explicit key target works when focus is not supplied' {
+    var downs = ui.signal<int>(0)
+    var root = ui.column().with_children([
+        ui.text('focused'),
+        ui.button('target').on_key_down(fn(ui.key_ev_t k) {
+            downs.set(downs.get() + 1)
+        }),
+    ])
+
+    ui.dispatch_focused(root, '', ui.key_down_plain('0.1', 75))
+    // The legacy explicit-path entry point remains compatible.
+    ui.dispatch(root, ui.key_down_plain('0.1', 76))
+    testing.assert(downs.get() == 2)
+}
+
+test 'callback receives modifier and repeat state' {
+    var seen = ui.signal<int>(0)
+    var root = ui.button('key').on_key_down(fn(ui.key_ev_t k) {
+        if k.key == 75 && k.ctrl && k.alt && !k.shift && !k.meta && k.repeat {
+            seen.set(seen.get() + 1)
+        }
+    })
+
+    ui.dispatch_focused(root, '0', ui.key_down('0', 75, false, true, true, false, true))
+    testing.assert(seen.get() == 1)
+}
+
+test 'shortcut matching requires exact key and modifiers' {
+    var ctrl_k = ui.shortcut(75, false, true, false, false)
+    var event_ev = ui.key_down('', 75, false, true, false, false, false)
+    var event_key = match event_ev {
+        is ui.event_t.key_down k -> k
+        _ -> ui.key_ev_t{path: '', key: 0, shift: false, ctrl: false, alt: false, meta: false, repeat: false}
+    }
+
+    testing.assert(ui.shortcut_matches(ctrl_k, event_key))
+    testing.assert(!ui.shortcut_matches(ui.shortcut(75, false, false, false, false), event_key))
+    testing.assert(!ui.shortcut_matches(ui.shortcut(76, false, true, false, false), event_key))
+    testing.assert(!ui.shortcut_matches(ui.shortcut(75, false, true, true, false), event_key))
+}
+
+test 'disabled nodes ignore key events' {
+    var downs = ui.signal<int>(0)
+    var root = ui.button('disabled').set_disabled(true).on_key_down(fn(ui.key_ev_t k) {
+        downs.set(downs.get() + 1)
+    })
+
+    ui.dispatch_focused(root, '0', ui.key_down_plain('', 75))
+    testing.assert(downs.get() == 0)
+}
+
+test 'native hosts can detect a registered key handler' {
+    var root = ui.column().with_children([
+        ui.text('plain'),
+        ui.button('key').on_key_down(fn(ui.key_ev_t k) {
+        }).on_key_up(fn(ui.key_ev_t k) {
+        }),
+    ])
+
+    testing.assert(!ui.key_handler_present(root, '0.0', true))
+    testing.assert(!ui.key_handler_present(root, '0.0', false))
+    testing.assert(ui.key_handler_present(root, '0.1', true))
+    testing.assert(ui.key_handler_present(root, '0.1', false))
+    testing.assert(!ui.key_handler_present(root, '', true))
+    testing.assert(!ui.key_handler_present(root, '0.9', true))
+
+    var disabled = ui.button('disabled').set_disabled(true)
+        .on_key_down(fn(ui.key_ev_t k) {
+        })
+    testing.assert(!ui.key_handler_present(disabled, '0', true))
+}

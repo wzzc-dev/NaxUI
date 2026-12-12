@@ -2539,7 +2539,9 @@ pub fn layout_scrolled_in_viewport(node_t root, int x, int y, int avail, int scr
     if root.kind == kind_t.OVERLAY || root.kind == kind_t.LAYER {
         return layout_viewport(root, x, y, avail, viewport_h)
     }
-    return layout_scrolled(root, x, y, avail, scroll_y)
+    var resolved = resolve_directions(root)
+    var ms = resolved.measure(avail)
+    return resolved.arrange('0', x, y - scroll_y, ms.w, ms.h)
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,12 @@
+== tests/events/events.n ==
+Test [1/10] click capture target bubble order and coordinates ... OK
+Test [2/10] capture stop prevents target local action and bubble ... OK
+Test [3/10] target capture stop runs before the target handler ... OK
+Test [4/10] bubble stop prevents ancestor bubbles after target action ... OK
+Test [5/10] invalid dispatch paths never run ancestor propagation handlers ... OK
+Test [6/10] generic event capture sees key and pointer events ... OK
+Test [7/10] native tap keeps checkbox defaults and runs propagation ... OK
+Test [8/10] stopped native tap does not toggle the target ... OK
+Test [9/10] disabled ancestors skip their handlers but keep the child chain ... OK
+Test [10/10] web marks only typed click propagation as clickable ... OK
+All 10 tests passed.

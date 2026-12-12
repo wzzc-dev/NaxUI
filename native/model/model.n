@@ -66,9 +66,9 @@ pub fn new_window_state(int id, string title, int width, int height):window_stat
 // 1 mouse click, 2 close, 3 key, 4 text, 5 scroll, 6 paste, 7 resize,
 // 8 redraw, 9 range, 10 select, 11 desktop, 12 drag-end, 13 drag,
 // 14 deep-link, 15 quit, 16 pointer-move, 17 pointer-leave, 18 pointer-blur,
-// 19 open-file, 20 open-url, 21 activate, 22 quit-cancel.
+// 19 open-file, 20 open-url, 21 activate, 22 quit-cancel, 23 key-up.
 pub fn route_kind(int code):route_t {
-    if code == 3 || code == 4 || code == 6 {
+    if code == 3 || code == 4 || code == 6 || code == 23 {
         return route_t.KEY
     }
     if code == 1 || code == 5 || code == 16 || code == 17 || code == 18 {

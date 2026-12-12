@@ -437,6 +437,24 @@ test 'popover follows a trigger inside a scrolling container' {
     testing.assert(moved_panel.x == top_panel.x)
 }
 
+test 'scrolled root keeps the viewport for popover collision' {
+    var root = ui.column().w(352).h(552).pad(24).with_children([
+        ui.popover(
+            ui.button('Open menu').on_click(fn() {}),
+            ui.column().gap(6).with_children([
+                ui.button('First item').on_click(fn() {}),
+                ui.button('Second item').on_click(fn() {}),
+            ]),
+        ).absolute(40, 500).set_open(true),
+    ])
+    var box = ui.layout_scrolled_in_viewport(root, 24, 24, 352, 0, 552)
+    var trigger = popover_box(box, '0.0.0')
+    var panel = popover_box(box, '0.0.1')
+    testing.assert(trigger.y >= 24 && trigger.y + trigger.h <= 24 + 552)
+    testing.assert(panel.y < trigger.y)
+    testing.assert(panel.y + panel.h <= 24 + 552 - 8)
+}
+
 test 'fully clipped trigger does not leave a dangling popover panel' {
     var root = ui.overlay([
         ui.column().w(300).h(100).scroll().scroll_to(0).with_children([

@@ -622,6 +622,19 @@ test 'accessibility tree exposes roles and hints' {
     testing.assert(json.contains('"hint":"支持中文输入"'))
 }
 
+test 'open select popup exposes an accessible menu' {
+    var root = ui.select_menu(['Apple', 'Banana', 'Cherry'], 0).label('Fruit')
+    var box = ui.layout(root, 0, 0, 320)
+    var json = ui.a11y_json_with_bounds_focused_popup(
+        root, box, '0', '0', '', 1, 10, 40, 200, 32,
+    )
+    testing.assert(json.contains('"role":"menu"'))
+    testing.assert(json.contains('"role":"menuitem"'))
+    testing.assert(json.contains('"label":"Banana"'))
+    testing.assert(json.contains('"focused":true'))
+    testing.assert(json.contains('"expanded":true'))
+}
+
 test 'html emits advanced layout css' {
     var root = ui.column().with_children([
         ui.grid(2).with_children([

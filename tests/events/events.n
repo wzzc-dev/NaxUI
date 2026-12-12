@@ -1,0 +1,237 @@
+mod events
+
+import naxui.core as ui
+import naxui.web.html
+import testing
+
+test 'click capture target bubble order and coordinates' {
+    var order = ui.signal<string>('')
+    var seen_x = ui.signal<int>(0)
+    var seen_y = ui.signal<int>(0)
+    var root = ui.column()
+        .on_click_capture(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+            seen_x.set(c.x)
+            seen_y.set(c.y)
+            order.set(order.get() + 'P')
+        })
+        .on_click_bubble(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+            order.set(order.get() + 'B')
+        })
+        .with_children([
+            ui.button('child')
+                .on_click_capture(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+                    order.set(order.get() + 'p')
+                })
+                .on_click(fn() {
+                    order.set(order.get() + 't')
+                })
+                .on_click_bubble(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+                    order.set(order.get() + 'b')
+                }),
+        ])
+
+    ui.dispatch(root, ui.click('0.0', 17, 29))
+    testing.assert(order.get() == 'PptbB')
+    testing.assert(seen_x.get() == 17)
+    testing.assert(seen_y.get() == 29)
+}
+
+test 'capture stop prevents target local action and bubble' {
+    var locals = ui.signal<int>(0)
+    var bubbles = ui.signal<int>(0)
+    var root = ui.column()
+        .on_click_capture(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+            p.stop()
+        })
+        .with_children([
+            ui.button('child')
+                .on_click(fn() {
+                    locals.set(locals.get() + 1)
+                })
+                .on_click_bubble(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+                    bubbles.set(bubbles.get() + 1)
+                }),
+        ])
+
+    ui.dispatch(root, ui.click('0.0', 1, 2))
+    testing.assert(locals.get() == 0)
+    testing.assert(bubbles.get() == 0)
+}
+
+test 'target capture stop runs before the target handler' {
+    var captures = ui.signal<int>(0)
+    var locals = ui.signal<int>(0)
+    var root = ui.column().with_children([
+        ui.button('child')
+            .on_click_capture(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+                captures.set(captures.get() + 1)
+                p.stop()
+            })
+            .on_click(fn() {
+                locals.set(locals.get() + 1)
+            }),
+    ])
+
+    ui.dispatch(root, ui.click('0.0', 1, 2))
+    testing.assert(captures.get() == 1)
+    testing.assert(locals.get() == 0)
+}
+
+test 'bubble stop prevents ancestor bubbles after target action' {
+    var order = ui.signal<string>('')
+    var root = ui.column()
+        .on_click_bubble(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+            order.set(order.get() + 'B')
+        })
+        .with_children([
+            ui.button('child')
+                .on_click(fn() {
+                    order.set(order.get() + 't')
+                })
+                .on_click_bubble(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+                    order.set(order.get() + 'b')
+                    p.stop()
+                }),
+        ])
+
+    ui.dispatch(root, ui.click('0.0', 1, 2))
+    testing.assert(order.get() == 'tb')
+}
+
+test 'invalid dispatch paths never run ancestor propagation handlers' {
+    var captures = ui.signal<int>(0)
+    var bubbles = ui.signal<int>(0)
+    var root = ui.column()
+        .on_click_capture(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+            captures.set(captures.get() + 1)
+        })
+        .on_click_bubble(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+            bubbles.set(bubbles.get() + 1)
+        })
+        .with_children([ui.text('only child')])
+
+    ui.dispatch(root, ui.click('0.9', 1, 2))
+    testing.assert(captures.get() == 0)
+    testing.assert(bubbles.get() == 0)
+}
+
+test 'generic event capture sees key and pointer events' {
+    var keys = ui.signal<int>(0)
+    var moves = ui.signal<int>(0)
+    var key_path = ui.signal<string>('')
+    var move_x = ui.signal<int>(0)
+    var move_y = ui.signal<int>(0)
+    var root = ui.column()
+        .on_event_capture(fn(ui.event_t ev, ref<ui.propagation_t> p) {
+            match ev {
+                is ui.event_t.key_down k -> {
+                    keys.set(keys.get() + 1)
+                    key_path.set(k.path)
+                }
+                is ui.event_t.pointer_move m -> {
+                    moves.set(moves.get() + 1)
+                    move_x.set(m.x)
+                    move_y.set(m.y)
+                }
+                _ -> {
+                }
+            }
+        })
+        .with_children([ui.text('target')])
+
+    ui.dispatch(root, ui.key_down_plain('0.0', 75))
+    ui.dispatch(root, ui.pointer_move('0.0', 4, 9))
+    testing.assert(keys.get() == 1)
+    testing.assert(moves.get() == 1)
+    testing.assert(key_path.get() == '0.0')
+    testing.assert(move_x.get() == 4)
+    testing.assert(move_y.get() == 9)
+}
+
+test 'native tap keeps checkbox defaults and runs propagation' {
+    var checks = ui.signal<int>(0)
+    var captures = ui.signal<int>(0)
+    var bubbles = ui.signal<int>(0)
+    var root = ui.column()
+        .on_click_capture(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+            captures.set(captures.get() + 1)
+        })
+        .on_click_bubble(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+            bubbles.set(bubbles.get() + 1)
+        })
+        .with_children([
+            ui.checkbox('done', false).on_change(fn(bool checked) {
+                if checked { checks.set(checks.get() + 1) }
+            }),
+        ])
+
+    ui.tap_at(root, '0.0', 8, 12)
+    testing.assert(checks.get() == 1)
+    testing.assert(captures.get() == 1)
+    testing.assert(bubbles.get() == 1)
+}
+
+test 'stopped native tap does not toggle the target' {
+    var checks = ui.signal<int>(0)
+    var bubbles = ui.signal<int>(0)
+    var root = ui.column()
+        .on_click_capture(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+            p.stop()
+        })
+        .on_click_bubble(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+            bubbles.set(bubbles.get() + 1)
+        })
+        .with_children([
+            ui.checkbox('done', false).on_change(fn(bool checked) {
+                if checked { checks.set(checks.get() + 1) }
+            }),
+        ])
+
+    ui.tap_at(root, '0.0', 8, 12)
+    testing.assert(checks.get() == 0)
+    testing.assert(bubbles.get() == 0)
+}
+
+test 'disabled ancestors skip their handlers but keep the child chain' {
+    var captures = ui.signal<int>(0)
+    var locals = ui.signal<int>(0)
+    var root = ui.column().set_disabled(true)
+        .on_click_capture(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+            captures.set(captures.get() + 1)
+        })
+        .with_children([
+            ui.button('child').on_click(fn() {
+                locals.set(locals.get() + 1)
+            }),
+        ])
+
+    ui.dispatch(root, ui.click('0.0', 1, 2))
+    testing.assert(captures.get() == 0)
+    testing.assert(locals.get() == 1)
+}
+
+test 'web marks only actual click targets as clickable' {
+    // Capture/bubble hooks observe a descendant click; they must not turn the
+    // container itself into a click target or advertise data-click in HTML.
+    var capture_root = ui.column()
+        .on_click_capture(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+        })
+        .on_click_bubble(fn(ui.click_ev_t c, ref<ui.propagation_t> p) {
+        })
+    testing.assert(!html.render_root(capture_root).contains('data-click="1"'))
+
+    var key_root = ui.column()
+        .on_event_capture(fn(ui.event_t ev, ref<ui.propagation_t> p) {
+            match ev {
+                is ui.event_t.key_down k -> {
+                }
+                _ -> {
+                }
+            }
+        })
+    testing.assert(!html.render_root(key_root).contains('data-click="1"'))
+
+    var target = ui.button('target').on_click(fn() {
+    })
+    testing.assert(html.render_root(target).contains('data-click="1"'))
+}
