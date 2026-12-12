@@ -1375,7 +1375,9 @@ pub fn color_token_from_code(int code):color_token_t {
 }
 
 // Canonical serialization is ASCII-only and independent of DOM or backend
-// state: rte1|anchor|caret|count|bold,italic,size,color_set,token,r,g,b,a,hex.
+// state: rte2|anchor|caret|count|bold,italic,size,color_set,token,r,g,b,a,
+// code,link_set,link_hex,text_hex. rte1 remains readable for persisted values;
+// it carries the original ten fields per run and defaults code/link to empty.
 // Runs are normalized before writing so equal values produce equal strings.
 type rich_editor_int_t = struct {
     int value
@@ -1412,7 +1414,7 @@ fn rich_editor_parse_int(string text):rich_editor_int_t {
 
 pub fn rich_editor_serialize(rich_editor_t editor):string {
     var value = rich_editor_normalize(editor)
-    var out = 'rte1|' + fmt.sprintf('%d', value.anchor)
+    var out = 'rte2|' + fmt.sprintf('%d', value.anchor)
     out += '|' + fmt.sprintf('%d', value.caret)
     out += '|' + fmt.sprintf('%d', value.runs.len())
     for run in value.runs {
@@ -1428,6 +1430,11 @@ pub fn rich_editor_serialize(rich_editor_t editor):string {
         out += '|' + fmt.sprintf('%d', run.color_value.g as int)
         out += '|' + fmt.sprintf('%d', run.color_value.b as int)
         out += '|' + fmt.sprintf('%d', run.color_value.a as int)
+        out += '|'
+        if run.is_code { out += '1' } else { out += '0' }
+        out += '|'
+        if run.link_set { out += '1' } else { out += '0' }
+        out += '|' + rich_hex_text(run.link_href)
         out += '|' + rich_hex_text(run.text)
     }
     return out
@@ -1435,14 +1442,18 @@ pub fn rich_editor_serialize(rich_editor_t editor):string {
 
 pub fn rich_editor_deserialize(string text):rich_editor_t {
     var parts = text.split('|')
-    if parts.len() < 4 || parts[0] != 'rte1' {
+    if parts.len() < 4 || (parts[0] != 'rte1' && parts[0] != 'rte2') {
         return rich_editor_empty()
+    }
+    var fields_per_run = 10
+    if parts[0] == 'rte2' {
+        fields_per_run = 13
     }
     var anchor = rich_editor_parse_int(parts[1])
     var caret = rich_editor_parse_int(parts[2])
     var count = rich_editor_parse_int(parts[3])
     if !anchor.ok || !caret.ok || !count.ok ||
-       count.value < 0 || parts.len() != 4 + count.value * 10 {
+       count.value < 0 || parts.len() != 4 + count.value * fields_per_run {
         return rich_editor_empty()
     }
     var runs = vec<text_run_t>.cap_of(count.value)
@@ -1455,18 +1466,35 @@ pub fn rich_editor_deserialize(string text):rich_editor_t {
         var green = rich_editor_parse_int(parts[at + 6])
         var blue = rich_editor_parse_int(parts[at + 7])
         var alpha = rich_editor_parse_int(parts[at + 8])
+        var code = false
+        var link_set = false
+        var link_href = ''
+        var text_at = at + 9
+        if fields_per_run == 13 {
+            if (parts[at + 9] != '0' && parts[at + 9] != '1') ||
+               (parts[at + 10] != '0' && parts[at + 10] != '1') {
+                return rich_editor_empty()
+            }
+            code = parts[at + 9] == '1'
+            link_set = parts[at + 10] == '1'
+            link_href = rich_hex_decode(parts[at + 11])
+            if !link_set && parts[at + 11] != '' {
+                return rich_editor_empty()
+            }
+            text_at = at + 12
+        }
         if (parts[at] != '0' && parts[at] != '1') ||
            (parts[at + 1] != '0' && parts[at + 1] != '1') ||
            !size.ok || size.value < 0 ||
            (parts[at + 3] != '0' && parts[at + 3] != '1') ||
-           !token_code.ok || token_code.value < 0 || token_code.value > 14 ||
+           !token_code.ok || token_code.value < 0 || token_code.value > 18 ||
            !red.ok || red.value < 0 || red.value > 255 ||
            !green.ok || green.value < 0 || green.value > 255 ||
            !blue.ok || blue.value < 0 || blue.value > 255 ||
            !alpha.ok || alpha.value < 0 || alpha.value > 255 {
             return rich_editor_empty()
         }
-        var run = text_run(rich_hex_decode(parts[at + 9]))
+        var run = text_run(rich_hex_decode(parts[text_at]))
         run.is_bold = parts[at] == '1'
         run.is_italic = parts[at + 1] == '1'
         run.font_size = size.value
@@ -1478,8 +1506,11 @@ pub fn rich_editor_deserialize(string text):rich_editor_t {
             blue.value as u8,
             alpha.value as u8,
         )
+        run.is_code = code
+        run.link_set = link_set
+        run.link_href = link_href
         runs.push(run)
-        at += 10
+        at += fields_per_run
         i += 1
     }
     return rich_editor_value(runs, anchor.value, caret.value)

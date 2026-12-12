@@ -2611,6 +2611,13 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
                     span_style += 'color:' + color_css(run.color_value) + ';'
                 }
             }
+            if run.is_code {
+                span_style += 'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;'
+                span_style += 'background:var(--nax-color-track,#e8e8e8);'
+            }
+            if run.link_set {
+                span_style += 'text-decoration:underline;'
+            }
             var run_attrs = ' data-run="1"'
             if run.is_bold { run_attrs += ' data-bold="1"' } else { run_attrs += ' data-bold="0"' }
             if run.is_italic { run_attrs += ' data-italic="1"' } else { run_attrs += ' data-italic="0"' }
@@ -2621,6 +2628,9 @@ fn render(ui.node_t n, string path, ref<style_buffer_t> styles):string {
             run_attrs += ' data-g="' + fmt.sprintf('%d', run.color_value.g as int) + '"'
             run_attrs += ' data-b="' + fmt.sprintf('%d', run.color_value.b as int) + '"'
             run_attrs += ' data-a="' + fmt.sprintf('%d', run.color_value.a as int) + '"'
+            if run.is_code { run_attrs += ' data-code="1"' } else { run_attrs += ' data-code="0"' }
+            if run.link_set { run_attrs += ' data-link-set="1"' } else { run_attrs += ' data-link-set="0"' }
+            run_attrs += ' data-link-href="' + escape(run.link_href) + '"'
             editor_out += '<span' + run_attrs + ' style="' + span_style + '">' + rich_editor_run_html(run.text) + '</span>'
         }
         editor_out += '</div>'
@@ -3094,7 +3104,7 @@ let richPendingInput=0;
 const richSelectionTimers={};
 const richLastSerialized={};
 let richPointerEditorPath="";
-const RICH_DEFAULT_STYLE={bold:false,italic:false,size:0,colorSet:false,token:0,r:0,g:0,b:0,a:255};
+const RICH_DEFAULT_STYLE={bold:false,italic:false,size:0,colorSet:false,token:0,r:0,g:0,b:0,a:255,code:false,linkSet:false,linkHref:""};
 function richUtf8Len(text){
 return new TextEncoder().encode(text).length;
 }
@@ -3118,7 +3128,10 @@ token:parseInt(node.getAttribute("data-token")||"0",10)||0,
 r:parseInt(node.getAttribute("data-r")||"0",10)||0,
 g:parseInt(node.getAttribute("data-g")||"0",10)||0,
 b:parseInt(node.getAttribute("data-b")||"0",10)||0,
-a:parseInt(node.getAttribute("data-a")||"255",10)||0
+    a:parseInt(node.getAttribute("data-a")||"255",10)||0,
+    code:node.getAttribute("data-code")==="1",
+    linkSet:node.getAttribute("data-link-set")==="1",
+    linkHref:node.getAttribute("data-link-href")||""
 };
 }
 function richCollectRuns(el){
@@ -3268,7 +3281,7 @@ let plainLen=0;
 for(let i=0;i<runs.length;i+=1){plainLen+=richUtf8Len(runs[i].text);}
 let a=Math.max(0,Math.min(anchor,plainLen));
 let c=Math.max(0,Math.min(caret,plainLen));
-let out="rte1|"+String(a)+"|"+String(c)+"|"+String(runs.length);
+    let out="rte2|"+String(a)+"|"+String(c)+"|"+String(runs.length);
 for(let i=0;i<runs.length;i+=1){
 const run=runs[i];
 const style=run.style||RICH_DEFAULT_STYLE;
@@ -3281,6 +3294,9 @@ out+="|"+String(style.r||0);
 out+="|"+String(style.g||0);
 out+="|"+String(style.b||0);
 out+="|"+String(style.a===undefined?255:style.a);
+    out+="|"+(style.code?"1":"0");
+    out+="|"+(style.linkSet?"1":"0");
+    out+="|"+richHexText(style.linkHref||"");
 out+="|"+richHexText(run.text);
 }
 return out;
