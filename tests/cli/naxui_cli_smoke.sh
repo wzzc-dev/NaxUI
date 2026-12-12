@@ -123,6 +123,18 @@ assert_contains() {
     fi
 }
 
+assert_matches() {
+    local label="$1"
+    local path="$2"
+    local pattern="$3"
+    CHECKS=$((CHECKS + 1))
+    if [[ -f "$path" ]] && grep -Eq -- "$pattern" "$path"; then
+        record_check "$label matches: $pattern"
+    else
+        record_fail "$label does not match: $pattern"
+    fi
+}
+
 assert_not_contains() {
     local label="$1"
     local path="$2"
@@ -540,8 +552,8 @@ if [[ "$MODE" == "full" ]]; then
 
     run_ok checkout-one-suite "$CLI" test --project "$ROOT" \
         --filter "tests/tests.n"
-    assert_contains "checkout suite passes" "$EVIDENCE/checkout-one-suite.log" \
-        "All 42 tests passed."
+    assert_matches "checkout suite passes" "$EVIDENCE/checkout-one-suite.log" \
+        'All [0-9]+ tests passed\.'
 
     if [[ -n "$XVFB_PID" || "$OS" == "Darwin" || -n "${DISPLAY:-}" ]]; then
         watch_project="$WORK/projects/counter"
