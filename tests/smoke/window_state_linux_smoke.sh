@@ -164,10 +164,38 @@ expect_geometry() {
 expect_probe() {
     local action="$1"
     local label="$2"
+    shift 2
     if ! probe_line "$action" >/dev/null; then
         fail "$label: probe never reported action=$action"
     fi
-    printf 'window-state %s probe=%s\n' "$label" "$(probe_line "$action")"
+    local line
+    line="$(probe_line "$action")"
+    if ! printf '%s\n' "$line" | grep -F 'result=ok' >/dev/null; then
+        fail "$label: native setter did not confirm success: $line"
+    fi
+    if ! printf '%s\n' "$line" | grep -F 'verified=1' >/dev/null; then
+        fail "$label: backend runtime was not verified: $line"
+    fi
+    if [[ "$BACKEND" == "x11" ]]; then
+        if ! printf '%s\n' "$line" |
+                grep -E 'backend=linux-x11-(egl|cairo) present=x11-(egl|cairo)' \
+                >/dev/null; then
+            fail "$label: X11 backend identity is wrong: $line"
+        fi
+    else
+        if ! printf '%s\n' "$line" |
+                grep -F 'backend=linux-gtk3-opengl present=gtk3-opengl' \
+                >/dev/null; then
+            fail "$label: GTK3 backend identity is wrong: $line"
+        fi
+    fi
+    local pattern
+    for pattern in "$@"; do
+        if ! printf '%s\n' "$line" | grep -E "$pattern" >/dev/null; then
+            fail "$label: probe line did not match /$pattern/: $line"
+        fi
+    done
+    printf 'window-state %s probe=%s\n' "$label" "$line"
 }
 
 # Initial geometry: the window_spec_t x/y request is 120,90.
@@ -179,29 +207,29 @@ expect_geometry 121 110 420 360 20 initial-position
 press_key Tab
 press_key Right
 expect_state 'MAXIMIZED_(VERT|HORZ)' maximize
-expect_probe maximize maximize
+expect_probe maximize maximize 'mode=1 '
 expect_geometry 0 19 1024 749 30 maximize-geometry
 
 press_key Home
 expect_state '^_NET_WM_STATE\(ATOM\) = *$' restore
-expect_probe restore restore
+expect_probe restore restore 'mode=0 '
 expect_geometry 121 110 420 360 20 restore-geometry
 
 press_key End
 expect_state 'FULLSCREEN' fullscreen
-expect_probe fullscreen fullscreen
+expect_probe fullscreen fullscreen 'mode=3 '
 expect_geometry 0 0 1024 768 40 fullscreen-geometry
 
 press_key Home
 expect_state '^_NET_WM_STATE\(ATOM\) = *$' restore-after-fullscreen
-expect_probe restore restore-after-fullscreen
+expect_probe restore restore-after-fullscreen 'mode=0 '
 
 press_key Down
-expect_probe move move
+expect_probe move move 'known=1 x=40 y=60 '
 expect_geometry 41 80 420 360 20 move-geometry
 
 press_key Page_Up
-expect_probe borderless-on borderless-on
+expect_probe borderless-on borderless-on 'borderless=1 '
 if [[ "$BACKEND" == "x11" ]]; then
     if ! xwininfo -id "$WINDOW" 2>/dev/null |
             grep -E 'Override Redirect State: yes' >/dev/null; then
@@ -218,7 +246,7 @@ else
 fi
 
 press_key Page_Down
-expect_probe borderless-off borderless-off
+expect_probe borderless-off borderless-off 'borderless=0 '
 if [[ "$BACKEND" == "x11" ]]; then
     if xwininfo -id "$WINDOW" 2>/dev/null |
             grep -E 'Override Redirect State: yes' >/dev/null; then
@@ -235,12 +263,12 @@ else
 fi
 
 press_key Left
-expect_probe report-left report-left
+expect_probe report-left report-left 'mode=0 '
 
 # Minimize last: the window becomes unmapped and loses keyboard focus.
 press_key Up
 expect_state 'HIDDEN' minimize
-expect_probe minimize minimize
+expect_probe minimize minimize 'mode=2 '
 
 if grep -E "GL shader setup failed|glCreateShader failed|BadWindow|could not apply" \
         "$TMPDIR_SMOKE/probe.err" >/dev/null; then

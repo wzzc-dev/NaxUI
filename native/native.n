@@ -298,9 +298,11 @@ type surface_t:ui.canvas_t = struct {}
 
 pub type window_view_fn_t = fn():ui.node_t
 
-// Compile-time backend family for this binary. Linux resolves to linux-gtk3,
-// Windows to windows-win32-gdi, and macOS to
-// macos-cocoa-metal-coregraphics; portable remains an explicit scaffold.
+// Runtime backend identity. Linux reports the backend that actually opened
+// (linux-gtk3-opengl, linux-x11-egl or linux-x11-cairo); Windows reports its
+// active GDI/D3D path and macOS reports macos-cocoa-metal-coregraphics.
+// `backend_verified()` is false before/after a native window and true only
+// while a runtime-probed backend is active. Portable remains an explicit stub.
 pub fn backend_name():string {
     return nu_backend_name().to_string()
 }

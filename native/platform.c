@@ -54,12 +54,15 @@ int nu_backend_runtime_verified(void) {
 
 #elif defined(__linux__)
 
+const char *nu_linux_active_backend_name(void);
+int nu_linux_backend_runtime_verified(void);
+
 const char *nu_backend_name(void) {
-    return "linux-gtk3";
+    return nu_linux_active_backend_name();
 }
 
 int nu_backend_runtime_verified(void) {
-    return 1;
+    return nu_linux_backend_runtime_verified();
 }
 
 #elif defined(__APPLE__)
